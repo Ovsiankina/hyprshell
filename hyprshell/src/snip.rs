@@ -75,8 +75,8 @@ pub fn input(event: &Event) -> Option<Input> {
         Event::Mouse(M::WheelScrolled { delta: ScrollDelta::Lines { y, .. } | ScrollDelta::Pixels { y, .. } }) if *y != 0.0 => {
             Input::Scroll { bigger: *y > 0.0 }
         }
-        Event::Keyboard(KeyPressed { key, modifiers, .. }) if !(modifiers.control() || modifiers.alt() || modifiers.logo()) => {
-            Input::Key(match key.as_ref() {
+        Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) if !(modifiers.control() || modifiers.alt() || modifiers.logo()) => {
+            let key = match key.as_ref() {
                 K::Named(Named::Escape) => Key::Escape,
                 K::Named(Named::Enter) => Key::Enter,
                 K::Named(Named::Space) => Key::Space,
@@ -87,7 +87,11 @@ pub fn input(event: &Event) -> Option<Input> {
                 K::Named(Named::ArrowRight) | K::Character("l") => Key::Go(Way::Right),
                 K::Character("e") => Key::Edit,
                 _ => return None,
-            })
+            };
+            if *repeat && !matches!(key, Key::Go(_)) {
+                return None;
+            }
+            Input::Key(key)
         }
         _ => return None,
     })

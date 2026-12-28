@@ -1529,22 +1529,7 @@ impl App {
             // The quit menu takes the arrows (or ctrl j and k) and enter too,
             // and run tab, left and right.
             match self.vm.run.is_some() || !self.vm.sides.is_empty() || self.vm.quit.is_some() {
-                true => iced::event::listen_with(|event, _, id| {
-                    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
-                    let iced::Event::Keyboard(KeyPressed { key, modifiers, .. }) = event else { return None };
-                    match key.as_ref() {
-                        Key::Named(Named::Escape) => Some(Message::Escape(id)),
-                        Key::Named(Named::Enter) => Some(Message::Enter(id)),
-                        Key::Named(Named::ArrowDown) => Some(Message::Arrow(id, 1)),
-                        Key::Named(Named::ArrowUp) => Some(Message::Arrow(id, -1)),
-                        Key::Named(Named::ArrowRight) => Some(Message::Across(id, 1)),
-                        Key::Named(Named::ArrowLeft) => Some(Message::Across(id, -1)),
-                        Key::Named(Named::Tab) => Some(Message::Tab(id, if modifiers.shift() { -1 } else { 1 })),
-                        Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
-                        Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
-                        _ => None,
-                    }
-                }),
+                true => iced::event::listen_with(menu_key),
                 false => Subscription::none(),
             },
             match self.state.side_open(Side::Left) {
@@ -1654,12 +1639,33 @@ fn keyboard(role: Role) -> KeyboardInteractivity {
     }
 }
 
+/// Keys of run, the quit menu and the side panels. Held down, a key may go on
+/// moving, but only a new press acts or closes; the same in `game_key` and
+/// `snip::input`.
+fn menu_key(event: iced::Event, _status: iced::event::Status, id: window::Id) -> Option<Message> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
+    match key.as_ref() {
+        Key::Named(Named::Escape | Named::Enter) if repeat => None,
+        Key::Named(Named::Escape) => Some(Message::Escape(id)),
+        Key::Named(Named::Enter) => Some(Message::Enter(id)),
+        Key::Named(Named::ArrowDown) => Some(Message::Arrow(id, 1)),
+        Key::Named(Named::ArrowUp) => Some(Message::Arrow(id, -1)),
+        Key::Named(Named::ArrowRight) => Some(Message::Across(id, 1)),
+        Key::Named(Named::ArrowLeft) => Some(Message::Across(id, -1)),
+        Key::Named(Named::Tab) => Some(Message::Tab(id, if modifiers.shift() { -1 } else { 1 })),
+        Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
+        Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
+        _ => None,
+    }
+}
+
 /// Keys of the game menu. The filter takes the letters itself; the menu
 /// knows when it has the keyboard.
 fn game_key(event: iced::Event, _status: iced::event::Status, id: window::Id) -> Option<Message> {
     use hyprshell_core::game::Key as Game;
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
-    let iced::Event::Keyboard(KeyPressed { modified_key, modifiers, .. }) = event else { return None };
+    let iced::Event::Keyboard(KeyPressed { modified_key, modifiers, repeat, .. }) = event else { return None };
     let key = match modified_key.as_ref() {
         Key::Named(Named::Escape) => Game::Escape,
         Key::Named(Named::Enter) => Game::Enter,
@@ -1671,7 +1677,8 @@ fn game_key(event: iced::Event, _status: iced::event::Status, id: window::Id) ->
         Key::Character(c) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Game::Char(c.chars().next()?),
         _ => return None,
     };
-    Some(Message::GameKey(id, key))
+    let moves = matches!(key, Game::Up | Game::Down | Game::Left | Game::Right | Game::Tab(_) | Game::Char('h' | 'j' | 'k' | 'l'));
+    (moves || !repeat).then_some(Message::GameKey(id, key))
 }
 
 /// On a bench only a `sleep` can be hit: the one its tester started.
@@ -1908,4 +1915,54 @@ fn focused_monitor(then: impl Fn(Option<String>) -> Message + Send + 'static) ->
         },
         then,
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::{Event::KeyPressed, Key, Location, Modifiers, key};
+
+    fn key(key: Key, repeat: bool) -> iced::Event {
+        let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
+        iced::Event::Keyboard(KeyPressed {
+            modified_key: key.clone(),
+            key,
+            physical_key,
+            location: Location::Standard,
+            modifiers: Modifiers::empty(),
+            text: None,
+            repeat,
+        })
+    }
+
+    fn named(name: key::Named) -> Key {
+        Key::Named(name)
+    }
+
+    #[test]
+    fn a_held_key_moves_but_never_acts() {
+        use key::Named::*;
+        let id = window::Id::unique();
+        let status = iced::event::Status::Ignored;
+        let game = |k: Key, repeat| game_key(key(k, repeat), status, id).is_some();
+        let menu = |k: Key, repeat| menu_key(key(k, repeat), status, id).is_some();
+        let snip = |k: Key, repeat| snip::input(&key(k, repeat)).is_some();
+        let letter = |c: &str| Key::Character(c.into());
+
+        for k in ["t", "K", "f", "e", "c", "r"].map(letter).into_iter().chain([named(Enter), named(Escape)]) {
+            assert!(game(k.clone(), false) && !game(k.clone(), true), "game {k:?}");
+        }
+        for k in [Enter, Escape].map(named) {
+            assert!(menu(k.clone(), false) && !menu(k.clone(), true), "menu {k:?}");
+        }
+        for k in [Enter, Escape, Space, Tab].map(named).into_iter().chain([letter("e")]) {
+            assert!(snip(k.clone(), false) && !snip(k.clone(), true), "snip {k:?}");
+        }
+        for k in [ArrowUp, ArrowDown, ArrowLeft, ArrowRight].map(named) {
+            assert!(game(k.clone(), true) && menu(k.clone(), true) && snip(k.clone(), true), "{k:?}");
+        }
+        for k in ["h", "j", "k", "l"].map(letter) {
+            assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
+        }
+    }
 }
