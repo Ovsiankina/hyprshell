@@ -4,6 +4,7 @@
 //! are `Option<T>`; they are resolved in the view-model, never here.
 
 use crate::color::Rgba;
+use crate::vitals::Vital;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -24,13 +25,25 @@ pub struct Config {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Bar {
+    /// Which heartbeats have a cell, in this order. Without a battery `bat`
+    /// shows `temp` instead.
+    pub vitals: Vec<Vital>,
     /// `false` leaves plain sheet between the cells.
     pub swirl: bool,
+    /// How many numbered dots the workspaces cell has.
+    pub workspaces: u32,
+    /// How often pending updates are counted. Never at start.
+    pub updates_minutes: u32,
 }
 
 impl Default for Bar {
     fn default() -> Self {
-        Self { swirl: true }
+        Self {
+            vitals: crate::vitals::DEFAULT_SHOWN.to_vec(),
+            swirl: true,
+            workspaces: crate::workspaces::DEFAULT_COUNT,
+            updates_minutes: 60,
+        }
     }
 }
 
@@ -269,6 +282,16 @@ impl Config {
         if !(1..=240).contains(&self.swirl.fps) {
             p.push(format!("swirl.fps must be between 1 and 240, got {}", self.swirl.fps));
         }
+        let b = &self.bar;
+        if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
+            p.push(format!("bar.vitals lists {} twice", twice.1.name()));
+        }
+        if !(1..=10).contains(&b.workspaces) {
+            p.push(format!("bar.workspaces must be between 1 and 10, got {}", b.workspaces));
+        }
+        if b.updates_minutes == 0 {
+            p.push("bar.updates_minutes must be at least 1".to_string());
+        }
         if !(16..=4096).contains(&c.size) {
             p.push(format!("clock.size must be between 16 and 4096, got {}", c.size));
         }
@@ -375,6 +398,20 @@ mod tests {
             let err = Config::parse(&format!("[swirl]\nfps = {fps}\n")).unwrap_err();
             assert!(matches!(err, ParseError::Invalid(_)), "{err}");
         }
+    }
+
+    #[test]
+    fn the_bar_section_parses_and_is_checked() {
+        use crate::vitals::Vital;
+        let c = Config::parse("").unwrap();
+        assert_eq!(c.bar.vitals, vec![Vital::Cpu, Vital::Gpu, Vital::Bat]);
+        assert_eq!((c.bar.workspaces, c.bar.updates_minutes, c.bar.swirl), (8, 60, true));
+        let c = Config::parse("[bar]\nvitals = [\"temp\"]\nworkspaces = 5\nupdates_minutes = 15\n").unwrap();
+        assert_eq!((c.bar.vitals, c.bar.workspaces, c.bar.updates_minutes), (vec![Vital::Temp], 5, 15));
+        assert!(Config::parse("[bar]\nvitals = [\"fan\"]\n").is_err());
+        let err = Config::parse("[bar]\nvitals = [\"cpu\", \"cpu\"]\nworkspaces = 0\nupdates_minutes = 0\n").unwrap_err();
+        let ParseError::Invalid(p) = err else { panic!("{err}") };
+        assert_eq!(p.len(), 3, "{p:?}");
     }
 
     #[test]

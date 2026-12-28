@@ -10,7 +10,10 @@ mode = "panel"         # panel: each panel has its own eye | screen: one eye per
 fps = 24               # 1 to 240; screen mode uses half
 
 [bar]
+vitals = ["cpu", "gpu", "bat"]  # cpu | gpu | temp | bat, in this order; without a battery bat shows temp
 swirl = true           # false leaves plain sheet between the cells
+workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
+updates_minutes = 60   # how often pending updates are counted; never at start
 
 [clock]
 size = 220             # side of the square surface, logical pixels

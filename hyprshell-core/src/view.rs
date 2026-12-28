@@ -7,6 +7,11 @@ use crate::color::Rgba;
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
 use crate::state::State;
 use crate::theme::{self, Palette};
+use crate::updates::Updates;
+use crate::vitals::trace::Trace;
+use crate::vitals::{Level, Vital};
+use crate::window::FocusedWindow;
+use crate::workspaces::{self, WorkspaceDot};
 use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -24,6 +29,20 @@ pub struct ViewModel {
     pub bars: BTreeMap<String, BarView>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
+    /// The vitals to sample once per second. `None` while no bar can be seen.
+    pub sample: Option<Vec<Vital>>,
+    /// A heartbeat is being written: one column every `trace::STEP_MS`.
+    pub trace: bool,
+}
+
+/// One heartbeat cell of the bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct VitalView {
+    pub name: &'static str,
+    /// `36%`, `58°`, or nothing while the value is unknown.
+    pub text: String,
+    pub level: Level,
+    pub trace: Trace,
 }
 
 /// The bottom bar of one monitor.
@@ -37,6 +56,16 @@ pub struct BarView {
     pub phase: f32,
     /// Logical size of the output.
     pub output: (u32, u32),
+    /// The focused window, the same on every monitor.
+    pub window: FocusedWindow,
+    /// The title of what is playing.
+    pub media: Option<String>,
+    /// Empty before the first sample and on a covered monitor.
+    pub vitals: Vec<VitalView>,
+    /// Empty until Hyprland has answered.
+    pub workspaces: Vec<WorkspaceDot>,
+    /// `None` until one of the two counts is known.
+    pub updates: Option<Updates>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -205,6 +234,14 @@ impl ViewModel {
         // A hidden bar stays mapped for the 60 ms it takes to leave.
         if state.visible || state.bar.rise.running(state.now) {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
+            let mut dots = workspaces::dots(&state.workspaces, &state.hypr_monitors, state.config.bar.workspaces);
+            let vitals: Vec<VitalView> = state
+                .vitals
+                .iter()
+                .zip(&state.traces)
+                .map(|(r, trace)| VitalView { name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone() })
+                .collect();
+            let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
             for (name, monitor) in &state.monitors {
                 bars.insert(
                     name.clone(),
@@ -213,6 +250,12 @@ impl ViewModel {
                         swirl: state.config.bar.swirl.then_some(state.config.swirl.mode),
                         phase: if monitor.fullscreen { 0.0 } else { surged },
                         output: monitor.size,
+                        window: state.focused.clone(),
+                        media: state.media.as_ref().and_then(|m| m.title.clone()),
+                        // Nobody sees a covered bar: its heartbeats stand still.
+                        vitals: if monitor.fullscreen { Vec::new() } else { vitals.clone() },
+                        workspaces: dots.remove(name).unwrap_or_default(),
+                        updates,
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         cells: state.visible,
@@ -245,7 +288,10 @@ impl ViewModel {
             text: f.text.clone(),
         });
         let motion = !bars.is_empty() && state.bar.running(state.now);
-        Self { surfaces, tick, sheets, paint, field, bars, motion }
+        let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
+        let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
+        let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
+        Self { surfaces, tick, sheets, paint, field, bars, motion, sample, trace }
     }
 }
 
@@ -598,5 +644,106 @@ mod tests {
         s.now = ms(9000);
         s.toggle();
         assert_eq!(s.view_model().bars["DP-2"].wide, 1.0);
+    }
+
+    fn hypr_state(s: &mut State) {
+        let monitors: Vec<crate::hypr::Monitor> = serde_json::from_str(
+            r#"[{"id":0,"name":"DP-2","focused":true,"activeWorkspace":{"id":1,"name":"1"}},
+                {"id":1,"name":"DP-3","focused":false,"activeWorkspace":{"id":2,"name":"2"}}]"#,
+        )
+        .unwrap();
+        let workspaces: Vec<crate::hypr::Workspace> = serde_json::from_str(
+            r#"[{"id":1,"name":"1","monitor":"DP-2","windows":2,"hasfullscreen":false},
+                {"id":2,"name":"2","monitor":"DP-3","windows":1,"hasfullscreen":true},
+                {"id":4,"name":"4","monitor":"DP-2","windows":1,"hasfullscreen":false}]"#,
+        )
+        .unwrap();
+        s.set_hypr(monitors, workspaces);
+    }
+
+    #[test]
+    fn the_bar_shows_what_hyprland_reports() {
+        use crate::workspaces::WorkspaceState::{Active, Empty, Occupied};
+        let mut s = state();
+        let bar = s.view_model().bars["DP-2"].clone();
+        assert_eq!(bar.window, crate::FocusedWindow::desktop());
+        assert!(bar.workspaces.is_empty(), "no dots before hyprland answered");
+
+        hypr_state(&mut s);
+        s.focused = crate::FocusedWindow::new("kitty", "~/code");
+        let vm = s.view_model();
+        let states = |name: &str| vm.bars[name].workspaces.iter().map(|d| d.state).collect::<Vec<_>>();
+        assert_eq!(states("DP-2"), vec![Active, Occupied, Empty, Occupied, Empty, Empty, Empty, Empty]);
+        assert_eq!(states("DP-3")[1], Active);
+        assert!(vm.bars["DP-2"].workspaces[0].joins_next);
+        assert_eq!(vm.bars["DP-3"].window.app, "kitty", "the focused window is on every bar");
+        assert!(s.monitors["DP-3"].fullscreen && !s.monitors["DP-2"].fullscreen, "the same reply feeds the fullscreen flags");
+
+        s.config.bar.workspaces = 3;
+        assert_eq!(s.view_model().bars["DP-2"].workspaces.len(), 3);
+    }
+
+    #[test]
+    fn media_and_updates_have_a_cell_only_when_there_is_something_to_say() {
+        use crate::media::{Media, Playback};
+        let mut s = state();
+        let bar = s.view_model().bars["DP-2"].clone();
+        assert_eq!((bar.media, bar.updates), (None, None));
+
+        s.media = Some(Media { player: "mpv".into(), status: Playback::Playing, title: None, artist: None });
+        assert_eq!(s.view_model().bars["DP-2"].media, None, "a player without a title has nothing to show");
+        s.media = Some(Media { player: "mpv".into(), status: Playback::Paused, title: Some("a song".into()), artist: Some("someone".into()) });
+        assert_eq!(s.view_model().bars["DP-2"].media.as_deref(), Some("a song"));
+
+        s.updates = crate::updates::Updates { pacman: Some(12), aur: None };
+        assert_eq!(s.view_model().bars["DP-2"].updates, Some(s.updates), "one known count is enough, the other stays unknown");
+    }
+
+    #[test]
+    fn vitals_have_a_cell_each_and_a_trace_that_moves() {
+        use crate::vitals::{Level, Reading, Vital};
+        let mut s = state();
+        let vm = s.view_model();
+        assert!(vm.bars["DP-2"].vitals.is_empty(), "nothing before the first sample, never a made-up number");
+        assert_eq!(vm.sample, Some(vec![Vital::Cpu, Vital::Gpu, Vital::Bat]));
+        assert!(!vm.trace, "no trace timer without a trace");
+
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(92.0), false), Reading::new(Vital::Gpu, None, false)]);
+        let vm = s.view_model();
+        let cells = &vm.bars["DP-2"].vitals;
+        assert_eq!((cells[0].name, cells[0].text.as_str(), cells[0].level), ("cpu", "92%", Level::Critical));
+        assert_eq!((cells[1].name, cells[1].text.as_str()), ("gpu", ""));
+        assert!(vm.trace);
+
+        let before = s.view_model().bars["DP-2"].clone();
+        s.trace_step();
+        let after = s.view_model().bars["DP-2"].clone();
+        assert_ne!(before.vitals[0].trace, after.vitals[0].trace, "the pen moved");
+        assert_eq!(before.vitals[1].trace, after.vitals[1].trace, "no value, no heartbeat");
+
+        // A new sample keeps the trace; another set of cells starts new ones.
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(10.0), false), Reading::new(Vital::Gpu, None, false)]);
+        assert_eq!(s.view_model().bars["DP-2"].vitals[0].trace, after.vitals[0].trace);
+        s.set_vitals(vec![Reading::new(Vital::Temp, Some(50.0), false)]);
+        assert_eq!(s.view_model().bars["DP-2"].vitals.len(), 1);
+    }
+
+    #[test]
+    fn a_covered_or_hidden_bar_samples_and_traces_nothing() {
+        use crate::vitals::{Reading, Vital};
+        let mut s = state();
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(50.0), false)]);
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        let vm = s.view_model();
+        assert!(vm.bars["DP-2"].vitals.is_empty() && !vm.bars["DP-3"].vitals.is_empty());
+        assert!(vm.trace && vm.sample.is_some());
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        let vm = s.view_model();
+        assert!(!vm.trace && vm.sample.is_none(), "nobody can see a bar");
+        s.set_fullscreen_monitors(&[]);
+        s.toggle();
+        s.now = Duration::from_secs(1);
+        let vm = s.view_model();
+        assert!(!vm.trace && vm.sample.is_none());
     }
 }

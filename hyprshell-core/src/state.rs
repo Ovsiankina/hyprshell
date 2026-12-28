@@ -4,7 +4,12 @@
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::hypr;
+use crate::media::Media;
 use crate::motion::{LINEAR, SLOW, Tween};
+use crate::updates::Updates;
+use crate::vitals::trace::{self, Trace};
+use crate::vitals::Reading;
+use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -46,6 +51,21 @@ pub struct State {
     pub monitors: BTreeMap<String, MonitorState>,
     /// The test field of step 1, while it is open.
     pub field: Option<Field>,
+    /// The last `j/monitors` and `j/workspaces` replies. Empty until
+    /// Hyprland has answered.
+    pub hypr_monitors: Vec<hypr::Monitor>,
+    pub workspaces: Vec<hypr::Workspace>,
+    pub focused: FocusedWindow,
+    /// How this Hyprland wants a dispatch written.
+    pub provider: hypr::ConfigProvider,
+    /// What is playing, as MPRIS reports it.
+    pub media: Option<Media>,
+    /// Pending updates, as of the last count. Unknown before the first one.
+    pub updates: Updates,
+    /// The last sample of the vitals, one per cell. Empty before the first.
+    pub vitals: Vec<Reading>,
+    /// The heartbeat of each vital, in the same order.
+    pub traces: Vec<Trace>,
 }
 
 /// A text field that holds the keyboard.
@@ -115,6 +135,14 @@ impl State {
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
             field: None,
+            hypr_monitors: Vec::new(),
+            workspaces: Vec::new(),
+            focused: FocusedWindow::desktop(),
+            provider: hypr::ConfigProvider::default(),
+            media: None,
+            updates: Updates::default(),
+            vitals: Vec::new(),
+            traces: Vec::new(),
         }
     }
 
@@ -152,6 +180,32 @@ impl State {
     pub fn set_fullscreen_monitors(&mut self, fullscreen: &[String]) {
         for (name, m) in &mut self.monitors {
             m.fullscreen = fullscreen.iter().any(|f| f == name);
+        }
+    }
+
+    /// A fresh pair of Hyprland replies: the workspaces of the bar and the
+    /// fullscreen flags come from the same two.
+    pub fn set_hypr(&mut self, monitors: Vec<hypr::Monitor>, workspaces: Vec<hypr::Workspace>) {
+        self.set_fullscreen_monitors(&hypr::fullscreen_monitors(&monitors, &workspaces));
+        self.hypr_monitors = monitors;
+        self.workspaces = workspaces;
+    }
+
+    /// A new sample. The traces go on as long as the cells stay the same.
+    pub fn set_vitals(&mut self, readings: Vec<Reading>) {
+        let same = self.vitals.len() == readings.len() && self.vitals.iter().zip(&readings).all(|(a, b)| a.vital == b.vital);
+        if !same {
+            self.traces = readings.iter().map(|_| Trace::new(trace::CELL.cols, trace::CELL.rows)).collect();
+        }
+        self.vitals = readings;
+    }
+
+    /// One column of every heartbeat that has a value.
+    pub fn trace_step(&mut self) {
+        for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
+            if let Some(value) = reading.value {
+                trace.step(reading.vital.gauge(), value);
+            }
         }
     }
 

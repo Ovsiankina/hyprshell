@@ -11,12 +11,12 @@ pub mod sysfs;
 pub mod trace;
 
 use cpu::CpuTimes;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
 
 /// One cell of the row. The config spells them in lowercase.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vital {
     Cpu,
