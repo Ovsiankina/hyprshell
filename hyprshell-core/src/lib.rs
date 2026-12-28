@@ -8,6 +8,7 @@ pub mod ask;
 pub mod bluetooth;
 pub mod clock;
 pub mod color;
+pub mod color_menu;
 pub mod config;
 pub mod dots;
 pub mod control;

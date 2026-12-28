@@ -13,7 +13,7 @@ use iced::alignment::{Horizontal, Vertical};
 use iced::widget::{Space, container, row};
 use iced::{Border, Color, Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse};
 
-const ROW: f32 = 32.0;
+pub const ROW: f32 = 32.0;
 const PAD: f32 = 12.0;
 /// The knob, and one dash of the line.
 const KNOB: (f32, f32) = (10.0, 18.0);
@@ -36,7 +36,7 @@ pub fn slider<'a, Message: Clone + 'a>(
     let small = |text: String| words(text, type_::TEXT, type_::SMALL, ink(p.ink_2));
     let end: Element<'a, Message> = match line {
         Line::At { at, text, .. } => row![
-            Dash { width: dash, at: *at, ink: ink(p.ink), accent: ink(p.accent), on_slide: Box::new(on_slide), on_step: Box::new(on_step) },
+            self::dash(p, dash, *at, on_slide, on_step),
             container(small(text.clone())).width(Length::Fill).align_x(Horizontal::Right),
         ]
         .align_y(Vertical::Center)
@@ -53,6 +53,17 @@ pub fn slider<'a, Message: Clone + 'a>(
         (true, false) => face.hover(chip(slot, p.plate_hi)),
         _ => face,
     }
+}
+
+/// The dashed line alone, with its knob `at` 0 to 1.
+pub fn dash<'a, Message: 'a>(
+    p: &Palette,
+    width: f32,
+    at: f32,
+    on_slide: impl Fn(f32) -> Message + 'a,
+    on_step: impl Fn(f32) -> Message + 'a,
+) -> Element<'a, Message> {
+    Dash { width, at, ink: ink(p.ink), accent: ink(p.accent), on_slide: Box::new(on_slide), on_step: Box::new(on_step) }.into()
 }
 
 struct Dash<'a, Message> {

@@ -44,6 +44,7 @@ pub fn outlined<'a, Message: 'a>(word: &'static str, at: (f32, f32), color: Colo
 
 /// A field that has the keyboard, with quiet words in it while it is empty.
 /// iced gives a field one font for both, so they are a text of their own.
+/// `at` is the size and the height of what is typed.
 #[allow(clippy::too_many_arguments)]
 pub fn field<'a, Message: Clone + 'a>(
     p: &Palette,
@@ -51,20 +52,21 @@ pub fn field<'a, Message: Clone + 'a>(
     value: &str,
     quiet: &'static str,
     quiet_size: (f32, f32),
+    at: (f32, f32),
     width: f32,
     secure: bool,
     on_input: impl Fn(String) -> Message + 'a,
     on_submit: Message,
 ) -> Element<'a, Message> {
     let (text, selection) = (ink(p.ink), faded(p.accent_fill, 0.3));
-    let height = type_::OPTION.1;
+    let height = at.1;
     let input = text_input("", value)
         .id(id)
         .secure(secure)
         .on_input(on_input)
         .on_submit(on_submit)
         .font(Font::with_name(type_::TEXT))
-        .size(type_::OPTION.0)
+        .size(at.0)
         .line_height(LineHeight::Absolute(height.into()))
         .padding(0)
         .width(width)

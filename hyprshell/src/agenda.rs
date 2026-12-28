@@ -124,7 +124,7 @@ fn todo<'a, Message: Clone + 'a>(
     // `add` needs 53px.
     let room = WIDTH - TEXT - if add.is_some() { 56.0 } else { 0.0 };
     let new: Element<'a, Message> = match typing {
-        true => field(p, FIELD, draft, "new task", (type_::QUIET.0, HEAD), room, false, move |text| on(Hand::Draft(text)), on(Hand::Add)),
+        true => field(p, FIELD, draft, "new task", (type_::QUIET.0, HEAD), type_::OPTION, room, false, move |text| on(Hand::Draft(text)), on(Hand::Add)),
         false => {
             let rest = match draft {
                 "" => words("new task".into(), type_::DOTS, (type_::QUIET.0, HEAD), ink(p.ink_2)),

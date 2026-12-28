@@ -136,7 +136,7 @@ pub enum Order {
     LetSleep,
     /// Write the look of the config, see [`crate::config::write_look`].
     Save,
-    /// Open what belongs to this button: its little menu, or the color menu.
+    /// Open the little menu of this button.
     Menu(Tile),
 }
 
@@ -146,6 +146,8 @@ pub enum Field {
     Password,
     /// A new task, on the agenda.
     Task,
+    /// Of a color, in the color menu.
+    Hex,
 }
 
 /// The right end of a slider's row.
@@ -330,7 +332,7 @@ impl Controls {
 impl State {
     /// The monitor the control menu is on, while it takes input.
     fn control_output(&self) -> Option<String> {
-        self.sides.get(&Side::Right).filter(|p| p.open).map(|p| p.output.clone())
+        self.sides.get(&Side::Right).filter(|p| p.open && !p.color_shown()).map(|p| p.output.clone())
     }
 
     /// The hand moved a slider to this place on its line.
@@ -402,7 +404,12 @@ impl State {
                 self.switch_wallpaper();
                 Order::Nothing
             }
-            Tile::Colors => Order::Menu(tile),
+            Tile::Colors => {
+                if !self.color_open() {
+                    self.swap_colors();
+                }
+                Order::Nothing
+            }
         }
     }
 

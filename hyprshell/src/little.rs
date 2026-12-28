@@ -176,7 +176,7 @@ fn device<'a, Message: Clone + 'a>(p: &Palette, slot: u32, r: &RowView, on: impl
         // `connect` needs 106px.
         let room = WIDTH - 2.0 * TEXT - if r.actions.is_empty() { 0.0 } else { 114.0 };
         let typing = move |text| on(Hand::Password(Secret(text)));
-        let field = field(p, FIELD, typed, "password", type_::QUIET_SM, room - 2.0 * TEXT, true, typing, submit);
+        let field = field(p, FIELD, typed, "password", type_::QUIET_SM, type_::OPTION, room - 2.0 * TEXT, true, typing, submit);
         Face::new(container(field).padding([0.0, TEXT]).width(room).center_y(ACT.1)).plate(chip(slot + 2, p.ground))
     });
     let actions = r.actions.iter().enumerate().map(|(i, (name, hand))| {

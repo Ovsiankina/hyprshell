@@ -1,0 +1,300 @@
+//! The color menu: [`crate::wheel`] as a page of the right panel, in the place
+//! of the control menu. A [`Hand`] goes in, an [`Order`] comes out.
+//!
+//! What the hand picks goes into `config.colors` at once, so every surface
+//! recolors during a drag. The file follows when the hand lets go.
+
+use crate::config::{Colors, Mode};
+use crate::controls::{Field, Order};
+use crate::mark::{Mark, MarkView};
+use crate::side::Panel;
+use crate::state::State;
+use crate::view::PlateView;
+use crate::wheel::{Arrow, Dot, Group, Harmony, Wheel};
+
+/// What a hand did in the color menu.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Hand {
+    Pick(Group),
+    /// The number of a swirl ink, from 0.
+    Select(usize),
+    /// The pointer on the wheel, from its middle.
+    Press(f64, f64),
+    Drag(f64, f64),
+    Key(Arrow),
+    /// A place on the lightness slider, 0 to 1.
+    Light(f32),
+    /// Steps of the pointer's wheel on it.
+    LightStep(f32),
+    /// Give the hex field the keyboard.
+    Type,
+    Typed(String),
+    /// Take what was typed.
+    Enter,
+    Harmony,
+    Night,
+    Revert,
+    Back,
+    /// On nothing in particular.
+    Rest,
+    /// A button or a key went up.
+    LetGo,
+}
+
+/// One step of lightness, by key or by wheel.
+const STEP: f64 = 0.02;
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ColorMenu {
+    wheel: Wheel,
+    /// What is in the hex field while it has the keyboard.
+    typed: Option<String>,
+    /// The arrow keys move the lightness and not the dot.
+    light: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ColorView {
+    /// How far it has gone for the control menu, 0 to 1.
+    pub fade: f32,
+    pub plates: Vec<PlateView>,
+    pub mark: Option<MarkView>,
+    pub group: Group,
+    pub dots: Vec<Dot>,
+    pub selected: usize,
+    pub harmony: Harmony,
+    pub lightness: f64,
+    /// The arrow keys move the lightness.
+    pub light: bool,
+    pub hex: String,
+    /// The hex field has the keyboard.
+    pub typing: bool,
+    pub note: String,
+    pub night: bool,
+    pub can_revert: bool,
+}
+
+impl ColorMenu {
+    pub(crate) fn new(colors: &Colors) -> Self {
+        Self { wheel: Wheel::new(colors), typed: None, light: false }
+    }
+
+    pub fn typing(&self) -> bool {
+        self.typed.is_some()
+    }
+
+    /// `false` when nothing was typed.
+    pub(crate) fn end_typing(&mut self) -> bool {
+        self.typed.take().is_some()
+    }
+}
+
+impl State {
+    /// A hand in the color menu.
+    pub fn colors(&mut self, hand: Hand) -> Order {
+        if !self.color_open() {
+            return Order::Nothing;
+        }
+        let Some(menu) = &mut self.color else { return Order::Nothing };
+        let wheel = &mut menu.wheel;
+        // A hand anywhere else takes what stands in the field, as enter does.
+        if !matches!(hand, Hand::Type | Hand::Typed(_) | Hand::Key(_) | Hand::LetGo)
+            && let Some(typed) = menu.typed.take()
+        {
+            wheel.set_hex(&typed);
+        }
+        if matches!(hand, Hand::Light(_) | Hand::LightStep(_) | Hand::Press(..) | Hand::Select(_) | Hand::Pick(_)) {
+            menu.light = matches!(hand, Hand::Light(_) | Hand::LightStep(_));
+        }
+        let mut order = Order::Nothing;
+        match hand {
+            Hand::Pick(group) => wheel.pick(group),
+            Hand::Select(dot) => wheel.select(dot),
+            Hand::Press(x, y) => wheel.press(x, y),
+            Hand::Drag(x, y) => wheel.drag(x, y),
+            // They are the field's.
+            Hand::Key(_) if menu.typed.is_some() => {}
+            Hand::Key(arrow) if menu.light => {
+                let up = matches!(arrow, Arrow::Right | Arrow::Up);
+                wheel.set_lightness(wheel.lightness() + if up { STEP } else { -STEP });
+            }
+            Hand::Key(arrow) => wheel.nudge(arrow),
+            Hand::Light(to) => wheel.set_lightness((f64::from(to) * 100.0).round() / 100.0),
+            Hand::LightStep(by) => wheel.set_lightness(wheel.lightness() + STEP * f64::from(by)),
+            Hand::Type => {
+                menu.typed = Some(wheel.hex());
+                order = Order::Type(Field::Hex);
+            }
+            Hand::Typed(ref text) => menu.typed = Some(text.clone()),
+            Hand::Harmony => {
+                let next = Harmony::ALL.iter().position(|h| *h == wheel.harmony()).map_or(0, |i| i + 1);
+                wheel.set_harmony(Harmony::ALL[next % Harmony::ALL.len()]);
+            }
+            Hand::Night => wheel.set_mode(match self.config.colors.mode {
+                Mode::Day => Mode::Night,
+                Mode::Night => Mode::Day,
+            }),
+            Hand::Revert => wheel.revert(),
+            Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back => {}
+        }
+        self.config.colors = wheel.colors().clone();
+        match hand {
+            Hand::Back => self.swap_colors(),
+            // Nothing goes up after these.
+            Hand::LetGo | Hand::Enter | Hand::LightStep(_) if self.colors_changed() => order = Order::Save,
+            _ => {}
+        }
+        order
+    }
+
+    /// Whether the file has to follow. It says so once.
+    pub fn colors_changed(&mut self) -> bool {
+        self.color.as_mut().is_some_and(|m| m.wheel.release().is_some())
+    }
+
+    /// The config was read again.
+    pub(crate) fn sync_colors(&mut self) {
+        if self.color_open()
+            && let Some(menu) = &mut self.color
+        {
+            menu.wheel.sync(&self.config.colors);
+            self.config.colors = menu.wheel.colors().clone();
+        }
+    }
+
+    pub(crate) fn color_view(&self, panel: &Panel) -> Option<ColorView> {
+        let (page, menu) = (&panel.color.as_ref()?.page, self.color.as_ref()?);
+        let (fade, wheel) = (page.fade.value(self.now), &menu.wheel);
+        (fade < 1.0).then(|| ColorView {
+            fade,
+            plates: PlateView::all(page, self.now),
+            mark: page.mark.as_ref().and_then(Mark::view),
+            group: wheel.group(),
+            dots: wheel.dots(),
+            selected: wheel.selected(),
+            harmony: wheel.harmony(),
+            lightness: wheel.lightness(),
+            light: menu.light,
+            hex: menu.typed.clone().unwrap_or_else(|| wheel.hex()),
+            typing: menu.typed.is_some(),
+            note: wheel.note(),
+            night: self.config.colors.mode == Mode::Night,
+            can_revert: wheel.can_revert(),
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::ClockTime;
+    use crate::config::Config;
+    use crate::controls::Tile;
+    use crate::side::Side;
+    use std::time::Duration;
+
+    fn open() -> State {
+        let time = ClockTime { hour: 9, minute: 0, second: 0, nanos: 0 };
+        let mut s = State::new(Config::default(), Default::default(), time, Default::default());
+        s.monitor_added("H1", (1920, 1080));
+        s.open_side(Side::Right, "H1");
+        s.advance(Duration::from_secs(2));
+        assert_eq!(s.press_tile(Tile::Colors), Order::Nothing);
+        s.advance(Duration::from_secs(4));
+        s
+    }
+
+    fn view(s: &State) -> ColorView {
+        s.view_model().sides[&("H1".to_string(), Side::Right)].color.clone().unwrap()
+    }
+
+    #[test]
+    fn it_takes_the_control_menu_s_place_and_gives_it_back() {
+        let mut s = open();
+        let vm = s.view_model();
+        let side = &vm.sides[&("H1".to_string(), Side::Right)];
+        assert!(side.control.is_none() && side.color.is_some() && side.open);
+        assert!(vm.colors && !vm.control, "the readers of the control menu rest");
+        assert_eq!(side.color.as_ref().unwrap().mark.as_ref().map(|m| m.which), Some(crate::mark::Which::Brain));
+        assert!(!vm.motion);
+        s.colors(Hand::Back);
+        s.advance(Duration::from_secs(6));
+        let vm = s.view_model();
+        let side = &vm.sides[&("H1".to_string(), Side::Right)];
+        assert!(side.control.is_some() && side.color.is_none());
+        assert!(vm.control && !vm.colors);
+        assert_eq!(s.colors(Hand::Revert), Order::Nothing, "it takes no input any more");
+    }
+
+    #[test]
+    fn a_drag_recolors_everything_and_the_file_follows_on_release() {
+        let mut s = open();
+        s.colors(Hand::Pick(Group::Accent));
+        assert_eq!(s.colors(Hand::LetGo), Order::Nothing, "nothing changed");
+        assert_eq!(s.colors(Hand::Press(58.0, 0.0)), Order::Nothing);
+        assert_eq!(s.colors(Hand::Drag(0.0, 58.0)), Order::Nothing);
+        let accent = s.config.colors.accent.expect("custom now");
+        let vm = s.view_model();
+        assert_eq!(vm.bars["H1"].palette.accent_fill, accent);
+        assert_eq!(vm.walls["H1"].palette.accent_fill, accent);
+        assert_eq!(s.colors(Hand::LetGo), Order::Save);
+        assert_eq!(s.colors(Hand::LetGo), Order::Nothing, "once");
+        s.colors(Hand::Revert);
+        assert_eq!(s.config.colors, Colors::default());
+        assert_eq!(s.colors(Hand::LetGo), Order::Save);
+    }
+
+    #[test]
+    fn a_reload_during_a_drag_leaves_the_dot_in_the_hand() {
+        let mut s = open();
+        s.colors(Hand::Press(58.0, 0.0));
+        s.colors(Hand::LetGo);
+        let written = s.config.clone();
+        s.colors(Hand::Drag(0.0, 58.0));
+        let held = s.config.colors.clone();
+        s.set_config(Ok(written));
+        assert_eq!(s.config.colors, held);
+        s.set_config(Ok(Config::default()));
+        assert_eq!(s.config.colors, Colors::default(), "an edit by hand wins");
+        assert!(!view(&s).can_revert);
+    }
+
+    #[test]
+    fn the_hex_field_is_taken_by_enter_or_a_hand_elsewhere_and_not_by_esc() {
+        let mut s = open();
+        assert_eq!(s.colors(Hand::Type), Order::Type(Field::Hex));
+        assert!(s.view_model().sides[&("H1".to_string(), Side::Right)].typing);
+        s.colors(Hand::Typed("#fa0".into()));
+        assert_eq!((view(&s).hex.as_str(), view(&s).typing), ("#fa0", true));
+        s.colors(Hand::Key(Arrow::Left));
+        assert_eq!(s.config.colors, Colors::default(), "the arrows are the field's");
+        assert_eq!(s.colors(Hand::Enter), Order::Save);
+        assert_eq!((view(&s).hex.as_str(), view(&s).typing), ("#FFAA00", false));
+
+        s.colors(Hand::Type);
+        s.colors(Hand::Typed("123456".into()));
+        s.colors(Hand::Rest);
+        assert_eq!(view(&s).hex, "#123456");
+        s.colors(Hand::Type);
+        s.colors(Hand::Typed("nonsense".into()));
+        assert!(s.back(), "esc leaves the field");
+        assert_eq!(view(&s).hex, "#123456");
+        assert!(!s.back());
+    }
+
+    #[test]
+    fn arrows_go_to_what_the_hand_was_on_last() {
+        let mut s = open();
+        let hex = view(&s).hex;
+        s.colors(Hand::Key(Arrow::Right));
+        assert_eq!(view(&s).hex, "#7B1FD0");
+        s.colors(Hand::Key(Arrow::Left));
+        assert_eq!(view(&s).hex, hex);
+        s.colors(Hand::Light(0.301));
+        assert_eq!(view(&s).lightness, 0.3);
+        s.colors(Hand::Key(Arrow::Up));
+        assert!((view(&s).lightness - 0.32).abs() < 1e-9);
+        assert_eq!(s.colors(Hand::LightStep(-1.0)), Order::Save);
+        assert!((view(&s).lightness - 0.3).abs() < 1e-9);
+    }
+}

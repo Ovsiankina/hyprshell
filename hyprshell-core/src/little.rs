@@ -4,6 +4,7 @@
 //! goes in, an [`Order`] comes out.
 
 use crate::bluetooth::{self, Bluetooth};
+use crate::color_menu::ColorMenu;
 use crate::control::{Audio, Channel, Node};
 use crate::controls::{Controls, Field, Line, Order, Slider, Tile};
 use crate::motion::{EASE, FAST, OUT, Pace, Tween, cascade};
@@ -386,7 +387,7 @@ impl State {
             self.controls.focus = None;
             return true;
         }
-        std::mem::take(&mut self.typing)
+        std::mem::take(&mut self.typing) || self.color_open() && self.color.as_mut().is_some_and(ColorMenu::end_typing)
     }
 
     /// A hand in the little menu.

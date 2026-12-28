@@ -6,7 +6,8 @@ use crate::apps::App;
 use crate::ask::{self, Ask, Reply};
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
-use crate::side::{Panel, Side};
+use crate::color_menu::ColorMenu;
+use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::control::Audio;
@@ -97,6 +98,8 @@ pub struct State {
     pub notes_output: Option<String>,
     /// What the control menu shows of the machine.
     pub controls: Controls,
+    /// The color menu as it was last opened.
+    pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
     pub agenda: Agenda,
     /// The page of the agenda on show, and the month on it.
@@ -209,6 +212,7 @@ impl State {
             notes,
             notes_output: None,
             controls: Controls::default(),
+            color: None,
             agenda: Agenda::default(),
             tab: Tab::default(),
             month: Month::default(),
@@ -233,7 +237,7 @@ impl State {
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
         self.controls.catch_up();
-        for mark in self.sides.values_mut().filter_map(|p| p.mark.as_mut()) {
+        for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
             mark.advance(now);
         }
         let pace = self.config.motion.pace();
@@ -440,13 +444,39 @@ impl State {
         }
         match side {
             Side::Left => self.mark_ask(),
-            Side::Right => {
-                if let Some(panel) = self.sides.get_mut(&side) {
-                    panel.mark.get_or_insert_with(|| Mark::new(Which::Emblem)).arrive(self.now, MARK_WAIT_MS, pace);
-                }
-            }
+            Side::Right => self.mark_control(),
         }
         self.hush_notes();
+    }
+
+    /// The mark of the page that shows on the right.
+    fn mark_control(&mut self) {
+        let pace = self.config.motion.pace();
+        if let Some(panel) = self.sides.get_mut(&Side::Right) {
+            let which = if panel.color_shown() { Which::Brain } else { Which::Emblem };
+            panel.shown().mark.get_or_insert_with(|| Mark::new(which)).arrive(self.now, MARK_WAIT_MS, pace);
+        }
+    }
+
+    /// From the control menu to the color menu in the same frame, or back.
+    pub fn swap_colors(&mut self) {
+        let pace = self.config.motion.pace();
+        let notes = self.notes.history().len();
+        let Some(panel) = self.sides.get_mut(&Side::Right).filter(|p| p.open) else { return };
+        if panel.color_shown() {
+            panel.swap(&Side::Right.rows(notes), self.now, pace);
+        } else {
+            panel.swap(&COLOR_ROWS, self.now, pace);
+            self.color = Some(ColorMenu::new(&self.config.colors));
+            self.controls.focus = None;
+            self.typing = false;
+        }
+        self.mark_control();
+    }
+
+    /// The color menu takes input.
+    pub fn color_open(&self) -> bool {
+        self.sides.get(&Side::Right).is_some_and(|p| p.open && p.color_shown())
     }
 
     /// The antenna stands in the thread until there is a message.
@@ -454,8 +484,8 @@ impl State {
         let pace = self.config.motion.pace();
         let Some(panel) = self.sides.get_mut(&Side::Left).filter(|p| p.open) else { return };
         if self.ask.thread().is_empty() {
-            panel.mark.get_or_insert_with(|| Mark::new(Which::Antenna)).arrive(self.now, MARK_WAIT_MS, pace);
-        } else if let Some(mark) = &mut panel.mark {
+            panel.page.mark.get_or_insert_with(|| Mark::new(Which::Antenna)).arrive(self.now, MARK_WAIT_MS, pace);
+        } else if let Some(mark) = &mut panel.page.mark {
             mark.leave(self.now, pace);
         }
     }
@@ -607,6 +637,7 @@ impl State {
                 self.notes.limits = Limits::of(&config);
                 self.config = config;
                 self.config_error = None;
+                self.sync_colors();
                 self.with_game(|_, _| ());
             }
             Err(e) => self.config_error = Some(e),

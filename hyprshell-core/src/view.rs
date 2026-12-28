@@ -6,9 +6,10 @@ use crate::apps::Row;
 use crate::ask::Exchange;
 use crate::mark::{Mark, MarkView};
 use crate::run::Mini;
-use crate::side::{Frame, Side};
+use crate::side::{Frame, Panel, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
+use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::{Anchor, Hand, SwirlMode};
 use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
@@ -64,6 +65,8 @@ pub struct ViewModel {
     pub wake: Option<Duration>,
     /// The control menu is open: its backends report what changes.
     pub control: bool,
+    /// The color menu is open instead: say when a button or a key goes up.
+    pub colors: bool,
     /// A little menu looks for networks or devices.
     pub scanning: bool,
     /// The agenda's timer while it runs, and whether its face is on screen:
@@ -370,6 +373,7 @@ pub struct MatchView {
 #[derive(Clone, PartialEq, Debug)]
 pub struct SideView {
     pub side: Side,
+    pub title: &'static str,
     pub palette: Palette,
     pub swirl: SwirlMode,
     /// Paint time times speed, wrapped on a whole period of the pattern.
@@ -383,8 +387,14 @@ pub struct SideView {
     pub ask: Option<AskView>,
     /// The mark in the panel, torn or whole. It does not move with it.
     pub mark: Option<MarkView>,
-    /// What the control menu shows; `None` for ask.
+    /// What the control menu shows; `None` for ask, and once it has gone for
+    /// the color menu.
     pub control: Option<ControlView>,
+    /// How far it has gone, 0 to 1.
+    pub fade: f32,
+    pub color: Option<ColorView>,
+    /// See [`Panel::paint_at`].
+    pub paint: (bool, Option<(f32, f32)>),
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
@@ -438,6 +448,13 @@ pub struct PlateView {
     pub slide: f32,
     /// How far each control still is above its place.
     pub rows: Vec<f32>,
+}
+
+impl PlateView {
+    pub fn all(page: &crate::side::Page, now: Duration) -> Vec<Self> {
+        let plates = page.plates.iter().zip(&page.rows);
+        plates.map(|(plate, rows)| Self { slide: plate.value(now), rows: rows.iter().map(|r| r.value(now)).collect() }).collect()
+    }
 }
 
 /// Phase per second of paint time.
@@ -557,30 +574,32 @@ impl ViewModel {
         let mut sides = BTreeMap::new();
         for (side, panel) in state.sides.iter().filter(|(_, p)| !p.gone(now)) {
             let Some(monitor) = state.monitors.get(&panel.output) else { continue };
+            let fade = panel.page.fade.value(now);
+            let menu = &state.controls.menu;
             sides.insert(
                 (panel.output.clone(), *side),
                 SideView {
                     side: *side,
+                    title: if panel.color_shown() { "color menu" } else { side.title() },
                     palette: palette.clone(),
                     swirl: state.config.swirl.mode,
                     phase,
                     output: monitor.size,
                     open: panel.open,
-                    typing: *side == Side::Right && (state.typing || state.controls.menu.as_ref().is_some_and(|m| m.typing())),
+                    typing: *side == Side::Right
+                        && (state.typing || menu.as_ref().is_some_and(|m| m.typing()) || panel.color_shown() && state.color.as_ref().is_some_and(ColorMenu::typing)),
                     ask: (*side == Side::Left).then(|| AskView {
                         field: state.ask.field.clone(),
                         send: state.ask.can_send(),
                         thread: state.ask.thread().to_vec(),
                     }),
-                    mark: panel.mark.as_ref().and_then(Mark::view),
-                    control: (*side == Side::Right).then(|| control(state, &panel.output)),
+                    mark: panel.page.mark.as_ref().and_then(Mark::view),
+                    control: (*side == Side::Right && fade < 1.0).then(|| control(state, &panel.output)),
+                    fade,
+                    color: state.color_view(panel),
+                    paint: panel.paint_at(now),
                     frame: panel.frame_at(now),
-                    plates: panel
-                        .plates
-                        .iter()
-                        .zip(&panel.rows)
-                        .map(|(plate, rows)| PlateView { slide: plate.value(now), rows: rows.iter().map(|r| r.value(now)).collect() })
-                        .collect(),
+                    plates: PlateView::all(&panel.page, now),
                 },
             );
         }
@@ -808,16 +827,17 @@ impl ViewModel {
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        let marks = state.sides.values().filter_map(|p| p.mark.as_ref()?.next_deadline());
+        let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).min();
         let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
-        let control = state.side_open(Side::Right);
+        let colors = state.color_open();
+        let control = state.side_open(Side::Right) && !colors;
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
         let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, snips, wake, control, scanning, countdown, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, snips, wake, control, colors, scanning, countdown, motion, sample, trace }
     }
 }
 

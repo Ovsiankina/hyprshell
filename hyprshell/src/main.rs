@@ -8,6 +8,7 @@ mod agenda;
 mod ask;
 mod buttons;
 mod clock;
+mod color;
 mod control;
 mod face;
 mod freeze;
@@ -33,10 +34,12 @@ mod system;
 mod toasts;
 
 use hyprshell_core::clock::ClockTime;
+use hyprshell_core::color_menu::Hand;
+use hyprshell_core::wheel::Arrow;
 use hyprshell_core::config::{self, Anchor as Position, Boxes, Config, Look};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::Agenda;
-use hyprshell_core::controls::{Field, Order, Tile};
+use hyprshell_core::controls::{Field, Order};
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
 use hyprshell_core::hypr;
@@ -219,8 +222,6 @@ pub enum Message {
     AwakeHeld(Option<Arc<Awake>>),
     /// An attempt to connect this row of a little menu has ended.
     Joined(String, bool),
-    /// The color menu is to open. Nothing answers it yet.
-    Colors,
     /// The agenda's timer: its face changes, or it is over.
     Countdown,
     /// The agenda's file is written.
@@ -707,6 +708,12 @@ impl App {
                 self.state.open_quit(&name);
                 self.reconcile()
             }
+            Message::Arrow(id, by) if self.in_colors(id) => {
+                self.update(Message::Touch(control::Touch::Colors(Hand::Key(if by > 0 { Arrow::Down } else { Arrow::Up }))))
+            }
+            Message::Across(id, by) if self.in_colors(id) => {
+                self.update(Message::Touch(control::Touch::Colors(Hand::Key(if by > 0 { Arrow::Right } else { Arrow::Left }))))
+            }
             Message::Arrow(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) => {
                 self.update(Message::Across(id, -by))
             }
@@ -997,6 +1004,14 @@ impl App {
                     }
                     Touch::Menu(tile) => Order::Menu(tile),
                     Touch::Rest => Order::Nothing,
+                    Touch::Colors(hand) => {
+                        let back = hand == Hand::Back;
+                        let order = self.state.colors(hand);
+                        // Nothing told the control menu what changed meanwhile.
+                        let output = self.state.sides.get(&Side::Right).filter(|_| back).map(|p| p.output.clone());
+                        let read = output.map_or_else(Task::none, |output| self.read_machine(&output));
+                        return Task::batch([self.obey(order), read]);
+                    }
                     Touch::Little(hand) => self.state.little(hand),
                     Touch::Agenda(hand) => {
                         self.state.controls.focus = None;
@@ -1041,10 +1056,6 @@ impl App {
             Message::Joined(id, well) => {
                 self.state.controls.joined(&id, well);
                 self.reconcile()
-            }
-            Message::Colors => {
-                tracing::info!("no color menu yet");
-                Task::none()
             }
             Message::AgendaKept => {
                 self.agenda_keeping = false;
@@ -1206,9 +1217,14 @@ impl App {
                 let id = match field {
                     Field::Password => little::FIELD,
                     Field::Task => agenda::FIELD,
+                    Field::Hex => color::FIELD,
+                };
+                let all = match field {
+                    Field::Hex => iced::widget::operation::select_all(id),
+                    _ => Task::none(),
                 };
                 let kept = self.keep_agenda();
-                return Task::batch([kept, self.reconcile().chain(iced::widget::operation::focus(id))]);
+                return Task::batch([kept, self.reconcile().chain(iced::widget::operation::focus(id)).chain(all)]);
             }
             Order::Keep => self.keep_agenda(),
             Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),
@@ -1225,21 +1241,26 @@ impl App {
                 self.awake = None;
                 Task::none()
             }
-            Order::Save => {
-                let look = Look::of(&self.state.config);
-                match self.saving.replace(look.clone()) {
-                    // The write that is under way sees that this is newer.
-                    Some(_) => Task::none(),
-                    None => self.save(look),
-                }
-            }
-            Order::Menu(Tile::Colors) => Task::done(Message::Colors),
+            Order::Save => self.keep_look(),
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
                 return self.obey(order);
             }
         };
         Task::batch([self.reconcile(), task])
+    }
+
+    fn in_colors(&self, id: window::Id) -> bool {
+        matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) && self.state.color_open()
+    }
+
+    fn keep_look(&mut self) -> Task<Message> {
+        let look = Look::of(&self.state.config);
+        match self.saving.replace(look.clone()) {
+            // The write that is under way sees that this is newer.
+            Some(_) => Task::none(),
+            None => self.save(look),
+        }
     }
 
     fn save(&mut self, look: Look) -> Task<Message> {
@@ -1490,6 +1511,10 @@ impl App {
         if !new.scanning {
             self.scan = None;
         }
+        // It went while a key or a button was still down.
+        if self.vm.colors && !new.colors && self.state.colors_changed() {
+            tasks.push(self.keep_look());
+        }
         self.vm = new;
         match &self.vm.game {
             // It was opened again before it had left.
@@ -1560,6 +1585,14 @@ impl App {
                 true => iced::event::listen_with(|event, status, id| match event {
                     iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Ignored => Some(Message::Pressed(id)),
                     _ => None,
+                }),
+                false => Subscription::none(),
+            },
+            match self.vm.colors {
+                true => iced::event::listen_with(|event, _, _| {
+                    use iced::{Event, keyboard::Event::KeyReleased, mouse::Event::ButtonReleased};
+                    matches!(event, Event::Mouse(ButtonReleased(_)) | Event::Keyboard(KeyReleased { .. }))
+                        .then(|| Message::Touch(control::Touch::Colors(Hand::LetGo)))
                 }),
                 false => Subscription::none(),
             },

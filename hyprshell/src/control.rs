@@ -11,6 +11,7 @@ use crate::options::slider;
 use crate::plate::Plate;
 use crate::toasts::Click;
 use hyprshell_core::agenda::Hand as Paper;
+use hyprshell_core::color_menu;
 use hyprshell_core::controls::{Slider, Tile, TileView};
 use hyprshell_core::little::Hand;
 use hyprshell_core::mark::{MARGIN, MarkView};
@@ -39,6 +40,8 @@ pub enum Touch {
     Little(Hand),
     /// On the agenda.
     Agenda(Paper),
+    /// In the color menu.
+    Colors(color_menu::Hand),
     /// On nothing in particular.
     Rest,
 }
