@@ -5,8 +5,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const HWMON: &str = "/sys/class/hwmon";
-pub const POWER_SUPPLY: &str = "/sys/class/power_supply";
+/// Under `/`.
+pub const HWMON: &str = "sys/class/hwmon";
+pub const POWER_SUPPLY: &str = "sys/class/power_supply";
 
 /// The machine's own battery.
 #[derive(Clone, Copy, PartialEq, Debug)]

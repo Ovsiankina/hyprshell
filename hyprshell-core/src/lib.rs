@@ -17,3 +17,4 @@ pub use color::Rgba;
 pub use config::Config;
 pub use state::State;
 pub use view::{ClockView, SheetView, TickRate, ViewModel};
+pub use vitals::{Level, Reading, Sampler, Vital};
