@@ -2280,7 +2280,8 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
         app: app.into(),
         time: chrono::Local::now(),
         title,
-        body: body.into(),
+        // A card has lines of its own.
+        body: body.split_whitespace().collect::<Vec<_>>().join(" "),
         urgent: false,
         actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
         resident: false,
