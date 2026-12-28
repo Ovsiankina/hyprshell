@@ -28,6 +28,9 @@ notify = "8"
 chrono = "0.4"
 thiserror = "2"
 tracing = "0.1"
+# Session D-Bus (MPRIS). 5.x has the blocking API that 6 removed, and iced's
+# mundy already builds it with async-io, so this adds no crate.
+zbus = { version = "5.19", default-features = false, features = ["async-io", "blocking-api"] }
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 [profile.release]

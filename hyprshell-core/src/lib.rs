@@ -7,6 +7,7 @@ pub mod color;
 pub mod config;
 pub mod ctl;
 pub mod hypr;
+pub mod media;
 pub mod motion;
 pub mod state;
 pub mod theme;
