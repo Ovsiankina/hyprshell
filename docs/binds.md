@@ -5,8 +5,8 @@ were that day. Nothing there was changed, and none of the lines below has run
 on the real session: the commands and the layer rule were tried in the nested
 test compositor, the edits to Quickshell were not tried at all.
 
-**Do not remove Quickshell yet.** It still draws the lock screen, asks for the
-password of programs that want root, and holds the clipboard history. The last
+**Do not remove Quickshell yet.** It still draws the lock screen and asks for the
+password of programs that want root. The last
 table lists everything that would be gone.
 
 ## 1. Install and start
@@ -42,6 +42,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Keys | Today | Replacement |
 |---|---|---|
 | Super+P | `searchToggle`, and a second line with `fuzzel` | `hyprshellctl run` |
+| Super+V | `overviewClipboardToggle`, and a fallback line with `fuzzel` | `hyprshellctl clipboard`: run on the clipboard history. Enter copies, Shift+Delete deletes |
+| Super+E | `overviewEmojiToggle`; a fallback line is on Super+Period | `hyprshellctl emoji`: run on the emoji |
 | Super+A, Super+B, Super+O | `sidebarLeftToggle` | `hyprshellctl ask` |
 | Super+N | `sidebarRightToggle` | `hyprshellctl control` |
 | Super+G | `overlayToggle` | `hyprshellctl game` |
@@ -60,6 +62,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 ```lua
 -- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua
 hl.bind("SUPER + P", hl.dsp.exec_cmd("hyprshellctl run"), { description = "Run" })
+hl.bind("SUPER + V", hl.dsp.exec_cmd("hyprshellctl clipboard"), { description = "Clipboard history" })
+hl.bind("SUPER + E", hl.dsp.exec_cmd("hyprshellctl emoji"), { description = "Emoji" })
 hl.bind("SUPER + A", hl.dsp.exec_cmd("hyprshellctl ask"), { description = "Ask" })
 hl.bind("SUPER + B", hl.dsp.exec_cmd("hyprshellctl ask"))
 hl.bind("SUPER + O", hl.dsp.exec_cmd("hyprshellctl ask"))
@@ -95,7 +99,6 @@ replacement:
 | Keys | Function |
 |---|---|
 | Super+Alt+L | lock |
-| Super+V, Super+E | clipboard history, emoji |
 | Super+Shift+T, Super+Shift+U, Super+Shift+A | OCR, OCR and translate, image search |
 | Super+Shift+V | record a region with sound |
 | Super+Shift+D | snip into Pinta. It drives Quickshell's snip |
@@ -140,8 +143,7 @@ Quickshell reads its files again when they are saved.
    nothing is lost: Quickshell shows them.
 4. **The menus**: comment out `SidebarRight {}`, `SidebarLeft {}`,
    `Overlay {}` and `SessionScreen {}`, once their binds point to hyprshell.
-5. **Keep**: `Lock {}`, `Polkit {}`, `Overview {}` (clipboard and emoji live in
-   it), `RegionSelector {}` and `TranslationResult {}` (OCR, search),
+5. **Keep**: `Lock {}`, `Polkit {}`, `RegionSelector {}` and `TranslationResult {}` (OCR, search),
    `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
    `Cheatsheet {}`, `WallpaperSelector {}`, and `ScreenCorners {}` if you use the
    corners. The corners open the side panels of step 4: without them they do
@@ -169,7 +171,7 @@ Quickshell goes.
 |---|---|
 | lock screen | **NO REPLACEMENT.** `hyprlock` is installed; see above |
 | polkit agent | **NO REPLACEMENT** |
-| clipboard history, emoji | **NO REPLACEMENT.** `cliphist` with `fuzzel` works without a shell; the line is in `keybinds.lua` as Super+V's fallback |
+| clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste` and `/wipeclipboard`: **NO REPLACEMENT**, `cliphist wipe` works in a terminal |
 | OCR, OCR and translate, image search | **NO REPLACEMENT** |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
 | system tray | **NO REPLACEMENT** |

@@ -15,6 +15,10 @@ pub enum Command {
     Toggle,
     /// Open run on the focused monitor, or close it.
     Run,
+    /// Open run on the clipboard history, or close it.
+    Clipboard,
+    /// Open run on the emoji, or close it.
+    Emoji,
     /// Open the ask panel on the focused monitor, or close it.
     Ask,
     /// Open the control panel on the focused monitor, or close it.
@@ -42,10 +46,12 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 23] = [
+    pub const ALL: &[Command] = &[
         Command::Reload,
         Command::Toggle,
         Command::Run,
+        Command::Clipboard,
+        Command::Emoji,
         Command::Ask,
         Command::Control,
         Command::Quit,
@@ -73,6 +79,8 @@ impl Command {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
             Command::Run => "run",
+            Command::Clipboard => "clipboard",
+            Command::Emoji => "emoji",
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
@@ -98,7 +106,7 @@ impl Command {
 
     /// Every command's word, for a usage line.
     pub fn words() -> String {
-        Command::ALL.map(Command::as_str).join("|")
+        Command::ALL.iter().map(|c| c.as_str()).collect::<Vec<_>>().join("|")
     }
 }
 
@@ -108,7 +116,8 @@ impl FromStr for Command {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let word = s.split_whitespace().collect::<Vec<_>>().join(" ");
         Command::ALL
-            .into_iter()
+            .iter()
+            .copied()
             .find(|c| c.as_str() == word)
             .ok_or_else(|| format!("unknown command {word:?}; expected one of: {}", Command::words()))
     }
@@ -135,7 +144,7 @@ mod tests {
     #[test]
     fn commands_roundtrip() {
         for c in Command::ALL {
-            assert_eq!(c.as_str().parse::<Command>().unwrap(), c);
+            assert_eq!(c.as_str().parse::<Command>().unwrap(), *c);
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);

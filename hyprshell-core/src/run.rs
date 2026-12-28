@@ -6,7 +6,7 @@
 //! plays: their cascade is a function of the time since it started, and it
 //! starts again only when they were out of sight.
 
-use crate::apps::{self, App, Row};
+use crate::apps::{self, App, CLIPS, Clips, EMOJI, Row};
 use crate::hypr::{Client, Monitor};
 use crate::motion::{EASE, Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
 use std::collections::BTreeMap;
@@ -22,6 +22,12 @@ pub const TERMINAL: &str = "kitty --";
 
 /// How many workspaces the row shows.
 pub const CELLS: usize = 5;
+
+/// How many matches show at once: a sum, five apps, the command, the search.
+/// Of a longer list, such as the emoji, this many follow the selected one.
+pub const PAGE: usize = 8;
+/// How many of them a notch of the wheel moves.
+const NOTCH: f32 = 3.0;
 
 /// The previews folding away under the matches.
 const FOLD: Ease = Ease(0.4, 0.0, 0.8, 0.6);
@@ -119,13 +125,17 @@ pub fn cells(first: u32, monitors: &[Monitor], clients: &[Client]) -> Vec<Cell> 
 }
 
 /// What the keyboard or the pointer asks of run.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Do {
     /// Up or down a match: -1 or 1.
     Step(isize),
     /// Tab, left or right to the next workspace: -1 or 1.
     Across(isize),
     Enter,
+    /// Take the selected match out of the clipboard history.
+    Delete,
+    /// The wheel: this many notches down, or up when negative.
+    Scroll(f32),
     /// The pointer is over workspace or match `n`, whichever shows, at this
     /// place on the surface.
     Hover(usize, (i32, i32)),
@@ -140,8 +150,12 @@ pub enum Action {
     Command(String),
     /// An address for the browser.
     Open(String),
-    /// The value of a sum, for the clipboard.
+    /// The value of a sum or an emoji, for the clipboard.
     Copy(String),
+    /// This entry of the clipboard history goes back on the clipboard.
+    Clip(u64),
+    /// This one is deleted. The one that does not close run.
+    Forget(u64),
     Workspace(u32),
 }
 
@@ -157,7 +171,14 @@ pub struct Run {
     /// The matches show in place of the workspaces.
     pub listing: bool,
     pub rows: Vec<Row>,
+    /// Among all the rows, as is the first of those that show.
     pub selected: usize,
+    pub top_row: usize,
+    /// The clipboard history, read once per opening and only when asked for.
+    clips: Option<Clips>,
+    asked: bool,
+    /// What the wheel turned that is not a whole match yet.
+    wheel: f32,
     /// Where the pointer was last seen on the surface.
     pointer: Option<(i32, i32)>,
     /// The number of the first workspace shown, and of the active one.
@@ -214,6 +235,10 @@ impl Run {
             listing: false,
             rows: Vec::new(),
             selected: 0,
+            top_row: 0,
+            clips: None,
+            asked: false,
+            wheel: 0.0,
             pointer: None,
             first,
             active,
@@ -276,12 +301,84 @@ impl Run {
         self.search(apps, now);
     }
 
+    /// Open on one place to look in, with nothing asked for yet: the previews
+    /// do not show, the list comes down with the bar.
+    pub fn begin(&mut self, place: char, apps: &[App], now: Duration) {
+        if self.played_at == now {
+            self.fold = Tween::still(OUT_TOP);
+            self.body = Tween::still(OUT_TOP);
+            self.body.retarget(0.0, now, 0, self.pace.control(RETURN_MS), FAST);
+        }
+        self.input(&place.to_string(), apps, now);
+    }
+
+    /// Look for what is typed in this place, instead of where it was looked
+    /// for.
+    pub fn look_in(&mut self, place: char, apps: &[App], now: Duration) {
+        let text = self.text.trim_start_matches(['>', '=', '$', '?', EMOJI, CLIPS]);
+        self.input(&format!("{place}{text}"), apps, now);
+    }
+
+    pub fn looks_in(&self, place: char) -> bool {
+        self.text.trim_start().starts_with(place)
+    }
+
+    /// Whether to read the clipboard history now. Says so once per opening.
+    pub fn wants_clips(&mut self) -> bool {
+        self.open && self.looks_in(CLIPS) && !std::mem::replace(&mut self.asked, true)
+    }
+
+    pub fn clips_came(&mut self, clips: Clips, apps: &[App], now: Duration) {
+        self.clips = Some(clips);
+        if self.listing && self.looks_in(CLIPS) {
+            self.search(apps, now);
+        }
+    }
+
+    /// The matches in sight.
+    pub fn page(&self) -> &[Row] {
+        &self.rows[self.top_row..(self.top_row + PAGE).min(self.rows.len())]
+    }
+
+    /// Select a match, and move the page as little as it takes to show it.
+    fn select(&mut self, row: usize) {
+        self.selected = row;
+        self.top_row = self.top_row.clamp((row + 1).saturating_sub(PAGE), row);
+    }
+
+    fn scroll(&mut self, by: isize) {
+        let last = self.rows.len().saturating_sub(PAGE);
+        self.top_row = self.top_row.saturating_add_signed(by).min(last);
+        self.selected = self.selected.clamp(self.top_row, self.top_row + self.page().len().saturating_sub(1));
+    }
+
+    /// The selected entry of the history leaves the list, and its neighbour
+    /// is selected.
+    fn forget(&mut self) -> Option<Action> {
+        let Some(Row::Clip(clip)) = self.rows.get(self.selected) else { return None };
+        let id = clip.id;
+        if let Some(Ok(clips)) = &mut self.clips {
+            clips.retain(|c| c.id != id);
+        }
+        self.rows.remove(self.selected);
+        if self.rows.is_empty() {
+            // Only the history has such rows, so no apps are needed.
+            self.rows = apps::only(&self.text, &[], self.clips.as_ref(), SEARCH).unwrap_or_default();
+        }
+        self.scroll(0);
+        self.select(self.selected);
+        Some(Action::Forget(id))
+    }
+
     /// List what the text matches, or go back to the previews for none.
     fn search(&mut self, apps: &[App], now: Duration) {
         let was = self.listing;
-        self.rows = apps::results(&self.text, apps, SEARCH);
-        self.listing = !self.rows.is_empty();
-        self.selected = 0;
+        let only = apps::only(&self.text, apps, self.clips.as_ref(), SEARCH);
+        // The history may still be on its way: the list waits for it.
+        self.listing = only.is_some();
+        self.rows = only.unwrap_or_else(|| apps::results(&self.text, apps, SEARCH));
+        self.listing |= !self.rows.is_empty();
+        (self.selected, self.top_row) = (0, 0);
         let p = self.pace;
         if self.listing && !was {
             self.listed_at = now;
@@ -307,10 +404,17 @@ impl Run {
         if self.listing {
             let n = self.rows.len();
             match what {
-                Do::Step(by) => self.selected = around(self.selected, by, n),
-                Do::Hover(i, _) if i < n => self.selected = i,
+                Do::Step(by) if n > 0 => self.select(around(self.selected, by, n)),
+                Do::Hover(i, _) if i < self.page().len() => self.selected = self.top_row + i,
+                Do::Scroll(by) => {
+                    self.wheel += by * NOTCH;
+                    let rows = self.wheel.trunc();
+                    self.wheel -= rows;
+                    self.scroll(rows as isize);
+                }
+                Do::Delete => return self.forget(),
                 Do::Enter => return self.chosen_row(self.selected),
-                Do::Press(i) => return self.chosen_row(i),
+                Do::Press(i) => return self.chosen_row(self.top_row + i),
                 _ => {}
             }
             return None;
@@ -360,6 +464,9 @@ impl Run {
             Row::App(found) => Action::Launch(found.app.clone()),
             Row::Command(text) => Action::Command(text.clone()),
             Row::Search { url, .. } => Action::Open(url.clone()),
+            Row::Emoji { emoji, .. } => Action::Copy(emoji.text.to_string()),
+            Row::Clip(clip) => Action::Clip(clip.id),
+            Row::Nothing { .. } => return None,
         })
     }
 
@@ -404,9 +511,9 @@ impl Run {
         self.played(500, 200, EASE, now)
     }
 
-    /// Match `i`: how far it still has to drop. Only the first list cascades.
+    /// Match `i` of those in sight: how far it still has to drop. Only the first list cascades.
     pub fn row_drop(&self, i: usize, now: Duration) -> f32 {
-        part(self.listed_at, self.pace.control(cascade(i, self.rows.len())), self.pace.control(90), FAST, now)
+        part(self.listed_at, self.pace.control(cascade(i, self.page().len())), self.pace.control(90), FAST, now)
     }
 }
 
@@ -639,6 +746,106 @@ mod tests {
         r.input("12*(3+4.5)", &apps(), ms(0));
         assert_eq!(r.rows[0], Row::Sum("90".into()));
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Copy("90".into())));
+    }
+
+    fn clips(n: u64) -> Clips {
+        Ok((1..=n).rev().map(|id| apps::Clip { id, text: format!("entry {id}"), image: false, hidden: false }).collect())
+    }
+
+    /// The numbers of the entries in sight, and which of them is selected.
+    fn sight(r: &Run) -> (Vec<u64>, usize) {
+        let ids = r.page().iter().filter_map(|row| if let Row::Clip(c) = row { Some(c.id) } else { None }).collect();
+        (ids, r.selected - r.top_row)
+    }
+
+    #[test]
+    fn the_history_is_asked_for_once_and_listed_when_it_comes() {
+        let mut r = run("", 1);
+        r.input("vim", &apps(), ms(0));
+        assert!(!r.wants_clips());
+        r.input(";", &apps(), ms(0));
+        assert!(r.wants_clips() && !r.wants_clips());
+        assert!(r.listing && r.page().is_empty());
+        for key in [Do::Step(1), Do::Step(-1), Do::Enter, Do::Delete, Do::Scroll(1.0), Do::Press(0)] {
+            assert_eq!(r.act(key, &apps(), ms(0)), None, "nothing is there yet");
+        }
+        r.clips_came(clips(3), &apps(), ms(5));
+        assert_eq!(sight(&r), (vec![3, 2, 1], 0));
+        assert_eq!(r.act(Do::Press(1), &apps(), ms(9)), Some(Action::Clip(2)));
+        // It comes too late to matter to what is typed now.
+        r.input("kit", &apps(), ms(10));
+        r.clips_came(clips(3), &apps(), ms(11));
+        assert!(matches!(r.rows[0], Row::App(_)));
+        assert!(!r.wants_clips());
+    }
+
+    #[test]
+    fn a_long_list_follows_the_selected_match() {
+        let mut r = run("", 1);
+        r.input(";", &apps(), ms(0));
+        r.clips_came(clips(20), &apps(), ms(0));
+        assert_eq!(sight(&r), ((13..=20).rev().collect(), 0));
+        r.act(Do::Step(-1), &apps(), ms(0));
+        assert_eq!(sight(&r), ((1..=8).rev().collect(), 7), "around the end");
+        r.act(Do::Step(-1), &apps(), ms(0));
+        assert_eq!(sight(&r), ((1..=8).rev().collect(), 6), "and the page stays");
+        r.act(Do::Step(1), &apps(), ms(0));
+        r.act(Do::Step(1), &apps(), ms(0));
+        assert_eq!(sight(&r), ((13..=20).rev().collect(), 0));
+        // The wheel moves the page; what is selected stays in sight.
+        r.act(Do::Scroll(0.5), &apps(), ms(0));
+        r.act(Do::Scroll(0.5), &apps(), ms(0));
+        assert_eq!(sight(&r), ((10..=17).rev().collect(), 0));
+        assert_eq!(r.act(Do::Press(2), &apps(), ms(0)), Some(Action::Clip(15)));
+        point(&mut r, 7);
+        assert_eq!(sight(&r).1, 7);
+        r.act(Do::Scroll(-99.0), &apps(), ms(0));
+        assert_eq!(sight(&r), ((13..=20).rev().collect(), 7));
+        r.act(Do::Scroll(99.0), &apps(), ms(0));
+        assert_eq!(sight(&r), ((1..=8).rev().collect(), 0));
+        // Typing starts from the first again.
+        r.input(";entry 1", &apps(), ms(0));
+        assert_eq!((r.top_row, r.selected, r.rows.len()), (0, 0, 11));
+    }
+
+    #[test]
+    fn a_deleted_entry_leaves_the_list_and_its_neighbour_is_selected() {
+        let mut r = run("", 1);
+        r.input("ki", &apps(), ms(0));
+        assert_eq!(r.act(Do::Delete, &apps(), ms(0)), None, "an app is not deleted");
+        r.input(";", &apps(), ms(0));
+        r.clips_came(clips(9), &apps(), ms(0));
+        r.act(Do::Step(-1), &apps(), ms(0));
+        assert_eq!(r.act(Do::Delete, &apps(), ms(0)), Some(Action::Forget(1)));
+        assert_eq!(sight(&r), ((2..=9).rev().collect(), 7));
+        r.act(Do::Step(1), &apps(), ms(0));
+        assert_eq!(r.act(Do::Delete, &apps(), ms(0)), Some(Action::Forget(9)));
+        assert_eq!(sight(&r), ((2..=8).rev().collect(), 0));
+        // It does not come back with another search.
+        r.input(";entry 9", &apps(), ms(0));
+        assert_eq!(r.rows, [Row::Nothing { place: "clipboard", why: "nothing found".into() }]);
+        r.input(";entry 2", &apps(), ms(0));
+        assert_eq!(r.act(Do::Delete, &apps(), ms(0)), Some(Action::Forget(2)));
+        assert!(matches!(r.rows[..], [Row::Nothing { .. }]));
+        assert_eq!(r.act(Do::Delete, &apps(), ms(0)), None);
+    }
+
+    #[test]
+    fn it_opens_on_the_emoji_without_the_previews() {
+        let mut r = run("kit", 1);
+        r.begin(EMOJI, &apps(), ms(0));
+        assert_eq!((r.text.as_str(), r.listing, r.page().len()), (":", true, PAGE));
+        assert!(!r.previews(ms(0)));
+        assert_eq!((r.body.value(ms(0)), r.body.value(ms(110))), (OUT_TOP, 0.0));
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Copy("😀".into())));
+        // What is typed stays when the place changes.
+        r.input(":fire", &apps(), ms(200));
+        r.look_in(CLIPS, &apps(), ms(200));
+        assert_eq!((r.text.as_str(), r.looks_in(CLIPS), r.looks_in(EMOJI)), (";fire", true, false));
+        // Without the character it is run again, previews and all.
+        r.input("", &apps(), ms(900));
+        assert!(!r.listing && r.previews(ms(900)));
+        assert_eq!(r.row_away(ms(900)), 1.0);
     }
 
     #[test]
