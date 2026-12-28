@@ -15,6 +15,7 @@ pub mod motion;
 pub mod quit;
 pub mod session;
 pub mod side;
+pub mod snip;
 pub mod state;
 pub mod system;
 pub mod theme;

@@ -1,0 +1,208 @@
+//! The programs behind it: grim for the frames, wl-copy for the clipboard,
+//! an editor. All of them through a [`Runner`], so tests start none.
+
+use super::{Frame, How};
+use chrono::NaiveDateTime;
+use std::fmt::Debug;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::sync::Mutex;
+
+/// Where the pictures go when the config does not say: where the shell before
+/// this one put them.
+pub const PICTURES: &str = "~/Pictures/Screenshots";
+/// The editor's command line. The path of the picture is put after it.
+pub const EDITOR: &str = "swappy -f";
+
+#[derive(Debug, thiserror::Error)]
+pub enum SnipError {
+    #[error("cannot run {program}: {source}")]
+    Run {
+        program: String,
+        #[source]
+        source: io::Error,
+    },
+    #[error("grim gave no picture of {0}; Hyprland's permissions can forbid it")]
+    Frame(String),
+    #[error("cannot save {path}: {source}")]
+    Save {
+        path: PathBuf,
+        #[source]
+        source: io::Error,
+    },
+    #[error("saved to {path}, but: {source}")]
+    Saved {
+        path: PathBuf,
+        #[source]
+        source: Box<SnipError>,
+    },
+    #[error("no recorder: install gpu-screen-recorder or wf-recorder")]
+    NoRecorder,
+}
+
+/// Starts other programs. An `argv` is never empty. A program that ends with
+/// anything but success is an error.
+pub trait Runner: Send + Sync {
+    fn has(&self, program: &str) -> bool;
+    /// Waits, and returns what it printed.
+    fn read(&self, argv: &[String]) -> io::Result<Vec<u8>>;
+    /// Gives it `input` and waits.
+    fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()>;
+    /// Starts it so that it outlives the shell.
+    fn launch(&self, argv: &[String]) -> io::Result<()>;
+    /// Starts it and keeps hold of it.
+    fn start(&self, argv: &[String]) -> io::Result<Box<dyn Process>>;
+}
+
+/// A running program. One thread waits while another may interrupt.
+pub trait Process: Send + Sync + Debug {
+    /// SIGINT. Does nothing when it has already ended.
+    fn interrupt(&self) -> io::Result<()>;
+    fn wait(&self) -> io::Result<()>;
+}
+
+/// The real [`Runner`]. What a program says on stderr goes to the shell's log.
+pub struct System;
+
+fn command(argv: &[String]) -> Command {
+    let mut c = Command::new(&argv[0]);
+    c.args(&argv[1..]).stdin(Stdio::null());
+    c
+}
+
+fn ended(status: ExitStatus) -> io::Result<()> {
+    if status.success() { Ok(()) } else { Err(io::Error::other(status.to_string())) }
+}
+
+impl Runner for System {
+    fn has(&self, program: &str) -> bool {
+        std::env::var_os("PATH").is_some_and(|p| std::env::split_paths(&p).any(|dir| dir.join(program).is_file()))
+    }
+
+    fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
+        let out = command(argv).stderr(Stdio::inherit()).output()?;
+        ended(out.status).map(|()| out.stdout)
+    }
+
+    fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()> {
+        // No pipe to read from: wl-copy leaves a child behind that would hold
+        // it open for as long as the picture is on the clipboard.
+        let mut child = command(argv).stdin(Stdio::piped()).stdout(Stdio::null()).spawn()?;
+        let written = child.stdin.take().map_or(Ok(()), |mut pipe| pipe.write_all(input));
+        ended(child.wait()?)?;
+        written
+    }
+
+    fn launch(&self, argv: &[String]) -> io::Result<()> {
+        crate::apps::spawn(argv).map_err(io::Error::other)
+    }
+
+    fn start(&self, argv: &[String]) -> io::Result<Box<dyn Process>> {
+        let mut child = command(argv).stdout(Stdio::piped()).spawn()?;
+        let out = child.stdout.take();
+        Ok(Box::new(Running { child: Mutex::new(child), out: Mutex::new(out) }))
+    }
+}
+
+#[derive(Debug)]
+struct Running {
+    child: Mutex<Child>,
+    out: Mutex<Option<ChildStdout>>,
+}
+
+fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Process for Running {
+    fn interrupt(&self) -> io::Result<()> {
+        // While the lock is held nobody reaps the child, so the pid is its own.
+        let mut child = held(&self.child);
+        if child.try_wait()?.is_some() {
+            return Ok(());
+        }
+        ended(Command::new("kill").args(["-INT", &child.id().to_string()]).status()?)
+    }
+
+    fn wait(&self) -> io::Result<()> {
+        // Its stdout closes when it ends. Waiting for that leaves the lock
+        // free for `interrupt`.
+        if let Some(out) = held(&self.out).as_mut() {
+            let mut buf = [0; 4096];
+            while out.read(&mut buf)? > 0 {}
+        }
+        ended(held(&self.child).wait()?)
+    }
+}
+
+pub(super) fn line(words: &[&str]) -> Vec<String> {
+    words.iter().map(|w| w.to_string()).collect()
+}
+
+/// Names the program in the error.
+pub(super) fn ran<T>(argv: &[String], result: io::Result<T>) -> Result<T, SnipError> {
+    result.map_err(|source| SnipError::Run { program: argv[0].clone(), source })
+}
+
+/// One output as it is now. Do this before the snip surfaces are mapped.
+pub fn capture(runner: &dyn Runner, output: &str) -> Result<Frame, SnipError> {
+    let argv = line(&["grim", "-o", output, "-t", "ppm", "-"]);
+    Frame::ppm(&ran(&argv, runner.read(&argv))?).ok_or_else(|| SnipError::Frame(output.to_string()))
+}
+
+/// A folder from the config: a leading `~/` is `home`.
+pub fn folder(text: &str, home: &Path) -> PathBuf {
+    text.strip_prefix("~/").map_or_else(|| PathBuf::from(text), |rest| home.join(rest))
+}
+
+/// `stem.ext` in `dir`, or `stem-2.ext` when that is taken.
+pub(super) fn free_path(dir: &Path, stem: &str, ext: &str) -> PathBuf {
+    let first = dir.join(format!("{stem}.{ext}"));
+    if !first.exists() {
+        return first;
+    }
+    (2..).map(|n| dir.join(format!("{stem}-{n}.{ext}"))).find(|p| !p.exists()).unwrap_or(first)
+}
+
+/// A picture that was taken.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Shot {
+    pub path: PathBuf,
+    /// For the notification: `936 × 1016 copied`.
+    pub title: String,
+}
+
+/// Saves the picture into `dir`, then copies it or opens it in `editor`.
+/// A picture that cannot be saved is still copied.
+pub fn save_shot(runner: &dyn Runner, picture: &Frame, how: How, dir: &Path, editor: &str, time: NaiveDateTime) -> Result<Shot, SnipError> {
+    let path = free_path(dir, &time.format("screenshot-%Y-%m-%d_%H.%M.%S").to_string(), "png");
+    let failed = |source| SnipError::Save { path: path.clone(), source };
+    let bytes = picture.png().map_err(|e| failed(io::Error::other(e)))?;
+    let saved = std::fs::create_dir_all(dir)
+        .and_then(|()| std::fs::File::create_new(&path))
+        .and_then(|mut file| file.write_all(&bytes))
+        .map_err(failed);
+    let (then, word) = match how {
+        How::Copy => {
+            let argv = line(&["wl-copy", "-t", "image/png"]);
+            (ran(&argv, runner.feed(&argv, &bytes)), "copied")
+        }
+        // Without a file there is nothing to open; `saved` says so below.
+        How::Edit if saved.is_err() => (Ok(()), ""),
+        How::Edit => (edit(runner, &path, editor), "in the editor"),
+    };
+    saved?;
+    match then {
+        Ok(()) => Ok(Shot { title: format!("{} × {} {word}", picture.width, picture.height), path }),
+        Err(e) => Err(SnipError::Saved { path, source: Box::new(e) }),
+    }
+}
+
+/// Opens a picture in the editor; also what `edit` on the notification does.
+pub fn edit(runner: &dyn Runner, picture: &Path, editor: &str) -> Result<(), SnipError> {
+    let mut argv = crate::apps::exec::argv(editor)
+        .map_err(|e| SnipError::Run { program: editor.to_string(), source: io::Error::other(e) })?;
+    argv.push(picture.display().to_string());
+    ran(&argv, runner.launch(&argv))
+}

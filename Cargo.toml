@@ -41,6 +41,8 @@ minreq = { version = "3", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel. zbus
 # already builds it.
 rustix = { version = "1.1", features = ["fs", "param", "process"] }
+# Writes snips. The version iced's svg renderer already pulls in.
+png = "0.17"
 
 [profile.release]
 opt-level = 2
