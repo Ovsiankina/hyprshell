@@ -299,6 +299,11 @@ pub fn monitors() -> Result<Vec<Monitor>, HyprError> {
     request_json("j/monitors")
 }
 
+/// `None` when the main keyboard has one layout only.
+pub fn layout() -> Result<Option<crate::layout::Layout>, HyprError> {
+    Ok(crate::layout::Layout::of(&request_json("j/devices")?))
+}
+
 pub fn workspaces() -> Result<Vec<Workspace>, HyprError> {
     request_json("j/workspaces")
 }

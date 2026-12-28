@@ -21,6 +21,8 @@ pub struct Config {
     pub swirl: Swirl,
     pub motion: Motion,
     pub bar: Bar,
+    pub corners: Corners,
+    pub battery: crate::battery::Warn,
     pub game: Game,
     pub notifications: Notifications,
     /// Who answers in the ask panel.
@@ -153,6 +155,9 @@ pub struct Bar {
     pub workspaces: u32,
     /// How often pending updates are counted. Never at start.
     pub updates_minutes: u32,
+    /// The bar is only there while the pointer is at the bottom edge or a
+    /// menu is open, and then lies over the windows.
+    pub autohide: bool,
 }
 
 impl Default for Bar {
@@ -162,7 +167,26 @@ impl Default for Bar {
             swirl: true,
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
+            autohide: false,
         }
+    }
+}
+
+/// The pointer in a corner of the screen: the left one opens and closes ask,
+/// the right one the control menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Corners {
+    pub enabled: bool,
+    /// The bottom corners and not the top ones.
+    pub bottom: bool,
+    /// The wheel in the left one is light, in the right one volume.
+    pub scroll: bool,
+}
+
+impl Default for Corners {
+    fn default() -> Self {
+        Self { enabled: false, bottom: false, scroll: true }
     }
 }
 
@@ -457,6 +481,12 @@ impl Config {
         }
         if b.updates_minutes == 0 {
             p.push("bar.updates_minutes must be at least 1".to_string());
+        }
+        let w = &self.battery;
+        for (name, percent) in [("low", w.low), ("critical", w.critical), ("suspend", w.suspend), ("full", w.full)] {
+            if percent > 100 {
+                p.push(format!("battery.{name} must be at most 100, got {percent}"));
+            }
         }
         let n = &self.notifications;
         if !(500..=600_000).contains(&n.life_ms) {

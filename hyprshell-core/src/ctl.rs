@@ -3,6 +3,7 @@
 
 use crate::agenda::Go;
 use crate::media::Do;
+use crate::osd::{Press, Turn};
 use crate::session::Action;
 use std::path::PathBuf;
 use std::str::FromStr;
@@ -61,6 +62,8 @@ pub enum Command {
     Song,
     /// Tell the player the bar shows. Also while the shell is hidden.
     Media(Do),
+    /// The volume and light keys, for the focused monitor.
+    Press(Press),
     /// Print the keybinds Hyprland has, all or those with the words behind it.
     /// `hyprshellctl` asks Hyprland itself; the shell is not asked.
     Keys,
@@ -112,6 +115,12 @@ impl Command {
         Command::Media(Do::PlayPause),
         Command::Media(Do::Next),
         Command::Media(Do::Previous),
+        Command::Press(Press::Volume(Turn::Up)),
+        Command::Press(Press::Volume(Turn::Down)),
+        Command::Press(Press::Mute),
+        Command::Press(Press::MicMute),
+        Command::Press(Press::Light(Turn::Up)),
+        Command::Press(Press::Light(Turn::Down)),
         Command::Keys,
         Command::Tray,
     ];
@@ -159,6 +168,12 @@ impl Command {
             Command::Media(Do::Next) => "media next",
             Command::Media(Do::Previous) => "media previous",
             Command::Media(_) => "media play-pause",
+            Command::Press(Press::Volume(Turn::Up)) => "volume up",
+            Command::Press(Press::Volume(Turn::Down)) => "volume down",
+            Command::Press(Press::Mute) => "volume mute",
+            Command::Press(Press::MicMute) => "mic mute",
+            Command::Press(Press::Light(Turn::Up)) => "light up",
+            Command::Press(Press::Light(Turn::Down)) => "light down",
             Command::Keys => "keys",
             Command::Tray => "tray",
         }

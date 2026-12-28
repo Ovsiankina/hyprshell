@@ -34,6 +34,13 @@ impl<T> Known<T> {
             _ => None,
         }
     }
+
+    pub(crate) fn here_mut(&mut self) -> Option<&mut T> {
+        match self {
+            Known::Here(value) => Some(value),
+            _ => None,
+        }
+    }
 }
 
 impl<T> From<Option<T>> for Known<T> {
@@ -231,7 +238,7 @@ pub struct Controls {
     pub modes: Modes,
     /// The slider the hand was last on: the arrow keys move it.
     pub focus: Option<Slider>,
-    touched: Option<(Slider, Duration)>,
+    pub(crate) touched: Option<(Slider, Duration)>,
     /// The little menu, while it is open or still leaving.
     pub menu: Option<Little>,
     /// The rows of it the shell is connecting.
@@ -245,7 +252,7 @@ pub struct Controls {
 impl Controls {
     /// The hand is on this slider, or just was: what it shows is newer than
     /// what a backend says now.
-    fn held(&self, slider: Slider, now: Duration) -> bool {
+    pub(crate) fn held(&self, slider: Slider, now: Duration) -> bool {
         self.touched.is_some_and(|(s, at)| s == slider && now < at + SETTLE)
     }
 
@@ -323,7 +330,7 @@ impl Controls {
 
     /// Move a slider to a place on its line, on the menu of this output. It
     /// stops on its steps. `None` when that changes nothing.
-    fn slide(&mut self, slider: Slider, to: f32, output: &str, now: Duration) -> Option<Write> {
+    pub(crate) fn slide(&mut self, slider: Slider, to: f32, output: &str, now: Duration) -> Option<Write> {
         let Line::At { at: was, steps, .. } = self.line(slider, output) else { return None };
         self.focus = Some(slider);
         self.touched = Some((slider, now));
