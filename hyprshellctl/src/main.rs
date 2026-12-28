@@ -7,12 +7,9 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let command = match args.as_slice() {
-        [one] => match one.parse::<Command>() {
-            Ok(c) => c,
-            Err(e) => return usage(&e),
-        },
-        _ => return usage("expected exactly one command"),
+    let command = match args.join(" ").parse::<Command>() {
+        Ok(c) => c,
+        Err(e) => return usage(&e),
     };
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,

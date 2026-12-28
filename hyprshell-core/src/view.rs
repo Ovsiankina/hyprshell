@@ -74,6 +74,8 @@ pub struct ViewModel {
     /// The agenda's timer while it runs, and whether its face is on screen:
     /// that changes every second, else only the end matters.
     pub countdown: Option<(Timer, bool)>,
+    /// The same for the pomodoro.
+    pub pomodoro: Option<(Timer, bool)>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -775,8 +777,11 @@ impl ViewModel {
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
-        let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace }
+        let countdown = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Timer));
+        let timer = &state.agenda.pomodoro.timer;
+        let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
+        let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
+        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace }
     }
 }
 

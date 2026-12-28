@@ -258,6 +258,11 @@ impl Net {
         wired.chain(networks).collect()
     }
 
+    /// The network in use has no password.
+    pub fn open(&self) -> bool {
+        self.networks.iter().any(|n| n.link == Link::Connected && n.security == Security::Open)
+    }
+
     /// What a click on the button does; `None` without a wifi adapter.
     pub fn toggle(&self) -> Option<Action> {
         self.wifi.as_ref().map(|w| Action::Wifi(!w.on))

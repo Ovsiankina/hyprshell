@@ -1,6 +1,7 @@
 //! The `hyprshellctl` wire protocol: one line in, one line out, over a Unix
 //! socket next to Hyprland's own sockets.
 
+use crate::agenda::Go;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -28,10 +29,20 @@ pub enum Command {
     Snip,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
     Record,
+    /// Turn to this power profile, or to the next one.
+    Profile(Option<&'static str>),
+    /// Hyprland without gaps, blur, shadow and motion, and with tearing; or
+    /// as it was.
+    GameMode,
+    /// Darken the screen the more, the brighter what is on it; or not.
+    Flashbang,
+    Pomodoro(Go),
+    Stopwatch(Go),
+    Lap,
 }
 
 impl Command {
-    pub const ALL: [Command; 10] = [
+    pub const ALL: [Command; 23] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
@@ -42,6 +53,19 @@ impl Command {
         Command::Wallpaper,
         Command::Snip,
         Command::Record,
+        Command::Profile(None),
+        Command::Profile(Some("power-saver")),
+        Command::Profile(Some("balanced")),
+        Command::Profile(Some("performance")),
+        Command::GameMode,
+        Command::Flashbang,
+        Command::Pomodoro(Go::Start),
+        Command::Pomodoro(Go::Stop),
+        Command::Pomodoro(Go::Reset),
+        Command::Stopwatch(Go::Start),
+        Command::Lap,
+        Command::Stopwatch(Go::Stop),
+        Command::Stopwatch(Go::Reset),
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +80,19 @@ impl Command {
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
             Command::Record => "record",
+            Command::Profile(None) => "profile next",
+            Command::Profile(Some("power-saver")) => "profile power-saver",
+            Command::Profile(Some("balanced")) => "profile balanced",
+            Command::Profile(Some(_)) => "profile performance",
+            Command::GameMode => "gamemode",
+            Command::Flashbang => "flashbang",
+            Command::Pomodoro(Go::Start) => "pomodoro start",
+            Command::Pomodoro(Go::Stop) => "pomodoro stop",
+            Command::Pomodoro(Go::Reset) => "pomodoro reset",
+            Command::Stopwatch(Go::Start) => "stopwatch start",
+            Command::Lap => "stopwatch lap",
+            Command::Stopwatch(Go::Stop) => "stopwatch stop",
+            Command::Stopwatch(Go::Reset) => "stopwatch reset",
         }
     }
 
@@ -69,7 +106,7 @@ impl FromStr for Command {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let word = s.trim();
+        let word = s.split_whitespace().collect::<Vec<_>>().join(" ");
         Command::ALL
             .into_iter()
             .find(|c| c.as_str() == word)
@@ -103,5 +140,7 @@ mod tests {
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert!("hide".parse::<Command>().is_err());
+        assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));
+        assert!("pomodoro".parse::<Command>().is_err() && "profile turbo".parse::<Command>().is_err());
     }
 }

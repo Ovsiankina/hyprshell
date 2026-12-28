@@ -1,6 +1,7 @@
 //! The bottom of the control menu: a month, a to do list and one timer. To do
-//! and timer live in `agenda.toml` next to the config; the month is only
-//! looked at.
+//! and timer live in `agenda.toml` next to the config, and with them the
+//! [`crate::pomodoro`] and the [`crate::stopwatch`]; the month is only looked
+//! at.
 //!
 //! Wiring:
 //! - At start: `Agenda::load(&agenda::path())`, kept in the state for the life
@@ -19,9 +20,12 @@
 
 use crate::config::{Config, real, write_atomic};
 use crate::controls::{Field, Order};
+use crate::jotter;
 use crate::notify::{CardText, Note};
+use crate::pomodoro::{Pomodoro, PomodoroView};
 use crate::side::Side;
 use crate::state::State;
+use crate::stopwatch::{Stopwatch, StopwatchView};
 use chrono::{Datelike, Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -101,9 +105,13 @@ impl Month {
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Agenda {
+    /// The page on show.
+    pub tab: Tab,
     /// Newest first.
     pub tasks: Vec<Task>,
     pub timer: Timer,
+    pub pomodoro: Pomodoro,
+    pub stopwatch: Stopwatch,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
@@ -150,6 +158,10 @@ impl Agenda {
             Self::default()
         });
         agenda.timer.put_right();
+        agenda.pomodoro.timer.put_right();
+        if !Tab::ALL.contains(&agenda.tab) {
+            agenda.tab = Tab::default();
+        }
         agenda
     }
 
@@ -195,7 +207,7 @@ fn full(minutes: u32) -> u64 {
     u64::from(minutes) * 60_000
 }
 
-fn unix_ms(now: SystemTime) -> u64 {
+pub(crate) fn unix_ms(now: SystemTime) -> u64 {
     now.duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64
 }
 
@@ -206,6 +218,11 @@ impl Timer {
 
     pub fn running(&self) -> bool {
         self.ends_ms.is_some()
+    }
+
+    /// Full, and it stands.
+    pub(crate) fn fresh(&self) -> bool {
+        !self.running() && self.left_ms == full(self.minutes)
     }
 
     /// Another length: stops, and is full. From a minute to a day.
@@ -278,23 +295,32 @@ impl Timer {
     }
 }
 
-/// The three pages of the agenda.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+/// The pages of the agenda.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum Tab {
     #[default]
     Calendar,
     ToDo,
     Timer,
+    Pomodoro,
+    Stopwatch,
+    Notes,
 }
 
 impl Tab {
-    pub const ALL: [Tab; 3] = [Tab::Calendar, Tab::ToDo, Tab::Timer];
+    /// The ones with a tab. The other pages are ready and wait for their
+    /// design: nothing turns to them before they are here.
+    pub const ALL: &[Tab] = &[Tab::Calendar, Tab::ToDo, Tab::Timer];
 
     pub const fn name(self) -> &'static str {
         match self {
             Tab::Calendar => "calendar",
             Tab::ToDo => "to do",
             Tab::Timer => "timer",
+            Tab::Pomodoro => "pomodoro",
+            Tab::Stopwatch => "stopwatch",
+            Tab::Notes => "notes",
         }
     }
 }
@@ -306,6 +332,8 @@ pub enum Hand {
     Previous,
     Next,
     Today,
+    /// The wheel over the month: notches, up is positive.
+    Scroll(f32),
     /// A click on the empty field.
     Type,
     Draft(String),
@@ -317,6 +345,40 @@ pub enum Hand {
     /// Start, or pause.
     Run,
     Reset,
+    Pomodoro(Go),
+    Stopwatch(Go),
+    Lap,
+    /// All of the notes, as they are now.
+    Write(String),
+    /// Copy this bullet of the notes, by its line.
+    Copy(usize),
+}
+
+/// For the pomodoro and the stopwatch.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Go {
+    /// Or go on.
+    Start,
+    /// Where it is.
+    Stop,
+    /// Back to the start, and stand.
+    Reset,
+}
+
+/// A key on the control menu, while nothing is typed there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Key {
+    /// Page down is 1, page up -1; with ctrl it is the next tab.
+    Page(i32),
+    Tab(i32),
+    /// `n`: a new task.
+    New,
+    /// Space or `s`.
+    Run,
+    /// `r`.
+    Reset,
+    /// `l`.
+    Lap,
 }
 
 /// The page on show, with what is on it.
@@ -325,15 +387,25 @@ pub enum Page {
     Calendar(MonthView),
     ToDo { tasks: Vec<Task>, draft: String, typing: bool },
     Timer { face: String, minutes: u32, running: bool },
+    Pomodoro(PomodoroView),
+    Stopwatch(StopwatchView),
+    /// The text, and the bullets in it.
+    Notes { text: String, bullets: Vec<(usize, String)> },
 }
 
 impl State {
     pub fn page(&self) -> Page {
         let (agenda, timer) = (&self.agenda, &self.agenda.timer);
-        match self.tab {
+        match agenda.tab {
             Tab::Calendar => Page::Calendar(self.month.view(self.date)),
             Tab::ToDo => Page::ToDo { tasks: agenda.tasks.clone(), draft: self.draft.clone(), typing: self.typing },
             Tab::Timer => Page::Timer { face: timer.face(self.unix), minutes: timer.minutes(), running: timer.running() },
+            Tab::Pomodoro => Page::Pomodoro(agenda.pomodoro.view(self.unix, &self.config.pomodoro)),
+            Tab::Stopwatch => Page::Stopwatch(agenda.stopwatch.view(self.unix)),
+            Tab::Notes => Page::Notes {
+                text: self.jotter.clone(),
+                bullets: jotter::bullets(&self.jotter).into_iter().map(|(i, text)| (i, text.into())).collect(),
+            },
         }
     }
 
@@ -347,12 +419,18 @@ impl State {
         self.typing &= stays;
         match hand {
             Hand::Turn(tab) => {
-                self.tab = tab;
-                return Order::Nothing;
+                agenda.tab = tab;
+                return Order::Keep;
             }
             Hand::Previous => self.month.previous(),
             Hand::Next => self.month.next(),
             Hand::Today => self.month.today(),
+            Hand::Scroll(up) => {
+                self.month_scroll += up;
+                let whole = self.month_scroll.trunc();
+                self.month_scroll -= whole;
+                self.month.0 -= whole as i32;
+            }
             Hand::Draft(text) => self.draft = text,
             Hand::Type => {
                 self.typing = true;
@@ -387,48 +465,103 @@ impl State {
                 agenda.timer.reset();
                 return Order::Keep;
             }
+            // Its face is on screen: nothing has to be said.
+            Hand::Pomodoro(go) => {
+                self.pomodoro(go);
+                return Order::Keep;
+            }
+            Hand::Stopwatch(go) => {
+                self.stopwatch(go);
+                return Order::Keep;
+            }
+            Hand::Lap => {
+                self.lap();
+                return Order::Keep;
+            }
+            Hand::Write(text) => {
+                self.jotter = text;
+                return Order::Keep;
+            }
+            Hand::Copy(line) => {
+                let bullet = jotter::bullets(&self.jotter).into_iter().find(|(i, _)| *i == line);
+                return bullet.map_or(Order::Nothing, |(_, text)| Order::Copy(text.into()));
+            }
         }
         Order::Nothing
+    }
+
+    /// A key on the control menu. It is the page's, unless something over it
+    /// or a field has the keyboard.
+    pub fn agenda_key(&mut self, key: Key) -> Order {
+        if self.typing || self.color_open() || self.controls.menu.is_some() {
+            return Order::Nothing;
+        }
+        let tab = self.agenda.tab;
+        let hand = match (key, tab) {
+            (Key::Page(by), Tab::Calendar) => if by < 0 { Hand::Previous } else { Hand::Next },
+            (Key::Tab(by), _) => {
+                let at = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0) as i32;
+                Hand::Turn(Tab::ALL[(at + by).rem_euclid(Tab::ALL.len() as i32) as usize])
+            }
+            (Key::New, Tab::ToDo) => Hand::Type,
+            (Key::Run, Tab::Timer) => Hand::Run,
+            (Key::Reset, Tab::Timer) => Hand::Reset,
+            (Key::Run, Tab::Pomodoro) => Hand::Pomodoro(if self.agenda.pomodoro.timer.running() { Go::Stop } else { Go::Start }),
+            (Key::Reset, Tab::Pomodoro) => Hand::Pomodoro(Go::Reset),
+            (Key::Run, Tab::Stopwatch) => Hand::Stopwatch(if self.agenda.stopwatch.running() { Go::Stop } else { Go::Start }),
+            (Key::Reset, Tab::Stopwatch) => Hand::Stopwatch(Go::Reset),
+            (Key::Lap, Tab::Stopwatch) => Hand::Lap,
+            _ => return Order::Nothing,
+        };
+        self.agenda(hand)
     }
 
     /// The countdown has just ended: what to say. It goes the way of every
     /// other notification, as an urgent one: it stays until it is dismissed,
     /// also when the shell is quiet.
     pub fn ring(&mut self) -> Option<Note> {
-        self.agenda.timer.ring(self.unix).then(|| Note {
-            // The server counts up from 1, and a second ring takes the place
-            // of the first.
-            id: u32::MAX,
-            app: "timer".into(),
-            time: self.unix.into(),
-            title: match self.agenda.timer.minutes() {
+        self.agenda.timer.ring(self.unix).then(|| {
+            let title = match self.agenda.timer.minutes() {
                 1 => "a minute is over".into(),
                 minutes => format!("{minutes} minutes are over"),
-            },
-            body: String::new(),
-            urgent: true,
-            actions: Vec::new(),
-            resident: false,
-            timeout: None,
-            icon: None,
-            card: CardText::default(),
+            };
+            // The server counts up from 1, and a second ring takes the place
+            // of the first.
+            Note { urgent: true, ..own_note("timer", u32::MAX, title, String::new(), self.unix) }
         })
     }
 }
 
+/// A note of the shell's own.
+pub(crate) fn own_note(app: &str, id: u32, title: String, body: String, now: SystemTime) -> Note {
+    Note {
+        id,
+        app: app.into(),
+        time: now.into(),
+        title,
+        body,
+        urgent: false,
+        actions: Vec::new(),
+        resident: false,
+        timeout: None,
+        icon: None,
+        card: CardText::default(),
+    }
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn day(y: i32, m: u32, d: u32) -> NaiveDate {
         NaiveDate::from_ymd_opt(y, m, d).unwrap()
     }
 
-    fn at(ms: u64) -> SystemTime {
+    pub fn at(ms: u64) -> SystemTime {
         UNIX_EPOCH + Duration::from_millis(1_800_000_000_000 + ms)
     }
 
-    const MIN: u64 = 60_000;
+    pub const MIN: u64 = 60_000;
 
     #[test]
     fn the_month_is_the_reference_s() {
@@ -544,7 +677,7 @@ mod tests {
         assert_eq!(t.face(at(0)), "25:00");
     }
 
-    fn state() -> State {
+    pub fn state() -> State {
         let mut s = State::new(Config::default(), crate::clock::ClockTime::hms(10, 9, 30), day(2026, 12, 28));
         s.monitor_added("DP-2", (1920, 1080));
         s.open_side(Side::Right, "DP-2");
@@ -555,7 +688,7 @@ mod tests {
     #[test]
     fn a_task_is_typed_ticked_and_removed() {
         let mut s = state();
-        assert_eq!(s.agenda(Hand::Turn(Tab::ToDo)), Order::Nothing);
+        assert_eq!(s.agenda(Hand::Turn(Tab::ToDo)), Order::Keep);
         assert_eq!(s.agenda(Hand::Type), Order::Type(Field::Task));
         assert!(s.view_model().sides.values().all(|v| v.typing));
         assert_eq!(s.agenda(Hand::Draft("  ".into())), Order::Nothing);
@@ -606,6 +739,65 @@ mod tests {
         assert_eq!((s.ring(), s.view_model().countdown), (None, None));
     }
 
+    #[test]
+    fn keys_turn_the_pages_and_do_what_the_page_is_for() {
+        let mut s = state();
+        let title = |s: &State| match s.page() {
+            Page::Calendar(month) => month.title,
+            other => panic!("{other:?}"),
+        };
+        s.agenda_key(Key::Page(1));
+        assert_eq!(title(&s), "january 2027");
+        s.agenda_key(Key::Page(-1));
+        s.agenda_key(Key::Page(-1));
+        assert_eq!(title(&s), "november 2026");
+        for up in [-1.0, 0.4, 0.4] {
+            s.agenda(Hand::Scroll(up));
+        }
+        assert_eq!(title(&s), "december 2026", "a part of a notch is kept");
+        s.agenda(Hand::Scroll(0.4));
+        assert_eq!(title(&s), "november 2026");
+        assert_eq!(s.agenda_key(Key::Run), Order::Nothing, "a month does not run");
+        s.agenda_key(Key::Tab(-1));
+        assert_eq!(s.agenda.tab, Tab::Timer, "round and round");
+        assert_eq!(s.agenda_key(Key::Run), Order::Keep);
+        assert!(s.agenda.timer.running());
+        s.agenda_key(Key::Reset);
+        assert!(!s.agenda.timer.running());
+        s.agenda_key(Key::Tab(-1));
+        assert_eq!(s.agenda_key(Key::New), Order::Type(Field::Task));
+        assert_eq!((s.agenda_key(Key::Tab(1)), s.agenda.tab), (Order::Nothing, Tab::ToDo), "the letters are the field's");
+        s.back();
+        s.open_little(crate::controls::Tile::NightLight);
+        assert_eq!((s.agenda_key(Key::Tab(1)), s.agenda.tab), (Order::Nothing, Tab::ToDo), "it lies under the little menu");
+    }
+
+    #[test]
+    fn the_pages_without_a_tab_work_and_are_not_turned_to() {
+        let mut s = state();
+        for _ in 0..Tab::ALL.len() {
+            s.agenda_key(Key::Tab(1));
+            assert!(Tab::ALL.contains(&s.agenda.tab));
+        }
+        s.advance(Duration::from_secs(9));
+        s.agenda(Hand::Turn(Tab::Stopwatch));
+        assert!(!s.view_model().motion);
+        s.agenda_key(Key::Run);
+        assert!(s.view_model().motion, "its hundredths are on screen");
+        s.unix = at(1_500);
+        assert_eq!(s.agenda_key(Key::Lap), Order::Keep);
+        assert!(matches!(s.page(), Page::Stopwatch(v) if v.laps[0].at == "00:01.50" && v.running));
+        s.agenda(Hand::Turn(Tab::Pomodoro));
+        assert!(!s.view_model().motion);
+        s.agenda_key(Key::Run);
+        assert!(matches!(s.view_model().pomodoro, Some((_, true))));
+        assert!(matches!(s.page(), Page::Pomodoro(v) if v.face == "25:00" && v.left == 1.0));
+        s.agenda(Hand::Turn(Tab::Notes));
+        assert_eq!(s.agenda(Hand::Write("buy\n- milk".into())), Order::Keep);
+        assert!(matches!(s.page(), Page::Notes { bullets, .. } if bullets == [(1, "milk".to_string())]));
+        assert_eq!((s.agenda(Hand::Copy(1)), s.agenda(Hand::Copy(0))), (Order::Copy("milk".into()), Order::Nothing));
+    }
+
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("hyprshell-agenda-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -625,6 +817,12 @@ mod tests {
         assert_eq!(Agenda::load(&file), a, "a stopped timer");
         a.timer.set(15);
         a.timer.start(at(0));
+        a.tab = Tab::Timer;
+        let mut s = state();
+        s.pomodoro(Go::Start);
+        s.stopwatch(Go::Start);
+        s.lap();
+        (a.pomodoro, a.stopwatch) = (s.agenda.pomodoro, s.agenda.stopwatch);
         a.save(&file).unwrap();
         let back = Agenda::load(&file);
         assert_eq!(back, a);
@@ -675,6 +873,8 @@ mod tests {
         let a = Agenda::load(&file);
         assert_eq!((a.tasks[0].done, a.timer.minutes()), (false, 1));
         assert_eq!(a.timer.face(at(0)), "01:00");
+        std::fs::write(&file, "tab = \"pomodoro\"\n").unwrap();
+        assert_eq!(Agenda::load(&file).tab, Tab::Calendar, "it has no tab to leave it by");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

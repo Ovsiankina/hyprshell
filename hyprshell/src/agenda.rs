@@ -3,14 +3,16 @@
 
 use crate::face::Face;
 use crate::lettering::{self, CROSS_SIZE, OUTLINE, chip, faded, field, icon, ink, known_width, outlined, words};
+use crate::options::NOTCH;
 use crate::plate::Plate;
 use hyprshell_core::agenda::{Day, DayKind, Hand, MonthView, Page, Tab, Task, WEEKDAYS};
 use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use iced::alignment::Vertical;
 use iced::font::{Family, Weight};
+use iced::mouse::ScrollDelta;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::{Column, Row, Space, column, container, pin, row, scrollable, stack};
+use iced::widget::{Column, Row, Space, column, container, mouse_area, pin, row, scrollable, stack};
 use iced::{Element, Font, Length, Padding};
 
 /// The field for a new task.
@@ -54,6 +56,9 @@ pub fn view<'a, Message: Clone + 'a>(p: &Palette, page: &Page, drops: &[f32], on
         Page::Calendar(_) => Tab::Calendar,
         Page::ToDo { .. } => Tab::ToDo,
         Page::Timer { .. } => Tab::Timer,
+        Page::Pomodoro(_) => Tab::Pomodoro,
+        Page::Stopwatch(_) => Tab::Stopwatch,
+        Page::Notes { .. } => Tab::Notes,
     };
     let mut tabs = stack![Space::new().width(WIDTH).height(TAB.1 + size::SPACE_2)];
     let mut x = TAB_X;
@@ -72,6 +77,8 @@ pub fn view<'a, Message: Clone + 'a>(p: &Palette, page: &Page, drops: &[f32], on
         Page::Calendar(month) => calendar(p, month, drop, on),
         Page::ToDo { tasks, draft, typing } => todo(p, tasks, draft, *typing, drop, on),
         Page::Timer { face, minutes, running } => timer(p, face, *minutes, *running, drop, on),
+        // Not in `Tab::ALL`: they wait for their design.
+        Page::Pomodoro(_) | Page::Stopwatch(_) | Page::Notes { .. } => Space::new().into(),
     };
     column![tabs, page].width(WIDTH).into()
 }
@@ -106,7 +113,13 @@ fn calendar<'a, Message: Clone + 'a>(p: &Palette, month: &MonthView, drop: impl 
     let weeks = month.weeks.iter().map(|week| Row::with_children(week.iter().map(day)));
     let rows = std::iter::once(Row::with_children(names)).chain(weeks).enumerate();
     let grid = Column::with_children(rows.map(|(i, row)| Face::new(row).drop(drop(4 + i)).into()));
-    column![head, container(grid).padding([0.0, size::SPACE_2])].into()
+    let scroll = move |delta| {
+        on(Hand::Scroll(match delta {
+            ScrollDelta::Lines { y, .. } => y,
+            ScrollDelta::Pixels { y, .. } => y / NOTCH,
+        }))
+    };
+    mouse_area(column![head, container(grid).padding([0.0, size::SPACE_2])]).on_scroll(scroll).into()
 }
 
 fn todo<'a, Message: Clone + 'a>(

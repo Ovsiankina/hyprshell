@@ -159,7 +159,8 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::Awake => Some(include_bytes!("../assets/icons/cup.svg")),
         Tile::Quiet => Some(include_bytes!("../assets/icons/quiet.svg")),
         Tile::Mic => Some(include_bytes!("../assets/icons/mic.svg")),
-        Tile::Colors | Tile::Swirl | Tile::Wallpaper => None,
+        // The last three wait for their design, see `Tile::ROWS`.
+        Tile::Colors | Tile::Swirl | Tile::Wallpaper | Tile::PowerProfile | Tile::GameMode | Tile::Flashbang => None,
     };
     Button {
         icon,
