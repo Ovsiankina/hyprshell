@@ -377,7 +377,9 @@ mod tests {
         }
 
         fn agent(&self, way: Way) -> Result<(Door, Events), AgentError> {
-            Door::over(self.bus.connect(), None, "c2".into(), way)
+            // As `open` does it, with the socket to hang up with.
+            let (builder, socket) = builder(self.bus.address()).unwrap();
+            Door::over(builder.method_timeout(Duration::from_secs(2)).build().unwrap(), socket, "c2".into(), way)
         }
 
         fn said(&self) -> String {
