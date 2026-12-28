@@ -80,6 +80,17 @@ pub struct ViewModel {
     pub sample: Option<Vec<Vital>>,
     /// A heartbeat is being written: one column every `trace::STEP_MS`.
     pub trace: bool,
+    /// Something shows the tray's icons: host them. See [`hosts_tray`].
+    pub tray: bool,
+}
+
+/// Whether the shell is a host for the icons of other programs. A host that
+/// registers makes programs believe their icon is in sight, and some then
+/// close their window to it. So not before a widget draws `State::tray`:
+/// nothing does, the design has no tray. With one, this is "a bar is on
+/// screen".
+fn hosts_tray(_bars: &BTreeMap<String, BarView>) -> bool {
+    false
 }
 
 /// One heartbeat cell of the bar.
@@ -776,7 +787,8 @@ impl ViewModel {
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
         let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace }
+        let tray = hosts_tray(&bars);
+        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace, tray }
     }
 }
 

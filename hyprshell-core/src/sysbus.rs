@@ -309,6 +309,36 @@ impl Follower {
     }
 }
 
+/// For tests that need a bus: one of their own, so none can reach the
+/// desktop's.
+#[cfg(test)]
+pub(crate) mod testing {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Child, Command, Stdio};
+
+    pub(crate) struct Bus {
+        daemon: Child,
+        pub(crate) address: String,
+    }
+
+    impl Bus {
+        pub(crate) fn start() -> Self {
+            let args = ["--session", "--nofork", "--print-address=1"];
+            let mut daemon = Command::new("dbus-daemon").args(args).stdout(Stdio::piped()).spawn().unwrap();
+            let mut address = String::new();
+            BufReader::new(daemon.stdout.take().unwrap()).read_line(&mut address).unwrap();
+            Self { daemon, address: address.trim().into() }
+        }
+    }
+
+    impl Drop for Bus {
+        fn drop(&mut self) {
+            let _ = self.daemon.kill();
+            let _ = self.daemon.wait();
+        }
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;

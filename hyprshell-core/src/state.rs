@@ -15,6 +15,7 @@ use crate::controls::Controls;
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Media;
+use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
@@ -122,6 +123,9 @@ pub struct State {
     pub provider: hypr::ConfigProvider,
     /// What is playing, as MPRIS reports it.
     pub media: Option<Media>,
+    /// The icons of other programs and the open menu of one. Empty while
+    /// no host runs: see [`crate::tray`].
+    pub tray: Tray,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
@@ -237,6 +241,7 @@ impl State {
             focused: FocusedWindow::desktop(),
             provider: hypr::ConfigProvider::default(),
             media: None,
+            tray: Tray::default(),
             readout: None,
             weather: None,
             weather_next: Duration::ZERO,

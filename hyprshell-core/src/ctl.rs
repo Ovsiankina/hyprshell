@@ -28,10 +28,13 @@ pub enum Command {
     Snip,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
     Record,
+    /// Print what a tray would show. `hyprshellctl` reads it from the session
+    /// bus itself and prints it; the shell is not asked.
+    Tray,
 }
 
 impl Command {
-    pub const ALL: [Command; 10] = [
+    pub const ALL: [Command; 11] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
@@ -42,6 +45,7 @@ impl Command {
         Command::Wallpaper,
         Command::Snip,
         Command::Record,
+        Command::Tray,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -56,6 +60,7 @@ impl Command {
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
             Command::Record => "record",
+            Command::Tray => "tray",
         }
     }
 
