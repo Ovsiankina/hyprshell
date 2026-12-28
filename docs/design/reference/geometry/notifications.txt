@@ -1,36 +1,43 @@
 # notifications, day, 1920 x 1080, logical px from the top left of the screen
 # x,y w x h | part | fill | radius | text | font | color
-1516,16 404x329 | section#toasts.hs-toasts
-1516,16 404x92 |   article.hs-toast
-1516,16 380x92 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1516,16 404x363 | section#toasts.hs-toasts
+1516,16 404x91 |   article.hs-toast
+1516,16 380x91 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
 1536,25 298x24 |       div.hs-from.hs-unit
 1536,25 91.8x24 |         span.hs-head |  |  | discord | Slate Grid 20px/24px | ink
-1639.8,27 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
+1639.8,29 18x16 |         span.hs-count | swirl-2 | 3px | 2 | Gemunu Libre 13px/13px 600 | ink
+1669.8,27 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
 1536,49 28.1x25 |       button.hs-option.hs-unit |  |  | test | Gemunu Libre 20px/25px | ink
-1536,74 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | is the bar done yet? | Gemunu Libre 16px/20px | ink
+1536,74 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | the swirl looks good | Gemunu Libre 16px/20px | ink
 1806,22 30x30 |       button.hs-x
-1536,98 252x5 |       i.hs-life
-1866,16 54x92 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1878,25 42x74 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
-1516,118 404x91 |   article.hs-toast
-1516,118 380x91 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1536,127 298x24 |       div.hs-from.hs-unit
-1536,127 61x24 |         span.hs-head |  |  | kitty | Slate Grid 20px/24px | ink
-1609,129 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
-1536,151 98.5x25 |       button.hs-option.hs-unit |  |  | build finished | Gemunu Libre 20px/25px | ink
-1536,176 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | hyprshell, 0 errors, 41 s | Gemunu Libre 16px/20px | ink
-1806,124 30x30 |       button.hs-x
-1536,199 252x5 |       i.hs-life
-1866,118 54x91 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1878,127 42x73 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
-1516,219 404x126 |   article.hs-toast.hs-note--urgent
-1516,219 380x126 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1536,228 298x24 |       div.hs-from.hs-unit
-1536,228 115.2x24 |         span.hs-head |  |  | calendar | Slate Grid 20px/24px | ink
-1663.2,230 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
-1524,252 178.5x25 |       button.hs-option.hs-unit | swirl-3 | 14px / 9px | dentist in 10 minutes | Gemunu Libre 20px/25px | ink
-1536,277 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | rue du lac 12, second floor | Gemunu Libre 16px/20px | ink
-1532,300 107.5x32 |       button.hs-menu-sm |  |  | snooze | Slate Grid 22px/30px | accent
-1806,225 30x30 |       button.hs-x
-1866,219 54x126 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1878,228 42x108 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
+1812.5,28.5 17x17 |         svg
+1536,97 252x5 |       i.hs-life
+1866,16 54x91 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1878,25 42x73 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
+1516,117 404x126 |   article.hs-toast.hs-note--urgent
+1516,117 380x126 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1536,126 298x24 |       div.hs-from.hs-unit
+1536,126 115.2x24 |         span.hs-head |  |  | calendar | Slate Grid 20px/24px | ink
+1663.2,128 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
+1524,150 178.5x25 |       button.hs-option.hs-unit | swirl-3 | 14px / 9px | dentist in 10 minutes | Gemunu Libre 20px/25px | ink
+1536,175 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | rue du lac 12, second floor | Gemunu Libre 16px/20px | ink
+1532,198 302x32 |       div.hs-toast-a
+1532,198 107.5x32 |         button.hs-menu-sm |  |  | snooze | Slate Grid 22px/30px | accent
+1806,123 30x30 |       button.hs-x
+1812.5,129.5 17x17 |         svg
+1866,117 54x126 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1878,126 42x108 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
+1516,253 404x126 |   article.hs-toast
+1516,253 380x126 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1536,262 298x24 |       div.hs-from.hs-unit
+1536,262 157x24 |         span.hs-head |  |  | zen browser | Slate Grid 20px/24px | ink
+1705,264 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
+1536,286 134.4x25 |       button.hs-option.hs-unit |  |  | download finished | Gemunu Libre 20px/25px | ink
+1536,311 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | debian-13.iso, 628 MB | Gemunu Libre 16px/20px | ink
+1532,334 302x32 |       div.hs-toast-a
+1532,334 176.3x32 |         button.hs-menu-sm |  |  | open folder | Slate Grid 22px/30px | accent
+1806,259 30x30 |       button.hs-x
+1812.5,265.5 17x17 |         svg
+1536,369 252x5 |       i.hs-life
+1866,253 54x126 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1878,262 42x108 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px

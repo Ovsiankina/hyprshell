@@ -66,28 +66,26 @@
   function vitals(host, V, o) {
     o = o || {};
     var pops = o.pops || host,
-      frame = o.bar || host,
-      cur = null,
-      pinned = null;
+      frame = o.bar || host;
     host.classList.add("hs-vits");
     (o.show || ["cpu", "gpu", "bat"]).forEach(function (k) {
       var D = VDEF[k],
         b = el("button", "hs-cell hs-vit", "<span>" + k + "</span><b></b>"),
         cv = el("canvas"),
-        pop = el("div", "hs-pop");
-      b.append(cv);
-      b.setAttribute("aria-expanded", "false");
+        pop = el("div");
       host.append(b);
-      trace(cv, {
-        mode: D.m,
-        value: function () {
-          return D.v(V);
-        },
-        cols: 15,
-        rows: 6,
-        pitch: 3,
-      });
-      pop.hidden = true;
+      if (o.plain && o.plain.indexOf(k) >= 0) b.classList.add("plain");
+      else
+        (b.append(cv),
+          trace(cv, {
+            mode: D.m,
+            value: function () {
+              return D.v(V);
+            },
+            cols: 15,
+            rows: 6,
+            pitch: 3,
+          }));
       pop.setAttribute("role", "status");
       pop.innerHTML =
         '<div style="display:flex;justify-content:space-between;align-items:baseline;gap:24px"><span class="hs-title">' +
@@ -111,55 +109,16 @@
         b.querySelector("b").textContent = t;
         b.dataset.level = levelOf(D.m, v);
         b.setAttribute("aria-label", k + " " + t + ", " + b.dataset.level);
-        if (!pop.hidden)
-          pop.querySelector("dl").innerHTML = D.s(V)
-            .map(function (r) {
-              return "<dt>" + r[0] + "</dt><dd>" + esc(r[1]) + "</dd>";
-            })
-            .join("");
+        if (!pop.hidden) stats();
       }
-      function open() {
-        if (cur && cur !== api) cur.close(true);
-        cur = api;
-        var r = b.getBoundingClientRect(),
-          B = frame.getBoundingClientRect(),
-          s = r.width / b.offsetWidth || 1;
-        pop.style.left = clamp((r.left - B.left) / s, 6, frame.offsetWidth - 270) + "px";
-        show(pop, true);
-        b.setAttribute("aria-expanded", "true");
-        upd();
+      function stats() {
+        pop.querySelector("dl").innerHTML = D.s(V)
+          .map(function (r) {
+            return "<dt>" + r[0] + "</dt><dd>" + esc(r[1]) + "</dd>";
+          })
+          .join("");
       }
-      var api = {
-        close: function (f) {
-          if (pinned === api && !f) return;
-          if (pinned === api) pinned = null;
-          if (cur === api) cur = null;
-          show(pop, false);
-          b.setAttribute("aria-expanded", "false");
-        },
-      };
-      b.addEventListener("pointerenter", function (e) {
-        if (e.pointerType !== "touch") open();
-      });
-      b.addEventListener("pointerleave", function () {
-        api.close();
-      });
-      b.addEventListener("focus", function () {
-        if (b.matches(":focus-visible")) open();
-      });
-      b.addEventListener("blur", function () {
-        api.close(true);
-      });
-      b.addEventListener("click", function () {
-        if (pinned === api) api.close(true);
-        else {
-          open();
-          pinned = api;
-        }
-      });
-      b.addEventListener("keydown", function (e) {
-        if (e.key === "Escape") api.close(true);
-      });
+      readout(b, pop, frame, { fill: stats });
       upd();
       setInterval(upd, 1000);
     });
@@ -208,6 +167,13 @@
       body = el("div", "hs-body");
     col.append(cc);
     top.append(strip);
+    var ct = {
+      "ask menu": ["rake", "ends"],
+      "control menu": ["slash", "two"],
+      "color menu": ["arrow", "tally"],
+    }[title] || ["two", "slash"];
+    cut(strip, ct[0], which === "right" ? "left" : "right");
+    cut(cc, ct[1], "down");
     if (o.onClose) notch.append(cross("close " + title, o.onClose));
     host.append(el("div", "hs-ground"), top, notch, col, el("div", "hs-frame"), body);
     var s = { screen: o.root, panel: host, eye: [which === "left" ? 0.3 : 0.7, 0.12], seed: seed };
@@ -231,6 +197,12 @@
   }
   var NOTES = [
     {
+      app: "zen browser",
+      time: "now",
+      title: "tab still playing audio",
+      body: "a muted tab has started making sound.",
+    },
+    {
       app: "kitty",
       time: "15:58",
       title: "build failed",
@@ -238,13 +210,11 @@
       urgent: true,
       action: "open log",
     },
-    {
-      app: "zen browser",
-      time: "now",
-      title: "tab still playing audio",
-      body: "a muted tab has started making sound.",
-    },
+    { app: "discord", time: "15:52", title: "general", body: "the new build is up, can you try it?" },
+    { app: "discord", time: "15:50", title: "general", body: "one more minute" },
+    { app: "discord", time: "15:31", title: "off topic", body: "who took the good chair" },
     { app: "transmission", time: "15:41", title: "download finished", body: "debian-13.iso, 628 MB" },
+    { app: "backup", time: "yesterday 22:10", title: "backup finished", body: "214 GB, 3 min 40 s" },
   ];
   var MODES = { "per panel": "panel", "per screen": "screen", still: "still" };
   function nightRow() {
@@ -306,7 +276,10 @@
   /* little menu: a plate that slides out from behind the swirl column, over the panel */
   function subMenus(host) {
     var dim = el("div", "hs-subdim"),
-      box = el("section", "hs-sub hs-plate hs-plate--l"),
+      box = el(
+        "section",
+        "hs-sub hs-plate hs-plate--" + (host.classList.contains("hs-side--left") ? "r" : "l"),
+      ),
       cur = null;
     dim.hidden = box.hidden = true;
     box.setAttribute("role", "dialog");
@@ -424,10 +397,17 @@
     function pick(body, title, list, get, put) {
       var h = el("div", "hs-unit hs-head hs-lab", title),
         w = el("div", "hs-devs");
-      body.append(h, w);
+      if (title) body.append(h);
+      body.append(w);
       list.forEach(function (n) {
+        var x = Array.isArray(n) ? n[1] : "";
+        n = Array.isArray(n) ? n[0] : n;
         var r = el("div", "hs-dev"),
-          b = el("button", "", "<span><b>" + esc(n) + "</b></span>");
+          b = el(
+            "button",
+            "",
+            "<span><b>" + esc(n) + "</b>" + (x ? "<i>" + esc(x) + "</i>" : "") + "</span>",
+          );
         r.append(b);
         w.append(r);
         b.addEventListener("click", function () {
@@ -448,25 +428,27 @@
     return { open: open, close: close, devices: devices, pick: pick };
   }
   /* ── calendar, to do, timer ── */
-  function agenda() {
+  function agenda(o) {
+    o = o || {};
     var P = plate("hs-gap hs-agenda"),
       tabs = el("div", "hs-atabs"),
       body = el("div", "hs-abody"),
-      at = "calendar",
+      at = o.open === undefined ? "days" : o.open,
       off = 0,
       B = {},
       todo = [
         { t: "fix the two errors in bar.rs", d: 0 },
         { t: "call the dentist", d: 0 },
         { t: "sync the anki decks", d: 1 },
-      ],
-      T = { len: 25, left: 1500, iv: 0 };
+      ];
     P.append(tabs, body);
-    ["calendar", "to do", "timer"].forEach(function (n) {
+    /* a second press on the open one folds it, and leaves the room to the notifications */
+    ["days", "to do", "timer"].forEach(function (n) {
       var b = el("button", "hs-menu-sm", n);
       b.addEventListener("click", function () {
-        at = n;
+        at = at === n ? null : n;
         draw();
+        o.onFold && o.onFold(!at);
       });
       B[n] = b;
       tabs.append(b);
@@ -576,49 +558,7 @@
       });
     }
     function timer() {
-      var n = el("div", "hs-unit hs-clockface"),
-        r = el("div", "hs-unit hs-pair"),
-        go = el("button", "hs-menu-sm"),
-        re = el("button", "hs-menu-sm", "reset"),
-        c = choice("length", {
-          options: ["25 min", "5 min", "15 min", "50 min"],
-          index: Math.max(0, [25, 5, 15, 50].indexOf(T.len)),
-          onChange: function (v) {
-            T.len = parseInt(v, 10);
-            stop();
-            T.left = T.len * 60;
-            p();
-          },
-        });
-      function p() {
-        n.textContent = ("0" + Math.floor(T.left / 60)).slice(-2) + ":" + ("0" + (T.left % 60)).slice(-2);
-        go.textContent = T.iv ? "pause" : "start";
-      }
-      function stop() {
-        clearInterval(T.iv);
-        T.iv = 0;
-      }
-      T.p = p;
-      go.addEventListener("click", function () {
-        if (T.iv) stop();
-        else {
-          if (!T.left) T.left = T.len * 60;
-          T.iv = setInterval(function () {
-            T.left = Math.max(0, T.left - 1);
-            if (!T.left) stop();
-            T.p();
-          }, 1000);
-        }
-        p();
-      });
-      re.addEventListener("click", function () {
-        stop();
-        T.left = T.len * 60;
-        p();
-      });
-      r.append(go, re);
-      body.append(n, c, r);
-      p();
+      body.append(timerView({ pace: true }));
     }
     function draw() {
       Object.keys(B).forEach(function (k) {
@@ -626,20 +566,46 @@
         B[k].setAttribute("aria-pressed", k === at);
       });
       body.innerHTML = "";
-      (at === "calendar" ? cal : at === "to do" ? list : timer)();
+      body.hidden = !at;
+      P.classList.toggle("folded", !at);
+      if (at) ({ days: cal, "to do": list, timer: timer })[at]();
     }
     draw();
+    P.show = function (n) {
+      at = n;
+      draw();
+      o.onFold && o.onFold(!at);
+    };
+    P.isFolded = function () {
+      return !at;
+    };
     return P;
   }
   function controlPanel(host, o) {
     o = o || {};
     var notes = (o.notes || NOTES).slice(),
       body = side(host, "right", "control menu", o, 47),
-      subs;
+      subs,
+      V = o.vitals || { batt: 0.36, left: "1 h 15 min" };
+    var lt = slider("light", {
+        value: 0.7,
+        w: 194,
+        onChange: function (v) {
+          lv.light = v;
+        },
+      }),
+      vo = slider("volume", {
+        value: 0.6,
+        w: 194,
+        onChange: function (v) {
+          lv.volume = v;
+        },
+      }),
+      lv = { light: 0.7, volume: 0.6 };
     var A = plate(
       "",
-      slider("light", { value: 0.7, w: 194 }),
-      slider("volume", { value: 0.6, w: 194 }),
+      vo,
+      lt,
       slider("gamma", {
         value: 0.5,
         w: 194,
@@ -816,27 +782,10 @@
     theme.on(function () {
       nm.set(theme.mode === "night");
     });
-    var sw = tile("swirl", {
-      state: "per panel",
-      act: function () {
-        var k = Object.keys(MODES),
-          n = k[(k.indexOf(sw._v) + 1) % 3];
-        swirlMode(MODES[n]);
-      },
-    });
-    sw._v = "per panel";
-    modeSubs.push(function (m) {
-      sw._v = Object.keys(MODES).filter(function (k) {
-        return MODES[k] === m;
-      })[0];
-      sw.state(sw._v);
-    });
     var wp = tile("wallpaper", {
       state: "slate",
       act: function () {
-        wp._v = wp._v === "swirl" ? "slate" : "swirl";
-        wp.state(wp._v);
-        o.onWallpaper && o.onWallpaper(wp._v);
+        o.onWallpaper && o.onWallpaper();
       },
     });
     var ink = el(
@@ -854,11 +803,187 @@
           o.onColors && o.onColors();
         },
       });
+    /* power: a click takes the next profile, the arrow shows what each one gives */
+    var PROF = [
+        ["saver", "about 2 h 5 min"],
+        ["balanced", "about " + V.left],
+        ["performance", "about 50 min"],
+      ],
+      prof = "balanced",
+      low = true,
+      before = null,
+      power = tile("power", {
+        icon: "bolt",
+        state: prof,
+        act: function () {
+          setPower(
+            PROF[
+              (PROF.map(function (p) {
+                return p[0];
+              }).indexOf(prof) +
+                1) %
+                3
+            ][0],
+          );
+        },
+        menu: function () {
+          subs.open("power", function (b) {
+            subs.pick(
+              b,
+              "",
+              PROF,
+              function () {
+                return prof;
+              },
+              setPower,
+            );
+            var t = toggle("saver below 20%", {
+              on: low,
+              onChange: function (v) {
+                low = v;
+              },
+            });
+            t.classList.add("hs-gap");
+            b.append(t);
+          });
+        },
+      });
+    function setPower(n, quiet) {
+      prof = n;
+      power.state(n);
+      power.set(n === "performance");
+      o.onPower && o.onPower(n, quiet);
+    }
+    /* game mode: one switch for everything that costs frames or attention. It puts back what it changed */
+    var G = { paint: true, effects: true, quiet: true, bar: false, perf: true, start: "with a game" },
+      was = {},
+      game = tile("game mode", {
+        icon: "pad",
+        on: 0,
+        onChange: setGame,
+        menu: function () {
+          subs.open("game mode", function (b) {
+            [
+              ["paint", "paint stands still"],
+              ["effects", "no window effects"],
+              ["quiet", "quiet, urgent still comes"],
+              ["perf", "performance profile"],
+              ["bar", "bar hides"],
+            ].forEach(function (r) {
+              var t = toggle(r[1], {
+                on: G[r[0]],
+                onChange: function (v) {
+                  G[r[0]] = v;
+                },
+              });
+              t.style.setProperty("grid-template-columns", "1fr 74px", "important");
+              b.append(t);
+            });
+            var c = choice("starts", {
+              options: ["with a game", "by hand"],
+              index: G.start === "by hand" ? 1 : 0,
+              onChange: function (v) {
+                G.start = v;
+              },
+            });
+            c.classList.add("hs-gap");
+            b.append(c);
+          });
+        },
+      });
+    function setGame(v) {
+      game.set(v);
+      if (v) {
+        was = { swirl: SW.mode, hush: hush, prof: prof, bar: hides };
+        if (G.paint) swirlMode("still");
+        if (G.quiet) {
+          hush = true;
+          quiet.set(1);
+        }
+        if (G.perf) setPower("performance", true);
+        if (G.bar) setBar(true);
+      } else {
+        if (G.paint) swirlMode(was.swirl);
+        if (G.quiet) {
+          hush = was.hush;
+          quiet.set(hush);
+        }
+        if (G.perf) setPower(was.prof, true);
+        if (G.bar) setBar(was.bar);
+      }
+      o.onGame && o.onGame(v, G);
+      o.onQuiet && o.onQuiet(hush);
+    }
+    var F = { on: true, strength: 0.6, always: false },
+      fl = tile("anti-flash", {
+        icon: "glare",
+        on: 1,
+        onChange: function (v) {
+          F.on = v;
+          flash();
+        },
+        menu: function () {
+          subs.open("anti-flash", function (b) {
+            b.append(
+              slider("strength", {
+                value: F.strength,
+                w: 164,
+                onChange: function (v) {
+                  F.strength = v;
+                  if (!F.on) {
+                    F.on = true;
+                    fl.set(1);
+                  }
+                  flash(true);
+                },
+              }),
+            );
+            subs.pick(
+              b,
+              "when",
+              [
+                ["night mode", "white windows open dim"],
+                ["always", "by day too"],
+              ],
+              function () {
+                return F.always ? "always" : "night mode";
+              },
+              function (n) {
+                F.always = n === "always";
+                flash();
+              },
+            );
+          });
+        },
+      });
+    function flash(t) {
+      o.onFlash && o.onFlash(F, t);
+    }
+    var kb = tile("keyboard", {
+        icon: "keys",
+        act: function () {
+          o.onKeyboard && o.onKeyboard();
+        },
+      }),
+      hides = false,
+      bb = tile("bar", {
+        icon: "dock",
+        state: "stays",
+        act: function () {
+          setBar(!hides);
+        },
+      });
+    function setBar(v) {
+      hides = v;
+      bb.state(v ? "hides" : "stays");
+      o.onBar && o.onBar(v);
+    }
     var hush = false,
       quiet = tile("quiet", {
         icon: "quiet",
         onChange: function (v) {
           hush = v;
+          o.onQuiet && o.onQuiet(v);
         },
       });
     function line() {
@@ -871,8 +996,15 @@
       "hs-gap",
       line(net, bt),
       line(au, nl),
-      line(nm, tile("awake", { icon: "cup", onChange: nope }), quiet),
-      line(tile("mic", { icon: "mic", on: 1, onChange: nope }), co, sw, wp),
+      line(power, nm),
+      line(game, fl),
+      line(
+        quiet,
+        tile("awake", { icon: "cup", onChange: nope }),
+        tile("mic", { icon: "mic", on: 1, onChange: nope }),
+        bb,
+      ),
+      line(kb, co, wp),
     );
     var head = el("div"),
       cap = el("span"),
@@ -882,12 +1014,31 @@
     clr.style.padding = "0 8px";
     head.append(cap, clr);
     var D2 = plate("hs-notes"),
-      foot = el("div");
+      foot = el("div"),
+      openG = {};
     foot.style.cssText =
       "flex:1 1 0;min-height:0;display:flex;align-items:center;padding:0 0 0 8px;overflow:hidden";
     var spot = el("div");
     foot.append(spot);
     fixture(host, spot, mark("emblem", 118));
+    /* one card for each program: the newest in full, the rest behind the arrow. Urgent ones come first */
+    function drop(L2) {
+      notes = notes.filter(function (n) {
+        return L2.indexOf(n) < 0;
+      });
+      draw();
+    }
+    function text(n, t) {
+      t.append(el("div", "hs-option", esc(n.title)), el("div", "hs-small", esc(n.body)));
+      if (n.action) {
+        var b = el("button", "hs-menu-sm", esc(n.action));
+        b.addEventListener("click", function () {
+          o.onAction && o.onAction(n);
+        });
+        b.style.padding = "3px 0 0";
+        t.append(b);
+      }
+    }
     function draw() {
       D2.innerHTML = "";
       cap.className = notes.length ? "hs-head" : "hs-quiet";
@@ -895,37 +1046,57 @@
         ? notes.length + (notes.length > 1 ? " notifications" : " notification")
         : "nothing waiting";
       D2.hidden = clr.hidden = !notes.length;
+      var Gs = [];
       notes.forEach(function (n) {
-        var a = el("article", "hs-note" + (n.urgent ? " hs-note--urgent" : "")),
-          t = el(
-            "div",
-            "",
-            '<div class="hs-from"><span class="hs-head">' +
-              esc(n.app) +
-              '</span><span class="hs-small hs-2">' +
-              esc(n.time) +
-              '</span></div><div class="hs-option">' +
-              esc(n.title) +
-              '</div><div class="hs-small">' +
-              esc(n.body) +
-              "</div>",
+        var g = Gs.filter(function (x) {
+          return x.app === n.app;
+        })[0];
+        if (!g) Gs.push((g = { app: n.app, L: [] }));
+        g.L.push(n);
+        if (n.urgent) g.u = 1;
+      });
+      Gs.sort(function (a, b) {
+        return (b.u || 0) - (a.u || 0);
+      });
+      Gs.forEach(function (g) {
+        var many = g.L.length > 1,
+          open = many && openG[g.app];
+        (open ? g.L : g.L.slice(0, 1)).forEach(function (n, i) {
+          var a = el("article", "hs-note" + (n.urgent ? " hs-note--urgent" : "") + (i ? " more" : "")),
+            t = el("div");
+          if (!i) {
+            var h = el(
+              "div",
+              "hs-from",
+              '<span class="hs-head">' +
+                esc(g.app) +
+                "</span>" +
+                (many ? '<span class="hs-count">' + g.L.length + "</span>" : "") +
+                '<span class="hs-small hs-2">' +
+                esc(n.time) +
+                "</span>",
+            );
+            if (many) {
+              var x = el("button", "hs-x hs-fold", icon("down"));
+              x.setAttribute("aria-label", (open ? "fold " : "show all from ") + g.app);
+              x.setAttribute("aria-expanded", !!open);
+              x.addEventListener("click", function () {
+                openG[g.app] = !open;
+                draw();
+              });
+              h.append(x);
+            }
+            t.append(h);
+          } else t.append(el("div", "hs-small hs-2", esc(n.time)));
+          text(n, t);
+          a.append(
+            t,
+            cross("dismiss " + (i || !many || open ? n.title : "all from " + g.app), function () {
+              drop(many && !open ? g.L : [n]);
+            }),
           );
-        if (n.action) {
-          var b = el("button", "hs-menu-sm", esc(n.action));
-          b.addEventListener("click", function () {
-            o.onAction && o.onAction(n);
-          });
-          b.style.padding = "3px 0 0";
-          t.append(b);
-        }
-        a.append(
-          t,
-          cross("dismiss " + n.title, function () {
-            notes.splice(notes.indexOf(n), 1);
-            draw();
-          }),
-        );
-        D2.append(a);
+          D2.append(a);
+        });
       });
       o.onCount &&
         o.onCount(
@@ -935,12 +1106,21 @@
           }),
         );
     }
+    /* a tall screen has room for the days. On a short one the tabs stay folded until you press one */
+    var ag = agenda({
+      open:
+        o.agenda !== undefined
+          ? o.agenda
+          : (o.root || host).offsetHeight >= 1200 || !(o.root || host).offsetHeight
+            ? "days"
+            : null,
+    });
     clr.addEventListener("click", function () {
       notes = [];
       draw();
     });
     draw();
-    plates(body, [A, L, head, D2, foot, agenda()]);
+    plates(body, [A, L, head, D2, foot, ag]);
     subs = subMenus(host);
     return {
       notes: function () {
@@ -951,17 +1131,38 @@
         draw();
       },
       remove: function (n) {
-        var i = notes.indexOf(n);
-        if (i >= 0) {
-          notes.splice(i, 1);
-          draw();
-        }
+        drop([n]);
       },
       quiet: function () {
         return hush;
       },
       back: function () {
         return subs.close();
+      },
+      wallpaper: function (n) {
+        wp.state(n);
+      },
+      level: function (k, v) {
+        lv[k] = v;
+        (k === "light" ? lt : vo).set(v, true);
+      },
+      get: function (k) {
+        return lv[k];
+      },
+      power: setPower,
+      game: setGame,
+      inGame: function () {
+        return game.hasAttribute("data-on");
+      },
+      bar: setBar,
+      agenda: ag,
+      menu: function (n) {
+        ({ power: power, "game mode": game, "anti-flash": fl, internet: net })[n]
+          .querySelector(".more")
+          .click();
+      },
+      flash: function () {
+        return F;
       },
     };
   }
@@ -974,7 +1175,7 @@
     var up = [],
       queue = [],
       seed = 0;
-    function drop(t, quick) {
+    function drop(t) {
       if (t.gone) return;
       t.gone = true;
       clearTimeout(t.tm);
@@ -997,48 +1198,112 @@
       });
     }
     function push(n) {
-      if (up.length >= o.max) {
+      /* a second one from the same program goes into the card that is already there */
+      var same = up.filter(function (t) {
+        return !t.gone && t.n.app === n.app && !t.n.critical && !n.critical && !!t.n.urgent === !!n.urgent;
+      })[0];
+      if (same) {
+        same.all.push(n);
+        fill(same, n);
+        return same;
+      }
+      /* calm ones wait their turn. An urgent one never waits */
+      if (up.length >= o.max && !n.critical && !n.urgent) {
         queue.push(n);
-        return;
+        return {
+          drop: function () {
+            queue = queue.filter(function (x) {
+              return x !== n;
+            });
+          },
+          body: function () {},
+        };
       }
       var e = el("article", "hs-toast"),
         b = el("div", "hs-toast-b hs-plate hs-plate--l"),
         c = el("div", "hs-toast-c"),
         cv = el("canvas"),
-        t = { n: n, el: e };
-      if (n.urgent) {
-        e.classList.add("hs-note--urgent");
-        e.setAttribute("role", "alert");
-      }
+        t = {
+          n: n,
+          el: e,
+          b: b,
+          all: [n],
+          drop: function () {
+            drop(t);
+          },
+          body: function (s) {
+            t.tx.textContent = s;
+          },
+        };
       e.hidden = true;
-      b.innerHTML =
-        '<div class="hs-from hs-unit"><span class="hs-head">' +
-        esc(n.app) +
-        '</span><span class="hs-quiet-sm">' +
-        esc(n.time || "now") +
-        "</span></div>";
+      fill(t, n);
+      c.append(cv);
+      e.append(b, c);
+      host.append(e);
+      up.push(t);
+      swirl(cv, { screen: o.root, panel: e, eye: [0.8, 0.4], seed: 61 + seed++ * 7, scale: 44 });
+      cut(cv, ["two", "slash", "ends", "arrow", "tally"][seed % 5], "down");
+      show(e, true);
+      return t;
+    }
+    function fill(t, n) {
+      var b = t.b,
+        e = t.el;
+      t.n = n;
+      b.innerHTML = "";
+      e.classList.toggle("hs-note--urgent", !!n.urgent);
+      e.classList.toggle("hs-note--critical", !!n.critical);
+      if (n.urgent || n.critical) e.setAttribute("role", "alert");
+      b.append(
+        el(
+          "div",
+          "hs-from hs-unit",
+          '<span class="hs-head">' +
+            esc(n.app) +
+            "</span>" +
+            (t.all.length > 1 ? '<span class="hs-count">' + t.all.length + "</span>" : "") +
+            '<span class="hs-quiet-sm">' +
+            esc(n.time || "now") +
+            "</span>",
+        ),
+      );
       var h = el("button", "hs-option hs-unit", esc(n.title));
       h.addEventListener("click", function () {
-        o.onOpen && o.onOpen(n);
+        t.all.forEach(function (x) {
+          o.onOpen && o.onOpen(x);
+        });
         drop(t);
       });
       b.append(h);
-      if (n.body) b.append(el("div", "hs-small hs-unit hs-tbody", esc(n.body)));
-      if (n.action) {
-        var a = el("button", "hs-menu-sm", esc(n.action));
-        a.addEventListener("click", function () {
-          o.onAction && o.onAction(n);
-          drop(t);
+      if (n.extra) b.append(n.extra);
+      t.tx = el("div", "hs-small hs-unit hs-tbody", esc(n.body || ""));
+      if (n.body) b.append(t.tx);
+      var acts = n.actions || (n.action ? [n.action] : []);
+      if (acts.length) {
+        var r = el("div", "hs-toast-a");
+        acts.forEach(function (w) {
+          var a = el("button", "hs-menu-sm", esc(w));
+          a.addEventListener("click", function () {
+            if (n.onAction) n.onAction(n, w);
+            else o.onAction && o.onAction(n, w);
+            drop(t);
+          });
+          r.append(a);
         });
-        b.append(a);
+        b.append(r);
       }
-      b.append(
-        cross("dismiss " + n.title, function () {
-          o.onDismiss && o.onDismiss(n);
-          drop(t);
-        }),
-      );
-      if (!n.urgent) {
+      if (!n.firm)
+        b.append(
+          cross("dismiss " + n.title, function () {
+            if (n.critical && n.onAction) n.onAction(n, "");
+            t.all.forEach(function (x) {
+              o.onDismiss && o.onDismiss(x);
+            });
+            drop(t);
+          }),
+        );
+      clearTimeout(t.tm);
+      if (!n.urgent && !n.critical) {
         var l = el("i", "hs-life");
         l.style.animationDuration = o.life + "ms";
         l.addEventListener("animationend", function (ev) {
@@ -1050,19 +1315,13 @@
             drop(t);
           }, o.life);
       }
-      c.append(cv);
-      e.append(b, c);
-      host.append(e);
-      up.push(t);
-      swirl(cv, { screen: o.root, panel: e, eye: [0.8, 0.4], seed: 61 + seed++ * 7, scale: 44 });
-      show(e, true);
     }
     return {
       push: push,
       clear: function () {
         queue = [];
         up.slice().forEach(function (t) {
-          drop(t);
+          if (!t.n.critical) drop(t);
         });
       },
     };
@@ -1159,14 +1418,24 @@
     var note = el("div", "hs-small hs-2 hs-unit");
     note.style.cssText = "padding:6px 12px 4px;min-height:50px;text-wrap:pretty";
     var P = plate("hs-gap", W, inksRow, light, hx, hr, note),
-      N = plate("hs-gap", nightRow()),
+      prog = el("button", "hs-row hs-option", '<span>other programs</span><span class="hs-val"></span>'),
+      moves = choice("swirl moves", {
+        options: Object.keys(MODES),
+        onChange: function (v) {
+          swirlMode(MODES[v]);
+        },
+      }),
+      N = plate("hs-gap", nightRow(), moves, prog),
+      take = el("button", "hs-menu-sm", "take the picture's"),
       foot = el("div"),
       rev = el("button", "hs-menu-sm", "revert to default"),
       back = el("button", "hs-menu-sm", "back");
     foot.style.cssText =
       "display:flex;flex-direction:column;align-items:flex-start;gap:8px;padding:18px 0 0 12px";
     rev.style.padding = back.style.padding = "4px 8px";
-    foot.append(rev, back);
+    foot.append(take, rev, back);
+    take.style.padding = "4px 8px";
+    take.hidden = true;
     rev.addEventListener("click", function () {
       theme.revert(key);
       harm = "free";
@@ -1332,11 +1601,43 @@
     end.append(spot);
     fixture(host, spot, mark("brain", 92));
     plates(body, [tabs, P, N, foot, end]);
+    var subs = subMenus(host);
+    modeSubs.push(function (m) {
+      moves.set(
+        Object.keys(MODES).filter(function (k) {
+          return MODES[k] === m;
+        })[0],
+      );
+    });
+    function who() {
+      var n = ["gtk", "qt", "kitty", "vscode"].filter(function (k) {
+        return APPS2[k];
+      }).length;
+      prog.lastChild.innerHTML = (n === 4 ? "all 4" : n ? n + " of 4" : "none") + icon("next");
+    }
+    who();
+    prog.addEventListener("click", function () {
+      subs.open("programs", function (b) {
+        programs(b, who);
+      });
+    });
+    take.addEventListener("click", function () {
+      var i = o.picture();
+      theme.set("swirl", i.swirl);
+      theme.set("accent", i.accent);
+      pull();
+    });
     return {
       pick: function (k) {
         key = k;
         idx = 0;
         pull();
+      },
+      back: function () {
+        return subs.close();
+      },
+      ready: function () {
+        take.hidden = !(o.picture && o.picture());
       },
     };
   }
@@ -1351,108 +1652,547 @@
           return NOTES;
         },
       body = side(host, "left", "ask menu", o, 12),
+      subs,
+      model = o.model || "claude sonnet 5.6",
+      on = {},
+      chats = CHATS.map(function (c) {
+        return Object.assign({}, c);
+      }),
+      cur = null,
+      busy = 0,
+      up,
+      eff = "medium",
+      drop,
+      last = "",
+      always = {};
+    TOOLS.forEach(function (t) {
+      on[t[0]] = !!t[2];
+    });
+    var top = el("div", "hs-ask-top"),
+      bc = el("button", "hs-menu-sm", "chats"),
+      ttl = el("span", "hs-small hs-2"),
+      bn = el("button", "hs-menu-sm", "new"),
       cap = el("div"),
-      Q = el("div", "hs-plate hs-plate--r");
-    cap.style.cssText = "padding:0 0 8px 32px;flex:none";
-    cap.append(el("span", "hs-caption", "pick a question"));
-    var T = el("div", "hs-thread"),
-      F = el("form", "hs-plate hs-plate--r hs-field"),
+      Q = el("div", "hs-plate hs-plate--r"),
+      T = el("div", "hs-thread"),
+      F = el("form", "hs-plate hs-plate--r hs-ask-f"),
       I = el("input", "hs-in"),
-      S = el("button", "hs-menu-sm", "send");
+      S = el("button", "hs-menu-sm", "send"),
+      low = el("div", "hs-ask-low"),
+      bm = el("button", "hs-cellbtn"),
+      bt = el("button", "hs-cellbtn");
+    top.append(bc, ttl, bn);
+    cap.style.cssText = "padding:14px 0 8px 32px;flex:none";
+    cap.append(el("span", "hs-caption", "pick a question"));
     T.setAttribute("aria-live", "polite");
     S.type = "submit";
     I.placeholder = "ask anything";
     I.setAttribute("aria-label", "ask anything");
     S.hidden = true;
     I.addEventListener("input", function () {
-      S.hidden = !I.value.trim();
+      S.hidden = !busy && !I.value.trim();
     });
-    F.append(I, S);
+    var row = el("div", "hs-field");
+    row.append(I, S);
+    low.append(bm, bt);
+    F.append(row, low);
     var A = {
       "why is the fan loud?": function () {
-        return (
-          "cpu is at " +
-          pct(V.cpu) +
-          " and " +
-          Math.round(V.ct) +
-          " °C. the busiest process is " +
-          V.top +
-          " with " +
-          V.topPct +
-          "%. " +
-          (V.ct > 70
-            ? "that is warm enough for the fan to ramp up. closing it would help first."
-            : "that is a normal range, so the fan should settle on its own.")
-        );
+        return {
+          use: [["tool", "read the sensors", "cpu, gpu, fans"]],
+          text:
+            "the cpu is at **" +
+            pct(V.cpu) +
+            "** and " +
+            Math.round(V.ct) +
+            " °C, so the fan is " +
+            (V.ct > 70 ? "right to be loud." : "about to calm down by itself.") +
+            "\n\n| part | load | heat |\n|---|---|---|\n| cpu | " +
+            pct(V.cpu) +
+            " | " +
+            Math.round(V.ct) +
+            " °C |\n| gpu | " +
+            pct(V.gpu) +
+            " | " +
+            Math.round(V.gt) +
+            " °C |\n\nmost of it is `" +
+            V.top +
+            "` with " +
+            V.topPct +
+            "%. close a few tabs first.",
+        };
       },
       "summarise my notifications": function () {
         var n = notes();
-        return n.length
-          ? n.length +
-              " waiting. " +
+        return {
+          use: [["bell", "read the notifications", n.length + " waiting"]],
+          text: n.length
+            ? "## one needs you\n- **" +
               n
-                .map(function (x) {
-                  return x.app + ": " + x.title;
+                .concat()
+                .sort(function (a, b) {
+                  return (b.urgent || 0) - (a.urgent || 0);
                 })
-                .join(". ") +
-              "."
-          : "nothing is waiting.";
+                .slice(0, 4)
+                .map(function (x) {
+                  return x.app + "**: " + x.title;
+                })
+                .join("\n- **")
+            : "nothing is waiting.",
+        };
       },
       "how do i float a window?": function () {
-        return "hyprctl dispatch togglefloating does it for the focused window. bind it once and it is one key: bind = SUPER, V, togglefloating";
+        return {
+          text: "one line in `~/.config/hypr/keys.conf`:\n```bash\n# super and v float the window\nbind = SUPER, V, togglefloating\n```\n1. add the line\n2. save the file, hyprland reads it at once\n\n> a floating window keeps its size when you put it back.",
+        };
+      },
+      "clean the package cache": function () {
+        return {
+          use: [["folder", "looked at /var/cache/pacman", "214 packages, 9.6 GB"]],
+          ask: "paccache -rk1",
+          text: "done. one version of each package stays, in case an update goes wrong.\n- freed **7.9 GB**\n- kept 71 packages",
+        };
       },
     };
     var ghost = el("div");
     ghost.style.cssText = "margin:auto";
     T.append(ghost);
     var ant = fixture(host, ghost, mark("antenna", 104));
+    function label() {
+      bm.innerHTML =
+        "<span>" + esc(model) + "</span>" + (/^claude/.test(model) ? "<i>" + eff + "</i>" : "") + icon("up");
+      var n = TOOLS.filter(function (t) {
+        return on[t[0]];
+      }).length;
+      bt.innerHTML =
+        icon("tool") + "<span>" + (n ? n + (n > 1 ? " tools" : " tool") : "no tools") + "</span>";
+      bm.setAttribute("aria-label", "model: " + model);
+      ttl.textContent = cur ? cur.t : "";
+    }
+    function clean() {
+      cap.hidden = Q.hidden = !!last;
+    }
+    function down() {
+      T.scrollTop = T.scrollHeight;
+    }
+    /* what it did, one line each. Press one to see what came back */
+    function step(use) {
+      var d = el("div", "hs-did"),
+        b = el(
+          "button",
+          "",
+          icon(use[0]) + "<span>" + esc(use[1]) + "</span><i>" + esc(use[2] || "") + "</i>",
+        );
+      d.append(b);
+      T.append(d);
+      return d;
+    }
+    /* it asks before it runs anything. The command is there in full */
+    function permit(cmd, yes) {
+      var p = el("div", "hs-permit"),
+        b = el("div", "hs-toast-a"),
+        w = el("div", "hs-code", "<pre>" + lights(cmd) + "</pre>");
+      p.append(el("span", "hs-caption", "wants to run"), w);
+      [
+        ["run", 1],
+        ["always", 2],
+        ["no", 0],
+      ].forEach(function (x) {
+        var q = el("button", "hs-menu-sm", x[0]);
+        q.addEventListener("click", function () {
+          b.remove();
+          p.firstChild.remove();
+          if (x[1] === 2) always[cmd.split(" ")[0]] = 1;
+          p.replaceWith(
+            step(["keys", x[1] ? "ran " + cmd.split(" ")[0] : "did not run", x[1] ? "0.8 s" : "you said no"]),
+          );
+          yes(!!x[1]);
+        });
+        b.append(q);
+      });
+      p.append(b);
+      T.append(p);
+      down();
+    }
+    function finish(a, q, text) {
+      busy = 0;
+      I.placeholder = "ask anything";
+      S.textContent = "send";
+      S.hidden = !I.value.trim();
+      markdown(a, text, {
+        onRun: function (c) {
+          permit(c, function (ok) {
+            if (ok) down();
+          });
+        },
+      });
+      var r = el("div", "hs-ask-act"),
+        c = el("button", "hs-menu-xs", "copy"),
+        g = el("button", "hs-menu-xs", "again");
+      c.addEventListener("click", function () {
+        copyText(text);
+        c.textContent = "copied";
+        setTimeout(function () {
+          c.textContent = "copy";
+        }, 1200);
+      });
+      g.addEventListener("click", function () {
+        r.remove();
+        a.remove();
+        answer(q);
+      });
+      [].forEach.call(T.querySelectorAll(".hs-ask-act"), function (x) {
+        x.remove();
+      });
+      r.append(c, g);
+      T.append(r);
+      down();
+    }
+    function write(q, text) {
+      var a = el("div", "hs-it"),
+        w = text.split(/(?<=\s)/),
+        n = 0,
+        my = busy;
+      T.append(a);
+      if (RM.matches || o.instant) return finish(a, q, text);
+      (function go() {
+        if (busy !== my) return;
+        n += 3;
+        if (n >= w.length) return finish(a, q, text);
+        markdown(a, w.slice(0, n).join(""));
+        down();
+        setTimeout(go, 34);
+      })();
+      S._stop = function () {
+        finish(a, q, w.slice(0, n).join(""));
+      };
+    }
+    function answer(q) {
+      var my = (busy = Date.now() + Math.random()),
+        R2 = (
+          A[q] ||
+          function () {
+            return {
+              text:
+                "this preview only answers the questions above. in the shell, this goes to `" + model + "`.",
+            };
+          }
+        )(),
+        wait = el("div", "hs-quiet", "loading");
+      T.append(wait);
+      down();
+      S.hidden = false;
+      S.textContent = "stop";
+      I.placeholder = "";
+      S._stop = function () {
+        busy = 0;
+        I.placeholder = "ask anything";
+        wait.remove();
+        S.textContent = "send";
+        S.hidden = !I.value.trim();
+      };
+      setTimeout(
+        function () {
+          if (busy !== my) return;
+          wait.remove();
+          (R2.use || []).forEach(step);
+          if (R2.ask && !always[R2.ask.split(" ")[0]])
+            return permit(R2.ask, function (ok) {
+              if (ok) write(q, R2.text);
+              else
+                finish(
+                  T.appendChild(el("div", "hs-it")),
+                  q,
+                  "then nothing changes. the cache keeps growing, so it is worth a look in a month.",
+                );
+            });
+          if (R2.ask) step(["keys", "ran " + R2.ask.split(" ")[0], "0.8 s"]);
+          write(q, R2.text);
+        },
+        o.instant ? 0 : 700,
+      );
+    }
     function say(q) {
       q = q.trim();
-      if (!q) return;
+      if (!q || busy) return;
       if (ant) {
         var gone = ant;
         ant = null;
         unmosh(gone, function () {
           gone.remove();
         });
+        setTimeout(function () {
+          gone.remove();
+        }, 900);
         ghost.remove();
       }
-      var y = el("div", "hs-you"),
-        a = el("div", "hs-quiet", "loading");
+      if (!last) {
+        cur = { t: q.replace(/\?$/, ""), w: "today", h: "now" };
+        chats.unshift(cur);
+      }
+      last = q;
+      clean();
+      label();
+      var y = el("div", "hs-you");
       y.textContent = q;
-      setTimeout(function () {
-        a.className = "hs-it";
-        a.textContent = (
-          A[q] ||
-          function () {
-            return "this preview only answers the three questions above. in the shell, this line goes to the assistant.";
-          }
-        )();
-        T.scrollTop = T.scrollHeight;
-      }, 1200);
-      T.append(y, a);
-      T.scrollTop = T.scrollHeight;
+      T.append(y);
+      answer(q);
+    }
+    function fresh() {
+      busy = 0;
+      last = "";
+      cur = null;
+      T.innerHTML = "";
+      I.placeholder = "ask anything";
+      S.textContent = "send";
+      S.hidden = !I.value.trim();
+      T.append(ghost);
+      if (!ant) {
+        ant = fixture(host, ghost, mark("antenna", 104));
+        mosh(ant, 0);
+      }
+      clean();
+      label();
+      I.focus({ preventScroll: true });
     }
     Object.keys(A).forEach(function (q) {
       var b = el("button", "hs-row hs-option");
-      b.style.setProperty("grid-template-columns", "1fr");
+      b.style.setProperty("grid-template-columns", "1fr", "important");
       b.textContent = q;
       b.addEventListener("click", function () {
         say(q);
       });
       Q.append(b);
     });
+    function openChats() {
+      subs.open("chats", function (b) {
+        var f = el("input", "hs-in"),
+          w = el("div", "hs-chats");
+        f.placeholder = "find a chat";
+        f.setAttribute("aria-label", "find a chat");
+        f.style.padding = "0 12px";
+        b.append(f, w);
+        function draw() {
+          var q = f.value.trim().toLowerCase(),
+            g = "";
+          w.innerHTML = "";
+          chats
+            .filter(function (c) {
+              return c.t.toLowerCase().indexOf(q) >= 0;
+            })
+            .forEach(function (c) {
+              if (c.w !== g) {
+                g = c.w;
+                w.append(el("div", "hs-head hs-lab", g));
+              }
+              var r = el("div", "hs-task hs-chat"),
+                x = el("button", "", "<span></span><i>" + esc(c.h) + "</i>");
+              x.firstChild.textContent = c.t;
+              if (c === cur) r.setAttribute("data-on", "");
+              x.addEventListener("click", function () {
+                subs.close();
+                if (c === cur) return;
+                fresh();
+                var k = Object.keys(A)[chats.indexOf(c) % 3];
+                chats.splice(chats.indexOf(c), 1);
+                last = "x";
+                say(k);
+                chats.shift();
+                chats.unshift(c);
+                cur = c;
+                label();
+              });
+              r.append(
+                x,
+                cross("throw away " + c.t, function () {
+                  chats.splice(chats.indexOf(c), 1);
+                  if (c === cur) fresh();
+                  draw();
+                }),
+              );
+              w.append(r);
+            });
+          if (!w.children.length) w.append(el("div", "hs-quiet hs-unit hs-lab", "no such chat"));
+        }
+        f.addEventListener("input", draw);
+        draw();
+      });
+    }
+    /* models and tools open right over their button, and the list is under the pointer that opened it */
+    drop = el("div", "hs-up");
+    drop.hidden = true;
+    F.append(drop);
+    function shutUp() {
+      if (!up) return false;
+      up.setAttribute("aria-expanded", "false");
+      up = null;
+      show(drop, false);
+      return true;
+    }
+    function lift(b, fill) {
+      if (up === b) return shutUp();
+      if (up) up.setAttribute("aria-expanded", "false");
+      up = b;
+      b.setAttribute("aria-expanded", "true");
+      fill();
+      drop.classList.remove("hs-open");
+      drop.hidden = true;
+      show(drop, true);
+      var f = drop.querySelector('[aria-checked="true"]') || drop.querySelector("button");
+      f && f.focus({ preventScroll: true });
+    }
+    function pickRow(n, sub, on, key, f) {
+      var r = el(
+        "button",
+        "hs-up-r",
+        "<span>" +
+          esc(n) +
+          (sub ? "<i>" + esc(sub) + "</i>" : "") +
+          "</span><b>" +
+          (on ? icon("check") : key || "") +
+          "</b>",
+      );
+      r.type = "button";
+      r.setAttribute("role", "menuitemradio");
+      r.setAttribute("aria-checked", !!on);
+      r.addEventListener("click", f);
+      drop.append(r);
+      return r;
+    }
+    function goRow(n, val, f) {
+      var r = el("button", "hs-up-r", "<span>" + n + "</span><em>" + val + "</em>" + icon("next"));
+      r.type = "button";
+      r.addEventListener("click", function () {
+        f();
+        drop.querySelector("button").focus({ preventScroll: true });
+      });
+      drop.append(r);
+    }
+    function rule() {
+      drop.append(el("hr"));
+    }
+    function head(t) {
+      var r = el("button", "hs-up-r hs-up-h", icon("prev") + "<span>" + t + "</span>");
+      r.type = "button";
+      r.addEventListener("click", models);
+      drop.append(r);
+    }
+    function take(n) {
+      return function () {
+        model = n;
+        label();
+        shutUp();
+        I.focus({ preventScroll: true });
+      };
+    }
+    function models() {
+      drop.innerHTML = "";
+      var L = MODELS[0].concat();
+      if (
+        !L.some(function (m) {
+          return m[0] === model;
+        })
+      )
+        L.unshift(
+          MODELS[1].filter(function (m) {
+            return m[0] === model;
+          })[0],
+        );
+      L.forEach(function (m, i) {
+        pickRow(m[0], m[1], m[0] === model, i + 1, take(m[0]));
+      });
+      rule();
+      if (/^claude/.test(model)) goRow("effort", eff, efforts);
+      goRow("more models", "", rest);
+    }
+    function efforts() {
+      drop.innerHTML = "";
+      head("effort");
+      [
+        ["low", "quick answers"],
+        ["medium", ""],
+        ["high", "thinks longer"],
+      ].forEach(function (e, i) {
+        pickRow(e[0], e[1], e[0] === eff, i + 1, function () {
+          eff = e[0];
+          label();
+          shutUp();
+          I.focus({ preventScroll: true });
+        });
+      });
+    }
+    function rest() {
+      drop.innerHTML = "";
+      head("more models");
+      MODELS[1].forEach(function (m, i) {
+        pickRow(m[0], m[1], m[0] === model, i + 1, take(m[0]));
+      });
+    }
+    function tools() {
+      drop.innerHTML = "";
+      TOOLS.forEach(function (t) {
+        drop.append(
+          toggle(t[1], {
+            on: on[t[0]],
+            state: t[0] === "run" ? "asks first" : "on",
+            onChange: function (v) {
+              on[t[0]] = v;
+              label();
+            },
+          }),
+        );
+      });
+    }
+    function openModels() {
+      lift(bm, models);
+    }
+    function openTools() {
+      lift(bt, tools);
+    }
+    drop.addEventListener("keydown", function (e) {
+      var L = [].slice.call(drop.querySelectorAll("button")),
+        i = L.indexOf(document.activeElement),
+        d = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+      if (d) L[(i + d + L.length) % L.length].focus();
+      else if (/^[1-9]$/.test(e.key) && up === bm) {
+        var r = drop.querySelectorAll("[aria-checked]")[e.key - 1];
+        r && r.click();
+      } else if (e.key === "Escape") {
+        shutUp();
+        I.focus({ preventScroll: true });
+      } else return;
+      e.preventDefault();
+      e.stopPropagation();
+    });
+    host.addEventListener("pointerdown", function (e) {
+      if (up && !drop.contains(e.target) && !up.contains(e.target)) shutUp();
+    });
+    bc.addEventListener("click", openChats);
+    bn.addEventListener("click", fresh);
+    bm.addEventListener("click", openModels);
+    bt.addEventListener("click", openTools);
+    bm.type = bt.type = "button";
     F.addEventListener("submit", function (e) {
       e.preventDefault();
+      if (busy) return S._stop && S._stop();
       say(I.value);
       I.value = "";
-      S.hidden = true;
+      S.hidden = !busy;
     });
-    plates(body, [cap, Q, T, F]);
+    label();
+    plates(body, [top, cap, Q, T, F]);
+    subs = subMenus(host);
     return {
       say: say,
       focus: function () {
         I.focus({ preventScroll: true });
+      },
+      back: function () {
+        return shutUp() || subs.close();
+      },
+      fresh: fresh,
+      open: function (n) {
+        ({ chats: openChats, model: openModels, tools: openTools })[n]();
       },
     };
   }
@@ -1551,6 +2291,8 @@
     I.spellcheck = false;
     top.append(a, I, b);
     host.append(top, ws, L);
+    cut(a, "slash");
+    cut(b, "slash", "left");
     var s = { screen: o.root, panel: top, eye: [0.06, 0.2], seed: 64 };
     swirl(a, s);
     swirl(b, Object.assign({}, s, { eye: [0.94, 0.8], seed: 71 }));
@@ -1818,13 +2560,15 @@
     };
   }
   var QUIT = [
-    ["lock", "everything keeps running"],
-    ["sleep", "windows stay where they are"],
-    ["log out", "every window closes"],
-    ["restart", "every window closes"],
-    ["shut down", "unsaved work is lost"],
+    ["lock", "everything keeps running", "lock"],
+    ["sleep", "windows stay where they are", "sleep"],
+    ["hibernate", "off, windows come back", "hibernate"],
+    ["log out", "every window closes", "exit", 1],
+    ["restart", "every window closes", "restart", 1],
+    ["firmware", "restarts into the bios setup", "chip", 1],
+    ["shut down", "unsaved work is lost", "power", 1],
   ].map(function (a) {
-    return { name: a[0], sub: a[1] };
+    return { name: a[0], sub: a[1], icon: a[2], ends: a[3] };
   });
   function quitMenu(host, o) {
     o = o || {};
@@ -1832,36 +2576,105 @@
     var A = el("div", "hs-card-col"),
       c = el("canvas"),
       B = el("div", "hs-card-main", '<span class="hs-title">quit menu</span>'),
-      l = el("div");
+      l = el("div"),
+      w = el("span", "hs-caption"),
+      busy = o.busy || "",
+      can =
+        o.can ||
+        QUIT.map(function (q) {
+          return q.name;
+        }),
+      sure = null;
+    w.hidden = true;
+    w.classList.add("hs-card-cap");
     A.append(c);
-    B.append(l);
+    B.append(w, l);
     host.append(A, B);
     swirl(c, { screen: o.root, panel: A, eye: [0.6, 0.45], seed: 5 });
-    menu(l, QUIT, {
-      onPick: function () {
-        o.onClose && o.onClose();
+    cut(c, "slash", "down");
+    /* something is still working: the caption says what, and leaving asks once more */
+    var m = menu(
+      l,
+      QUIT.filter(function (q) {
+        return can.indexOf(q.name) >= 0;
+      }),
+      {
+        onPick: function (it) {
+          if (busy && it.ends && sure !== it) {
+            calm();
+            sure = it;
+            var b = [].filter.call(l.children, function (x) {
+              return x.getAttribute("aria-selected") === "true";
+            })[0];
+            b.firstChild.textContent = "sure?";
+            b.lastChild.textContent = busy + " stops halfway";
+            sure.b = b;
+            return;
+          }
+          calm();
+          o.onClose && o.onClose();
+          o.onPick && o.onPick(it.name);
+        },
       },
+    );
+    /* the icon comes after the word in the tree and before it on screen, so that the word stays the first child */
+    l.classList.add("hs-list--i");
+    QUIT.filter(function (q) {
+      return can.indexOf(q.name) >= 0;
+    }).forEach(function (q, i) {
+      var x = el("i", "", icon(q.icon));
+      l.children[i].insertBefore(x, l.children[i].lastChild);
     });
+    function calm() {
+      if (sure) {
+        sure.b.firstChild.textContent = sure.name;
+        sure.b.lastChild.textContent = sure.sub;
+        sure = null;
+      }
+    }
+    l.addEventListener("pointerover", function (e) {
+      var b = e.target.closest("button");
+      if (sure && b !== sure.b) calm();
+    });
+    l.addEventListener(
+      "keydown",
+      function (e) {
+        if (/Arrow|^[jk]$/.test(e.key)) calm();
+      },
+      true,
+    );
+    function set(b) {
+      busy = b || "";
+      calm();
+      w.hidden = !busy;
+      w.textContent = busy + " is running";
+    }
+    set(busy);
     return {
       focus: function () {
+        calm();
         l.focus({ preventScroll: true });
       },
+      busy: set,
     };
   }
 
   /* ── bar: cells stand still. The sheet and the swirl behind them do the moving. ── */
   function bar(host, o) {
-    o = Object.assign({ weather: "5 °C", media: "recording_2026-12-28", pacman: 12, aur: 3 }, o);
+    o = Object.assign({ weather: null, pacman: 12, aur: 3, layouts: ["ch fr", "us"], tray: TRAY }, o);
+    if (typeof o.weather === "string")
+      o.weather = Object.assign(demoWeather(), { now: parseInt(o.weather, 10) });
     var V = o.vitals || demoVitals(),
+      W = o.weather || demoWeather(),
+      P = o.player || demoPlayer(o.media ? [{ title: o.media, by: "", length: 228, seed: 77 }] : null),
       g = function () {
-        var d = el("div", "hs-g");
-        return d;
+        return el("div", "hs-g");
       },
       l = g(),
       m = g(),
       r = g(),
       ttl = el("span", "hs-ttl"),
-      med = el("span", "hs-cell hs-media", icon("note") + "<span>" + esc(o.media) + "</span>"),
+      med = el("button", "hs-cell hs-media", "<span></span><span></span>"),
       vit = el("div"),
       ws = el("nav"),
       tm = el(
@@ -1869,24 +2682,33 @@
         "hs-cell",
         '<span class="hs-menu-xs" style="color:var(--ink);transform:translateY(1px)"></span><span class="hs-2"></span>',
       ),
-      wx = el("span", "hs-cell", icon("cloud") + esc(o.weather)),
+      wx = el("button", "hs-cell", icon(W.icon) + esc(W.now + " °C")),
       up = el(
         "span",
         "hs-cell",
-        "<span><b>" + o.pacman + "</b> pacman</span><hr><span><b>" + o.aur + "</b> aur</span>",
+        '<span aria-label="pacman">' +
+          solid("pacman") +
+          "<b>" +
+          o.pacman +
+          '</b></span><hr><span aria-label="aur">' +
+          solid("arch") +
+          "<b>" +
+          o.aur +
+          "</b></span>",
       ),
+      tr = el("div"),
       st = el(
         "button",
         "hs-cell",
-        icon("bell") + '<span class="hs-count"></span>' + icon("wired") + icon("bluetooth"),
+        "<span></span>" + '<span class="hs-count"></span>' + icon("wired") + icon("bluetooth"),
       ),
       rc = el("button", "hs-cell hs-rec", icon("camera") + "<b></b>"),
+      foc = el("button", "hs-cell hs-foc", icon("hour") + "<b></b>"),
       c1 = el("canvas", "hs-bar-sw"),
       c2 = el("canvas", "hs-bar-sw"),
       bg = el("div", "hs-bar-bg"),
       cnt = st.querySelector(".hs-count");
     host.classList.add("hs-bar");
-    med.title = o.media;
     st.setAttribute("aria-label", "control menu");
     st.addEventListener("click", function () {
       o.onStatus && o.onStatus();
@@ -1901,12 +2723,16 @@
     rc.addEventListener("click", function () {
       o.onStop && o.onStop();
     });
-    r.append(rc, tm, wx, c2, up, st);
+    r.append(rc, foc, tm, wx, c2, up);
+    if (o.tray) r.append(tr);
+    r.append(st);
     host.append(bg, l, m, r);
     var so = { screen: o.root, panel: host, scale: 74 },
       s1 = swirl(c1, Object.assign({ eye: [0.2, 0.4], seed: 18 }, so)),
       s2 = swirl(c2, Object.assign({ eye: [0.72, 0.6], seed: 39 }, so));
-    vitals(vit, V, { pops: host, bar: host, show: o.show });
+    cut(c1, "rake");
+    cut(c2, "slash", "left");
+    vitals(vit, V, { pops: host, bar: host, show: o.show, plain: ["bat"] });
     function setTitle(app, path) {
       ttl.innerHTML = app
         ? '<span class="hs-head">' +
@@ -1917,20 +2743,156 @@
         : '<span class="hs-head">desktop</span>';
     }
     setTitle(o.title || null, o.path);
-    var x = workspaces(ws, {
-      active: o.active || 1,
-      occupied: o.occupied || [1, 2, 3, 5],
-      count: o.count,
-      onChange: function (n) {
-        surge();
-        o.onWorkspace && o.onWorkspace(n);
-      },
+    /* playing: left opens the readout, middle pauses, right is next */
+    var mp = mediaReadout(P, o.root),
+      wp = weatherReadout(W);
+    host.append(mp, wp);
+    var mr = readout(med, mp, host, { w: 372, hold: 1 }),
+      wr = readout(wx, wp, host, { w: 372, hold: 1, mid: 1 });
+    wx.setAttribute("aria-label", "weather, " + W.now + " degrees, " + W.sky);
+    P.on(function () {
+      med.firstChild.innerHTML = icon(P.playing ? "note" : "pause");
+      med.lastChild.textContent = P.track.title;
+      med.setAttribute("aria-label", (P.playing ? "playing " : "paused ") + P.track.title);
+      med.toggleAttribute("data-still", !P.playing);
     });
+    med.addEventListener("contextmenu", function (e) {
+      e.preventDefault();
+      P.next();
+    });
+    med.addEventListener("mousedown", function (e) {
+      if (e.button === 1) e.preventDefault();
+    });
+    med.addEventListener("auxclick", function (e) {
+      if (e.button === 1) {
+        e.preventDefault();
+        P.toggle();
+      }
+    });
+    var T =
+      o.tray && tray(tr, { items: o.tray, root: o.root, pops: host, bar: host, onActivate: o.onActivate });
+    /* the layout has no cell: a level says it when it changes */
+    var li = 0;
+    function layout(n) {
+      li = (n + o.layouts.length) % o.layouts.length;
+    }
+    /* a running timer has its cell, and only then */
+    TIMER.on(function (t) {
+      if (!host.isConnected && host._was) return false;
+      host._was = host.isConnected;
+      foc.hidden = !t.live;
+      foc.lastChild.textContent = t.text;
+      foc.dataset.is = t.over ? "over" : t.running ? "" : "still";
+      foc.setAttribute("aria-label", t.name + " " + t.text + (t.running ? "" : ", paused"));
+    });
+    var tp = el("div"),
+      fr;
+    tp.append(timerView());
+    host.append(tp);
+    fr = readout(foc, tp, host, { w: 348, hold: 1, mid: 1 });
+    TIMER.on(function (t) {
+      if (!t.live && fr.isOpen()) fr.close(true);
+    });
+    foc.addEventListener("auxclick", function (e) {
+      if (e.button === 1) {
+        e.preventDefault();
+        TIMER.toggle();
+      }
+    });
+    var x = workspaces(ws, {
+        active: o.active || 1,
+        occupied: o.occupied || [1, 2, 3, 5],
+        count: o.count,
+        onChange: function (n) {
+          surge();
+          o.onWorkspace && o.onWorkspace(n);
+        },
+      }),
+      now = o.active || 1;
+    /* scrolling: left half light, right half volume, the dots change workspace */
+    var turn = 0;
+    [
+      [l, "light"],
+      [r, "volume"],
+    ].forEach(function (z) {
+      z[0].addEventListener(
+        "wheel",
+        function (e) {
+          if (e.target.closest(".hs-pop")) return;
+          e.preventDefault();
+          o.onLevel && o.onLevel(z[1], e.deltaY < 0 ? 0.05 : -0.05);
+        },
+        { passive: false },
+      );
+    });
+    m.addEventListener(
+      "wheel",
+      function (e) {
+        e.preventDefault();
+        if (Date.now() - turn < 90) return;
+        turn = Date.now();
+        var n = clamp(now + (e.deltaY > 0 ? 1 : -1), 1, o.count || 8);
+        if (n !== now) {
+          now = n;
+          x.pick(n);
+        }
+      },
+      { passive: false },
+    );
+    /* autohide: a 2px edge brings the bar back over the windows. It stays while a side panel is open, because the panels stand on it */
+    var edge = null,
+      hides = false,
+      tt = 0;
+    function away() {
+      clearTimeout(tt);
+      if (hides)
+        tt = setTimeout(function () {
+          if (
+            host.matches(":hover") ||
+            edge.matches(":hover") ||
+            (o.held && o.held()) ||
+            (host._pops && (host._pops.pin || host._pops.cur))
+          )
+            return away();
+          show(host, false);
+          o.onShown && o.onShown(false);
+        }, 350);
+    }
+    function autohide(v) {
+      hides = v;
+      if (!edge) {
+        edge = el("div", "hs-edge");
+        host.parentNode.append(edge);
+        edge.addEventListener("pointerenter", function () {
+          wake();
+        });
+        host.addEventListener("pointerenter", function () {
+          clearTimeout(tt);
+        });
+        host.addEventListener("pointerleave", away);
+      }
+      edge.hidden = !v;
+      if (!v) {
+        clearTimeout(tt);
+        show(host, true);
+      } else away();
+    }
+    function wake() {
+      if (!hides) return;
+      clearTimeout(tt);
+      show(host, true);
+      o.onShown && o.onShown(true);
+      away();
+    }
     /* changing workspace sends a surge through the paint */
     function surge() {
       s1.surge(14);
       s2.surge(14);
     }
+    function quiet(v) {
+      st.firstChild.innerHTML = icon(v ? "quiet" : "bell");
+    }
+    quiet(false);
     function count(n, u) {
       cnt.textContent = n;
       cnt.hidden = !n;
@@ -1946,8 +2908,20 @@
       count: count,
       surge: surge,
       rec: rec,
+      quiet: quiet,
+      layout: function () {
+        layout(li + 1);
+        o.onLayout && o.onLayout(o.layouts[li]);
+      },
+      autohide: autohide,
+      wake: wake,
+      media: mr,
+      weather: wr,
+      timer: fr,
+      tray: T,
       pick: function (n, q) {
         surge();
+        now = n;
         x.pick(n, q);
       },
     };
@@ -1964,10 +2938,14 @@
     "..o..........",
   ];
   function wallpaper(host, o) {
-    var now;
+    var now,
+      img = null,
+      fit = "screen",
+      raf = 0;
     o = Object.assign({ root: host, x: 800, width: 320, mode: "slate" }, o);
     host.classList.add("hs-wall");
     var full = el("canvas", "full"),
+      pic = el("canvas", "full"),
       col = el("div", "column"),
       a = el("canvas"),
       t = el("div", "hs-title"),
@@ -1983,24 +2961,120 @@
     clock(g, "dots");
     var base = [f, g, col],
       s = { screen: o.root, panel: col, eye: [0.62, 0.58], seed: 31 };
-    host.append.apply(host, base.concat([full]));
+    host.append.apply(host, base.concat([full, pic]));
     var S = [swirl(a, s), swirl(b, s)],
       F = swirl(full, { screen: o.root, panel: host });
-    function mode(m) {
-      if (m === now) return;
+    pic.style.display = "none";
+    /* a picture arrives in slats, over whatever was there. Once it stands, it costs nothing. */
+    function lay(cv, X, Y, W, H, anim, late) {
+      var d = Math.min(2, devicePixelRatio || 1),
+        g = cv.getContext("2d"),
+        w = cv.offsetWidth,
+        h = cv.offsetHeight;
+      if (!w || !h || !img) return null;
+      if (!anim || cv.width !== Math.round(w * d) || cv.height !== Math.round(h * d)) {
+        cv.width = Math.round(w * d);
+        cv.height = Math.round(h * d);
+      }
+      var n = Math.max(1, Math.round(w / 64)),
+        sw = w / n,
+        T = Math.max(1, n - 1);
+      return function (ms) {
+        var all = true;
+        g.setTransform(d, 0, 0, d, 0, 0);
+        for (var i = 0; i < n; i++) {
+          var p = anim ? clamp((ms - late - (i / T) * 420) / 380, 0, 1) : 1;
+          if (p < 1) all = false;
+          if (!p) continue;
+          p = 1 - Math.pow(1 - p, 3);
+          var hh = h * p;
+          cover(g, img, i * sw, i % 2 ? h - hh : 0, sw + 1, hh, W, H, X, Y);
+        }
+        return all;
+      };
+    }
+    function place(anim) {
+      cancelAnimationFrame(raf);
+      if (now !== "picture" || !img) return;
+      anim = anim && !RM.matches;
+      var c = fit === "column",
+        W = host.offsetWidth,
+        H = host.offsetHeight,
+        L = c
+          ? [a, b].map(function (cv, i) {
+              return lay(cv, -col.offsetLeft - cv.offsetLeft, -cv.offsetTop, W, H, anim, i * 120);
+            })
+          : [lay(pic, 0, 0, W, H, anim, 0)];
+      L = L.filter(Boolean);
+      if (!anim)
+        return L.forEach(function (f) {
+          f(0);
+        });
+      var t0 = performance.now(),
+        k = speed();
+      (function step() {
+        var ms = (performance.now() - t0) / k;
+        if (
+          L.filter(function (f) {
+            return !f(ms);
+          }).length
+        )
+          raf = requestAnimationFrame(step);
+        else {
+          if (!c) {
+            full.style.display = "none";
+            base.forEach(function (e) {
+              e.style.visibility = "hidden";
+            });
+          }
+          o.onSet && o.onSet();
+        }
+      })();
+    }
+    function mode(m, x) {
+      var pics = m === "picture",
+        c = false;
+      if (pics) {
+        img = (x && x.img) || img;
+        fit = (x && x.fit) || fit;
+        c = fit === "column";
+        if (!img) return;
+      } else if (m === now) return;
+      var was = now;
       now = m;
-      host.classList.remove("hs-play");
-      void host.offsetWidth;
-      host.classList.add("hs-play");
-      full.style.display = m === "swirl" ? "block" : "none";
+      if (!pics || was !== "picture") {
+        host.classList.remove("hs-play");
+        if (!pics) {
+          void host.offsetWidth;
+          host.classList.add("hs-play");
+        }
+      }
+      if (pics && !c && pic.style.display === "none") pic.width = pic.width;
+      full.style.display = m === "swirl" || (pics && !c && was === "swirl") ? "block" : "none";
+      pic.style.display = pics && !c ? "block" : "none";
       F.pause(m !== "swirl");
       S.forEach(function (x) {
-        x.pause(m === "swirl");
+        x.pause(m !== "slate");
       });
+      var hid = m === "swirl";
       base.forEach(function (e) {
-        e.style.visibility = m === "swirl" ? "hidden" : "";
+        e.style.visibility = hid ? "hidden" : "";
       });
+      if (m === "slate") SW.last = 0;
+      if (pics) place(true);
     }
     mode(o.mode);
-    return { mode: mode };
+    if (window.ResizeObserver)
+      new ResizeObserver(function () {
+        place(false);
+      }).observe(host);
+    return {
+      mode: mode,
+      get now() {
+        return now;
+      },
+      get fit() {
+        return fit;
+      },
+    };
   }

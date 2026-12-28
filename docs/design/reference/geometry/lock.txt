@@ -1,0 +1,92 @@
+# lock, day, 1920 x 1080, ten letters typed, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#lock.hs-lock
+0,0 1920x1080 |   canvas.hs-lock-g.full | ground
+1370,475.2 520x200 |   div.hs-lock-f
+1370,475.2 520x200 |     svg.hs-dots
+890,103.7 924x370 |   div.hs-lock-top
+890,103.7 924x56 |     div.hs-lock-date
+890,111.7 402.6x40 |       span.hs-title |  |  | monday 28 december | Slate Grid 30px/40px | ink
+1708,116.7 101x30 |       span.hs-option.hs-2 |  |  | up 6 h 20 min | Gemunu Libre 20px/30px | ink-2
+890,173.7 924x168 |     div
+890,173.7 924x168 |       svg.hs-dots
+890,371.7 924x102 |     div.hs-lock-info
+890,371.7 210x102 |       div.hs-lock-cell
+890,371.7 210x30 |         div.hs-option
+890,371.7 25.2x30 |           span |  |  | cpu | Gemunu Libre 20px/30px | ink
+1066.7,371.7 33.3x30 |           b |  |  | 27% | Gemunu Libre 20px/30px 600 | ink
+890,405.7 210x42 |         canvas
+890,453.7 210x20 |         div.hs-small |  |  | 55 °C, 3.1 GHz | Gemunu Libre 16px/20px | ink-2
+1124,371.7 210x102 |       div.hs-lock-cell
+1124,371.7 210x30 |         div.hs-option
+1124,371.7 27x30 |           span |  |  | gpu | Gemunu Libre 20px/30px | ink
+1298.9,371.7 35.1x30 |           b |  |  | 26% | Gemunu Libre 20px/30px 600 | ink
+1124,405.7 210x42 |         canvas
+1124,453.7 210x20 |         div.hs-small |  |  | 50 °C, 41 W | Gemunu Libre 16px/20px | ink-2
+1358,371.7 210x102 |       div.hs-lock-cell
+1358,371.7 210x30 |         div.hs-option
+1358,371.7 36.1x30 |           span |  |  | mem | Gemunu Libre 20px/30px | ink
+1509.8,371.7 58.2x30 |           b |  |  | 11.9 GB | Gemunu Libre 20px/30px 600 | ink
+1358,405.7 210x42 |         canvas
+1358,453.7 210x20 |         div.hs-small |  |  | of 32 GB | Gemunu Libre 16px/20px | ink-2
+1592,371.7 210x102 |       div.hs-lock-cell
+1592,371.7 210x30 |         div.hs-option
+1592,371.7 23.4x30 |           span |  |  | bat | Gemunu Libre 20px/30px | ink
+1766.9,371.7 35.1x30 |           b |  |  | 36% | Gemunu Libre 20px/30px 600 | ink
+1592,405.7 210x42 |         canvas
+1592,453.7 210x20 |         div.hs-small |  |  | 1 h 15 min left | Gemunu Libre 16px/20px | ink-2
+846,475.2 1074x604.8 |   div.hs-lock-right
+846,622.4 880x96 |     div.hs-plate.hs-plate--r.hs-lock-pw | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+878,638.4 828x64 |       form.hs-lock-field
+878,638.4 659.4x64 |         input.hs-in |  | 14px / 9px | placeholder: password | Gemunu Libre 20px/30px | rgba(0, 0, 0, 0)
+878,638.4 672x64 |         div.hs-lock-shapes
+890,650.4 648x40 |           div
+890,650.4 40x40 |             span
+890,650.4 40x40 |               svg.hs-shape
+938,650.4 40x40 |             span
+938,650.4 40x40 |               svg.hs-shape
+986,650.4 40x40 |             span
+986,650.4 40x40 |               svg.hs-shape
+1034,650.4 40x40 |             span
+1034,650.4 40x40 |               svg.hs-shape
+1082,650.4 40x40 |             span
+1082,650.4 40x40 |               svg.hs-shape
+1130,650.4 40x40 |             span
+1130,650.4 40x40 |               svg.hs-shape
+1178,650.4 40x40 |             span
+1178,650.4 40x40 |               svg.hs-shape
+1226,650.4 40x40 |             span
+1226,650.4 40x40 |               svg.hs-shape
+1274,650.4 40x40 |             span
+1274,650.4 40x40 |               svg.hs-shape
+1322,650.4 40x40 |             span
+1322,650.4 40x40 |               svg.hs-shape
+1371,651.4 3x38 |         i.hs-lock-caret | accent
+1549.4,648.4 156.6x44 |         button.hs-menu |  | 14px / 9px | unlock | Slate Grid 30px/44px | accent
+846,721.4 836x120 |     div.hs-plate.hs-plate--r.hs-lock-media | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+890,735.4 92x92 |       canvas.hs-lock-cover.hs-swirl | plate | 14px / 9px
+1002,736.4 474x46 |       div
+1002,736.4 474x26 |         div.hs-option |  |  | start gameee | Gemunu Libre 20px/26px | ink
+1002,762.4 474x20 |         div.hs-small.hs-2 |  |  | slate ost | Gemunu Libre 16px/20px | ink-2
+1496,744.4 164x30 |       div.hs-lock-ctl
+1496,744.4 30x30 |         button.hs-x
+1503,751.4 16x16 |           svg.hs-ico
+1530,744.4 96x30 |         button.hs-menu-sm |  |  | pause | Slate Grid 24px/30px | accent
+1630,744.4 30x30 |         button.hs-x
+1637,751.4 16x16 |           svg.hs-ico
+1002,789.4 648x32 |       div.hs-row.hs-option.hs-row--wide |  | 14px / 9px
+1002,790.4 495x30 |         div.hs-grain |  | 6px
+1002,795.4 495x20 |           canvas
+1497,795.4 153x20 |         span.hs-small.hs-2 |  |  | 1:18 / 3:48 | Gemunu Libre 16px/20px | ink-2
+846,844.4 280x54 |     div.hs-plate.hs-plate--r.hs-lock-mode | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+878,854.4 223.1x34 |       button.hs-menu-sm
+890,860.4 22x22 |         svg.hs-ico
+924,856.4 165.1x30 |         span |  |  | night mode | Slate Grid 24px/30px | accent
+173,0 653x1080 |   div.hs-lock-col | plate
+173,0 653x103.7 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+173,103.7 653x56 |     div.hs-lock-n
+691.4,111.7 132.6x40 |       span.hs-title |  |  | locked | Slate Grid 30px/40px | ink
+173,159.7 653x920.3 |     canvas.hs-swirl | plate | 30px 30px 0px 0px / 19px 19px 0px 0px
+1616,920 232x96 |   span.hs-markbox.hs-fixture
+1616,920 232x96 |     svg.hs-mark
+1556,860 352x216 |     canvas

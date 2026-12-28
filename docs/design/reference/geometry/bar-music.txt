@@ -1,0 +1,19 @@
+# bar-music, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+420.3,884 372x158 | div.hs-pop | plate | 4px
+438.3,896 336x92 |   div.hs-med
+438.3,896 92x92 |     canvas.hs-med-c.hs-swirl | plate | 14px / 9px
+546.3,897 228x46 |     div
+546.3,897 228x26 |       div.hs-option |  |  | start gameee | Gemunu Libre 20px/26px | ink
+546.3,923 228x20 |       div.hs-small.hs-2 |  |  | slate ost | Gemunu Libre 16px/20px | ink-2
+538.3,951 236x30 |     div.hs-med-b
+538.3,951 30x30 |       button.hs-x
+545.3,958 16x16 |         svg.hs-ico
+572.3,951 86x30 |       button.hs-menu-sm |  |  | pause | Slate Grid 22px/30px | accent
+662.3,951 30x30 |       button.hs-x
+669.3,958 16x16 |         svg.hs-ico
+734.4,956 39.8x20 |       span.hs-small.hs-2.end |  |  | spotify | Gemunu Libre 16px/20px | ink-2
+438.3,996 336x32 |   div.hs-row.hs-option.hs-row--wide |  | 14px / 9px
+438.3,997 235x30 |     div.hs-grain |  | 6px
+438.3,1002 235x20 |       canvas
+673.3,1002 101x20 |     span.hs-small.hs-2 |  |  | 1:15 / 3:48 | Gemunu Libre 16px/20px | ink-2

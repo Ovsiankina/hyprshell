@@ -1,0 +1,46 @@
+# ask-answer, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+68,132 360x816 | div.hs-thread
+264.2,146 159.8x37 |   div.hs-you | swirl-2 | 14px / 9px | why is the fan loud? | Gemunu Libre 18px/24px | ink
+84,195 340x20 |   div.hs-did
+84,195 340x20 |     button
+84,197 16x16 |       svg.hs-ico
+110,195 92.8x20 |       span |  |  | read the sensors | Gemunu Libre 16px/20px | ink-2
+347.4,195 76.6x20 |       i |  |  | cpu, gpu, fans | Gemunu Libre 16px/20px | ink-2
+84,227 340x184 |   div.hs-it.hs-md
+84,227 340x48 |     p |  |  | the cpu is at and 59 °C, so the fan is about to calm down by itself. | Gemunu Libre 18px/24px | ink
+163.7,229 31x20 |       b |  |  | 36% | Gemunu Libre 18px/24px 600 | ink
+84,283 340x96 |     table
+84,283 340x32 |       tr
+84,283 113.3x30 |         th |  |  | part | Gemunu Libre 16px/24px | ink-2
+197.3,283 113.3x30 |         th |  |  | load | Gemunu Libre 16px/24px | ink-2
+310.7,283 113.3x30 |         th |  |  | heat | Gemunu Libre 16px/24px | ink-2
+84,315 340x32 |       tr
+84,315 113.3x30 |         td |  |  | cpu | Gemunu Libre 18px/24px | ink
+197.3,315 113.3x30 |         td |  |  | 36% | Gemunu Libre 18px/24px | ink
+310.7,315 113.3x30 |         td |  |  | 59 °C | Gemunu Libre 18px/24px | ink
+84,347 340x32 |       tr
+84,347 113.3x30 |         td |  |  | gpu | Gemunu Libre 18px/24px | ink
+197.3,347 113.3x30 |         td |  |  | 30% | Gemunu Libre 18px/24px | ink
+310.7,347 113.3x30 |         td |  |  | 52 °C | Gemunu Libre 18px/24px | ink
+84,387 340x24 |     p |  |  | most of it is with 14%. close a few tabs first. | Gemunu Libre 18px/24px | ink
+162.3,389 39x22 |       code | plate | 4px | zen | ui-monospace 15px/20px | ink
+231.5,423 192.5x37 |   div.hs-you | swirl-2 | 14px / 9px | how do i float a window? | Gemunu Libre 18px/24px | ink
+84,472 340x241 |   div.hs-it.hs-md
+84,472 340x24 |     p |  |  | one line in : | Gemunu Libre 18px/24px | ink
+152.9,474 228x22 |       code | plate | 4px | ~/.config/hypr/keys.conf | ui-monospace 15px/20px | ink
+84,504 340x90 |     div.hs-code | well | 4px
+84,504 340x30 |       header
+96,512 194.6x20 |         span |  |  | bash | ui-monospace 14px/20px | on-well-2
+304.6,510 38x24 |         button.hs-menu-xs |  |  | run | Slate Grid 18px/24px | rgb(164, 108, 233)
+356.5,510 55.5x24 |         button.hs-menu-xs |  |  | copy | Slate Grid 18px/24px | rgb(164, 108, 233)
+84,534 340x60 |       pre |  |  | = SUPER, V, togglefloating | ui-monospace 15px/21px | on-well
+96,542 270x20 |         i.note |  |  | # super and v float the window | ui-monospace 15px/21px | on-well-2
+96,563 36x20 |         i.word |  |  | bind | ui-monospace 15px/21px | rgb(164, 108, 233)
+84,602 340x51 |     ol
+84,602 340x24 |       li |  |  | add the line | Gemunu Libre 18px/24px | ink
+84,629 340x24 |       li |  |  | save the file, hyprland reads it at once | Gemunu Libre 18px/24px | ink
+84,661 340x52 |     blockquote |  |  | a floating window keeps its size when you put it back. | Gemunu Libre 18px/24px | ink-2
+80,721 344x24 |   div.hs-ask-act
+80,721 63.5x24 |     button.hs-menu-xs |  |  | copy | Slate Grid 18px/24px | accent
+157.5,721 66.5x24 |     button.hs-menu-xs |  |  | again | Slate Grid 18px/24px | accent

@@ -1,0 +1,28 @@
+# ask-model, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+100,760 320x234 | div.hs-up | plate-hi | 14px / 9px
+108,768 304x34 |   button.hs-up-r |  | 4px
+118,772.5 258x25 |     span |  |  | claude opus 5.6 | Gemunu Libre 19px/24px | ink
+231.6,776.5 102.5x17 |       i |  |  | for hard questions | Gemunu Libre 16px/24px | ink-2
+384,773 18x24 |     b |  |  | 1 | Gemunu Libre 16px/24px | ink-2
+108,802 304x34 |   button.hs-up-r | ground | 14px / 9px
+118,806.5 258x25 |     span |  |  | claude sonnet 5.6 | Gemunu Libre 19px/24px | ink
+245.1,810.5 85.6x17 |       i |  |  | for most things | Gemunu Libre 16px/24px | ink-2
+384,811 18x16 |     b
+385,811 16x16 |       svg.hs-ico
+108,836 304x34 |   button.hs-up-r |  | 4px
+118,840.5 258x25 |     span |  |  | claude haiku 5.5 | Gemunu Libre 19px/24px | ink
+235.6,844.5 30.2x17 |       i |  |  | quick | Gemunu Libre 16px/24px | ink-2
+384,841 18x24 |     b |  |  | 3 | Gemunu Libre 16px/24px | ink-2
+108,870 304x34 |   button.hs-up-r |  | 4px
+118,874.5 258x25 |     span |  |  | qwen3 8b | Gemunu Libre 19px/24px | ink
+195.8,878.5 53.8x17 |       i |  |  | on this pc | Gemunu Libre 16px/24px | ink-2
+384,875 18x24 |     b |  |  | 4 | Gemunu Libre 16px/24px | ink-2
+112,910 296x2 |   hr | slit
+108,918 304x34 |   button.hs-up-r |  | 4px
+118,923 203.2x24 |     span |  |  | effort | Gemunu Libre 19px/24px | ink
+329.2,923 48.8x24 |     em |  |  | medium | Gemunu Libre 17px/24px | ink-2
+386,927 16x16 |     svg.hs-ico
+108,952 304x34 |   button.hs-up-r |  | 4px
+118,957 252x24 |     span |  |  | more models | Gemunu Libre 19px/24px | ink
+386,961 16x16 |     svg.hs-ico

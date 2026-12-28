@@ -1,0 +1,157 @@
+# keyboard, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+310,766 1300x282 | section#osk.hs-lift.hs-keys | plate | 30px 30px 0px 0px / 19px 19px 0px 0px
+322,778 120x260 |   canvas.hs-swirl | plate | 22px 14px 14px / 14px 9px 9px
+451.5,778 1017x260 |   div.hs-keys-g
+454,778 62.8x48 |     button.hs-key | ground | 4px
+480.5,790 9.8x24 |       span |  |  | § | Gemunu Libre 22px/24px | ink
+506.8,807 4x16 |       i |  |  | | | Gemunu Libre 15px/16px | ink-2
+521.8,778 62.8x48 |     button.hs-key | ground | 4px
+548.5,790 9.3x24 |       span |  |  | 1 | Gemunu Libre 22px/24px | ink
+574.4,807 4.2x16 |       i |  |  | ¦ | Gemunu Libre 15px/16px | ink-2
+589.6,778 62.8x48 |     button.hs-key | ground | 4px
+616,790 10x24 |       span |  |  | 2 | Gemunu Libre 22px/24px | ink
+636.6,807 9.8x16 |       i |  |  | @ | Gemunu Libre 15px/16px | ink-2
+657.4,778 62.8x48 |     button.hs-key | ground | 4px
+683.8,790 10x24 |       span |  |  | 3 | Gemunu Libre 22px/24px | ink
+706.3,807 7.9x16 |       i |  |  | # | Gemunu Libre 15px/16px | ink-2
+725.2,778 62.8x48 |     button.hs-key | ground | 4px
+750.7,790 11.8x24 |       span |  |  | 4 | Gemunu Libre 22px/24px | ink
+793,778 62.8x48 |     button.hs-key | ground | 4px
+819.4,790 10x24 |       span |  |  | 5 | Gemunu Libre 22px/24px | ink
+860.8,778 62.8x48 |     button.hs-key | ground | 4px
+886.7,790 11x24 |       span |  |  | 6 | Gemunu Libre 22px/24px | ink
+909.7,807 7.9x16 |       i |  |  | ¬ | Gemunu Libre 15px/16px | ink-2
+928.6,778 62.8x48 |     button.hs-key | ground | 4px
+955.5,790 9x24 |       span |  |  | 7 | Gemunu Libre 22px/24px | ink
+981.4,807 4x16 |       i |  |  | | | Gemunu Libre 15px/16px | ink-2
+996.4,778 62.8x48 |     button.hs-key | ground | 4px
+1021.8,790 12x24 |       span |  |  | 8 | Gemunu Libre 22px/24px | ink
+1048,807 5.2x16 |       i |  |  | ¢ | Gemunu Libre 15px/16px | ink-2
+1064.2,778 62.8x48 |     button.hs-key | ground | 4px
+1090.1,790 11x24 |       span |  |  | 9 | Gemunu Libre 22px/24px | ink
+1132,778 62.8x48 |     button.hs-key | ground | 4px
+1157.5,790 11.9x24 |       span |  |  | 0 | Gemunu Libre 22px/24px | ink
+1199.8,778 62.8x48 |     button.hs-key | ground | 4px
+1229.5,790 3.4x24 |       span |  |  | ' | Gemunu Libre 22px/24px | ink
+1252.4,807 4.2x16 |       i |  |  | ´ | Gemunu Libre 15px/16px | ink-2
+1267.6,778 62.8x48 |     button.hs-key | ground | 4px
+1294.1,790 9.8x24 |       span |  |  | ^ | Gemunu Libre 22px/24px | ink
+1318.1,807 6.3x16 |       i |  |  | ~ | Gemunu Libre 15px/16px | ink-2
+1335.4,778 130.6x48 |     button.hs-key.word | ground | 4px
+1348.8,792 103.9x20 |       span |  |  | delete | Slate Grid 18px/20px | accent
+1348.8,793 18x18 |         svg.hs-ico
+454,831 96.7x48 |     button.hs-key.word | ground | 4px
+482.5,845 39.8x20 |       span |  |  | tab | Slate Grid 18px/20px | accent
+555.7,831 62.8x48 |     button.hs-key | ground | 4px
+582.2,843 9.8x24 |       span |  |  | q | Gemunu Libre 22px/24px | ink
+623.5,831 62.8x48 |     button.hs-key | ground | 4px
+647.5,843 14.9x24 |       span |  |  | w | Gemunu Libre 22px/24px | ink
+691.3,831 62.8x48 |     button.hs-key | ground | 4px
+718,843 9.4x24 |       span |  |  | e | Gemunu Libre 22px/24px | ink
+759.1,831 62.8x48 |     button.hs-key | ground | 4px
+787.5,843 6x24 |       span |  |  | r | Gemunu Libre 22px/24px | ink
+826.9,831 62.8x48 |     button.hs-key | ground | 4px
+855.2,843 6.2x24 |       span |  |  | t | Gemunu Libre 22px/24px | ink
+894.7,831 62.8x48 |     button.hs-key | ground | 4px
+922.1,843 7.9x24 |       span |  |  | z | Gemunu Libre 22px/24px | ink
+962.5,831 62.8x48 |     button.hs-key | ground | 4px
+989,843 9.8x24 |       span |  |  | u | Gemunu Libre 22px/24px | ink
+1030.3,831 62.8x48 |     button.hs-key | ground | 4px
+1059.4,843 4.6x24 |       span |  |  | i | Gemunu Libre 22px/24px | ink
+1098.1,831 62.8x48 |     button.hs-key | ground | 4px
+1124.6,843 9.7x24 |       span |  |  | o | Gemunu Libre 22px/24px | ink
+1165.9,831 62.8x48 |     button.hs-key | ground | 4px
+1192.4,843 9.8x24 |       span |  |  | p | Gemunu Libre 22px/24px | ink
+1233.7,831 62.8x48 |     button.hs-key | ground | 4px
+1260.4,843 9.4x24 |       span |  |  | è | Gemunu Libre 22px/24px | ink
+1286.3,860 4.2x16 |       i |  |  | [ | Gemunu Libre 15px/16px | ink-2
+1301.5,831 62.8x48 |     button.hs-key | ground | 4px
+1329.1,843 7.7x24 |       span |  |  | ¨ | Gemunu Libre 22px/24px | ink
+1354.1,860 4.2x16 |       i |  |  | ] | Gemunu Libre 15px/16px | ink-2
+1369.3,831 96.7x48 |     button.hs-key.word | ground | 4px
+1398.7,845 38x20 |       span |  |  | del | Slate Grid 18px/20px | accent
+454,884 96.7x48 |     button.hs-key.word | ground | 4px
+474.6,898 55.5x20 |       span |  |  | caps | Slate Grid 18px/20px | accent
+555.7,884 62.8x48 |     button.hs-key | ground | 4px
+582.5,896 9.2x24 |       span |  |  | a | Gemunu Libre 22px/24px | ink
+623.5,884 62.8x48 |     button.hs-key | ground | 4px
+650.8,896 8.3x24 |       span |  |  | s | Gemunu Libre 22px/24px | ink
+691.3,884 62.8x48 |     button.hs-key | ground | 4px
+717.8,896 9.8x24 |       span |  |  | d | Gemunu Libre 22px/24px | ink
+759.1,884 62.8x48 |     button.hs-key | ground | 4px
+787.3,896 6.4x24 |       span |  |  | f | Gemunu Libre 22px/24px | ink
+826.9,884 62.8x48 |     button.hs-key | ground | 4px
+853.5,896 9.5x24 |       span |  |  | g | Gemunu Libre 22px/24px | ink
+894.7,884 62.8x48 |     button.hs-key | ground | 4px
+921.2,896 9.7x24 |       span |  |  | h | Gemunu Libre 22px/24px | ink
+962.5,884 62.8x48 |     button.hs-key | ground | 4px
+991.7,896 4.4x24 |       span |  |  | j | Gemunu Libre 22px/24px | ink
+1030.3,884 62.8x48 |     button.hs-key | ground | 4px
+1056.8,896 9.8x24 |       span |  |  | k | Gemunu Libre 22px/24px | ink
+1098.1,884 62.8x48 |     button.hs-key | ground | 4px
+1127.2,896 4.6x24 |       span |  |  | l | Gemunu Libre 22px/24px | ink
+1165.9,884 62.8x48 |     button.hs-key | ground | 4px
+1192.6,896 9.4x24 |       span |  |  | é | Gemunu Libre 22px/24px | ink
+1233.7,884 62.8x48 |     button.hs-key | ground | 4px
+1260.5,896 9.2x24 |       span |  |  | à | Gemunu Libre 22px/24px | ink
+1285.8,913 4.7x16 |       i |  |  | { | Gemunu Libre 15px/16px | ink-2
+1301.5,884 62.8x48 |     button.hs-key | ground | 4px
+1327.6,896 10.6x24 |       span |  |  | $ | Gemunu Libre 22px/24px | ink
+1353.6,913 4.7x16 |       i |  |  | } | Gemunu Libre 15px/16px | ink-2
+1369.3,884 96.7x48 |     button.hs-key.word | ground | 4px
+1385.7,898 63.9x20 |       span |  |  | enter | Slate Grid 18px/20px | accent
+454,937 79.8x48 |     button.hs-key.word | ground | 4px
+466.4,951 54.9x20 |       span |  |  | shift | Slate Grid 18px/20px | accent
+538.8,937 62.8x48 |     button.hs-key | ground | 4px
+565,949 10.2x24 |       span |  |  | < | Gemunu Libre 22px/24px | ink
+589.5,966 6x16 |       i |  |  | \ | Gemunu Libre 15px/16px | ink-2
+606.5,937 62.8x48 |     button.hs-key | ground | 4px
+633,949 9.8x24 |       span |  |  | y | Gemunu Libre 22px/24px | ink
+674.3,937 62.8x48 |     button.hs-key | ground | 4px
+700.9,949 9.7x24 |       span |  |  | x | Gemunu Libre 22px/24px | ink
+742.1,937 62.8x48 |     button.hs-key | ground | 4px
+769.8,949 7.5x24 |       span |  |  | c | Gemunu Libre 22px/24px | ink
+809.9,937 62.8x48 |     button.hs-key | ground | 4px
+836.8,949 9x24 |       span |  |  | v | Gemunu Libre 22px/24px | ink
+877.8,937 62.8x48 |     button.hs-key | ground | 4px
+904.3,949 9.8x24 |       span |  |  | b | Gemunu Libre 22px/24px | ink
+945.5,937 62.8x48 |     button.hs-key | ground | 4px
+972,949 9.8x24 |       span |  |  | n | Gemunu Libre 22px/24px | ink
+1013.3,937 62.8x48 |     button.hs-key | ground | 4px
+1037.3,949 14.8x24 |       span |  |  | m | Gemunu Libre 22px/24px | ink
+1081.1,937 62.8x48 |     button.hs-key | ground | 4px
+1110.6,949 3.8x24 |       span |  |  | , | Gemunu Libre 22px/24px | ink
+1148.9,937 62.8x48 |     button.hs-key | ground | 4px
+1178.3,949 4x24 |       span |  |  | . | Gemunu Libre 22px/24px | ink
+1216.8,937 62.8x48 |     button.hs-key | ground | 4px
+1244.6,949 7x24 |       span |  |  | - | Gemunu Libre 22px/24px | ink
+1284.5,937 181.5x48 |     button.hs-key.word | ground | 4px
+1347.8,951 54.9x20 |       span |  |  | shift | Slate Grid 18px/20px | accent
+454,990 96.7x48 |     button.hs-key.word | ground | 4px
+479.1,1004 46.5x20 |       span |  |  | ctrl | Slate Grid 18px/20px | accent
+555.7,990 62.8x48 |     button.hs-key.word | ground | 4px
+574.1,1004 25.9x20 |       span |  |  | fn | Slate Grid 18px/20px | accent
+623.5,990 79.8x48 |     button.hs-key.word | ground | 4px
+630.5,1004 65.7x20 |       span |  |  | super | Slate Grid 18px/20px | accent
+708.3,990 62.8x48 |     button.hs-key.word | ground | 4px
+721.5,1004 36.2x20 |       span |  |  | alt | Slate Grid 18px/20px | accent
+776,990 249.3x48 |     button.hs-key.space | ground | 4px
+871.6,1004 58.1x20 |       span |  |  | ch fr | Slate Grid 18px/20px | ink-2
+1030.3,990 96.7x48 |     button.hs-key.word | ground | 4px
+1044.4,1004 68.4x20 |       span |  |  | alt gr | Slate Grid 18px/20px | accent
+1132,990 62.8x48 |     button.hs-key.word | ground | 4px
+1154.4,1005 18x18 |       span
+1154.4,1005 18x18 |         svg.hs-ico
+1199.8,990 62.8x48 |     button.hs-key.word | ground | 4px
+1222.2,1005 18x18 |       span
+1222.2,1005 18x18 |         svg.hs-ico
+1267.6,990 62.8x48 |     button.hs-key.word | ground | 4px
+1290,1005 18x18 |       span
+1290,1005 18x18 |         svg.hs-ico
+1335.4,990 62.8x48 |     button.hs-key.word | ground | 4px
+1357.8,1005 18x18 |       span
+1357.8,1005 18x18 |         svg.hs-ico
+1403.2,990 62.8x48 |     button.hs-key.word | ground | 4px
+1412.3,1004 44.6x20 |       span |  |  | hide | Slate Grid 18px/20px | accent
+1478,778 120x260 |   canvas.hs-swirl | plate | 14px 22px 14px 14px / 9px 14px 9px 9px

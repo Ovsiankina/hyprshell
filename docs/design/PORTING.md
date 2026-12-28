@@ -35,6 +35,8 @@
 | letter spacing | none | leave it out. It was 0.2 to 0.6px, only on Gemunu Libre |
 | selected lettering with an outline | no text stroke | draw the word in `accent-fill` twelve times on a circle of 4px and once at (-3, 3), then once in `on-accent` on top. Cache it: only one word is selected at a time |
 | concave corners where run meets its previews | nothing | a third small shader, or two `Plate`s in `ground` over the corners |
+| the lockscreen | `iced_exwlshell` draws layers, not lock surfaces | `iced_sessionlock` 0.15.0, for iced 0.14, in a binary of its own. Not tried yet. `specs/lock.md` |
+| the unlock, which shows the desktop through the lock | a lock surface is opaque to the compositor | unlock first, play the exit on an `overlay` surface of the running shell |
 
 ## How the motion maps
 

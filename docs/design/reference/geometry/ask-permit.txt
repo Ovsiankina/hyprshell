@@ -1,0 +1,18 @@
+# ask-permit, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+68,132 360x816 | div.hs-thread
+240.2,146 183.8x37 |   div.hs-you | swirl-2 | 14px / 9px | clean the package cache | Gemunu Libre 18px/24px | ink
+84,195 340x20 |   div.hs-did
+84,195 340x20 |     button
+84,197 16x16 |       svg.hs-ico
+110,195 168x20 |       span |  |  | looked at /var/cache/pacman | Gemunu Libre 16px/20px | ink-2
+300.8,195 123.2x20 |       i |  |  | 214 packages, 9.6 GB | Gemunu Libre 16px/20px | ink-2
+84,227 340x110 |   div.hs-permit
+84,227 122.9x24 |     span.hs-caption | swirl-3 | 14px / 9px | wants to run | Gemunu Libre 16px/22px | ink
+84,257 340x39 |     div.hs-code | well | 4px
+84,257 340x39 |       pre |  |  | -rk1 | ui-monospace 15px/21px | on-well
+96,265 72x20 |         i.name |  |  | paccache | ui-monospace 15px/21px | rgb(18, 181, 206)
+80,305 234x32 |     div.hs-toast-a
+80,305 54.4x32 |       button.hs-menu-sm |  |  | run | Slate Grid 22px/30px | accent
+148.4,305 109.6x32 |       button.hs-menu-sm |  |  | always | Slate Grid 22px/30px | accent
+272.1,305 41.9x32 |       button.hs-menu-sm |  |  | no | Slate Grid 22px/30px | accent

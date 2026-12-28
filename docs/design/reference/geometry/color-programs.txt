@@ -1,0 +1,36 @@
+# color-programs, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1492,220 360x312 | section.hs-sub.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,230 320x44 |   header.hs-unit
+1512,230 178.8x40 |     span.hs-title |  |  | programs | Slate Grid 30px/40px | ink
+1786,235 30x30 |     button.hs-x
+1792.5,241.5 17x17 |       svg
+1500,274 320x202 |   div
+1500,274 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,275 84x30 |       span |  |  | gtk | Gemunu Libre 20px/30px | ink
+1596,275 212x30 |       span.hs-val
+1596,283 30x14 |         svg.hs-link
+1634,275 164.5x30 |         span |  |  | when a program opens | Gemunu Libre 20px/30px | ink
+1500,306 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,307 84x30 |       span |  |  | qt | Gemunu Libre 20px/30px | ink
+1596,307 212x30 |       span.hs-val
+1596,315 30x14 |         svg.hs-link
+1634,307 164.5x30 |         span |  |  | when a program opens | Gemunu Libre 20px/30px | ink
+1500,338 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,339 84x30 |       span |  |  | kitty | Gemunu Libre 20px/30px | ink
+1596,339 212x30 |       span.hs-val
+1596,347 30x14 |         svg.hs-link
+1634,339 52.3x30 |         span |  |  | at once | Gemunu Libre 20px/30px | ink
+1500,370 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,371 84x30 |       span |  |  | vs code | Gemunu Libre 20px/30px | ink
+1596,371 212x30 |       span.hs-val
+1596,379 30x14 |         svg.hs-link
+1634,371 52.3x30 |         span |  |  | at once | Gemunu Libre 20px/30px | ink
+1500,414 320x32 |     button.hs-row.hs-option.hs-gap |  | 14px / 9px
+1512,415 162x30 |       span |  |  | editors stay dark | Gemunu Libre 20px/30px | ink
+1674,415 134x30 |       span.hs-val
+1674,423 30x14 |         svg.hs-link
+1712,415 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,446 320x30 |     div.hs-small.hs-2.hs-unit.hs-lab |  |  | kitty and vs code keep their dark ground by day. | Gemunu Libre 16px/20px | ink-2
+1500,476 320x44 |   footer
+1726.1,486 85.9x34 |     button.hs-menu-sm |  |  | done | Slate Grid 24px/30px | accent

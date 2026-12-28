@@ -729,6 +729,7 @@
     scrim.hidden = bar.hidden = true;
     bar.append(strip, row);
     host.append(scrim, bar);
+    cut(strip, "ends");
     swirl(strip, { screen: o.root, panel: bar, eye: [0.3, 0.4], seed: 57 });
     function tool(id, title, w, at, build, big) {
       var c = el("section", "hs-float" + (big ? " hs-float--big" : "")),
@@ -754,6 +755,7 @@
       c.append(h, b);
       host.append(c);
       swirl(sw, { screen: o.root, panel: c, eye: [0.2, 0.08], seed: 20 + id.length * 9, scale: 44 });
+      cut(sw, { crosshair: "slash", recorder: "two", mixer: "arrow", system: "tally" }[id] || "gap");
       var api = build(b) || {};
       pin.addEventListener("click", function () {
         x.pin = !x.pin;

@@ -1,4 +1,4 @@
-/* @ds-bundle: {"format":4,"namespace":"HyprSlate","components":[{"name":"Desktop"},{"name":"Bar"},{"name":"Run"},{"name":"GameMenu"},{"name":"System"},{"name":"ControlPanel"},{"name":"ColorPanel"},{"name":"Notifications"},{"name":"AskPanel"},{"name":"Swirl"},{"name":"Vitals"},{"name":"Workspaces"},{"name":"Options"},{"name":"MenuList"},{"name":"Dots"},{"name":"Marks"}]} */
+/* @ds-bundle: {"format":4,"namespace":"HyprSlate","components":[{"name":"Desktop"},{"name":"Bar"},{"name":"Run"},{"name":"GameMenu"},{"name":"System"},{"name":"ControlPanel"},{"name":"ColorPanel"},{"name":"Notifications"},{"name":"AskPanel"},{"name":"Swirl"},{"name":"Vitals"},{"name":"Workspaces"},{"name":"Options"},{"name":"MenuList"},{"name":"Dots"},{"name":"Marks"},{"name":"Lock"},{"name":"Shapes"},{"name":"BarPopups"},{"name":"Levels"},{"name":"Corners"},{"name":"Battery"},{"name":"WallpaperMenu"},{"name":"AppColors"},{"name":"Agenda"},{"name":"Permission"},{"name":"Keyboard"},{"name":"QuitMenu"}]} */
 (function () {
   "use strict";
   var RM = matchMedia("(prefers-reduced-motion: reduce)"),

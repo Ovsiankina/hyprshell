@@ -1,0 +1,27 @@
+# control-timer, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1492,750 360x284 | div.hs-plate.hs-plate--l.hs-gap.hs-agenda | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,760 320x36 |   div.hs-atabs
+1510,760 59.5x30 |     button.hs-menu-sm |  |  | days | Slate Grid 18px/30px | accent
+1583.5,760 65.8x30 |     button.hs-menu-sm |  |  | to do | Slate Grid 18px/30px | accent
+1663.2,760 60.7x30 |     button.hs-menu-sm.hs-u.hs-sel |  |  | timer | Slate Grid 18px/30px | on-accent
+1500,796 320x228 |   div.hs-abody
+1500,796 320x222 |     div
+1500,796 320x34 |       div.hs-unit.hs-pair.hs-kinds
+1512.1,796 131.2x34 |         button.hs-menu-sm.hs-sel |  |  | pomodoro | Slate Grid 20px/30px | on-accent
+1661.3,796 146.6x34 |         button.hs-menu-sm |  |  | stopwatch | Slate Grid 20px/30px | accent
+1500,830 320x156 |       div.hs-unit.hs-dial
+1512,834 150x150 |         div.hs-ring.still
+1512,834 150x150 |           svg
+1541.4,881 91.2x36 |           b.hs-title |  |  | 12:34 | Slate Grid 32px/36px | ink
+1571.9,917 30.2x20 |           span.hs-small.hs-2 |  |  | focus | Gemunu Libre 16px/20px | ink-2
+1676,837 140x144 |         div.hs-dial-s
+1676,837 94x44 |           div.hs-dial-m
+1676,837 94x16 |             svg.hs-rounds
+1676,855 94x20 |             span.hs-small.hs-2 |  |  | round 2 of 4 | Gemunu Libre 16px/20px | ink-2
+1670,887 84.5x30 |           button.hs-menu-sm |  |  | start | Slate Grid 21px/30px | accent
+1670,919 64.1x30 |           button.hs-menu-sm |  |  | skip | Slate Grid 21px/30px | accent
+1670,951 86.6x30 |           button.hs-menu-sm |  |  | reset | Slate Grid 21px/30px | accent
+1500,986 320x32 |       button.hs-row.hs-option |  | 14px / 9px
+1512,987 162x30 |         span |  |  | rhythm | Gemunu Libre 20px/30px | ink
+1674,987 134x30 |         span.hs-val |  |  | 25 / 5 | Gemunu Libre 20px/30px | ink
