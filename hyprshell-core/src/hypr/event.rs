@@ -2,10 +2,13 @@
 //! bytes with newlines replaced by spaces (EventManager.cpp:128). Nothing is
 //! sent to the socket; Hyprland streams as soon as we connect.
 //!
-//! Formats checked on 0.57.2: `activewindow`, `activewindowv2` and
-//! `openwindow` against the live stream, `movewindowv2` (`{:x},{},{}`)
-//! against the format string in the binary. The rest are as the wiki gives
-//! them; nobody switched workspace while the stream was recorded.
+//! Formats seen in the live stream of 0.57.2: `activewindow`,
+//! `activewindowv2`, `openwindow`, `focusedmonv2`. A title change of the
+//! focused window sends `activewindow` and `activewindowv2` again, after
+//! `windowtitle`. `movewindowv2` is `{:x},{},{}` in the binary's strings.
+//! `workspacev2`, `createworkspacev2`, `destroyworkspacev2`,
+//! `moveworkspacev2` and `closewindow` are as the wiki gives them: nobody
+//! switched workspace or closed a window while the stream was recorded.
 
 use super::HyprError;
 use std::io::{BufRead, BufReader};
