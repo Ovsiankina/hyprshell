@@ -841,3 +841,13 @@ fn the_real_runner_stops_with_sigint_and_waits_for_the_end() {
     assert_eq!(std::fs::read_to_string(file).unwrap(), "end\n");
     p.interrupt().unwrap(); // it is gone: nothing is signalled
 }
+
+#[test]
+fn a_stop_that_came_too_early_is_said_again() {
+    // wf-recorder is deaf to a SIGINT in its first moments.
+    let script = "trap 'trap \"exit 0\" INT' INT; echo; while :; do sleep 0.02; done";
+    let p = System.start(&argv(&["bash", "-c", script])).unwrap();
+    std::thread::sleep(ms(100));
+    p.interrupt().unwrap();
+    p.wait().unwrap();
+}

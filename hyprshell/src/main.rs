@@ -349,6 +349,8 @@ struct App {
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
     asked: Option<(Kind, Extent)>,
+    /// Surfaces of snip that are on their way out.
+    unfrozen: std::collections::BTreeSet<window::Id>,
     /// Where paint time starts.
     epoch: Instant,
     /// Sets the volumes of the mixer. Two threads, only while it is shown.
@@ -385,6 +387,7 @@ impl App {
             frozen: BTreeMap::new(),
             own_notes: BTreeMap::new(),
             asked: None,
+            unfrozen: Default::default(),
             epoch: Instant::now(),
             writer: None,
             selected: subscriptions::Selected::default(),
@@ -443,7 +446,10 @@ impl App {
                     self.state.monitor_removed(&name);
                     self.vm = self.state.view_model();
                 }
-                Task::none()
+                match self.unfrozen.remove(&id) && self.unfrozen.is_empty() {
+                    true => self.regrab(),
+                    false => Task::none(),
+                }
             }
             Message::ConfigLoaded(result) => {
                 match &result {
@@ -1002,6 +1008,18 @@ impl App {
         self.reconcile()
     }
 
+    /// Hyprland gives the keyboard to the window below when a surface that had
+    /// it goes, also when a menu that lies between still wants it. That one
+    /// asks again.
+    fn regrab(&self) -> Task<Message> {
+        let wants = |key: &Key| holds(&self.vm, key) == Some(true) && keyboard(key.1) == KeyboardInteractivity::Exclusive;
+        let Some((_, &id)) = self.windows.iter().rev().find(|(key, _)| wants(key)) else { return Task::none() };
+        [KeyboardInteractivity::None, KeyboardInteractivity::Exclusive]
+            .map(|keyboard_interactivity| Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }))
+            .into_iter()
+            .fold(Task::none(), Task::chain)
+    }
+
     /// Re-derive the view-model and turn the difference into surface actions:
     /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
@@ -1023,6 +1041,9 @@ impl App {
                 self.windows.remove(&key);
                 self.names.remove(&id);
                 tasks.push(window::close(id));
+                if key.1 == Role::Snip {
+                    self.unfrozen.insert(id);
+                }
             }
         }
 
