@@ -1,0 +1,113 @@
+//! Snip and record: pick a part of the frozen screen, as a picture or as a
+//! video. `docs/design/specs/snip.md`; where it is silent, `7-snip.js`.
+//!
+//! Every `Rect` here is in logical pixels from the corner of its screen,
+//! except what [`cut`] returns, which is in pixels of the frame.
+//!
+//! # How the shell wires it
+//!
+//! `System` is the [`Runner`]. "Worker" is the blocking pool; nothing below
+//! may run on the UI thread except the calls on [`Selection`].
+//!
+//! **Open** (`hyprshellctl snip` or `record`), when nothing is open:
+//! 1. On a worker, before any surface is mapped: `hypr::monitors()`,
+//!    `hypr::clients()`, `hypr::layers()`, [`pointer`], and [`capture`] for
+//!    each monitor. Make one [`Screen`] per monitor with [`Screen::new`]; give
+//!    it the shell's own process id and the boxes of its own visible panels.
+//!    `(Vec<Screen>, Vec<Frame>, pointer)` crosses into the loop.
+//! 2. In the loop: [`Selection::new`], then map one `overlay` surface per
+//!    output. [`Frame::rgba`] is the texture, uploaded once.
+//! 3. On a worker, per output: [`Screen::content`]. The result goes into
+//!    [`Selection::add_content`].
+//!
+//! The command again while it is open is [`Selection::again`]; while a video
+//! is running it is [`Video::stop`].
+//!
+//! **Input** goes to `moved`, `press`, `release`, `scroll` and `key`. They
+//! answer with an [`Act`]: unmap on every one but `None`, then
+//! - `Shot`: [`Screen::picture`] and [`save_shot`] on a worker; notify with
+//!   `Shot::title`. The box flashes with `snip-line` from [`FLASH_ALPHA`] to 0
+//!   in [`FLASH_MS`], ease out.
+//! - `Record`: [`Video::start`] on a worker, then [`Video::wait`] on a thread
+//!   of its own, at once: it returns when the file is finished, or when the
+//!   recorder died. Keep the surface mapped, with [`Border::recording`] drawn
+//!   as snapped quads and an input region of only [`time_plate`]. `stop`, the
+//!   bar's cell and both commands call [`Video::stop`]. Unmap right after it:
+//!   wf-recorder sees the signal only with the next change on the screen.
+//!   Call it as well when the shell ends, or the recorder goes on without it.
+//!
+//! **View:** [`Selection::look`] per output is the view-model. The only timers
+//! are [`Selection::wake`] for the tag and [`Video::wake`] for the time. The
+//! tag folds in [`FOLD_MS`] with `motion::FAST`. Text widths are the view's to
+//! measure: [`name_tab`], [`tag_place`] and [`time_plate`] take them.
+
+mod content;
+mod frame;
+mod output;
+mod place;
+mod select;
+mod target;
+#[cfg(test)]
+mod tests;
+mod video;
+
+pub use content::content;
+#[cfg(test)]
+use content::without_twins;
+pub use frame::{Frame, cut};
+pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, edit, folder, save_shot};
+pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate};
+pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};
+pub use target::{Pick, Screen, Target, Way};
+pub use video::{VIDEOS, Video};
+
+/// The tag folding to its icon, and opening again.
+pub const FOLD_MS: u64 = 130;
+/// The flash over a box that was taken.
+pub const FLASH_MS: u64 = 200;
+pub const FLASH_ALPHA: f32 = 0.85;
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+}
+
+impl Rect {
+    pub fn right(self) -> i32 {
+        self.x + self.w
+    }
+
+    pub fn bottom(self) -> i32 {
+        self.y + self.h
+    }
+
+    pub fn area(self) -> i64 {
+        self.w as i64 * self.h as i64
+    }
+
+    /// Both edges count, so a pointer at the very edge of the screen is inside.
+    pub fn contains(self, (x, y): (i32, i32)) -> bool {
+        x >= self.x && y >= self.y && x <= self.right() && y <= self.bottom()
+    }
+
+    /// `None` when they share no pixel.
+    pub fn intersect(self, other: Rect) -> Option<Rect> {
+        let (x, y) = (self.x.max(other.x), self.y.max(other.y));
+        let (w, h) = (self.right().min(other.right()) - x, self.bottom().min(other.bottom()) - y);
+        (w > 0 && h > 0).then_some(Rect { x, y, w, h })
+    }
+}
+
+/// Where the pointer is, from the layout's origin. Blocking, one request.
+pub fn pointer() -> Option<(i32, i32)> {
+    #[derive(serde::Deserialize)]
+    struct Position {
+        x: i32,
+        y: i32,
+    }
+    let reply = crate::hypr::request("j/cursorpos").ok()?;
+    serde_json::from_str(&reply).ok().map(|p: Position| (p.x, p.y))
+}

@@ -35,6 +35,8 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Gpu load for the vitals. Opens libnvidia-ml.so.1 at run time, so it builds
 # and runs on a machine without NVIDIA.
 nvml-wrapper = "0.13"
+# Writes snips. The version iced's svg renderer already pulls in.
+png = "0.17"
 
 [profile.release]
 opt-level = 2

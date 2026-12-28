@@ -11,6 +11,7 @@ pub mod hypr;
 pub mod media;
 pub mod motion;
 pub mod side;
+pub mod snip;
 pub mod state;
 pub mod theme;
 pub mod updates;
