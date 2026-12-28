@@ -464,6 +464,78 @@ has not yet compared the motion with the prototype: that is the plan's stop.
 - **`ctl::Command::ALL` is the only list of commands:** parsing, the error
   text and `hyprshellctl`'s usage line all come from it.
 
+## Step 8 of the slate plan, wallpaper and quit: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on the headless 1920 x 1080 output beside
+`reference/screens/desktop-day.png`, `desktop-night.png` and `quit-day.png`,
+and on a second headless output at scale 1.25. Not yet run on David's real
+monitors. No pointer ever moved over the quit menu or clicked it.
+
+- **The wallpaper** (`wall.rs` in both crates, role `Wall`, `background`, all
+  four edges, exclusive zone -1 so it lies under the bar too, no input): the
+  swirl column in the middle with the date in its notch, the dot field, the
+  ghost clock. The dot field, the ghost clock and the date have the
+  reference's bounding boxes to the pixel. `hyprshellctl wallpaper` switches
+  to the swirl over the whole screen and back; the mode is state, not
+  config, and a restart forgets it: `tokens/slate.toml` has no key for it.
+- **The column is centred** on the output; the reference's `x: 800` is the
+  centre of 1920.
+- **Dots are an SVG.** `hyprshell-core/src/dots.rs` is the prototype's
+  `dotPath`, checked against its output character by character; iced's `svg`
+  draws it and `svg::Style { color }` gives it `plate`. The ghost clock's
+  handle is made once per minute, not once per view.
+- **The wallpaper's frames:** two windows at `[swirl] fps` in `panel` mode
+  (480 submissions in 10 s at 24), half that in `screen`, none in `still`,
+  and none at all on a monitor whose workspace holds a real fullscreen
+  window. A maximized window (`fullscreen: 1`) does not count: the bar is in
+  sight. With the wallpaper, the bar and the old clock on one 1920 x 1080
+  output: 19 ms of CPU per second in `panel`, 8 in `still`.
+- **Quickshell's wallpaper is on `bottom`,** above this one. While both
+  shells run on the real session, this wallpaper is painted and not seen;
+  `[swirl] mode = "still"` stops the cost until Quickshell goes.
+- **The old clock** (role `Clock`, `bottom`) is still there, over the
+  wallpaper. David has not said whether it stays.
+- **The quit menu** (`quit.rs` in both crates, role `Quit`, `overlay`,
+  612 x 306, anchored to the top with a margin that puts the card 20 above
+  the middle: 370 at 1080, as in the reference; exclusive keyboard):
+  `hyprshellctl quit` opens it on the focused monitor and closes it. Up and
+  down or ctrl k and j move the selection and go round, enter picks, Esc
+  closes. A menu that is leaving takes no key.
+- **What the entries run** is `hyprshell-core/src/session.rs`: `loginctl
+  lock-session` (hypridle's `lock_cmd` does the locking), `systemctl
+  suspend`, `hyprctl dispatch hl.dsp.exit()` (`dispatch exit` under a
+  `.conf`), `systemctl reboot`, `systemctl poweroff`. The runner is passed
+  in; the shell passes `apps::spawn`. **None of them was ever run.** On the
+  bench the runner was a line in the log, and enter on `log out` wrote
+  `would run ["hyprctl", "dispatch", "hl.dsp.exit()"]`.
+- **Quickshell killed every window before logging out or powering off.**
+  This does not: Hyprland's exit and systemd's shutdown end them.
+- **A menu that opens under the pointer must not follow it.** The middle of
+  the screen is `log out`, and iced reports the pointer as soon as the
+  surface is mapped. Only a pointer that has moved selects
+  (`Quit::pointer`), and it is compared by its place on the surface: an
+  entry that drops into place under a pointer at rest has not been pointed
+  at. A fresh menu always starts on `lock`.
+- **The selected entry** is the word sixteen times in `accent-fill` on a
+  4px square, a third of the way apart, and once in `on-accent`. A square,
+  not `PORTING.md`'s circle: the reference's outline has square corners.
+  Its bounding box matches the reference.
+- **Slate Grid sits 1px lower in iced than in the browser** at 30px with a
+  line height of 40 or 44; at 38 it does not. The quit menu raises its
+  lettering by one.
+- **The card's frame** is four `Plate`s: `ground` under the column and under
+  the menu's plate (6 left and right, 3 above and below), then the two in
+  `plate`. The menu's plate slides out from under the column by its own
+  `inset` while it moves left; its text is cut by a `container` that clips.
+  The column is drawn last.
+- **`hl.dsp.cursor.move({ x, y })`** moves the nested compositor's pointer
+  but sends the surface under it no motion, so it cannot stand in for a
+  mouse. `hl.dsp.window.fullscreen({ mode = "fullscreen" })` makes a real
+  fullscreen window, `"maximized"` undoes it.
+- **`grim -g "x,y wxh"`** of a small region takes 16 ms, against 400 ms for
+  a whole output: stills are enough to follow motion slowed six times.
+- **No mark in the quit menu:** the reference's card has none.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

@@ -521,12 +521,7 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            // TEST SWITCH: the bench must never lock or end David's session.
-            let run = |argv: &[String]| {
-                tracing::info!("would run {argv:?}");
-                Ok::<_, hyprshell_core::apps::LaunchError>(())
-            };
-            if let Err(e) = action.run(self.state.provider, run) {
+            if let Err(e) = action.run(self.state.provider, hyprshell_core::apps::spawn) {
                 tracing::error!("{}: {e}", action.name());
             }
         }
