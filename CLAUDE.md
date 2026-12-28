@@ -353,6 +353,56 @@ real keyboard or from a real bind.
 - **The clipboard is still off** (`disable_clipboard()`), so nothing can be
   pasted. The launcher will want it.
 
+## Step 2 of the slate plan: facts verified (2026-12-28)
+
+The bar, seen in the nested Hyprland on a headless 1920 x 1080 output beside
+`reference/screens/desktop-day.png`. Not yet run on David's real monitors
+with every cell, and no pointer ever clicked it: no tool here can click
+inside the nested compositor without moving David's pointer.
+
+- **The bar** (`bar.rs`, role `Bar`, `top`, 32 high, exclusive zone 32): the
+  focused window's name, what is playing, the vitals, the workspaces, the
+  clock, pending updates, a bell. Its cells are there in the first frame; the
+  sheet rises and the two swirl windows open after them. Hiding unmaps it
+  within 120 ms of the command (the motion is 60 ms).
+- **Small shapes are one widget.** `quads.rs` draws a list of rounded
+  rectangles with `fill_quad`: the dots of a trace, the dots of the
+  workspaces. `snap: false` is required, or a 2.5px dot becomes a square.
+- **Icons** are the design's SVGs through iced's `svg` feature, colored by
+  `svg::Style { color }`, so no literal color.
+- **The input region comes from the widget tree.** `iced_exwlshell` collects
+  `InputRegionActions` from every widget's `operate` after each update and
+  sets their sum as the surface's input region. `hit.rs` is a leaf that
+  reports its own bounds; laid over a control in a `stack!` it makes that
+  control the only part of the surface that takes the pointer. Seen in
+  `WAYLAND_DEBUG`: `wl_region.add(864, 4, 192, 24)`, the eight dots. A surface
+  with no `Hit` keeps whatever region it had.
+- **Workspace dispatch under the Lua config** is
+  `dispatch hl.dsp.focus({ workspace = N })`; sent by hand, it answers `ok`
+  and switches. It acts on the focused monitor, whichever bar was clicked.
+- **Hyprland state is re-queried, not tracked:** any event for which
+  `Event::changes_workspaces()` holds asks `j/monitors` and `j/workspaces`
+  again. `activewindow` carries the class and the title itself.
+- **Vitals** are sampled once per second on the blocking pool, only while a
+  bar can be seen on an uncovered monitor. The first cpu reading has no value
+  (it needs two samples). At 100% load the cpu cell turned red; at 74 degrees
+  the temp cell turned `swirl-3`.
+- **Media** is a blocking MPRIS reader on its own thread (zbus 5, blocking
+  API). **Updates** run `checkupdates` and `yay -Qua` every
+  `bar.updates_minutes`, never at start, so the cell is absent until then.
+- **No weather cell:** the design names no source. Quickshell asks `wttr.in`
+  for Lausanne. David decides.
+- **With `swirl = still`** the bar on H1 submitted 161 frames in 10 s: 15 per
+  second for the traces and one per second when a number changes. The whole
+  bar is one surface, so each of those frames redraws its swirl windows too
+  (same phase, same picture). CPU 11 ms/s. A covered monitor's bar has no
+  vitals in its view and is never redrawn.
+- **A left swirl window can be zero wide** at 1920 with a long title and a
+  media cell: the cells take what they need and the window gets the rest.
+- **`docs/quickshell-inventory.md`** lists what the Quickshell config does,
+  read by a subagent, nothing run. David wants to keep the functions, not the
+  look.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

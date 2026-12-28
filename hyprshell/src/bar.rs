@@ -1,6 +1,7 @@
 //! The bottom bar: a strip of the sheet with small square cells that never
 //! move, and two low windows onto the paint between them.
 
+use crate::hit::Hit;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
@@ -281,6 +282,8 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
         container(stack![
             Quads { size: Size::new(width, DOT_BOX), shapes },
             iced::widget::Row::with_children(numbers),
+            // The only part of the bar that answers a click so far.
+            Hit,
         ])
         .padding(Padding::ZERO.left(4.0).right(4.0))
         .style(move |_| container::Style {

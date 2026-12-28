@@ -9,6 +9,7 @@ mod plate;
 mod quads;
 mod bar;
 mod field;
+mod hit;
 mod sheet;
 mod subscriptions;
 mod swirl;
