@@ -8,12 +8,32 @@
 //! works. The file descriptor is the lock: the kernel lets go of it when the
 //! shell ends, however it ends.
 
+use std::path::PathBuf;
 use zbus::blocking::Connection;
 use zbus::zvariant::OwnedFd;
 
 /// The machine does not go idle while this lives.
 #[derive(Debug)]
 pub struct Awake(#[allow(dead_code)] OwnedFd);
+
+/// What the button said last in this session of Hyprland. The file goes with
+/// the session: the next one starts as the config says.
+fn note() -> Option<PathBuf> {
+    Some(crate::hypr::instance_dir().ok()?.join(".hyprshell.awake"))
+}
+
+/// `None` when the button was not touched yet.
+pub fn last() -> Option<bool> {
+    std::fs::read_to_string(note()?).ok()?.trim().parse().ok()
+}
+
+/// Blocking.
+pub fn remember(on: bool) {
+    let Some(path) = note() else { return };
+    if let Err(e) = std::fs::write(&path, on.to_string()) {
+        tracing::warn!("{}: {e}", path.display());
+    }
+}
 
 impl Awake {
     /// Blocking.

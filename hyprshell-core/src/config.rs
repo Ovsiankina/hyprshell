@@ -25,6 +25,8 @@ pub struct Config {
     pub notifications: Notifications,
     /// Who answers in the ask panel.
     pub ask: crate::ask::Ollama,
+    pub control: Control,
+    pub pomodoro: Pomodoro,
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
@@ -66,6 +68,39 @@ pub enum SongSource {
 impl Default for Song {
     fn default() -> Self {
         Self { source: SongSource::Monitor, every_s: 4, timeout_s: 16, recognize: "songrec recognize --json".into() }
+    }
+}
+
+/// The control menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Control {
+    /// Keep awake is on when Hyprland starts. What the button said last holds
+    /// until Hyprland ends.
+    pub awake: bool,
+}
+
+impl Default for Control {
+    fn default() -> Self {
+        Self { awake: true }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pomodoro {
+    pub focus_minutes: u32,
+    pub break_minutes: u32,
+    pub long_break_minutes: u32,
+    /// The break of the last round is the long one.
+    pub cycles: u32,
+    /// At the end of each part.
+    pub sound: bool,
+}
+
+impl Default for Pomodoro {
+    fn default() -> Self {
+        Self { focus_minutes: 25, break_minutes: 5, long_break_minutes: 15, cycles: 4, sound: false }
     }
 }
 
@@ -382,6 +417,15 @@ impl Config {
         }
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
+        }
+        let r = &self.pomodoro;
+        for (name, minutes) in [("focus", r.focus_minutes), ("break", r.break_minutes), ("long_break", r.long_break_minutes)] {
+            if !(1..=180).contains(&minutes) {
+                p.push(format!("pomodoro.{name}_minutes must be between 1 and 180, got {minutes}"));
+            }
+        }
+        if !(1..=12).contains(&r.cycles) {
+            p.push(format!("pomodoro.cycles must be between 1 and 12, got {}", r.cycles));
         }
         let s = &self.snip;
         if s.tip_ms > 60_000 {
@@ -784,6 +828,14 @@ mod tests {
     #[test]
     fn the_example_file_is_the_defaults() {
         assert_eq!(Config::parse(include_str!("../../hyprshell.toml")).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn a_pomodoro_has_a_length_and_rounds() {
+        let ParseError::Invalid(problems) = Config::parse("[pomodoro]\nfocus_minutes = 0\nbreak_minutes = 181\ncycles = 0\n").unwrap_err() else {
+            panic!("it parses")
+        };
+        assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
     #[test]

@@ -52,6 +52,11 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+S | `regionScreenshot`, and a second line with `hyprshot` | `hyprshellctl snip` |
 | Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: switches between the two pictures, there is no picker |
+| Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`: no gaps, blur, shadow, rounding or motion, tearing allowed; again to undo |
+| Super+F10 | same | `hyprshellctl flashbang`: a bright screen is darkened; again to undo |
+| Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so |
+| Super+F7, Super+Shift+F7 | same | `hyprshellctl pomodoro start`, `pomodoro stop`; `pomodoro reset` starts over |
+| Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
 
@@ -70,8 +75,23 @@ hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Sh
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprshellctl snip"), { description = "Picture of a part of the screen" })
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = true, description = "Video of a part of the screen, again to stop" })
 hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+hl.bind("SUPER + F9", hl.dsp.exec_cmd("hyprshellctl gamemode"), { description = "Game mode" })
+hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description = "Darken a bright screen" })
+hl.bind("SUPER + F11", hl.dsp.exec_cmd("hyprshellctl profile next"), { description = "Next power profile" })
+hl.bind("SUPER + F7", hl.dsp.exec_cmd("hyprshellctl pomodoro start"), { description = "Pomodoro" })
+hl.bind("SUPER + SHIFT + F7", hl.dsp.exec_cmd("hyprshellctl pomodoro stop"), { description = "Stop the pomodoro" })
+hl.bind("SUPER + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch start"), { description = "Stopwatch" })
+hl.bind("SUPER + CTRL + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch lap"), { description = "Lap" })
+hl.bind("SUPER + SHIFT + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch stop"), { description = "Stop the stopwatch" })
 hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description = "What song is this" })
 ```
+
+Turning `gamemode` or `flashbang` off reloads Hyprland's config, as Quickshell
+does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
+
+In the control menu, once it was clicked: page up and page down turn the month
+(so does the wheel over it), with ctrl the tab; `n` writes a new task; space or
+`s` starts and pauses the timer, `r` resets it.
 
 Binds that call a program and not Quickshell keep working without a change:
 volume and mic keys, `playerctl`, `Print`, `hyprpicker`, windows and
@@ -169,9 +189,11 @@ Quickshell goes.
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |
 | low battery warning, suspend at 5%, plug sounds | **NO REPLACEMENT** |
-| power profile, game mode, anti-flashbang | **NO REPLACEMENT** |
-| keep awake, on by default | partly: the button is there and starts off |
-| pomodoro, stopwatch with laps, notes | partly: one countdown. No stopwatch, no notes |
+| power profile, game mode, anti-flashbang | work, by command. Their buttons are built and wait for their design |
+| keep awake, on by default | works: `[control] awake` |
+| pomodoro, stopwatch with laps | work, by command; what they say comes as cards. Their pages are built and wait for their design |
+| notes | built (a text file, `notes.txt` beside the config), waiting for its design: nothing shows it yet |
+| captive portal, "details" of internet, bluetooth and audio | built, waiting for a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, hover popups, keyboard layout, click on updates | **NO REPLACEMENT** |
 | hot corners | **NO REPLACEMENT** |
 | the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |

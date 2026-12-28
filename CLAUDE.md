@@ -1084,6 +1084,48 @@ and release in one batch can leave the game menu holding a slider; `screen`
 mode never frees the half-size textures of old window sizes; `/clear` does not
 stop a running answer; a flood of notifications queues without a limit.
 
+## The control menu's other functions: facts verified (2026-12-28)
+
+Power profile, game mode, anti-flash, keep awake at start, pomodoro, stopwatch,
+notes. Core, state, view-model, commands and keys; nothing new is drawn: David
+designs it. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
+
+- **What waits for its design is built and not listed.** `Tile::PowerProfile`,
+  `GameMode` and `Flashbang` work as every other button does; in `Tile::ROWS`
+  they show, and the power profile is then read when the panel opens.
+  `Tab::Pomodoro`, `Stopwatch` and `Notes` the same with `Tab::ALL`; their
+  `Page` has everything a widget needs, and `hyprshell/src/agenda.rs` has one
+  empty arm for the three. `little::Hand::Details` and `Portal`, and
+  `LittleView::portal`, have no button yet.
+- **`power-profiles-daemon` is not installed here** and its name cannot be
+  started; `upowerd` runs without it. `hyprshellctl profile` says so in a card.
+  Against a stand-in on a private bus, `next` and a name were set and read.
+- **Game mode and anti-flash** (`hypr/modes.rs`) set Quickshell's options with
+  `hl.config` at run time. A reload of Hyprland's config takes them all away,
+  so turning one off is a reload and then the other one again; after any
+  other reload (`configreloaded`) the shell sets what is still on. Seen with
+  `getoption`. `hl.config` sends no `configreloaded`, so this makes no loop.
+- **They are set in a dry run too,** like the dispatches of the workspaces: it
+  is the bench's own Hyprland. **On the bench a reload also takes H1's mode and
+  the `no_anim` rule,** which were set with `eval`: set both again, or `grim`
+  waits for ever on an output that changed under it.
+- **`grim` does not see a screen shader** (one that dims to 0.3 did not either),
+  so nobody has seen anti-flash on a screen. Its shader compiles, and rendered
+  off screen it gives the same pixels as Quickshell's for four colors.
+- **Keep awake** is on at start (`[control] awake`), once per session of
+  Hyprland: the button's last word is in `.hyprshell.awake` beside Hyprland's
+  sockets. A change of the key in the config moves the button too.
+- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks.
+  With the panel closed a pomodoro is one sleep until its end, a stopwatch is
+  nothing: 0 wakeups of the main thread in 10 s, hidden, with a pomodoro
+  running. A part that ended while the shell was off ends at start, and the
+  next one runs from then. The end is an ordinary card, not an urgent one.
+- **The three have one card each:** a new word replaces the last (ids from the
+  top of `u32`, as the timer's).
+- **The page of the agenda is kept** in `agenda.toml` (`tab`).
+- **Keys of the agenda** go to it only while nothing is typed and no little menu
+  or color menu lies over it. The panel has the keyboard once it was clicked.
+
 ## Emoji and clipboard history in run: facts verified (2026-12-28)
 
 Seen in the nested Hyprland on H1, typed with `wtype`, clicked and scrolled with

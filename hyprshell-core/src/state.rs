@@ -1,7 +1,7 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
-use crate::agenda::{Agenda, Month, Tab};
+use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
 use crate::mark::{Mark, Which};
@@ -104,9 +104,11 @@ pub struct State {
     pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
     pub agenda: Agenda,
-    /// The page of the agenda on show, and the month on it.
-    pub tab: Tab,
     pub month: Month,
+    /// What the wheel has turned towards the next month.
+    pub(crate) month_scroll: f32,
+    /// The text of [`crate::jotter`], as last read or written.
+    pub jotter: String,
     /// What is typed in the field for a new task, and whether that has the
     /// keyboard.
     pub draft: String,
@@ -232,8 +234,9 @@ impl State {
             controls: Controls::default(),
             color: None,
             agenda: Agenda::default(),
-            tab: Tab::default(),
             month: Month::default(),
+            month_scroll: 0.0,
+            jotter: String::new(),
             draft: String::new(),
             typing: false,
             wallpaper: Wallpaper::default(),
@@ -810,6 +813,7 @@ impl State {
                 }
                 self.config = config;
                 self.config_error = None;
+                self.agenda.pomodoro.tune(&self.config.pomodoro);
                 self.sync_colors();
                 self.with_game(|_, _| ());
             }

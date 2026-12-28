@@ -37,9 +37,10 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::config::{self, Boxes, Config, Look};
-use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
-use hyprshell_core::agenda::Agenda;
-use hyprshell_core::controls::{Field, Order};
+use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
+use hyprshell_core::agenda::{self as paper, Agenda, Tab};
+use hyprshell_core::controls::{Field, Known, Order, Tile};
+use hyprshell_core::jotter;
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
 use hyprshell_core::apps::Slash;
@@ -120,7 +121,14 @@ pub enum Message {
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
     /// Asked once at start: how to write a dispatch, and what has the focus.
-    HyprStart(hypr::ConfigProvider, Option<hypr::Client>),
+    HyprStart(hypr::ConfigProvider, Option<hypr::Client>, hypr::Modes),
+    /// The last [`App::set_modes`] is done; how Hyprland is, if it refused.
+    ModesSet(Option<hypr::Modes>),
+    PowerRead(Option<Power>),
+    /// `hyprshellctl profile`, done.
+    Profile(Result<Power, String>),
+    /// The notes, when the control menu opened.
+    Jotter(Option<String>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
     /// The pointer on a cell of the vitals, on this monitor's bar.
     Vital(String, Vital, Touch),
@@ -441,7 +449,11 @@ struct App {
     keeping: bool,
     /// The same for the agenda.
     agenda: Agenda,
+    jotter: String,
     agenda_keeping: bool,
+    /// What Hyprland was told to be last, and whether it is being told.
+    modes: hypr::Modes,
+    modes_telling: bool,
     /// While a little menu scans. Dropping it ends the scan.
     scan: Option<std::sync::mpsc::Sender<()>>,
     /// While the shell listens for a song: the note that says so, and what
@@ -461,7 +473,7 @@ impl App {
         let mut state = State::new(config, ClockTime::now(), hyprshell_core::clock::today());
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
-        state.agenda = Agenda::load(&hyprshell_core::agenda::path());
+        state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
         let vm = state.view_model();
         let app = Self {
@@ -488,11 +500,19 @@ impl App {
             kept,
             keeping: false,
             agenda,
+            jotter: String::new(),
             agenda_keeping: false,
+            modes: hypr::Modes::default(),
+            modes_telling: false,
             scan: None,
             song: None,
         };
-        (app, hypr_start())
+        let mut app = app;
+        let awake = match awake::last().unwrap_or(app.state.config.control.awake) {
+            true => app.obey(Order::HoldAwake),
+            false => Task::none(),
+        };
+        (app, Task::batch([hypr_start(), awake]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -505,8 +525,14 @@ impl App {
         // So is the end of the countdown.
         if let Some(mut note) = self.state.ring() {
             toasts::cut(&mut note);
-            let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
-            return Task::batch([ring, self.keep_agenda(), self.update(message)]);
+            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
+        }
+        if let Some((mut note, sound)) = self.state.pomodoro_over() {
+            toasts::cut(&mut note);
+            if let Some(Err(e)) = sound.map(|argv| apps::spawn(&argv)) {
+                tracing::warn!("pomodoro: {e}");
+            }
+            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
         // Looked at with every message too: a bar may have come in sight.
         if let Some(asked) = self.state.weather_due() {
@@ -577,8 +603,7 @@ impl App {
                     Ok(_) => tracing::info!("config reloaded from {}", self.config_path.display()),
                     Err(e) => tracing::error!("{e}"),
                 }
-                self.state.set_config(result);
-                self.reconcile()
+                self.set_config(result)
             }
             Message::Hypr(event) => match event {
                 hypr::Event::Workspace { .. } => {
@@ -587,6 +612,12 @@ impl App {
                     Task::batch([self.reconcile(), query_hypr()])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
+                // What was set at run time went with it.
+                hypr::Event::ConfigReloaded if self.state.controls.modes.any() => {
+                    self.modes = hypr::Modes::default();
+                    self.set_modes()
+                }
+                hypr::Event::ConfigReloaded => Task::none(),
                 hypr::Event::ActiveWindow { class, title } => {
                     self.state.focused = FocusedWindow::new(&class, &title);
                     self.reconcile()
@@ -603,12 +634,66 @@ impl App {
                 self.reconcile()
             }
             Message::HyprState(None) => Task::none(),
-            Message::HyprStart(provider, window) => {
+            Message::HyprStart(provider, window, modes) => {
                 self.state.provider = provider;
+                // Hyprland's word at start. After the shell was hidden its own:
+                // a reload meanwhile went unheard.
+                self.modes = modes;
+                if !self.state.controls.modes.any() {
+                    self.state.controls.modes = modes;
+                }
+                let again = self.set_modes();
                 if let Some(window) = window {
                     self.state.focused = FocusedWindow::new(&window.class, &window.title);
                 }
+                Task::batch([self.reconcile(), again])
+            }
+            Message::ModesSet(refused) => {
+                self.modes_telling = false;
+                if let Some(is) = refused {
+                    self.modes = is;
+                    self.state.controls.modes = is;
+                }
+                // It may have been changed again meanwhile.
+                Task::batch([self.set_modes(), self.reconcile()])
+            }
+            Message::PowerRead(power) => {
+                self.state.controls.power = power.into();
                 self.reconcile()
+            }
+            Message::Profile(said) => {
+                let title = match said {
+                    Ok(power) => {
+                        let title = power.profile.replace('-', " ");
+                        self.state.controls.power = Known::Here(power);
+                        title
+                    }
+                    Err(e) => e,
+                };
+                // The next one takes its place, as the pomodoro's do.
+                say(Note { id: u32::MAX - 3, ..own_note("power", title, "", None) })
+            }
+            Message::Jotter(text) => {
+                // Not over what was typed and is not in the file yet.
+                if let Some(text) = text.filter(|_| !self.agenda_keeping && self.jotter == self.state.jotter) {
+                    self.jotter = text.clone();
+                    self.state.jotter = text;
+                }
+                self.reconcile()
+            }
+            Message::Ctl(Command::Profile(name)) => blocking(move || Power::turn(name)).map(Message::Profile),
+            Message::Ctl(command @ (Command::GameMode | Command::Flashbang)) => {
+                let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
+                self.obey(order)
+            }
+            Message::Ctl(command @ (Command::Pomodoro(_) | Command::Stopwatch(_) | Command::Lap)) => {
+                let mut note = match command {
+                    Command::Pomodoro(go) => self.state.pomodoro(go),
+                    Command::Stopwatch(go) => self.state.stopwatch(go),
+                    _ => self.state.lap(),
+                };
+                toasts::cut(&mut note);
+                Task::batch([self.reconcile(), self.keep_agenda(), say(note)])
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
@@ -644,11 +729,10 @@ impl App {
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
-                self.state.set_config(result);
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
-                self.reconcile()
+                self.set_config(result)
             }
             Message::Ctl(Command::Toggle) => {
                 self.state.toggle();
@@ -739,6 +823,10 @@ impl App {
             }
             Message::Key(id, event) => {
                 let event = self.down.mark(event);
+                if let (Some((_, Role::Side(Side::Right))), Some(key)) = (self.names.get(&id), agenda_key(&event)) {
+                    let order = self.state.agenda_key(key);
+                    return self.obey(order);
+                }
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
@@ -1360,7 +1448,41 @@ impl App {
         let light = light.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead));
         // It also starts hyprsunset when nobody has.
         let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
-        Task::batch(light.into_iter().chain([night]))
+        // Only for what has a place to show it.
+        let power = Tile::PowerProfile.placed().then(|| blocking(Power::read).map(Message::PowerRead));
+        let notes = Tab::ALL.contains(&Tab::Notes).then(|| blocking(|| jotter::load(&jotter::path())).map(Message::Jotter));
+        Task::batch(light.into_iter().chain([night]).chain(power).chain(notes))
+    }
+
+    fn set_config(&mut self, result: Result<Config, String>) -> Task<Message> {
+        let before = self.state.config.control.awake;
+        self.state.set_config(result);
+        let c = &self.state.controls;
+        // Only a change in the file moves the button.
+        let order = match self.state.config.control.awake {
+            on if on == before || on == c.awake => Order::Nothing,
+            _ => self.state.press_tile(Tile::Awake),
+        };
+        self.obey(order)
+    }
+
+    /// Tell Hyprland to be as the state says: one telling at a time, and the
+    /// last state always. It is told in a dry run too, like the dispatches of
+    /// the workspaces: it is the bench's own Hyprland.
+    fn set_modes(&mut self) -> Task<Message> {
+        let (was, to, provider) = (self.modes, self.state.controls.modes, self.state.provider);
+        if self.modes_telling || was == to {
+            return Task::none();
+        }
+        self.modes_telling = true;
+        self.modes = to;
+        tracing::info!("hyprland: {to:?}");
+        let tell = move || {
+            let e = to.apply(was, provider).err()?;
+            tracing::error!("{e}");
+            Some(hypr::Modes::read().unwrap_or_default())
+        };
+        blocking(tell).map(Message::ModesSet)
     }
 
     fn write(&mut self, write: Write) {
@@ -1446,19 +1568,33 @@ impl App {
                 return Task::batch([kept, self.reconcile().chain(iced::widget::operation::focus(id)).chain(all)]);
             }
             Order::Keep => self.keep_agenda(),
+            Order::Copy(text) => iced::clipboard::write(text),
+            Order::NextProfile if !bus_allowed() => {
+                tracing::warn!("dry run, the power profile stays");
+                Task::none()
+            }
+            Order::NextProfile => blocking(|| Power::turn(None).map_err(|e| tracing::warn!("power profile: {e}")).ok()).map(Message::PowerRead),
+            Order::Modes => self.set_modes(),
+            Order::Start(argv) => {
+                failed(apps::spawn(&argv).map_err(|e| e.to_string()));
+                Task::none()
+            }
             Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),
             Order::HoldAwake if !bus_allowed() => {
                 tracing::warn!("dry run, the machine is not kept awake");
                 self.state.controls.awake = true;
-                Task::none()
+                blocking(|| awake::remember(true)).discard()
             }
             Order::HoldAwake => {
-                let hold = || Awake::hold().map(Arc::new).inspect_err(|e| tracing::warn!("cannot keep awake: {e}")).ok();
+                let hold = || {
+                    awake::remember(true);
+                    Awake::hold().map(Arc::new).inspect_err(|e| tracing::warn!("cannot keep awake: {e}")).ok()
+                };
                 blocking(hold).map(Message::AwakeHeld)
             }
             Order::LetSleep => {
                 self.awake = None;
-                Task::none()
+                blocking(|| awake::remember(false)).discard()
             }
             Order::Save => self.keep_look(),
             Order::Menu(tile) => {
@@ -1560,13 +1696,21 @@ impl App {
     /// Write the agenda when it changed: one write at a time, and the last
     /// state always.
     fn keep_agenda(&mut self) -> Task<Message> {
-        if self.agenda_keeping || self.agenda == self.state.agenda {
+        if self.agenda_keeping || (self.agenda == self.state.agenda && self.jotter == self.state.jotter) {
             return Task::none();
         }
         self.agenda_keeping = true;
         self.agenda = self.state.agenda.clone();
         let agenda = self.agenda.clone();
+        let text = (self.jotter != self.state.jotter).then(|| self.state.jotter.clone());
+        self.jotter = self.state.jotter.clone();
         blocking(move || {
+            if let Some(text) = text {
+                let path = jotter::path();
+                if let Err(e) = jotter::save(&path, &text) {
+                    tracing::error!("{}: {e}", path.display());
+                }
+            }
             let path = hyprshell_core::agenda::path();
             if let Err(e) = agenda.save(&path) {
                 tracing::error!("{}: {e}", path.display());
@@ -1848,6 +1992,10 @@ impl App {
                 Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
                 None => Subscription::none(),
             },
+            match &self.vm.pomodoro {
+                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+                None => Subscription::none(),
+            },
             match self.vm.wake {
                 Some(at) => subscriptions::wake(self.epoch, at),
                 None => Subscription::none(),
@@ -1938,6 +2086,28 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
         _ => None,
     }
+}
+
+/// Keys of the agenda: Quickshell's.
+fn agenda_key(event: &iced::Event) -> Option<paper::Key> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
+    let turn = |by| Some(if modifiers.control() { paper::Key::Tab(by) } else { paper::Key::Page(by) });
+    match key.as_ref() {
+        Key::Named(Named::PageDown) => turn(1),
+        Key::Named(Named::PageUp) => turn(-1),
+        _ if *repeat || modifiers.control() || modifiers.alt() || modifiers.logo() => None,
+        Key::Named(Named::Space) | Key::Character("s") => Some(paper::Key::Run),
+        Key::Character("n") => Some(paper::Key::New),
+        Key::Character("r") => Some(paper::Key::Reset),
+        Key::Character("l") => Some(paper::Key::Lap),
+        _ => None,
+    }
+}
+
+/// A note of the shell's own, on the monitor that has the focus.
+fn say(note: Note) -> Task<Message> {
+    focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
 }
 
 /// Keys of the game menu. The filter takes the letters itself; the menu
@@ -2237,11 +2407,11 @@ fn query_hypr() -> Task<Message> {
 fn hypr_start() -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten()))
+            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten(), hypr::Modes::read().unwrap_or_default()))
                 .await
                 .unwrap_or_default()
         },
-        |(provider, window)| Message::HyprStart(provider, window),
+        |(provider, window, modes)| Message::HyprStart(provider, window, modes),
     )
 }
 
