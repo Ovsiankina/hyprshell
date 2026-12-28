@@ -1951,7 +1951,11 @@ impl App {
     fn config_note(&mut self) -> Task<Message> {
         const NOTE: u32 = u32::MAX - 7;
         match &self.state.config_error {
-            Some(e) => say(Note { id: NOTE, transient: true, ..own_note("config", "not used".into(), e, None) }),
+            Some(e) => {
+                // A card has room for the problem or for the path.
+                let e = e.strip_prefix(&format!("{}: ", self.config_path.display())).unwrap_or(e);
+                say(Note { id: NOTE, transient: true, ..own_note("config", "not used".into(), e, None) })
+            }
             None => {
                 let signals = self.state.notes.withdraw(NOTE, self.state.now);
                 self.tell(&signals)
