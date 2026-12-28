@@ -12,7 +12,9 @@ use crate::swirl::Swirl;
 use crate::system;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
-use hyprshell_core::game::{DASH, Extent, Shape, Spot, Tool};
+use crate::grain::Grain;
+use hyprshell_core::game::{DASH, DOTS, Extent, Shape, Spot, Tool};
+use hyprshell_core::grain::Grid;
 use hyprshell_core::snip::Kind;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{Body, CardView, GameFrame, GameView, RecorderView};
@@ -86,29 +88,17 @@ impl Pen<'_> {
         page.left(x, y + 1.0, fit(value, OPTION, 344.0 - x), OPTION, self.p.ink);
     }
 
-    /// `-------0-------` as in the reference's option menu.
-    fn slider(&self, page: &mut Page, y: f32, label: &str, value: f32, spot: Spot) {
-        let (p, x) = (self.p, 210.0);
+    /// A row with the dots of a slider at its end. `slot` is unique among
+    /// the sliders of the menu. The row is the spot; the core knows where
+    /// in it the dots are.
+    fn slider(&self, page: &mut Page, y: f32, label: &str, (value, muted): (f32, bool), slot: u32, spot: Spot) {
+        let p = self.p;
         self.control(page, (0.0, y, 356.0, ROW), spot);
-        // Only the line itself is taken hold of: its corner is where 0 is.
-        page.spots.pop();
-        page.spot((x, y + 1.0, DASH, 30.0), spot);
         let percent = format!("{:.0}%", value * 100.0);
         let label = fit(label, OPTION, 190.0 - width(&percent, SMALL));
         page.left(PAD, y + 1.0, label.as_str(), OPTION, p.ink);
         page.left(PAD + width(&label, OPTION) + 4.0, y + 7.0, percent, SMALL, p.ink_2);
-        let knob = (value * (DASH - 10.0)).round();
-        for i in 0..14 {
-            let from = i as f32 * (DASH - 6.0) / 13.0;
-            if from + 6.0 > knob - 1.0 && from < knob + 11.0 {
-                continue;
-            }
-            let (top, thick, color) = if from < knob - 3.0 { (13.0, 4.0, p.accent) } else { (14.0, 2.0, p.ink) };
-            page.block((x + from, y + 1.0 + top, 6.0, thick), 0.0, color);
-        }
-        let under = if [self.over, self.focus].contains(&Some(spot)) { p.plate_hi } else { p.plate };
-        page.block((x + knob, y + 7.0, 10.0, 18.0), 5.0, p.ink);
-        page.block((x + knob + 2.0, y + 9.0, 6.0, 14.0), 3.0, under);
+        page.grain(DOTS, y + 6.0, Grain::new(p, slot, Grid::row(DASH), value, muted));
     }
 
     /// A word in lettering that does something. `x` is the word's own box,
@@ -368,7 +358,7 @@ fn crosshair(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut 
         page
     }));
     sheets.extend(part(2, 132.0).map(|mut page| {
-        pen.slider(&mut page, 0.0, "size", much, Spot::Size);
+        pen.slider(&mut page, 0.0, "size", (much, false), 0, Spot::Size);
         page
     }));
 }
@@ -422,7 +412,7 @@ fn recorder(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut V
     }));
 }
 
-fn mixer(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, inputs: bool, device: &str, apps: &[(String, f32)]) {
+fn mixer(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, inputs: bool, device: &str, apps: &[(String, f32, bool)]) {
     sheets.extend(part(0, 0.0).map(|mut page| {
         let wide = pen.word(&mut page, (PAD, 3.0), "output", WORD, 4.0, !inputs, Spot::Inputs(false));
         pen.word(&mut page, (PAD + wide + 22.0, 3.0), "input", WORD, 4.0, inputs, Spot::Inputs(true));
@@ -439,9 +429,9 @@ fn mixer(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<
             page
         }));
     }
-    for (i, (name, volume)) in apps.iter().enumerate() {
+    for (i, (name, volume, muted)) in apps.iter().enumerate() {
         sheets.extend(part(i + 2, 72.0 + ROW * i as f32).map(|mut page| {
-            pen.slider(&mut page, 0.0, &name.to_lowercase(), *volume, Spot::App(i));
+            pen.slider(&mut page, 0.0, &name.to_lowercase(), (*volume, *muted), 1 + i as u32, Spot::App(i));
             page
         }));
     }

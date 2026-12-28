@@ -195,8 +195,9 @@ pub enum Line {
     Loading,
     /// There is nothing to move, and why.
     Words(&'static str),
-    /// Where the knob is, 0 to 1, in how many steps it moves, and the value.
-    At { at: f32, steps: u32, text: String },
+    /// How far the bar reaches, 0 to 1, in how many steps it moves, the
+    /// value, and whether what it sets is muted.
+    At { at: f32, steps: u32, text: String, muted: bool },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -299,12 +300,12 @@ impl Controls {
             Slider::Light => match (&self.lights, self.light(output)) {
                 (None, _) => Line::Loading,
                 (_, None) => Line::Words("this monitor takes no commands"),
-                (_, Some(light)) => Line::At { at: light.value(), steps: twenty, text: percent(light.value()) },
+                (_, Some(light)) => Line::At { at: light.value(), steps: twenty, text: percent(light.value()), muted: false },
             },
             Slider::Volume => match (&self.audio, self.audio.here().and_then(Audio::output)) {
                 (Known::Waiting, _) => Line::Loading,
                 (_, None) => Line::Words("no output"),
-                (_, Some(output)) => Line::At { at: output.volume.min(1.0), steps: twenty, text: percent(output.volume) },
+                (_, Some(output)) => Line::At { at: output.volume.min(1.0), steps: twenty, text: percent(output.volume), muted: output.muted },
             },
             Slider::Gamma => match &self.night {
                 Known::Waiting => Line::Loading,
@@ -312,7 +313,7 @@ impl Controls {
                 Known::Here(night) => {
                     let (low, high) = night.gamma_range().into_inner();
                     let at = ((night.gamma - low) / (high - low)).clamp(0.0, 1.0);
-                    Line::At { at, steps: ((high - low) / STEP).round() as u32, text: format!("{:.2}", night.gamma) }
+                    Line::At { at, steps: ((high - low) / STEP).round() as u32, text: format!("{:.2}", night.gamma), muted: false }
                 }
             },
             Slider::Warmth => match &self.night {
@@ -322,7 +323,7 @@ impl Controls {
                     let kelvin = warmth(night);
                     let (low, high) = KELVIN.into_inner();
                     let at = (kelvin - low) as f32 / (high - low) as f32;
-                    Line::At { at, steps: (high - low) / KELVIN_STEP, text: format!("{kelvin} K") }
+                    Line::At { at, steps: (high - low) / KELVIN_STEP, text: format!("{kelvin} K"), muted: false }
                 }
             },
         }
@@ -619,7 +620,7 @@ mod tests {
     fn the_volume_follows_the_hand_and_then_the_machine() {
         let mut s = state();
         s.controls.set_audio(sound(1.2, false), ms(0));
-        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 1.0, steps: 20, text: "120%".into() });
+        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 1.0, steps: 20, text: "120%".into(), muted: false });
         s.now = ms(5000);
         assert_eq!(s.slide(Slider::Volume, 0.4), Order::Write(Write::Volume(Node::Output("a".into()), 0.4)));
         // The report of the value before the last, and a mute from elsewhere.
@@ -640,6 +641,7 @@ mod tests {
         assert!(line(&s, Tile::Audio).0, "it is off when the sound server says so");
         s.controls.set_audio(sound(0.5, true), ms(0));
         assert_eq!(line(&s, Tile::Audio), (false, Some("muted".into())));
+        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 0.5, steps: 20, text: "50%".into(), muted: true }, "its slider says so too");
         assert_eq!(s.press_tile(Tile::Audio), Order::Mute(Node::Output("a".into()), false));
     }
 
@@ -647,7 +649,7 @@ mod tests {
     fn gamma_ends_where_hyprsunset_does() {
         let mut s = state();
         s.controls.set_night(Some(NIGHT), ms(0));
-        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 1.0, steps: 10, text: "1.00".into() });
+        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 1.0, steps: 10, text: "1.00".into(), muted: false });
         assert_eq!(s.step_slider(Slider::Gamma, 1.0), Order::Nothing, "it is at its end");
         let Order::Write(Write::Gamma(g)) = s.step_slider(Slider::Gamma, -1.0) else { panic!() };
         assert!((g - 0.95).abs() < 1e-4);
@@ -655,7 +657,7 @@ mod tests {
 
         s.now = ms(9000);
         s.controls.set_night(Some(Night { max_gamma: 1.5, ..NIGHT }), ms(9000));
-        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 0.5, steps: 20, text: "1.00".into() });
+        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 0.5, steps: 20, text: "1.00".into(), muted: false });
     }
 
     #[test]

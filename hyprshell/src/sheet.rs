@@ -6,11 +6,13 @@
 //! Everything in a [`Sheet`] is placed from the sheet's own corner. `S` is
 //! what a spot means.
 
+use crate::grain::{self, Grain};
 use crate::graph::Graph;
 use crate::plate::Plate;
 use crate::quads::Shape;
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
+use hyprshell_core::grain::Seen;
 use hyprshell_core::theme::text as type_;
 use iced::advanced::graphics::geometry::Renderer as _;
 use iced::advanced::graphics::text::Paragraph;
@@ -25,7 +27,7 @@ use iced::font::{Family, Weight};
 use iced::mouse::{self, Button, Cursor, Interaction, ScrollDelta};
 use iced::widget::canvas;
 use iced::widget::text::LineHeight;
-use iced::{Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, Vector};
+use iced::{Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, Vector, window};
 use iced_wgpu::primitive::Renderer as _;
 use iced_exwlshell::{InputRegionActions, IntoRegionAction};
 use std::cell::RefCell;
@@ -65,6 +67,8 @@ pub struct Sheet<S> {
     /// Over the plates and the paint: rectangles, then graphs, icons, words.
     pub shapes: Vec<Shape>,
     pub graphs: Vec<(Rectangle, Graph)>,
+    /// Sliders, by the corner of their dots.
+    grains: Vec<(Point, Grain)>,
     marks: Vec<(Rectangle, svg::Svg)>,
     labels: Vec<Label>,
     /// What answers the pointer; the last one is on top. `None` answers
@@ -75,7 +79,7 @@ pub struct Sheet<S> {
 impl<S> Sheet<S> {
     pub fn new(key: u32, at: Vector) -> Self {
         let (plates, swirls, shapes, graphs) = Default::default();
-        Self { key, at, plates, swirls, shapes, graphs, marks: Vec::new(), labels: Vec::new(), spots: Vec::new() }
+        Self { key, at, plates, swirls, shapes, graphs, grains: Vec::new(), marks: Vec::new(), labels: Vec::new(), spots: Vec::new() }
     }
 
     fn label(&mut self, x: f32, y: f32, words: impl Into<String>, font: Type, color: Rgba, align: Horizontal) -> &mut Label {
@@ -118,6 +122,12 @@ impl<S> Sheet<S> {
         self.shapes.push((Rectangle { x, y, width, height }, radius, ink(color)));
     }
 
+    /// The dots of a slider, their corner at `x`, `y`. The surface moves the
+    /// value on screen; the slot is unique on it.
+    pub fn grain(&mut self, x: f32, y: f32, grain: Grain) {
+        self.grains.push((Point::new(x, y), grain));
+    }
+
     pub fn spot(&mut self, (x, y, width, height): (f32, f32, f32, f32), spot: S) {
         self.spots.push((Rectangle { x, y, width, height }, Some(spot)));
     }
@@ -131,13 +141,17 @@ impl<S> Sheet<S> {
         }
     }
 
-    fn draw_ink(&self, r: &mut iced::Renderer, words: &mut Words, clip: Rectangle) {
+    fn draw_ink(&self, r: &mut iced::Renderer, words: &mut Words, seen: &HashMap<u32, Seen>, clip: Rectangle) {
         for (rect, radius, color) in &self.shapes {
             let border = Border { radius: (*radius).into(), ..Border::default() };
             r.fill_quad(Quad { bounds: *rect + self.at, border, snap: false, ..Quad::default() }, *color);
         }
         for (b, graph) in &self.graphs {
             r.draw_primitive(*b + self.at, graph.clone());
+        }
+        for (at, grain) in &self.grains {
+            let seen = seen.get(&grain.slot).map_or(grain.value, Seen::value);
+            r.draw_primitive(Rectangle::new(*at + self.at, grain.size()), grain.seen(seen));
         }
         for (b, svg) in &self.marks {
             r.draw_svg(svg.clone(), *b + self.at, clip);
@@ -245,6 +259,8 @@ struct State<V, S> {
     over: Option<S>,
     /// Parts of a step of the wheel, from a touchpad.
     wheel: f32,
+    /// The value on screen of each slider, by its slot.
+    seen: HashMap<u32, Seen>,
 }
 
 /// Pixels of a touchpad that count as one step of a wheel.
@@ -266,7 +282,7 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
 
     fn state(&self) -> tree::State {
         let drawing = (self.draw)(&self.view);
-        tree::State::new(State { view: self.view.clone(), drawing, words: RefCell::default(), over: None, wheel: 0.0 })
+        tree::State::new(State { view: self.view.clone(), drawing, words: RefCell::default(), over: None, wheel: 0.0, seen: HashMap::new() })
     }
 
     fn diff(&self, tree: &mut Tree) {
@@ -302,7 +318,7 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
         for pile in piles {
             let Some(clip) = pile.clip.intersection(&layout.bounds()) else { continue };
             r.with_layer(clip, |r| pile.sheets.iter().for_each(|s| s.draw_paint(r)));
-            r.with_layer(clip, |r| pile.sheets.iter().for_each(|s| s.draw_ink(r, words.entry(s.key).or_default(), clip)));
+            r.with_layer(clip, |r| pile.sheets.iter().for_each(|s| s.draw_ink(r, words.entry(s.key).or_default(), &state.seen, clip)));
         }
     }
 
@@ -318,6 +334,20 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
         _viewport: &Rectangle,
     ) {
         let state = tree.state.downcast_mut::<State<V, S>>();
+        if let Event::Window(window::Event::RedrawRequested(now)) = event {
+            // The sliders go one frame further, and ask for the next while they move.
+            let mut before = std::mem::take(&mut state.seen);
+            let grains = state.drawing.piles.iter().flat_map(|p| &p.sheets).flat_map(|s| &s.grains);
+            let after = grains.map(|(_, g)| {
+                let mut seen = before.remove(&g.slot).unwrap_or(Seen::at(g.value));
+                if let Some(next) = grain::step(&mut seen, g.value, *now) {
+                    shell.request_redraw_at(next);
+                }
+                (g.slot, seen)
+            });
+            state.seen = after.collect();
+            return;
+        }
         let Event::Mouse(event) = event else { return };
         let under = cursor.position().and_then(|at| Some((at, state.drawing.find(at)?)));
         let mut tell = |what| shell.publish((self.on_pointer)(what));

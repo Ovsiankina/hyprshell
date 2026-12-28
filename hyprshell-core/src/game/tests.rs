@@ -156,7 +156,11 @@ fn a_slider_moves_in_steps_and_holds_its_value() {
     let mut audio = Audio::default();
     audio.playing.push(channel(Node::Playing(vec![7]), "mpv", 0.52));
     b.audio = Some(audio);
-    let press = |b: &mut Bench, x: f32| b.with(|g, a| g.press(Spot::App(0), (x, 5.0), (300.0 + x, 500.0), a));
+    // The spot is the row; its dots begin `DOTS` into it and are `DASH` wide.
+    let press = |b: &mut Bench, x: f32| b.with(|g, a| g.press(Spot::App(0), (DOTS + x, 5.0), (300.0 + x, 500.0), a));
+    assert_eq!(press(&mut b, -100.0), None, "the name of the row is no handle");
+    assert_eq!(press(&mut b, DASH + 2.0), None, "nor is what lies after the dots");
+    assert_eq!(b.with(|g, a| g.drag((900.0, 0.0), a)), None, "and nothing is held");
     assert_eq!(press(&mut b, 67.0), Some(Ask::Volume(Node::Playing(vec![7]), 0.5)));
     assert_eq!(b.with(|g, a| g.drag((368.0, 0.0), a)), None, "the same step again");
     assert_eq!(b.with(|g, a| g.drag((900.0, 0.0), a)), Some(Ask::Volume(Node::Playing(vec![7]), 1.0)));
@@ -168,7 +172,7 @@ fn a_slider_moves_in_steps_and_holds_its_value() {
     assert_eq!(b.with(|g, a| g.scroll(Spot::App(0), -1.0, a)), Some(Ask::Volume(Node::Playing(vec![7]), 0.45)));
     assert_eq!(b.click(Spot::App(3)), None, "an app that just left");
 
-    b.with(|g, a| g.press(Spot::Size, (134.0, 0.0), (400.0, 0.0), a));
+    b.with(|g, a| g.press(Spot::Size, (DOTS + DASH - 1.0, 0.0), (400.0, 0.0), a));
     assert_eq!(b.kept.size, 1.0);
 }
 
@@ -250,7 +254,7 @@ fn a_drag_stays_with_its_app_when_the_list_changes() {
         Some(audio)
     };
     b.audio = playing(&[(&[1], "firefox"), (&[2], "mpv"), (&[3], "game")]);
-    b.with(|g, a| g.press(Spot::App(1), (67.0, 5.0), (367.0, 500.0), a));
+    b.with(|g, a| g.press(Spot::App(1), (DOTS + 67.0, 5.0), (367.0, 500.0), a));
     // The one above it ends, and mpv opens a second stream.
     b.audio = playing(&[(&[2, 9], "mpv"), (&[3], "game")]);
     assert_eq!(b.with(|g, a| g.drag((434.0, 0.0), a)), Some(Ask::Volume(Node::Playing(vec![2, 9]), 1.0)));

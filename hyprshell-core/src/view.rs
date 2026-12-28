@@ -327,7 +327,8 @@ pub struct CardView {
 pub enum Body {
     Crosshair { shape: Shape, size: f32 },
     Recorder(RecorderView),
-    Mixer { inputs: bool, device: String, apps: Vec<(String, f32)> },
+    /// Per app its name, its volume and whether it is muted.
+    Mixer { inputs: bool, device: String, apps: Vec<(String, f32, bool)> },
     /// The switches tree, per core and reverse: 0 apart, 1 joined.
     System(Arc<SystemView>, [f32; 3]),
 }
@@ -979,7 +980,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
             Body::Mixer {
                 inputs: g.inputs,
                 device: used.map_or_else(|| "none".into(), |c| c.label.clone()),
-                apps: apps.map(|c| (c.label.clone(), g.volume(c, now))).collect(),
+                apps: apps.map(|c| (c.label.clone(), g.volume(c, now), c.muted)).collect(),
             }
         }
         Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
@@ -1153,6 +1154,26 @@ mod tests {
         assert!(!s.view_model().machine && !s.view_model().audio, "nothing is read for cards that leave");
         s.now += Duration::from_secs(5);
         assert_eq!(s.view_model(), before);
+    }
+
+    #[test]
+    fn the_mixer_says_who_is_muted() {
+        use crate::control::{Audio, Channel, Node};
+        let mut s = state();
+        s.open_game("DP-2");
+        if !s.game_shows(Tool::Mixer) {
+            s.with_game(|g, a| g.press(Spot::Tab(Tool::Mixer), (0.0, 0.0), (0.0, 0.0), a));
+        }
+        let mut audio = Audio::default();
+        let app = |id, label: &str, muted| Channel { node: Node::Playing(vec![id]), label: label.into(), volume: 0.5, muted };
+        audio.playing.extend([app(1, "mpv", false), app(2, "game", true)]);
+        s.audio = Some(audio);
+        let game = s.view_model().game.unwrap();
+        let apps = game.cards.iter().find_map(|(_, c)| match &c.body {
+            Body::Mixer { apps, .. } => Some(apps.clone()),
+            _ => None,
+        });
+        assert_eq!(apps, Some(vec![("mpv".to_string(), 0.5, false), ("game".to_string(), 0.5, true)]));
     }
 
     #[test]

@@ -6,7 +6,7 @@
 use crate::control::hung;
 use crate::face::Face;
 use crate::lettering::{chip, faded_rgba, field, icon, ink, outlined, words};
-use crate::options::{self, dash};
+use crate::options::{self, dots};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::sheet::{self, fit};
@@ -86,7 +86,7 @@ pub fn plates<'a, Message: Clone + 'a>(
     let tabs = Face::new(container(tabs).padding(Padding { left: TEXT, right: 8.0, ..Padding::ZERO }).width(INNER)).drop(drop(0, 0));
 
     let percent = words(format!("{:.0}%", v.lightness * 100.0), type_::TEXT, type_::SMALL, ink(p.ink_2));
-    let line = dash(p, VALUE, v.lightness as f32, move |to| on(Hand::Light(to)), move |by| on(Hand::LightStep(by)));
+    let line = dots(p, SLOT + 14, VALUE, v.lightness as f32, false, move |to| on(Hand::Light(to)), move |by| on(Hand::LightStep(by)));
     let light = option("lightness", p, Some(percent.into()), line);
     let light = if v.light { light.plate(chip(SLOT + 14, p.plate_hi)) } else { light.hover(chip(SLOT + 14, p.plate_hi)) };
 

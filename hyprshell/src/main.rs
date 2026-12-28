@@ -23,6 +23,7 @@ mod readout;
 mod wall;
 mod bar;
 mod game;
+mod grain;
 mod graph;
 mod hit;
 mod run;
@@ -631,6 +632,7 @@ impl App {
         }
         let mut state = State::new(loaded.unwrap_or_default(), ClockTime::now(), hyprshell_core::clock::today());
         state.config_error = problem;
+        grain::set_pace(state.config.motion.pace().controls);
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
@@ -1936,6 +1938,7 @@ impl App {
     fn set_config(&mut self, result: Result<Config, String>) -> Task<Message> {
         let before = self.state.config.control.awake;
         self.state.set_config(result);
+        grain::set_pace(self.state.config.motion.pace().controls);
         let c = &self.state.controls;
         // Only a change in the file moves the button.
         let order = match self.state.config.control.awake {

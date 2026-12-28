@@ -18,6 +18,7 @@ pub mod controls;
 pub mod ctl;
 pub mod edges;
 pub mod game;
+pub mod grain;
 pub mod hypr;
 pub mod jotter;
 pub mod keys;

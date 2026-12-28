@@ -146,8 +146,9 @@ pub enum Ask {
     Filter,
 }
 
-/// How wide a slider is.
-pub const DASH: f32 = 134.0;
+/// How wide the dots of a slider are, and where in its row they begin.
+pub const DASH: f32 = 130.0;
+pub const DOTS: f32 = 210.0;
 /// Steps of 5%.
 const STEPS: f32 = 20.0;
 /// A card can be pushed down until this much of it is left.
@@ -475,13 +476,15 @@ impl Game {
                 self.held = Some(Held { spot, node: None, from: (at.0 - x, at.1 - y) });
                 None
             }
+            // The row lifts as a whole; only its dots are a handle.
+            Spot::Size | Spot::App(_) if !(DOTS..DOTS + DASH).contains(&on.0) => None,
             Spot::Size | Spot::App(_) => {
                 let node = match spot {
                     Spot::App(i) => Some(self.apps(a.audio).get(i)?.node.clone()),
                     _ => None,
                 };
-                self.held = Some(Held { spot, node, from: corner });
-                self.slide(spot, on.0 / DASH, a)
+                self.held = Some(Held { spot, node, from: (corner.0 + DOTS, corner.1) });
+                self.slide(spot, (on.0 - DOTS) / DASH, a)
             }
             _ => self.act(spot, 1, a),
         }
