@@ -10,6 +10,7 @@ pub mod entry;
 pub mod exec;
 pub mod icon;
 pub mod rank;
+pub mod slash;
 pub mod sum;
 
 use std::collections::HashSet;
@@ -21,6 +22,7 @@ pub use entry::App;
 pub use icon::icons;
 pub use exec::{ExecError, LaunchError, command_line, launch, run_command, spawn};
 pub use rank::{MAX_APPS, Match, rank};
+pub use slash::Slash;
 pub use sum::sum;
 
 /// Where desktop files live, most important first: `applications` under
@@ -105,6 +107,8 @@ pub enum Row {
     App(Match),
     /// The typed text, for `run_command`.
     Command(String),
+    /// A line of `slash::rows`; `slash::pick` says what it does.
+    Action(String),
     /// The typed text and the address that searches the web for it.
     Search { text: String, url: String },
     /// Choosing it copies it. `note` says what else it is known as.
@@ -187,7 +191,7 @@ pub fn results(query: &str, apps: &[App], search: &str) -> Vec<Row> {
 }
 
 /// RFC 3986: everything but the unreserved characters, byte by byte.
-fn percent_encode(text: &str) -> String {
+pub(crate) fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         match byte {

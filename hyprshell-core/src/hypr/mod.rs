@@ -168,6 +168,33 @@ pub enum ConfigProvider {
     Legacy,
 }
 
+/// What run does to a window it shows.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum WindowOrder {
+    Focus,
+    /// Ask it to close, as its own cross does.
+    Close,
+    /// To this workspace, without going there.
+    Move(u32),
+}
+
+impl WindowOrder {
+    /// What to send with [`request`] for the window at `address`.
+    pub fn dispatch(self, address: &str, provider: ConfigProvider) -> String {
+        let window = format!("window = \"address:{address}\"");
+        match (provider, self) {
+            (ConfigProvider::Lua, WindowOrder::Focus) => format!("dispatch hl.dsp.focus({{ {window} }})"),
+            (ConfigProvider::Lua, WindowOrder::Close) => format!("dispatch hl.dsp.window.close({{ {window} }})"),
+            (ConfigProvider::Lua, WindowOrder::Move(to)) => {
+                format!("dispatch hl.dsp.window.move({{ workspace = {to}, follow = false, {window} }})")
+            }
+            (ConfigProvider::Legacy, WindowOrder::Focus) => format!("dispatch focuswindow address:{address}"),
+            (ConfigProvider::Legacy, WindowOrder::Close) => format!("dispatch closewindow address:{address}"),
+            (ConfigProvider::Legacy, WindowOrder::Move(to)) => format!("dispatch movetoworkspacesilent {to},address:{address}"),
+        }
+    }
+}
+
 /// The reply to `j/status`.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -404,6 +431,15 @@ mod tests {
         assert_eq!(s.config_provider, ConfigProvider::Legacy);
         let s: Status = serde_json::from_str("{}").unwrap();
         assert_eq!(s.config_provider, ConfigProvider::Legacy);
+    }
+
+    #[test]
+    fn an_order_for_a_window_is_written_for_the_config_manager_in_use() {
+        let say = |order: WindowOrder, provider| order.dispatch("0x5a", provider);
+        assert_eq!(say(WindowOrder::Focus, ConfigProvider::Lua), r#"dispatch hl.dsp.focus({ window = "address:0x5a" })"#);
+        assert_eq!(say(WindowOrder::Close, ConfigProvider::Lua), r#"dispatch hl.dsp.window.close({ window = "address:0x5a" })"#);
+        assert_eq!(say(WindowOrder::Move(3), ConfigProvider::Lua), r#"dispatch hl.dsp.window.move({ workspace = 3, follow = false, window = "address:0x5a" })"#);
+        assert_eq!(say(WindowOrder::Move(3), ConfigProvider::Legacy), "dispatch movetoworkspacesilent 3,address:0x5a");
     }
 
     /// `cargo test -p hyprshell-core -- --ignored live`. Five read-only

@@ -53,3 +53,12 @@ tip_ms = 1400          # how long each of the tag's two texts stays, at most 600
 pictures = "~/Pictures/Screenshots"
 videos = "~/Videos"
 editor = "swappy -f"   # the path of the picture is put after it
+
+[run]
+excluded_sites = []    # sites a web search leaves out, such as "quora.com"
+
+[song]
+source = "monitor"     # what hyprshellctl song listens to; monitor: what the speakers play | input: the microphone
+every_s = 4            # listens this long before it asks, and before it asks again
+timeout_s = 16         # gives up then, at most 120
+recognize = "songrec recognize --json"  # gets the path of a wav file; songrec sends a fingerprint of the sound to Shazam, only when you ask

@@ -43,6 +43,8 @@ pub enum Command {
     Pomodoro(Go),
     Stopwatch(Go),
     Lap,
+    /// Find out what song is playing, or stop listening.
+    Song,
 }
 
 impl Command {
@@ -72,6 +74,7 @@ impl Command {
         Command::Lap,
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
+        Command::Song,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -101,6 +104,7 @@ impl Command {
             Command::Lap => "stopwatch lap",
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
+            Command::Song => "song",
         }
     }
 

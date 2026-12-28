@@ -221,7 +221,7 @@ fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, pictures: &P
         let (w, h) = (CELL_W * grown, CELL_H * grown);
         let x = cell_x(i as f32) + (CELL_W - w) / 2.0;
         let y = JOIN + PAD + (CELL_H - h) / 2.0 - CELL_FALL * c.drop;
-        let pressed = mouse_area(cell(p, c, pictures, i, r.cells.len(), ringed, w, h))
+        let pressed = mouse_area(cell(p, c, pictures, i, r.cells.len(), ringed, w, h, on))
             .on_move(hover(i, (x, row_top(r) + y), on))
             .on_press(on(Do::Press(i)));
         layers = layers.push(pin(pressed).x(x).y(y));
@@ -238,7 +238,8 @@ fn cell_x(i: f32) -> f32 {
 
 /// One workspace: its windows where they are tiled, each with the first
 /// letter of its app, or its number in dots when it is empty.
-fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, pictures: &Pictures, i: usize, of: usize, ringed: f32, w: f32, h: f32) -> Element<'a, Message> {
+#[allow(clippy::too_many_arguments)]
+fn cell<'a, Message: Clone + 'a>(p: &Palette, c: &CellView, pictures: &Pictures, i: usize, of: usize, ringed: f32, w: f32, h: f32, on: fn(Do) -> Message) -> Element<'a, Message> {
     let shown = (1.0 - c.drop).clamp(0.0, 1.0);
     let small = [size::CELL; 2];
     let big = [size::CORNER_X, size::CORNER_Y];
@@ -251,7 +252,7 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, pictures: &Pictures, i: usiz
     if c.windows.is_empty() {
         layers = layers.push(container(digits(c.number, 1.0 - c.wipe, ink(p.plate, shown))).center_x(w).center_y(h));
     }
-    for m in &c.windows {
+    for (j, m) in c.windows.iter().enumerate() {
         // The picked cell pulls its windows apart and its letters forward.
         let (shrink, grow) = (1.0 - 0.07 * ringed, 1.0 + 0.18 * ringed);
         let (mw, mh) = mini_size(m, w, h);
@@ -286,6 +287,7 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, pictures: &Pictures, i: usiz
                 border: Border { color: edge, width: 1.0, radius: 2.0.into() },
                 ..Default::default()
             });
+        let window = mouse_area(window).on_press(on(Do::PressWindow(i, j))).on_middle_press(on(Do::CloseWindow(i, j)));
         layers = layers.push(pin(window).x(x).y(y));
     }
     // Nothing to see, but it must be there: when the last layer of a clipped
@@ -410,7 +412,7 @@ fn found_row<'a, Message: 'a>(p: &Palette, r: &MatchView, selected: bool, shown:
         }
         Row::Clip(clip) => ("copy", row![kind(if clip.image { "image" } else { "text" }), gap(), typed(&clip.text)].align_y(Vertical::Center).into()),
         Row::Nothing { place, why } => ("", row![kind(place), gap(), typed(why)].align_y(Vertical::Center).into()),
-        Row::Command(words) => ("run", row![kind("command"), gap(), typed(words)].align_y(Vertical::Center).into()),
+        Row::Command(words) | Row::Action(words) => ("run", row![kind("command"), gap(), typed(words)].align_y(Vertical::Center).into()),
         Row::Search { text: words, .. } => ("search", row![kind("web"), gap(), typed(words)].align_y(Vertical::Center).into()),
     };
     let does = selected.then(|| line(does, plain, type_::SMALL, ink(p.ink, shown)));

@@ -1,5 +1,5 @@
 //! The clipboard history, as `cliphist` keeps it. The shell only reads it,
-//! copies an entry back and deletes one: what is copied gets in through the
+//! copies an entry back, pastes the last few, and deletes one or all: what is copied gets in through the
 //! user's own `wl-paste --watch cliphist store`.
 //!
 //! Every function but `find` and `hide` blocks. What an entry says never goes
@@ -7,6 +7,7 @@
 
 use crate::snip::Runner;
 use std::io;
+use std::time::Duration;
 
 /// One entry, as `cliphist list` tells it.
 #[derive(Clone, PartialEq, Eq)]
@@ -96,6 +97,32 @@ pub fn delete(runner: &dyn Runner, id: u64) -> io::Result<()> {
     runner.feed(&words(&["cliphist", "delete"]), format!("{id}\t\n").as_bytes())
 }
 
+pub fn wipe(runner: &dyn Runner) -> io::Result<()> {
+    runner.feed(&words(&["cliphist", "wipe"]), b"")
+}
+
+/// Between a copy and its paste, and before the next copy: the window has to
+/// have fetched the one before the other replaces it.
+const PASTE_WAIT: Duration = Duration::from_millis(50);
+
+/// Type the last `count` entries into the window that has the keyboard, the
+/// oldest of them first, with ctrl and v. `Err` says what is missing.
+pub fn paste(runner: &dyn Runner, count: usize, images: bool) -> Result<(), String> {
+    let last: Vec<_> = list(runner)?.into_iter().filter(|c| c.image || !images).take(count).collect();
+    if last.is_empty() {
+        return Err(if images { "no image in the history" } else { "the history is empty" }.into());
+    }
+    // All of them before the first copy: each copy is a new entry.
+    let read: io::Result<Vec<_>> = last.iter().rev().map(|c| bytes(runner, c.id)).collect();
+    for entry in read.map_err(|e| format!("cliphist: {e}"))? {
+        runner.feed(&words(&["wl-copy"]), &entry).map_err(|e| format!("wl-copy: {e}"))?;
+        std::thread::sleep(PASTE_WAIT);
+        runner.feed(&words(&["wtype", "-M", "ctrl", "v", "-m", "ctrl"]), b"").map_err(|e| format!("wtype: {e}"))?;
+        std::thread::sleep(PASTE_WAIT);
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -155,6 +182,7 @@ mod tests {
         fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
             match argv.join(" ").as_str() {
                 "cliphist list" => Ok(SAID.into()),
+                "cliphist decode 2" => Ok(b"two".into()),
                 "cliphist decode 3" => Ok(vec![137, 0, 255]),
                 _ => Err(io::ErrorKind::NotFound.into()),
             }
@@ -179,5 +207,21 @@ mod tests {
         delete(&fake, 2).unwrap();
         assert!(copy(&fake, 9).is_err());
         assert_eq!(*fake.0.lock().unwrap(), [("wl-copy".to_string(), vec![137, 0, 255]), ("cliphist delete".to_string(), b"2\t\n".to_vec())]);
+    }
+
+    #[test]
+    fn the_last_ones_are_pasted_oldest_first() {
+        let fake = Fake::default();
+        paste(&fake, 2, false).unwrap();
+        let v = || ("wtype -M ctrl v -m ctrl".to_string(), vec![]);
+        let copy = |what: &[u8]| ("wl-copy".to_string(), what.to_vec());
+        assert_eq!(*fake.0.lock().unwrap(), [copy(b"two"), v(), copy(&[137, 0, 255]), v()]);
+        // Only the image. One that cannot be read stops it before anything is pasted.
+        let fake = Fake::default();
+        paste(&fake, 9, true).unwrap();
+        assert_eq!(*fake.0.lock().unwrap(), [copy(&[137, 0, 255]), v()]);
+        let fake = Fake::default();
+        assert!(paste(&fake, 3, false).is_err());
+        assert!(fake.0.lock().unwrap().is_empty());
     }
 }

@@ -43,7 +43,7 @@ fn reads(argv: &[&str]) -> bool {
     match argv {
         ["pactl", "-f", "json", "list" | "info"] => true,
         ["ddcutil", "detect" | "getvcp", ..] => true,
-        ["brightnessctl", "--list", ..] => true,
+        ["brightnessctl", "--list", ..] | ["qalc", ..] => true,
         ["hyprctl", "hyprsunset", what @ ..] => {
             matches!(what, ["gamma"] | ["gamma", "max"] | ["temperature"] | ["identity", "get"])
         }
