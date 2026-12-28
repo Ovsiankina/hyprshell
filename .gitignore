@@ -1,1 +1,4 @@
 /target
+
+# Worktrees of agents working in parallel.
+/.claude/worktrees/

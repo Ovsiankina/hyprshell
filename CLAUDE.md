@@ -320,6 +320,39 @@ Hyprland 0.57.2 (Lua config), NVIDIA 620.85.02, DP-2 2560 x 1440 and DP-3
   grows by 8 MB the first time `screen` mode runs and stays there; the cause
   was not looked into.
 
+## Step 1 of the slate plan: facts verified (2026-12-28)
+
+Tested in a nested Hyprland 0.57.2 (a window on DP-3, layout `us_qwerty-fr`)
+with `wtype`, so that David's keyboard was never taken. Not yet tried with a
+real keyboard or from a real bind.
+
+- **The test field** (`field.rs`, role `Field`, `overlay`, exclusive keyboard,
+  on the focused monitor): `hyprshellctl field` opens and closes it. Step 4
+  replaces it.
+- **Keyboard input works.** Plain text, accents sent as keysyms, dead keys
+  (`dead_acute e`, `dead_circumflex o`), compose (`Multi_key ' a`), backspace,
+  ctrl+a, and key repeat (24 repeats in 1.5 s held) all reach an iced
+  `text_input`. Nothing had to be written for compose or repeat.
+- **The first key:** a key sent 10 ms after `hyprshellctl field` returns lands
+  in the field; one sent with no delay at all (about 5 ms) goes to the window
+  that had the focus. The surface asks for its layer 1.4 ms after the command.
+  A person cannot type inside that gap, a script can.
+- **Focus the field on `window::open_events()`.** The widget tree does not
+  exist before the first configure, so a focus task sent with the open request
+  finds nothing.
+- **Esc needs `event::listen_with`.** `keyboard::listen` reports only keys no
+  widget took, and a `text_input` takes Esc to drop its focus.
+- **Focus goes back** to the window that had it when the layer closes; Hyprland
+  does that, the shell does nothing.
+- **A nested Hyprland is the test bench for anything that takes input:**
+  `Hyprland -c <scratch.lua>` from inside the session opens a window (class
+  `aquamarine`) with its own socket and instance signature; `grim`, `wtype` and
+  `hyprctl -i` work against it. A runtime rule keeps it off the monitor in use:
+  `hyprctl eval 'hl.window_rule({ name = "x", match = { class = "^aquamarine.*" },
+  workspace = "2 silent", no_initial_focus = true })'`.
+- **The clipboard is still off** (`disable_clipboard()`), so nothing can be
+  pasted. The launcher will want it.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

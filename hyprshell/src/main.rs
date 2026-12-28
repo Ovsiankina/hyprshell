@@ -6,6 +6,7 @@
 
 mod clock;
 mod plate;
+mod field;
 mod sheet;
 mod subscriptions;
 mod swirl;
@@ -40,7 +41,8 @@ fn main() -> iced_exwlshell::Result {
         )
         .init();
 
-    // No text input anywhere: skip the always-on clipboard worker thread.
+    // shortcut: no clipboard, so nothing can be pasted into a field; turn the
+    // worker thread on when the launcher needs paste.
     iced_exwlshell::disable_clipboard();
     let (shell_broadcast, shell_events) = iced_exwlshell::shell::channel();
     let config_path = Config::default_path();
@@ -87,6 +89,12 @@ pub enum Message {
     Ease { generation: u64, progress: f32 },
     /// One frame of the paint, from its own timer.
     Paint,
+    /// The focused monitor, asked for when the field is to open.
+    FieldAt(Option<String>),
+    FieldInput(String),
+    FieldClose,
+    /// A surface got its first configure and has a widget tree.
+    Opened(window::Id),
     /// Emitted by `reconcile` for every surface whose view changed; the only
     /// message the redraw scope maps to a window.
     Redraw(window::Id),
@@ -97,6 +105,7 @@ pub enum Message {
 enum Role {
     Clock,
     Sheet,
+    Field,
 }
 
 /// Output name and role.
@@ -118,13 +127,17 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let sheets = vm.sheets.keys().map(|name| {
         ((name.clone(), Role::Sheet), Place { size: sheet::SIZE, anchor: Position::TopLeft, margin: sheet::MARGIN })
     });
-    clocks.chain(sheets).collect()
+    let field = vm.field.iter().map(|f| {
+        ((f.output.clone(), Role::Field), Place { size: field::SIZE, anchor: Position::Top, margin: field::MARGIN })
+    });
+    clocks.chain(sheets).chain(field).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
         Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
         Role::Sheet => a.sheets.get(name) == b.sheets.get(name),
+        Role::Field => a.field == b.field,
     }
 }
 
@@ -281,6 +294,33 @@ impl App {
                 self.state.set_ease(generation, progress);
                 self.reconcile()
             }
+            Message::Ctl(Command::Field) => {
+                if self.state.field.is_some() {
+                    self.state.close_field();
+                    self.reconcile()
+                } else {
+                    focused_monitor()
+                }
+            }
+            Message::FieldAt(Some(name)) => {
+                self.state.open_field(&name);
+                self.reconcile()
+            }
+            Message::FieldAt(None) => Task::none(),
+            Message::FieldInput(text) => {
+                tracing::debug!(target: "hyprshell::field", "{text:?}");
+                self.state.field_input(&text);
+                self.reconcile()
+            }
+            Message::FieldClose => {
+                self.state.close_field();
+                self.reconcile()
+            }
+            // Focus the field before the first key can arrive.
+            Message::Opened(id) => match self.names.get(&id) {
+                Some((_, Role::Field)) => iced::widget::operation::focus(field::ID),
+                _ => Task::none(),
+            },
             Message::Paint => {
                 self.state.paint = self.epoch.elapsed();
                 self.reconcile()
@@ -323,18 +363,21 @@ impl App {
                             size: LayerSize::px(place.size.0, place.size.1),
                             layer: match key.1 {
                                 Role::Clock => Layer::Bottom,
-                                Role::Sheet => Layer::Overlay,
+                                Role::Sheet | Role::Field => Layer::Overlay,
                             },
                             anchor: layer_anchor(place.anchor),
                             // Protocol default 0: sit inside other surfaces'
                             // exclusive zones (bars), never over them.
                             exclusive_zone: None,
                             margin: Some(layer_margin(place.anchor, place.margin)),
-                            keyboard_interactivity: KeyboardInteractivity::None,
+                            keyboard_interactivity: match key.1 {
+                                Role::Field => KeyboardInteractivity::Exclusive,
+                                _ => KeyboardInteractivity::None,
+                            },
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop.
-                            events_transparent: true,
+                            events_transparent: key.1 != Role::Field,
                             namespace: Some(NAMESPACE.to_string()),
                             ..Default::default()
                         },
@@ -371,6 +414,7 @@ impl App {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
             Role::Sheet => self.vm.sheets.get(name).map(sheet::view),
+            Role::Field => self.vm.field.as_ref().map(|f| field::view(f, Message::FieldInput)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
@@ -386,6 +430,19 @@ impl App {
         Subscription::batch([
             self.shell_events.listen().map(Message::Shell),
             window::close_events().map(Message::WindowClosed),
+            window::open_events().map(Message::Opened),
+            // Esc closes whatever holds the keyboard. `keyboard::listen` only
+            // reports keys no widget took, and a text input takes Esc.
+            match self.vm.field {
+                Some(_) => iced::event::listen_with(|event, _, _| match event {
+                    iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+                        key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
+                        ..
+                    }) => Some(Message::FieldClose),
+                    _ => None,
+                }),
+                None => Subscription::none(),
+            },
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
@@ -445,6 +502,21 @@ fn query_fullscreen() -> Task<Message> {
             .and_then(|r| r.map_err(|e| tracing::warn!("fullscreen query: {e}")).ok())
         },
         Message::FullscreenMonitors,
+    )
+}
+
+fn focused_monitor() -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| {
+                let monitors = hypr::monitors().map_err(|e| tracing::warn!("focused monitor query: {e}")).ok()?;
+                monitors.into_iter().find(|m| m.focused).map(|m| m.name)
+            })
+            .await
+            .ok()
+            .flatten()
+        },
+        Message::FieldAt,
     )
 }
 

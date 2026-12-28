@@ -18,6 +18,15 @@ pub struct ViewModel {
     pub sheets: BTreeMap<String, SheetView>,
     /// Frames per second of the paint timer. `None` means no timer at all.
     pub paint: Option<u32>,
+    /// The test field of step 1, on one monitor, while it is open.
+    pub field: Option<FieldView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct FieldView {
+    pub output: String,
+    pub palette: Palette,
+    pub text: String,
 }
 
 /// The test surface of step 0: the sheet and the paint.
@@ -143,12 +152,12 @@ impl ViewModel {
             }
         }
 
+        let palette = match state.config.colors.mode {
+            Mode::Day => theme::DAY,
+            Mode::Night => theme::NIGHT,
+        };
         let mut sheets = BTreeMap::new();
         if state.visible {
-            let palette = match state.config.colors.mode {
-                Mode::Day => theme::DAY,
-                Mode::Night => theme::NIGHT,
-            };
             let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
             for (name, monitor) in &state.monitors {
                 sheets.insert(
@@ -177,7 +186,12 @@ impl ViewModel {
         } else {
             TickRate::Minute
         };
-        Self { surfaces, tick, sheets, paint }
+        let field = state.field.as_ref().filter(|_| state.visible).map(|f| FieldView {
+            output: f.output.clone(),
+            palette: palette.clone(),
+            text: f.text.clone(),
+        });
+        Self { surfaces, tick, sheets, paint, field }
     }
 }
 
@@ -365,5 +379,35 @@ mod tests {
         let mut s = state();
         s.monitor_removed("DP-3");
         assert_eq!(s.view_model().surfaces.keys().collect::<Vec<_>>(), vec!["DP-2"]);
+    }
+
+    #[test]
+    fn the_field_opens_on_one_monitor_and_carries_its_text() {
+        let mut s = state();
+        assert_eq!(s.view_model().field, None);
+        s.open_field("DP-3");
+        s.field_input("héllo");
+        let field = s.view_model().field.expect("field is open");
+        assert_eq!(field.output, "DP-3");
+        assert_eq!(field.text, "héllo");
+        assert_eq!(field.palette, theme::DAY);
+        s.close_field();
+        assert_eq!(s.view_model().field, None);
+    }
+
+    #[test]
+    fn the_field_goes_with_its_monitor_and_with_hiding() {
+        let mut s = state();
+        s.open_field("HDMI-9");
+        assert_eq!(s.field, None, "an unknown monitor gets no field");
+        s.open_field("DP-3");
+        s.monitor_removed("DP-3");
+        assert_eq!(s.field, None);
+        s.monitor_added("DP-3", (3440, 1440));
+        s.open_field("DP-3");
+        s.toggle();
+        assert_eq!(s.view_model().field, None);
+        s.toggle();
+        assert_eq!(s.view_model().field, None, "it does not come back by itself");
     }
 }

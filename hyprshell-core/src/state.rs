@@ -32,6 +32,16 @@ pub struct State {
     /// Connected outputs by Wayland output name (matches Hyprland's monitor
     /// name). Fed by the compositor, not by Hyprland events.
     pub monitors: BTreeMap<String, MonitorState>,
+    /// The test field of step 1, while it is open.
+    pub field: Option<Field>,
+}
+
+/// A text field that holds the keyboard.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Field {
+    /// The monitor it opened on.
+    pub output: String,
+    pub text: String,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -56,6 +66,7 @@ impl State {
             ease_generation: 0,
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
+            field: None,
         }
     }
 
@@ -66,6 +77,27 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
+        if self.field.as_ref().is_some_and(|f| f.output == name) {
+            self.field = None;
+        }
+    }
+
+    /// Open the field on a monitor, empty. An unknown monitor gets none.
+    pub fn open_field(&mut self, output: &str) {
+        self.field = self
+            .monitors
+            .contains_key(output)
+            .then(|| Field { output: output.to_string(), text: String::new() });
+    }
+
+    pub fn close_field(&mut self) {
+        self.field = None;
+    }
+
+    pub fn field_input(&mut self, text: &str) {
+        if let Some(field) = &mut self.field {
+            field.text = text.to_string();
+        }
     }
 
     /// Replace the fullscreen flags from a fresh Hyprland query.
@@ -116,6 +148,8 @@ impl State {
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
+        // Whatever held the keyboard lets go and does not come back by itself.
+        self.field = None;
     }
 
     pub fn view_model(&self) -> ViewModel {

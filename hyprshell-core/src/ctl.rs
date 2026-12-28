@@ -12,15 +12,18 @@ pub enum Command {
     Reload,
     /// Show or hide every surface.
     Toggle,
+    /// Open the test field of step 1 on the focused monitor, or close it.
+    Field,
 }
 
 impl Command {
-    pub const ALL: [Command; 2] = [Command::Reload, Command::Toggle];
+    pub const ALL: [Command; 3] = [Command::Reload, Command::Toggle, Command::Field];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
+            Command::Field => "field",
         }
     }
 }
@@ -32,7 +35,8 @@ impl FromStr for Command {
         match s.trim() {
             "reload" => Ok(Command::Reload),
             "toggle" => Ok(Command::Toggle),
-            other => Err(format!("unknown command {other:?}; expected one of: reload, toggle")),
+            "field" => Ok(Command::Field),
+            other => Err(format!("unknown command {other:?}; expected one of: reload, toggle, field")),
         }
     }
 }
@@ -61,6 +65,7 @@ mod tests {
             assert_eq!(c.as_str().parse::<Command>().unwrap(), c);
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
+        assert_eq!("field".parse::<Command>().unwrap(), Command::Field);
         assert!("hide".parse::<Command>().is_err());
     }
 }
