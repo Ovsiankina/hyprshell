@@ -19,7 +19,31 @@ pub struct Config {
     pub clock: Clock,
     pub colors: Colors,
     pub swirl: Swirl,
+    pub motion: Motion,
     pub bar: Bar,
+}
+
+/// How long things take to arrive and leave. The design's values are the
+/// defaults; larger is slower, 0 turns that kind of motion off.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Motion {
+    /// Per control.
+    pub controls_ms: u32,
+    /// The longest decoration: swirl, frame, title.
+    pub decor_ms: u32,
+}
+
+impl Default for Motion {
+    fn default() -> Self {
+        Self { controls_ms: 90, decor_ms: 950 }
+    }
+}
+
+impl Motion {
+    pub fn pace(self) -> crate::motion::Pace {
+        crate::motion::Pace { controls: self.controls_ms as f32 / 90.0, decor: self.decor_ms as f32 / 950.0 }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]

@@ -9,6 +9,10 @@ mode = "day"           # day | night
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
 fps = 24               # 1 to 240; screen mode uses half
 
+[motion]
+controls_ms = 90       # per control; larger is slower, 0 turns it off
+decor_ms = 950         # swirl, frame, title; 5700 is the prototype's slow motion (key s), 0 turns it off
+
 [bar]
 vitals = ["cpu", "gpu", "bat"]  # cpu | gpu | temp | bat, in this order; without a battery bat shows temp
 swirl = true           # false leaves plain sheet between the cells

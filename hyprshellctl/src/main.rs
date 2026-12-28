@@ -1,4 +1,4 @@
-//! `hyprshellctl <reload|toggle|field>`: send one command to the running shell.
+//! `hyprshellctl <command>`: send one command to the running shell.
 
 use hyprshell_core::ctl::{self, Command};
 use std::io::{BufRead, BufReader, Write};
@@ -39,6 +39,6 @@ fn send(command: Command) -> Result<String, String> {
 
 fn usage(problem: &str) -> ExitCode {
     eprintln!("hyprshellctl: {problem}");
-    eprintln!("usage: hyprshellctl <reload|toggle|field>");
+    eprintln!("usage: hyprshellctl <{}>", Command::words());
     ExitCode::from(2)
 }

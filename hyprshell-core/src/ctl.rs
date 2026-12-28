@@ -14,17 +14,28 @@ pub enum Command {
     Toggle,
     /// Open the test field of step 1 on the focused monitor, or close it.
     Field,
+    /// Open the ask panel on the focused monitor, or close it.
+    Ask,
+    /// Open the control panel on the focused monitor, or close it.
+    Control,
 }
 
 impl Command {
-    pub const ALL: [Command; 3] = [Command::Reload, Command::Toggle, Command::Field];
+    pub const ALL: [Command; 5] = [Command::Reload, Command::Toggle, Command::Field, Command::Ask, Command::Control];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
             Command::Field => "field",
+            Command::Ask => "ask",
+            Command::Control => "control",
         }
+    }
+
+    /// Every command's word, for a usage line.
+    pub fn words() -> String {
+        Command::ALL.map(Command::as_str).join("|")
     }
 }
 
@@ -32,12 +43,11 @@ impl FromStr for Command {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        match s.trim() {
-            "reload" => Ok(Command::Reload),
-            "toggle" => Ok(Command::Toggle),
-            "field" => Ok(Command::Field),
-            other => Err(format!("unknown command {other:?}; expected one of: reload, toggle, field")),
-        }
+        let word = s.trim();
+        Command::ALL
+            .into_iter()
+            .find(|c| c.as_str() == word)
+            .ok_or_else(|| format!("unknown command {word:?}; expected one of: {}", Command::words()))
     }
 }
 

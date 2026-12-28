@@ -1,6 +1,7 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
+use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::hypr;
@@ -51,6 +52,8 @@ pub struct State {
     pub monitors: BTreeMap<String, MonitorState>,
     /// The test field of step 1, while it is open.
     pub field: Option<Field>,
+    /// The side panels that are open or still leaving.
+    pub sides: BTreeMap<Side, Panel>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
     /// Hyprland has answered.
     pub hypr_monitors: Vec<hypr::Monitor>,
@@ -135,6 +138,7 @@ impl State {
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
             field: None,
+            sides: BTreeMap::new(),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),
@@ -156,6 +160,33 @@ impl State {
         if self.field.as_ref().is_some_and(|f| f.output == name) {
             self.field = None;
         }
+        self.sides.retain(|_, panel| panel.output != name);
+    }
+
+    /// Open a side panel on a monitor, or turn a leaving one around. An
+    /// unknown monitor gets none.
+    pub fn open_side(&mut self, side: Side, output: &str) {
+        if !self.visible || !self.monitors.contains_key(output) {
+            return;
+        }
+        let pace = self.config.motion.pace();
+        match self.sides.get_mut(&side) {
+            Some(panel) if panel.output == output && !panel.gone(self.now) => panel.open(self.now, pace),
+            _ => {
+                self.sides.insert(side, Panel::opening(output, side.rows(), self.now, pace));
+            }
+        }
+    }
+
+    pub fn close_side(&mut self, side: Side) {
+        let pace = self.config.motion.pace();
+        if let Some(panel) = self.sides.get_mut(&side).filter(|p| p.open) {
+            panel.close(self.now, pace);
+        }
+    }
+
+    pub fn side_open(&self, side: Side) -> bool {
+        self.sides.get(&side).is_some_and(|p| p.open)
     }
 
     /// Open the field on a monitor, empty. An unknown monitor gets none.
@@ -267,14 +298,14 @@ impl State {
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
-        let (now, bar) = (self.now, &mut self.bar);
+        let (now, bar, pace) = (self.now, &mut self.bar, self.config.motion.pace());
         if self.visible {
             // Shown again before it was gone, the windows stay as they are.
             if !bar.rise.running(now) {
                 bar.wide = Tween::still(1.0);
             }
-            bar.rise.retarget(0.0, now, 0, 420, SLOW);
-            bar.wide.retarget(0.0, now, 260, 900, SLOW);
+            bar.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
+            bar.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
             bar.drop.retarget(0.0, now, 0, 60, LINEAR);
         } else {
             // The fastest motion in the shell.
@@ -283,6 +314,7 @@ impl State {
         }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.field = None;
+        self.sides.clear();
     }
 
     pub fn view_model(&self) -> ViewModel {

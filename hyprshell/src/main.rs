@@ -10,7 +10,7 @@ mod quads;
 mod bar;
 mod field;
 mod hit;
-mod sheet;
+mod side;
 mod subscriptions;
 mod swirl;
 
@@ -20,6 +20,7 @@ use hyprshell_core::ctl::Command;
 use hyprshell_core::hypr;
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
+use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
 use hyprshell_core::vitals::trace;
 use iced::widget::shader;
@@ -109,6 +110,11 @@ pub enum Message {
     Motion,
     /// The focused monitor, asked for when the field is to open.
     FieldAt(Option<String>),
+    /// The focused monitor, asked for when a side panel is to open.
+    SideAt(Side, Option<String>),
+    SideClose(Side),
+    /// Esc on a surface that holds the keyboard.
+    Escape(window::Id),
     FieldInput(String),
     FieldClose,
     /// A surface got its first configure and has a widget tree.
@@ -122,7 +128,7 @@ pub enum Message {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Role {
     Clock,
-    Sheet,
+    Side(Side),
     Field,
     Bar,
 }
@@ -150,8 +156,15 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let clocks = vm.surfaces.iter().map(|(name, v)| {
         ((name.clone(), Role::Clock), Place::at(v.anchor, (v.size, v.size), v.margin))
     });
-    let sheets = vm.sheets.keys().map(|name| {
-        ((name.clone(), Role::Sheet), Place::at(Position::TopLeft, sheet::SIZE, sheet::MARGIN))
+    let sides = vm.sides.keys().map(|(name, side)| {
+        let edge = match side {
+            Side::Left => Anchor::Left,
+            Side::Right => Anchor::Right,
+        };
+        // No margin for the bar: with an exclusive zone of 0 the compositor
+        // already ends the panel where the bar begins.
+        let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin: Margin::default() };
+        ((name.clone(), Role::Side(*side)), place)
     });
     let field = vm.field.iter().map(|f| {
         ((f.output.clone(), Role::Field), Place::at(Position::Top, field::SIZE, field::MARGIN))
@@ -164,13 +177,13 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         ((name.clone(), Role::Bar), place)
     });
-    clocks.chain(sheets).chain(field).chain(bars).collect()
+    clocks.chain(sides).chain(field).chain(bars).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
         Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
-        Role::Sheet => a.sheets.get(name) == b.sheets.get(name),
+        Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Field => a.field == b.field,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
     }
@@ -371,14 +384,39 @@ impl App {
                     self.state.close_field();
                     self.reconcile()
                 } else {
-                    focused_monitor()
+                    focused_monitor(Message::FieldAt)
                 }
             }
             Message::FieldAt(Some(name)) => {
                 self.state.open_field(&name);
                 self.reconcile()
             }
-            Message::FieldAt(None) => Task::none(),
+            Message::FieldAt(None) | Message::SideAt(_, None) => Task::none(),
+            Message::Ctl(command @ (Command::Ask | Command::Control)) => {
+                let side = if command == Command::Ask { Side::Left } else { Side::Right };
+                if self.state.side_open(side) {
+                    self.state.close_side(side);
+                    self.reconcile()
+                } else {
+                    focused_monitor(move |name| Message::SideAt(side, name))
+                }
+            }
+            Message::SideAt(side, Some(name)) => {
+                self.state.open_side(side, &name);
+                self.reconcile()
+            }
+            Message::SideClose(side) => {
+                self.state.close_side(side);
+                self.reconcile()
+            }
+            Message::Escape(id) => {
+                match self.names.get(&id) {
+                    Some((_, Role::Field)) => self.state.close_field(),
+                    Some((_, Role::Side(side))) => self.state.close_side(*side),
+                    _ => {}
+                }
+                self.reconcile()
+            }
             Message::FieldInput(text) => {
                 tracing::debug!(target: "hyprshell::field", "{text:?}");
                 self.state.field_input(&text);
@@ -437,7 +475,7 @@ impl App {
                             layer: match key.1 {
                                 Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
-                                Role::Sheet | Role::Field => Layer::Overlay,
+                                Role::Side(_) | Role::Field => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
@@ -445,13 +483,16 @@ impl App {
                             exclusive_zone: (key.1 == Role::Bar).then_some(bar::HEIGHT as i32),
                             margin: Some(place.margin),
                             keyboard_interactivity: match key.1 {
-                                Role::Field => KeyboardInteractivity::Exclusive,
+                                // Ask is for typing. Control takes keys only
+                                // once it is clicked.
+                                Role::Field | Role::Side(Side::Left) => KeyboardInteractivity::Exclusive,
+                                Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
                                 _ => KeyboardInteractivity::None,
                             },
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop.
-                            events_transparent: key.1 != Role::Field,
+                            events_transparent: !matches!(key.1, Role::Field | Role::Side(_)),
                             namespace: Some(NAMESPACE.to_string()),
                             ..Default::default()
                         },
@@ -480,7 +521,7 @@ impl App {
             Role::Clock => self.vm.surfaces.get(name).map(|view| {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
-            Role::Sheet => self.vm.sheets.get(name).map(sheet::view),
+            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side))),
             Role::Field => self.vm.field.as_ref().map(|f| field::view(f, Message::FieldInput)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
         });
@@ -501,15 +542,15 @@ impl App {
             window::open_events().map(Message::Opened),
             // Esc closes whatever holds the keyboard. `keyboard::listen` only
             // reports keys no widget took, and a text input takes Esc.
-            match self.vm.field {
-                Some(_) => iced::event::listen_with(|event, _, _| match event {
+            match self.vm.field.is_some() || !self.vm.sides.is_empty() {
+                true => iced::event::listen_with(|event, _, id| match event {
                     iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
                         key: iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
                         ..
-                    }) => Some(Message::FieldClose),
+                    }) => Some(Message::Escape(id)),
                     _ => None,
                 }),
-                None => Subscription::none(),
+                false => Subscription::none(),
             },
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::hyprland_events(),
@@ -600,7 +641,7 @@ fn hypr_start() -> Task<Message> {
     )
 }
 
-fn focused_monitor() -> Task<Message> {
+fn focused_monitor(then: impl Fn(Option<String>) -> Message + Send + 'static) -> Task<Message> {
     Task::perform(
         async {
             tokio::task::spawn_blocking(|| {
@@ -611,7 +652,7 @@ fn focused_monitor() -> Task<Message> {
             .ok()
             .flatten()
         },
-        Message::FieldAt,
+        then,
     )
 }
 

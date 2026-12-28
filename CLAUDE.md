@@ -403,6 +403,57 @@ inside the nested compositor without moving David's pointer.
   read by a subagent, nothing run. David wants to keep the functions, not the
   look.
 
+## Step 3 of the slate plan: facts verified (2026-12-28)
+
+The frame of the two side panels, seen in the nested Hyprland on the headless
+1920 x 1080 output, in stills beside `reference/screens/control-day.png` and
+`ask-day.png`, in a 60 fps recording, and six times slower in stills. David
+has not yet compared the motion with the prototype: that is the plan's stop.
+
+- **The panels** (`side.rs` in both crates, role `Side(Left | Right)`,
+  `overlay`, 440 wide, anchored to their edge, top and bottom):
+  `hyprshellctl ask` and `hyprshellctl control` open one on the focused
+  monitor and close it. Esc closes the one that holds the keyboard; the cross
+  closes too, but no pointer has clicked it yet. They replace the test sheet.
+- **Nothing real hangs in them.** The plates have the reference's sizes and
+  hold stand-in slabs, one per control, so the cascade can be judged. Steps 6
+  and 8 replace `hangs()` in `hyprshell/src/side.rs` and `Side::rows()`.
+- **No bottom margin for the bar.** The spec asks for 32px and an exclusive
+  zone of 0. With a zone of 0 Hyprland already ends the panel where the bar's
+  exclusive zone begins; a margin on top of that left a 32px hole. The panel's
+  height comes from `responsive`, never from the output's size.
+- **Every moving part is a number, 1 away and 0 home,** in a `Tween` in
+  `side::Panel`; the view turns it into an offset, an inset or an alpha.
+  Opening and closing only `retarget`, so an interruption starts from what is
+  on screen. Unit tests hold the values equal across the instant of each
+  turn. Closing does not name the plates or their controls: they leave with
+  the body and it returns in 110 ms.
+- **A closed panel stays mapped for 500 ms,** the time the last part needs,
+  then its surface is unmapped. A panel that stands asks for no motion frames.
+- **Parts are placed with `pin` at negative or overflowing positions.** wgpu 27
+  accepts a viewport outside the target and iced scissors it to the surface,
+  so a plate can slide in from beyond the edge.
+- **Order in the `stack!`:** ground, body, strip, notch, column, frame. What
+  hangs off the frame passes under it.
+- **The slits** of a plate are 3 wide, 25 and 13 from the edge on the frame's
+  side (measured in the reference; the step 0 test surface had them at 21
+  and 15).
+- **Hyprland fades a new layer in by itself,** over the shell's own motion.
+  The shell's surfaces need
+  `hl.layer_rule({ name = "hyprshell", match = { namespace = "^hyprshell$" }, no_anim = true })`
+  in the user's config. The shell does not add it: same rule as for binds.
+- **`[motion] controls_ms` and `decor_ms`** scale every duration and delay of
+  their kind; 90 and 950 are the design. `controls_ms = 540`, `decor_ms = 5700`
+  is the prototype's slow motion (its key `s` is six times). 0 turns that kind
+  off. The bar's rise and windows follow `decor_ms`; its 60 ms exit does not.
+- **`grim` needs about 400 ms per full frame** in the nested compositor. Motion
+  is checked with `wf-recorder -o H1 -r 60` and `ffmpeg`, or slowed six times.
+- **Cost with the control panel open,** release build, `panel` mode: 20 ms of
+  CPU per second for the whole shell (bar included). Not yet measured on the
+  real monitors.
+- **`ctl::Command::ALL` is the only list of commands:** parsing, the error
+  text and `hyprshellctl`'s usage line all come from it.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

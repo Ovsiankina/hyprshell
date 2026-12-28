@@ -2,6 +2,7 @@
 //! before anything touches the GPU. Hyprland options are folded in here as
 //! defaults; config values always win.
 
+use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
@@ -19,8 +20,8 @@ pub struct ViewModel {
     /// Surfaces that should exist, by monitor name. Empty while hidden.
     pub surfaces: BTreeMap<String, ClockView>,
     pub tick: TickRate,
-    /// Step 0 test surfaces, by monitor name. Empty while hidden.
-    pub sheets: BTreeMap<String, SheetView>,
+    /// The side panels, by monitor name and side, until they have left.
+    pub sides: BTreeMap<(String, Side), SideView>,
     /// Frames per second of the paint timer. `None` means no timer at all.
     pub paint: Option<u32>,
     /// The test field of step 1, on one monitor, while it is open.
@@ -88,9 +89,11 @@ pub struct FieldView {
     pub text: String,
 }
 
-/// The test surface of step 0: the sheet and the paint.
+/// A side panel: its frame and what hangs off it, each part where it is
+/// right now, 1 away and 0 home.
 #[derive(Clone, PartialEq, Debug)]
-pub struct SheetView {
+pub struct SideView {
+    pub side: Side,
     pub palette: Palette,
     pub swirl: SwirlMode,
     /// Paint time times speed, wrapped on a whole period of the pattern.
@@ -98,6 +101,16 @@ pub struct SheetView {
     pub phase: f32,
     /// Logical size of the output.
     pub output: (u32, u32),
+    pub frame: Frame<f32>,
+    pub plates: Vec<PlateView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct PlateView {
+    /// How far the plate still is under the frame.
+    pub slide: f32,
+    /// How far each control still is above its place.
+    pub rows: Vec<f32>,
 }
 
 /// Phase per second of paint time.
@@ -215,20 +228,28 @@ impl ViewModel {
             Mode::Day => theme::DAY,
             Mode::Night => theme::NIGHT,
         };
-        let mut sheets = BTreeMap::new();
-        if state.visible {
-            let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
-            for (name, monitor) in &state.monitors {
-                sheets.insert(
-                    name.clone(),
-                    SheetView {
-                        palette: palette.clone(),
-                        swirl: state.config.swirl.mode,
-                        phase,
-                        output: monitor.size,
-                    },
-                );
-            }
+        let now = state.now;
+        let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
+        let mut sides = BTreeMap::new();
+        for (side, panel) in state.sides.iter().filter(|(_, p)| !p.gone(now)) {
+            let Some(monitor) = state.monitors.get(&panel.output) else { continue };
+            sides.insert(
+                (panel.output.clone(), *side),
+                SideView {
+                    side: *side,
+                    palette: palette.clone(),
+                    swirl: state.config.swirl.mode,
+                    phase,
+                    output: monitor.size,
+                    frame: panel.frame_at(now),
+                    plates: panel
+                        .plates
+                        .iter()
+                        .zip(&panel.rows)
+                        .map(|(plate, rows)| PlateView { slide: plate.value(now), rows: rows.iter().map(|r| r.value(now)).collect() })
+                        .collect(),
+                },
+            );
         }
         let mut bars = BTreeMap::new();
         // A hidden bar stays mapped for the 60 ms it takes to leave.
@@ -267,7 +288,7 @@ impl ViewModel {
             }
         }
         let fps = state.config.swirl.fps;
-        let painted = !sheets.is_empty() || bars.values().zip(state.monitors.values()).any(|(b, m)| b.swirl.is_some() && !m.fullscreen);
+        let painted = !sides.is_empty() || bars.values().zip(state.monitors.values()).any(|(b, m)| b.swirl.is_some() && !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
@@ -287,11 +308,11 @@ impl ViewModel {
             palette: palette.clone(),
             text: f.text.clone(),
         });
-        let motion = !bars.is_empty() && state.bar.running(state.now);
+        let motion = (!bars.is_empty() && state.bar.running(now)) || state.sides.values().any(|p| p.running(now));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        Self { surfaces, tick, sheets, paint, field, bars, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, field, bars, motion, sample, trace }
     }
 }
 
@@ -435,14 +456,14 @@ mod tests {
     fn every_monitor_gets_a_sheet_in_the_palette_of_the_mode() {
         let mut s = state();
         let vm = s.view_model();
-        assert_eq!(vm.sheets.keys().collect::<Vec<_>>(), vec!["DP-2", "DP-3"]);
-        assert_eq!(vm.sheets["DP-2"].palette, theme::DAY);
-        assert_eq!(vm.sheets["DP-3"].output, (3440, 1440));
+        assert_eq!(vm.bars.keys().collect::<Vec<_>>(), vec!["DP-2", "DP-3"]);
+        assert_eq!(vm.bars["DP-2"].palette, theme::DAY);
+        assert_eq!(vm.bars["DP-3"].output, (3440, 1440));
         s.config.colors.mode = Mode::Night;
-        assert_eq!(s.view_model().sheets["DP-2"].palette, theme::NIGHT);
+        assert_eq!(s.view_model().bars["DP-2"].palette, theme::NIGHT);
         s.toggle();
         let hidden = s.view_model();
-        assert!(hidden.sheets.is_empty());
+        assert!(hidden.sides.is_empty());
         assert_eq!(hidden.paint, None, "nothing to paint, no timer");
     }
 
@@ -461,7 +482,7 @@ mod tests {
     #[test]
     fn paint_time_moves_the_phase_and_wraps_on_a_whole_period() {
         let mut s = state();
-        let phase = |s: &State| s.view_model().sheets["DP-2"].phase;
+        let phase = |s: &State| s.view_model().bars["DP-2"].phase;
         let start = phase(&s);
         s.paint = Duration::from_secs(1);
         assert!((phase(&s) - start - 0.32).abs() < 1e-5);
@@ -545,6 +566,46 @@ mod tests {
     }
 
     #[test]
+    fn a_side_panel_opens_on_one_monitor_and_stays_until_it_has_left() {
+        let mut s = state();
+        let key = ("DP-3".to_string(), Side::Right);
+        s.open_side(Side::Right, "DP-3");
+        let vm = s.view_model();
+        assert_eq!(vm.sides.keys().collect::<Vec<_>>(), vec![&key]);
+        assert_eq!(vm.sides[&key].frame.ground, 1.0, "it starts away");
+        assert_eq!(vm.sides[&key].plates.len(), 4);
+        assert!(vm.motion && vm.paint.is_some());
+
+        s.now = Duration::from_secs(2);
+        let open = s.view_model();
+        assert_eq!(open.sides[&key].frame.ground, 0.0);
+        assert!(!open.motion, "a panel that stands asks for no frames");
+
+        s.close_side(Side::Right);
+        s.now += Duration::from_millis(499);
+        assert!(s.view_model().sides.contains_key(&key) && s.view_model().motion);
+        s.now += Duration::from_millis(1);
+        let gone = s.view_model();
+        assert!(gone.sides.is_empty() && !gone.motion);
+
+        // Opened again after it left, it starts from away, not from where it went.
+        s.open_side(Side::Right, "DP-3");
+        assert_eq!(s.view_model().sides[&key].frame.ground, 1.0);
+    }
+
+    #[test]
+    fn a_side_panel_needs_a_known_monitor_and_a_visible_shell() {
+        let mut s = state();
+        s.open_side(Side::Left, "HDMI-9");
+        assert!(s.view_model().sides.is_empty());
+        s.open_side(Side::Left, "DP-2");
+        s.toggle();
+        assert!(s.view_model().sides.is_empty(), "hidden means unmapped");
+        s.open_side(Side::Left, "DP-2");
+        assert!(s.view_model().sides.is_empty());
+    }
+
+    #[test]
     fn a_surge_speeds_the_paint_up_and_dies_away() {
         let mut s = state();
         let bar = |s: &State| s.view_model().bars["DP-2"].phase;
@@ -555,8 +616,9 @@ mod tests {
         s.paint_tick(Duration::from_millis(200));
         let surged = bar(&s) - calm;
         assert!(surged > 0.032 * 10.0, "fifteen times the speed at first: {surged}");
-        // The sheet is not part of the surge.
-        assert!((s.view_model().sheets["DP-2"].phase - 0.064).abs() < 1e-5);
+        // A side panel is not part of the surge.
+        s.open_side(Side::Right, "DP-2");
+        assert!((s.view_model().sides[&("DP-2".to_string(), Side::Right)].phase - 0.064).abs() < 1e-5);
         for ms in (300..6000).step_by(100) {
             s.paint_tick(Duration::from_millis(ms));
         }
@@ -612,7 +674,7 @@ mod tests {
         s.toggle();
         let leaving = s.view_model();
         assert!(!leaving.bars["DP-2"].cells, "cells are gone at once");
-        assert!(leaving.sheets.is_empty(), "everything else is unmapped at once");
+        assert!(leaving.sides.is_empty(), "everything else is unmapped at once");
         assert!(leaving.motion);
         s.now = ms(5030);
         let bar = &s.view_model().bars["DP-2"];

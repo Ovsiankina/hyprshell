@@ -139,3 +139,25 @@ mod tests {
         assert!(cascade(59, 60) <= 180);
     }
 }
+
+/// How much longer than designed things take: 1 is the design, 6 is the
+/// prototype's slow motion, 0 is no motion at all.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Pace {
+    /// Controls: rows, plates, the slabs they sit on.
+    pub controls: f32,
+    /// Decoration: swirls, frames, titles.
+    pub decor: f32,
+}
+
+impl Pace {
+    pub const DESIGN: Pace = Pace { controls: 1.0, decor: 1.0 };
+
+    pub fn control(self, ms: u64) -> u64 {
+        (ms as f32 * self.controls).round() as u64
+    }
+
+    pub fn decor(self, ms: u64) -> u64 {
+        (ms as f32 * self.decor).round() as u64
+    }
+}
