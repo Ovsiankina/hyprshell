@@ -21,7 +21,7 @@ use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Space, container, image, mouse_area, pin, row, shader, stack, svg, text, text_input};
 use std::collections::HashMap;
-use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Rectangle, Size};
+use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Point, Rectangle, Size};
 use std::path::Path;
 
 /// The surface: as wide as the previews, as tall as the longest list.
@@ -97,16 +97,31 @@ fn mini_size(m: &MiniView, w: f32, h: f32) -> (f32, f32) {
 }
 
 pub fn view<'a, Message: Clone + 'a>(v: &RunView, pictures: &Pictures, on_input: fn(String) -> Message, on: fn(Do) -> Message) -> Element<'a, Message> {
-    let previews = v.previews.as_ref().map(|r| pin(previews(v, r, pictures, on)).y(BAR_H - JOIN - r.away * ROW_H));
+    let previews = v.previews.as_ref().map(|r| pin(previews(v, r, pictures, on)).y(row_top(r)));
     let matches = v.matches.as_ref().map(|m| {
         let tall = list_height(m);
-        pin(list(v, m, tall, on)).x(BAR_X).y(BAR_H - JOIN - m.away * tall)
+        pin(list(v, m, tall, on)).x(BAR_X).y(list_top(m, tall))
     });
     // Leaving, it takes no click. An empty rectangle, because a surface
     // with no `Hit` at all keeps the region it had.
     let none = (!v.open).then(|| pin(hit(0.0, 0.0)));
     // What hangs under the bar passes behind it: the bar is drawn last.
     stack![held(previews), held(matches), pin(bar(v, on_input)).x(BAR_X).y(-v.top * BAR_H), none].width(Length::Fill).height(Length::Fill).into()
+}
+
+/// Where the previews and the list are on the surface, on their way or home.
+fn row_top(r: &PreviewsView) -> f32 {
+    BAR_H - JOIN - r.away * ROW_H
+}
+
+fn list_top(m: &MatchesView, tall: f32) -> f32 {
+    BAR_H - JOIN - m.away * tall
+}
+
+/// The pointer over part `i`, whose corner is at `x`, `y`: where it is on the
+/// surface, because the part moves and a pointer at rest does not.
+fn hover<Message>(i: usize, (x, y): (f32, f32), on: fn(Do) -> Message) -> impl Fn(Point) -> Message {
+    move |at| on(Do::Hover(i, ((at.x + x).round() as i32, (at.y + y).round() as i32)))
 }
 
 /// The parts in sight, for snip. In the coordinates of the surface.
@@ -205,7 +220,9 @@ fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, pictures: &P
         let (w, h) = (CELL_W * grown, CELL_H * grown);
         let x = cell_x(i as f32) + (CELL_W - w) / 2.0;
         let y = JOIN + PAD + (CELL_H - h) / 2.0 - CELL_FALL * c.drop;
-        let pressed = mouse_area(cell(p, c, pictures, i, r.cells.len(), ringed, w, h)).on_enter(on(Do::Hover(i))).on_press(on(Do::Press(i)));
+        let pressed = mouse_area(cell(p, c, pictures, i, r.cells.len(), ringed, w, h))
+            .on_move(hover(i, (x, row_top(r) + y), on))
+            .on_press(on(Do::Press(i)));
         layers = layers.push(pin(pressed).x(x).y(y));
     }
     let line = Rgba { a: 1.0 - r.ring_faint, ..p.ink };
@@ -345,9 +362,9 @@ fn list<'a, Message: Clone + 'a>(v: &RunView, m: &MatchesView, tall: f32, on: fn
         if selected {
             layers = layers.push(pin(shader(plate(3, Rgba { a: shown, ..p.plate_hi }, [small; 4])).width(wide).height(LINE)).x(PAD).y(y));
         }
-        // The pointer picks a row only when it moves, not when the list
-        // comes up under it.
-        let pressed = mouse_area(found_row(p, r, selected, shown, wide)).on_move(move |_| on(Do::Hover(i))).on_press(on(Do::Press(i)));
+        let pressed = mouse_area(found_row(p, r, selected, shown, wide))
+            .on_move(hover(i, (BAR_X + PAD, list_top(m, tall) + y), on))
+            .on_press(on(Do::Press(i)));
         layers = layers.push(pin(pressed).x(PAD).y(y));
     }
     layers.push(v.open.then(|| pin(hit(BAR_W, tall)).y(JOIN))).into()

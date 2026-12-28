@@ -126,8 +126,9 @@ pub enum Do {
     /// Tab, left or right to the next workspace: -1 or 1.
     Across(isize),
     Enter,
-    /// The pointer is over workspace or match `n`, whichever shows.
-    Hover(usize),
+    /// The pointer is over workspace or match `n`, whichever shows, at this
+    /// place on the surface.
+    Hover(usize, (i32, i32)),
     Press(usize),
 }
 
@@ -157,6 +158,8 @@ pub struct Run {
     pub listing: bool,
     pub rows: Vec<Row>,
     pub selected: usize,
+    /// Where the pointer was last seen on the surface.
+    pointer: Option<(i32, i32)>,
     /// The number of the first workspace shown, and of the active one.
     pub first: u32,
     pub active: u32,
@@ -211,6 +214,7 @@ impl Run {
             listing: false,
             rows: Vec::new(),
             selected: 0,
+            pointer: None,
             first,
             active,
             chosen,
@@ -295,11 +299,16 @@ impl Run {
 
     /// A key or the pointer. An action means: do it, and close.
     pub fn act(&mut self, what: Do, apps: &[App], now: Duration) -> Option<Action> {
+        if let Do::Hover(_, at) = what
+            && !self.pointed(at)
+        {
+            return None;
+        }
         if self.listing {
             let n = self.rows.len();
             match what {
                 Do::Step(by) => self.selected = around(self.selected, by, n),
-                Do::Hover(i) if i < n => self.selected = i,
+                Do::Hover(i, _) if i < n => self.selected = i,
                 Do::Enter => return self.chosen_row(self.selected),
                 Do::Press(i) => return self.chosen_row(i),
                 _ => {}
@@ -311,7 +320,7 @@ impl Run {
         // selected, which is how the last search stands in it.
         match what {
             Do::Across(by) => self.choose(around(self.chosen, by, CELLS), now),
-            Do::Hover(i) if i < CELLS => self.choose(i, now),
+            Do::Hover(i, _) if i < CELLS => self.choose(i, now),
             Do::Press(i) if i < CELLS => return Some(Action::Workspace(self.first + i as u32)),
             Do::Enter => {
                 let number = self.first + self.chosen as u32;
@@ -326,6 +335,16 @@ impl Run {
             _ => {}
         }
         None
+    }
+
+    /// The pointer has moved. iced reports it also when a match or a workspace
+    /// comes to lie under it, and where it rests means nothing.
+    fn pointed(&mut self, at: (i32, i32)) -> bool {
+        // One pixel is how far two sums of the same place can round apart.
+        if self.pointer.is_some_and(|was| was.0.abs_diff(at.0) <= 1 && was.1.abs_diff(at.1) <= 1) {
+            return false;
+        }
+        self.pointer.replace(at).is_some()
     }
 
     fn choose(&mut self, cell: usize, now: Duration) {
@@ -409,6 +428,40 @@ mod tests {
 
     fn run(last: &str, active: u32) -> Run {
         Run::opening("DP-3", last, active, 8, |first| cells(first, &[], &[]), ms(0), Pace::DESIGN)
+    }
+
+    /// The pointer comes to a match or a workspace.
+    fn point(r: &mut Run, i: usize) {
+        for x in [10, 20] {
+            r.act(Do::Hover(i, (x, 50 * i as i32)), &apps(), ms(1300));
+        }
+    }
+
+    #[test]
+    fn a_pointer_at_rest_chooses_nothing() {
+        // The third workspace drops in under it.
+        let mut r = run("zen", 1);
+        for _ in 0..3 {
+            r.act(Do::Hover(2, (500, 90)), &apps(), ms(100));
+        }
+        assert_eq!(r.chosen, 0);
+        assert_eq!(r.act(Do::Enter, &apps(), ms(200)), Some(Action::Launch(apps()[1].clone())));
+
+        // So do the matches; and the arrows leave the row it rests on.
+        r.input("ki", &apps(), ms(1000));
+        r.act(Do::Hover(1, (500, 90)), &apps(), ms(1010));
+        // Added up along another way, the same place can round to the next pixel.
+        r.act(Do::Hover(2, (500, 91)), &apps(), ms(1020));
+        assert_eq!(r.selected, 0);
+        r.act(Do::Step(1), &apps(), ms(1100));
+        r.act(Do::Hover(0, (500, 90)), &apps(), ms(1110));
+        assert_eq!(r.selected, 1);
+
+        // One that moves, however slowly, chooses.
+        for y in 91..=93 {
+            r.act(Do::Hover(2, (500, y)), &apps(), ms(1200));
+        }
+        assert_eq!(r.selected, 2);
     }
 
     #[test]
@@ -572,7 +625,7 @@ mod tests {
         r.act(Do::Step(-1), &apps(), ms(0));
         assert_eq!(r.rows[r.selected], Row::Search { text: "ki".into(), url: "https://duckduckgo.com/?q=ki".into() });
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Open("https://duckduckgo.com/?q=ki".into())));
-        r.act(Do::Hover(2), &apps(), ms(0));
+        point(&mut r, 2);
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Command("ki".into())));
         assert_eq!(r.act(Do::Press(0), &apps(), ms(0)), Some(Action::Launch(apps()[0].clone())));
         assert_eq!(r.act(Do::Press(9), &apps(), ms(0)), None);
@@ -606,7 +659,7 @@ mod tests {
         r.act(Do::Across(-1), &apps(), ms(1300));
         r.act(Do::Across(-1), &apps(), ms(1300));
         assert_eq!(r.chosen, 3);
-        r.act(Do::Hover(1), &apps(), ms(1300));
+        point(&mut r, 1);
         assert_eq!(r.chosen, 1);
         assert_eq!(r.act(Do::Press(4), &apps(), ms(1300)), Some(Action::Workspace(5)));
     }
