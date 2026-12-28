@@ -507,10 +507,20 @@ impl MediaReader {
     fn fetch(&mut self, name: &str) {
         // One that does not answer to the first would only wait again; its
         // next PropertiesChanged adds it.
-        for interface in [PLAYER_INTERFACE, ROOT_INTERFACE] {
-            match self.call::<_, HashMap<String, OwnedValue>>(name, PATH, PROPERTIES, "GetAll", &(interface,)) {
-                Ok(props) => drop(self.players.apply(name, parse_properties(&props))),
-                Err(e) => return tracing::debug!("cannot read the properties of {name}: {e}"),
+        if self.read(name, PLAYER_INTERFACE) {
+            self.read(name, ROOT_INTERFACE);
+        }
+    }
+
+    fn read(&mut self, name: &str, interface: &str) -> bool {
+        match self.call::<_, HashMap<String, OwnedValue>>(name, PATH, PROPERTIES, "GetAll", &(interface,)) {
+            Ok(props) => {
+                self.players.apply(name, parse_properties(&props));
+                true
+            }
+            Err(e) => {
+                tracing::debug!("cannot read the properties of {name}: {e}");
+                false
             }
         }
     }
@@ -527,13 +537,9 @@ impl MediaReader {
                 if refetch {
                     self.fetch(&name);
                 } else if self.players.apply(&name, changes) {
-                    // No signal carries the position but `Seeked`.
-                    match self.call::<_, OwnedValue>(&name, PATH, PROPERTIES, "Get", &(PLAYER_INTERFACE, "Position")) {
-                        Ok(at) => {
-                            self.players.apply(&name, Changes { position: micros(&at), ..Changes::default() });
-                        }
-                        Err(e) => tracing::debug!("{name} does not say where it is: {e}"),
-                    }
+                    // No signal carries the position but `Seeked`. All of it,
+                    // because not every player says what it can do now.
+                    self.read(&name, PLAYER_INTERFACE);
                 }
             }
         }
@@ -943,12 +949,14 @@ mod tests {
 
         #[zbus(property)]
         fn metadata(&self) -> HashMap<String, Value<'static>> {
-            HashMap::from([
+            let cover = std::env::var("HYPRSHELL_TEST_COVER").ok().map(|url| ("mpris:artUrl".to_string(), Value::from(url)));
+            let track = [
                 ("mpris:trackid".into(), Value::from(ObjectPath::try_from(self.track()).unwrap())),
                 ("xesam:title".into(), Value::from(format!("song {}", self.track))),
                 ("xesam:artist".into(), Value::from(vec!["one", "two"])),
                 ("mpris:length".into(), Value::from(200_000_000i64)),
-            ])
+            ];
+            track.into_iter().chain(cover).collect()
         }
 
         #[zbus(property(emits_changed_signal = "false"))]
@@ -1040,6 +1048,7 @@ mod tests {
         assert_eq!((orders.recv().unwrap(), orders.recv().unwrap()), ("next".into(), "raise".into()));
         let media = next().current().unwrap().clone();
         assert_eq!(media.title.as_deref(), Some("song 2"));
+        assert!(media.can(Do::Previous), "read with the position; the player does not signal it");
         assert!(media.position(Instant::now()).unwrap() < 5 * S);
 
         drop(player);
@@ -1047,7 +1056,8 @@ mod tests {
     }
 
     /// For a shell on a bench: `HYPRSHELL_TEST_BUS=<address of a private bus>`,
-    /// two players for a minute; prints what they are told.
+    /// two players for a minute; prints what they are told. Their cover is
+    /// `HYPRSHELL_TEST_COVER`.
     #[test]
     #[ignore = "for a bench: needs HYPRSHELL_TEST_BUS"]
     fn players_for_the_bench() {
