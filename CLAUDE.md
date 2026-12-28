@@ -1416,6 +1416,58 @@ bench with a fixture of 32 binds and with the 217 of David's own file.
 - **`hyprctl reload` on the bench drops H1's size and place and the `no_anim`
   rule:** set them again before the lock goes.
 
+## Media without its popup: facts verified (2026-12-28)
+
+Every player, not only the one the bar shows. The popup waits for David's
+design. Tested against a stand-in player on a private session bus, in a test
+and on the bench; no player on David's own bus was ever told anything, and no
+real player was on the private one.
+
+- **Files:** `hyprshell-core/src/media/`. `mod.rs` is the reader and the model
+  (`Playing { players, current() }`), `order.rs` what a hand asks (`Do`),
+  `cover.rs` the picture, `view.rs` the data of the popup and how to wire it.
+- **The position is a model:** the last known place, the moment it was read,
+  the rate. The reader asks again when status, track or rate change, and takes
+  it from `Seeked`; counted in the test, a seek costs no question. It asks with
+  `GetAll`, because a player may change what it can do without a signal.
+- **A rate of 0 counts as 1:** Firefox reports 0 while paused (the fixture).
+- **`Seeked` needs a match rule of its own** (its argument is a number), and a
+  zbus iterator takes one rule. So the reader sends two `AddMatch` itself and
+  reads every message of its connection. The queue is 1024 then: the answers to
+  its own calls land in it too, and a full one holds up the next answer.
+- **Players that speak for another one are left out** as in Quickshell:
+  playerctld, a browser beside Plasma's extension, an mpd bridge.
+  `Playing::listed` also takes two players of one track as one. Quickshell's
+  rule for that hides players of other tracks (it subtracts without `abs`), so
+  here two lengths that differ by more than 2 s are two tracks, and the current
+  player always stands for its group.
+- **Clicks on the bar's cell:** middle plays or pauses, right is next; the cell
+  is in the input region. In stills before and after, the cell differs only
+  under the pointer. **The back and forward buttons reach iced as a left
+  click** (`iced_exwlshell` 0.21.4 `event.rs`, `from_u32_to_icedmouse`), so
+  Quickshell's back button for the previous track cannot be had without a
+  change there. Left does nothing: it is the popup's.
+- **`hyprshellctl media play-pause|next|previous`** act on the player the bar
+  shows. While the shell is hidden no reader runs: the order reads the players
+  once, and the one that was last current wins among equals. Seen: with two
+  paused players the right one was told, and the thread count stayed at 43.
+- **A dry run tells a player only on a bus outside `/run/`,** never on the
+  user's own (`control::dry::session_allowed`).
+- **`media::view::shown` is false,** so `vm.media` is `None`: no wake for a
+  position, no cover fetched. With it on (a build that was not committed): one
+  view per second with the position counting, a cover from a loopback server
+  fetched once and in the view 7 ms later, and nothing more once the shell was
+  hidden. `PlayerView::part` moves in whole seconds: with fractions every
+  message made another view, at 24 a second with the paint.
+- **Covers on the web** are fetched with `curl`, http and https only, 8 s and
+  10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
+  logout. The shell decodes png only: jpeg needs the `jpeg` feature of `image`.
+- **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
+  bench --skip session_bus`. For a shell on the bench:
+  `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  players_for_the_bench -- --ignored --nocapture`, two players for a minute
+  that print what they are told; `HYPRSHELL_TEST_COVER` is their cover.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

@@ -64,6 +64,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question: think twice before you put one on a key |
+| media keys, or none | `playerctl`, which keeps working | `hyprshellctl media play-pause`, `media next`, `media previous`: for the player the bar shows, also while the shell is hidden. Point a key at one of the two, not at both |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
 | none (Super+/ stays with Quickshell's sheet for now) | `cheatsheetToggle`, which shows the old `.conf` files | `hyprshellctl keys`: prints the binds Hyprland really has, in groups. `hyprshellctl keys volume` prints those with that word, `keys super+v` those on these keys |
 | none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
@@ -97,6 +98,10 @@ hl.bind("SUPER + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch start"), { descrip
 hl.bind("SUPER + CTRL + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch lap"), { description = "Lap" })
 hl.bind("SUPER + SHIFT + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch stop"), { description = "Stop the stopwatch" })
 hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description = "What song is this" })
+-- only in the place of the playerctl lines on the same keys:
+-- hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("hyprshellctl media play-pause"), { locked = true })
+-- hl.bind("XF86AudioNext", hl.dsp.exec_cmd("hyprshellctl media next"), { locked = true })
+-- hl.bind("XF86AudioPrev", hl.dsp.exec_cmd("hyprshellctl media previous"), { locked = true })
 ```
 
 Turning `gamemode` or `flashbang` off reloads Hyprland's config, as Quickshell
@@ -189,7 +194,8 @@ Quickshell goes.
 | system tray | **Built, waiting for its design.** The shell can read the icons and their menus and act on them (`hyprshell-core/src/tray`), and draws none of it. It is no host until it does, so the icons stay Quickshell's. `hyprshellctl tray` prints what a tray would show |
 | weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
 | weather on the desktop, and its popup | **NO REPLACEMENT** |
-| media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |
+| clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
+| media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
 | wallpaper picker, random wallpaper, pictures as wallpaper | **NO REPLACEMENT** |
 | colors for GTK, Qt, kitty, VS Code | **NO REPLACEMENT.** The color menu colors the shell only |
 | cheatsheet | built, waiting for its design; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
