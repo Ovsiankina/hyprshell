@@ -6,6 +6,7 @@
 
 mod clock;
 mod plate;
+mod quads;
 mod bar;
 mod field;
 mod sheet;
@@ -18,6 +19,8 @@ use hyprshell_core::ctl::Command;
 use hyprshell_core::hypr;
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
+use hyprshell_core::FocusedWindow;
+use hyprshell_core::vitals::trace;
 use iced::widget::shader;
 use iced::{Color, Element, Length, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
@@ -82,7 +85,18 @@ pub enum Message {
     Hypr(hypr::Event),
     HyprDisconnected,
     HyprDefaults(hypr::Defaults),
-    FullscreenMonitors(Option<Vec<String>>),
+    /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
+    /// fullscreen flags.
+    HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>)>),
+    /// Asked once at start: how to write a dispatch, and what has the focus.
+    HyprStart(hypr::ConfigProvider, Option<hypr::Client>),
+    Vitals(Vec<hyprshell_core::vitals::Reading>),
+    /// One column of every heartbeat.
+    Trace,
+    Media(Option<hyprshell_core::media::Media>),
+    Updates(hyprshell_core::updates::Updates),
+    /// A click on a numbered dot of the bar.
+    Workspace(u32),
     Ctl(Command),
     Tick,
     /// One frame of the eased hand movement after a tick, progress `0..=1`,
@@ -196,7 +210,7 @@ impl App {
             names: BTreeMap::new(),
             epoch: Instant::now(),
         };
-        (app, fetch_defaults())
+        (app, Task::batch([fetch_defaults(), hypr_start()]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -221,7 +235,7 @@ impl App {
                 };
                 self.outputs.insert(info.id, name.clone());
                 self.state.monitor_added(&name, size);
-                Task::batch([self.reconcile(), query_fullscreen()])
+                Task::batch([self.reconcile(), query_hypr()])
             }
             Message::Shell(ShellEvent::OutputRemoved(info)) => {
                 if let Some(name) = self.outputs.remove(&info.id) {
@@ -260,16 +274,18 @@ impl App {
             }
             Message::Hypr(event) => match event {
                 hypr::Event::ConfigReloaded => fetch_defaults(),
-                hypr::Event::Fullscreen(_) | hypr::Event::Workspace { .. } => query_fullscreen(),
-                hypr::Event::MonitorAdded { name, .. } => {
-                    tracing::debug!("hyprland: monitor {name} added");
-                    Task::none()
+                hypr::Event::Workspace { .. } => {
+                    // Changing workspace sends a surge through the bar's paint.
+                    self.state.surge();
+                    Task::batch([self.reconcile(), query_hypr()])
                 }
-                hypr::Event::MonitorRemoved { name, .. } => {
-                    tracing::debug!("hyprland: monitor {name} removed");
-                    Task::none()
+                hypr::Event::Fullscreen(_) => query_hypr(),
+                hypr::Event::ActiveWindow { class, title } => {
+                    self.state.focused = FocusedWindow::new(&class, &title);
+                    self.reconcile()
                 }
-                hypr::Event::Other { .. } => Task::none(),
+                event if event.changes_workspaces() => query_hypr(),
+                _ => Task::none(),
             },
             Message::HyprDisconnected => {
                 tracing::error!("hyprland event socket closed; fullscreen and reload events are gone");
@@ -280,11 +296,44 @@ impl App {
                 self.state.hypr = defaults;
                 self.reconcile()
             }
-            Message::FullscreenMonitors(Some(names)) => {
-                self.state.set_fullscreen_monitors(&names);
+            Message::HyprState(Some((monitors, workspaces))) => {
+                self.state.set_hypr(monitors, workspaces);
                 self.reconcile()
             }
-            Message::FullscreenMonitors(None) => Task::none(),
+            Message::HyprState(None) => Task::none(),
+            Message::HyprStart(provider, window) => {
+                self.state.provider = provider;
+                if let Some(window) = window {
+                    self.state.focused = FocusedWindow::new(&window.class, &window.title);
+                }
+                self.reconcile()
+            }
+            Message::Vitals(readings) => {
+                self.state.set_vitals(readings);
+                self.reconcile()
+            }
+            Message::Trace => {
+                self.state.trace_step();
+                self.reconcile()
+            }
+            Message::Media(media) => {
+                self.state.media = media;
+                self.reconcile()
+            }
+            Message::Updates(updates) => {
+                self.state.updates = updates;
+                self.reconcile()
+            }
+            Message::Workspace(number) => {
+                let dispatch = hyprshell_core::workspaces::dispatch(number, self.state.provider);
+                Task::future(async move {
+                    let sent = tokio::task::spawn_blocking(move || hypr::request(&dispatch)).await;
+                    if let Ok(Err(e)) = sent {
+                        tracing::warn!("workspace {number}: {e}");
+                    }
+                })
+                .discard()
+            }
             Message::Ctl(Command::Reload) => {
                 tracing::info!("hyprshellctl reload");
                 let result = subscriptions::load(&self.config_path);
@@ -432,7 +481,7 @@ impl App {
             }),
             Role::Sheet => self.vm.sheets.get(name).map(sheet::view),
             Role::Field => self.vm.field.as_ref().map(|f| field::view(f, Message::FieldInput)),
-            Role::Bar => self.vm.bars.get(name).map(bar::view),
+            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
@@ -465,6 +514,16 @@ impl App {
             subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
             subscriptions::ticks(self.vm.tick),
+            match &self.vm.sample {
+                Some(shown) => subscriptions::vitals(shown.clone()),
+                None => Subscription::none(),
+            },
+            match self.vm.trace {
+                true => iced::time::every(Duration::from_millis(trace::STEP_MS)).map(|_| Message::Trace),
+                false => Subscription::none(),
+            },
+            subscriptions::media(),
+            subscriptions::updates(self.state.config.bar.updates_minutes),
             match self.vm.motion {
                 true => iced::time::every(MOTION_FRAME).map(|_| Message::Motion),
                 false => Subscription::none(),
@@ -516,19 +575,27 @@ fn fetch_defaults() -> Task<Message> {
     )
 }
 
-fn query_fullscreen() -> Task<Message> {
+/// Hyprland's events say that something changed, not what it is now: ask.
+fn query_hypr() -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| {
-                let monitors = hypr::monitors()?;
-                let workspaces = hypr::workspaces()?;
-                Ok::<_, hypr::HyprError>(hypr::fullscreen_monitors(&monitors, &workspaces))
-            })
-            .await
-            .ok()
-            .and_then(|r| r.map_err(|e| tracing::warn!("fullscreen query: {e}")).ok())
+            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::workspaces()?)))
+                .await
+                .ok()
+                .and_then(|r| r.map_err(|e| tracing::warn!("hyprland query: {e}")).ok())
         },
-        Message::FullscreenMonitors,
+        Message::HyprState,
+    )
+}
+
+fn hypr_start() -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten()))
+                .await
+                .unwrap_or_default()
+        },
+        |(provider, window)| Message::HyprStart(provider, window),
     )
 }
 

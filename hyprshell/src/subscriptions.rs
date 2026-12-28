@@ -8,7 +8,10 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::Config;
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
+use hyprshell_core::media::MediaReader;
+use hyprshell_core::updates::Updates;
 use hyprshell_core::view::TickRate;
+use hyprshell_core::vitals::{Sampler, Vital};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::{Subscription, stream};
@@ -24,6 +27,7 @@ const MAX_EVENT_RECONNECTS: u32 = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 const EVENT_RECONNECT_DELAY: Duration = Duration::from_secs(1);
+const VITALS_EVERY: Duration = Duration::from_secs(1);
 
 /// Re-read the config whenever its file changes. Watches the parent directory
 /// so atomic-replace saves (a new inode under the same name) are seen.
@@ -117,7 +121,8 @@ pub fn hyprland_events() -> Subscription<Message> {
                                 // Events the shell does not react to stay on
                                 // this thread; crossing into the loop would
                                 // rebuild every surface's widget tree.
-                                Ok(hypr::Event::Other { .. }) => continue,
+                                // Nothing reacts to these: they stay in this thread.
+                                Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }) => continue,
                                 Ok(ev) => {
                                     if iced::futures::executor::block_on(tx.send(Some(ev))).is_err() {
                                         return;
@@ -142,6 +147,88 @@ pub fn hyprland_events() -> Subscription<Message> {
                 };
                 if out.send(msg).await.is_err() {
                     break;
+                }
+            }
+        })
+    })
+}
+
+/// The vitals, sampled once per second while a bar can be seen. A new list
+/// of vitals is a new sampler.
+pub fn vitals(shown: Vec<Vital>) -> Subscription<Message> {
+    Subscription::run_with(shown, |shown| {
+        let shown = shown.clone();
+        stream::channel(1, async move |mut out| {
+            // Files and NVML block: keep them off the loop.
+            let Ok(mut sampler) = tokio::task::spawn_blocking(move || Sampler::new(&shown)).await else { return };
+            loop {
+                let Ok((back, readings)) = tokio::task::spawn_blocking(move || {
+                    let readings = sampler.sample();
+                    (sampler, readings)
+                })
+                .await
+                else {
+                    return;
+                };
+                sampler = back;
+                if out.send(Message::Vitals(readings)).await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(VITALS_EVERY).await;
+            }
+        })
+    })
+}
+
+/// What is playing, from MPRIS. The reader blocks on the session bus.
+pub fn media() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(4, async move |mut out| {
+            let (tx, mut rx) = mpsc::channel(4);
+            std::thread::Builder::new()
+                .name("mpris".into())
+                .spawn(move || {
+                    let mut tx = tx;
+                    for _ in 0..MAX_EVENT_RECONNECTS {
+                        match MediaReader::connect() {
+                            Ok(reader) => {
+                                for item in reader {
+                                    let Ok(media) = item.map_err(|e| tracing::warn!("mpris: {e}")) else { break };
+                                    if iced::futures::executor::block_on(tx.send(media)).is_err() {
+                                        return;
+                                    }
+                                }
+                            }
+                            Err(e) => tracing::warn!("mpris: {e}"),
+                        }
+                        // The bus is gone: nothing is known to be playing.
+                        if iced::futures::executor::block_on(tx.send(None)).is_err() {
+                            return;
+                        }
+                        std::thread::sleep(EVENT_RECONNECT_DELAY);
+                    }
+                    tracing::error!("mpris: giving up on the session bus; the media cell stays empty");
+                })
+                .expect("spawn mpris thread");
+            while let Some(media) = rx.next().await {
+                if out.send(Message::Media(media)).await.is_err() {
+                    break;
+                }
+            }
+        })
+    })
+}
+
+/// Pending updates, counted on a long timer and never at start.
+pub fn updates(minutes: u32) -> Subscription<Message> {
+    Subscription::run_with(minutes, |minutes| {
+        let every = Duration::from_secs(u64::from(*minutes) * 60);
+        stream::channel(1, async move |mut out| {
+            loop {
+                tokio::time::sleep(every).await;
+                let Ok(updates) = tokio::task::spawn_blocking(Updates::check).await else { return };
+                if out.send(Message::Updates(updates)).await.is_err() {
+                    return;
                 }
             }
         })

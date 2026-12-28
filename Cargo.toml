@@ -12,7 +12,7 @@ hyprshell-core = { path = "hyprshell-core" }
 
 # UI
 # "tokio" gives iced an async runtime so timers can sleep instead of poll.
-iced = { version = "0.14.0", features = ["tokio"] }
+iced = { version = "0.14.0", features = ["tokio", "svg", "advanced"] }
 # default features off: drops linux-theme-detection (mundy), which forces a
 # redraw of every surface whenever the desktop theme signal fires.
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
