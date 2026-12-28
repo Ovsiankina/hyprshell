@@ -2,6 +2,7 @@
 //! socket next to Hyprland's own sockets.
 
 use crate::agenda::Go;
+use crate::media::Do;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -55,6 +56,8 @@ pub enum Command {
     Lap,
     /// Find out what song is playing, or stop listening.
     Song,
+    /// Tell the player the bar shows. Also while the shell is hidden.
+    Media(Do),
     /// Print what a tray would show. `hyprshellctl` reads it from the session
     /// bus itself and prints it; the shell is not asked.
     Tray,
@@ -93,6 +96,9 @@ impl Command {
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
         Command::Song,
+        Command::Media(Do::PlayPause),
+        Command::Media(Do::Next),
+        Command::Media(Do::Previous),
         Command::Tray,
     ];
 
@@ -129,6 +135,9 @@ impl Command {
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
             Command::Song => "song",
+            Command::Media(Do::Next) => "media next",
+            Command::Media(Do::Previous) => "media previous",
+            Command::Media(_) => "media play-pause",
             Command::Tray => "tray",
         }
     }
@@ -179,6 +188,8 @@ mod tests {
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert_eq!("record  sound".parse::<Command>().unwrap(), Command::RecordSound);
         assert_eq!("ocr".parse::<Command>().unwrap(), Command::Ocr);
+        assert_eq!("media next".parse::<Command>().unwrap(), Command::Media(Do::Next));
+        assert!("media".parse::<Command>().is_err());
         assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());
         assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));

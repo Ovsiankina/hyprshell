@@ -4,6 +4,7 @@
 use crate::apps::Row;
 use crate::ask::Exchange;
 use crate::mark::{Mark, MarkView};
+use crate::media::{self, MediaView};
 use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
@@ -84,6 +85,8 @@ pub struct ViewModel {
     pub trace: bool,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
+    /// The players, while something shows them: see [`crate::media::view`].
+    pub media: Option<MediaView>,
 }
 
 /// Whether the shell is a host for the icons of other programs. A host that
@@ -575,7 +578,7 @@ impl ViewModel {
                         phase: if monitor.fullscreen { 0.0 } else { surged },
                         output: monitor.size,
                         window: state.focused.clone(),
-                        media: state.media.as_ref().and_then(|m| m.title.clone()),
+                        media: state.media.current().and_then(|m| m.title.clone()),
                         // Nobody sees a covered bar: its heartbeats stand still.
                         vitals: if monitor.fullscreen { Vec::new() } else { vitals },
                         workspaces: dots.remove(name).unwrap_or_default(),
@@ -802,7 +805,9 @@ impl ViewModel {
         let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
         let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
-        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray }
+        let media = media::view::shown(state).then(|| state.media_view());
+        let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
+        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
     }
 }
 
@@ -1550,14 +1555,19 @@ mod tests {
 
     #[test]
     fn media_and_updates_have_a_cell_only_when_there_is_something_to_say() {
-        use crate::media::{Media, Playback};
+        use crate::media::{Changes, Playback, Players, Track};
         let mut s = state();
         let bar = s.view_model().bars["DP-2"].clone();
         assert_eq!((bar.media, bar.updates), (None, None));
 
-        s.media = Some(Media { player: "mpv".into(), status: Playback::Playing, title: None, artist: None });
+        let mut players = Players::default();
+        let mpv = "org.mpris.MediaPlayer2.mpv";
+        players.apply(mpv, Changes { status: Some(Playback::Playing), ..Changes::default() });
+        s.set_media(players.playing());
         assert_eq!(s.view_model().bars["DP-2"].media, None, "a player without a title has nothing to show");
-        s.media = Some(Media { player: "mpv".into(), status: Playback::Paused, title: Some("a song".into()), artist: Some("someone".into()) });
+        let track = Track { title: Some("a song".into()), artist: Some("someone".into()), ..Track::default() };
+        players.apply(mpv, Changes { status: Some(Playback::Paused), track: Some(track), ..Changes::default() });
+        s.set_media(players.playing());
         assert_eq!(s.view_model().bars["DP-2"].media.as_deref(), Some("a song"));
 
         s.updates = crate::updates::Updates { pacman: Some(12), aur: None };

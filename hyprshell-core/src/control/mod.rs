@@ -42,7 +42,7 @@
 
 pub mod audio;
 pub mod awake;
-mod dry;
+pub(crate) mod dry;
 pub mod light;
 pub mod night;
 pub(crate) mod power;

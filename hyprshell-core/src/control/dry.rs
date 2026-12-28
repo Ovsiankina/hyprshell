@@ -18,6 +18,16 @@ pub fn bus_allowed() -> bool {
     !dry_run() || std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_some()
 }
 
+/// The same for the session bus. Its variable is set for everybody, so a dry
+/// run looks at where it leads: never to the bus of the user's own session.
+pub(crate) fn session_allowed() -> bool {
+    !dry_run() || private(&std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default())
+}
+
+fn private(address: &str) -> bool {
+    !address.is_empty() && !address.contains("/run/")
+}
+
 /// The machine, or in a dry run what may be done to it.
 pub fn runner() -> Arc<dyn Runner> {
     if dry_run() { Arc::new(Dry::from_env()) } else { Arc::new(System) }
@@ -99,6 +109,14 @@ mod tests {
         assert_eq!(dry.run(&["no-such-program", "x"]).as_deref(), Ok("ok"));
         assert!(Write::Light { via: Via::Ddc { bus: 99 }, raw: 1 }.apply(&dry).is_ok());
         assert!(Node::Output("nothing".into()).mute(&dry, true).is_ok());
+    }
+
+    #[test]
+    fn the_session_bus_of_the_user_is_not_a_private_one() {
+        assert!(private("unix:path=/tmp/dbus-6Dz1,guid=0"));
+        for own in ["", "unix:path=/run/user/1000/bus", "unix:path=/run/user/1000/bus;unix:path=/tmp/x"] {
+            assert!(!private(own), "{own:?}");
+        }
     }
 
     #[test]
