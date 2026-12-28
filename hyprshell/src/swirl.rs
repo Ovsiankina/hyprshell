@@ -408,3 +408,39 @@ pub(crate) fn slot<U>(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> 
     });
     (buffer, group)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::wgpu::naga;
+
+    fn parsed(name: &str, source: &str) -> naga::Module {
+        let module = naga::front::wgsl::parse_str(source).unwrap_or_else(|e| panic!("{name}: {}", e.emit_to_string(source)));
+        let mut validator = naga::valid::Validator::new(naga::valid::ValidationFlags::all(), naga::valid::Capabilities::all());
+        validator.validate(&module).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        module
+    }
+
+    // A shader that does not parse is a panic at the first frame, not at the build.
+    #[test]
+    fn every_shader_parses_and_is_valid() {
+        for (name, source) in [
+            ("dots", include_str!("shaders/dots.wgsl")),
+            ("freeze", include_str!("shaders/freeze.wgsl")),
+            ("graph", include_str!("shaders/graph.wgsl")),
+            ("mark", include_str!("shaders/mark.wgsl")),
+            ("plate", include_str!("shaders/plate.wgsl")),
+            ("swirl", include_str!("shaders/swirl.wgsl")),
+        ] {
+            parsed(name, source);
+        }
+    }
+
+    #[test]
+    fn the_uniforms_are_as_large_as_the_shader_reads_them() {
+        let module = parsed("swirl", include_str!("shaders/swirl.wgsl"));
+        let (_, uniforms) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Uniforms")).unwrap();
+        let naga::TypeInner::Struct { span, .. } = uniforms.inner else { panic!("a struct") };
+        assert_eq!(span as usize, size_of::<Uniforms>());
+    }
+}

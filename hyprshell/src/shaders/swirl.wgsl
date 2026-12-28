@@ -71,14 +71,14 @@ fn mask(p: vec2<f32>) -> f32 {
     }
     var left = 0.0;
     for (var i = 0; i < 7; i++) {
-        let from = u.pieces[2 * i];
-        let to = u.pieces[2 * i + 1];
+        let near = u.pieces[2 * i];
+        let far = u.pieces[2 * i + 1];
         // The half of the sides this point lies beside, and how far down it.
-        let upper = q.y < from.w;
-        let span = max(select(u.cut.y - from.w, from.w, upper), 0.001);
-        let t = select(q.y - from.w, q.y, upper) / span;
-        let a = select(from.yz, from.xy, upper);
-        let b = select(to.yz, to.xy, upper);
+        let upper = q.y < near.w;
+        let span = max(select(u.cut.y - near.w, near.w, upper), 0.001);
+        let t = select(q.y - near.w, q.y, upper) / span;
+        let a = select(near.yz, near.xy, upper);
+        let b = select(far.yz, far.xy, upper);
         // Across to each side, turned into the distance to its line.
         let da = (q.x - mix(a.x, a.y, t)) * span / length(vec2<f32>(a.y - a.x, span));
         let db = (mix(b.x, b.y, t) - q.x) * span / length(vec2<f32>(b.y - b.x, span));

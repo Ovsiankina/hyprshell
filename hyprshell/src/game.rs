@@ -12,7 +12,7 @@ use crate::swirl::Swirl;
 use crate::system;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
-use hyprshell_core::cut::{End, Kind};
+use hyprshell_core::cut::{End, Kind as Cut};
 use hyprshell_core::game::{DASH, Extent, Shape, Spot, Tool};
 use hyprshell_core::snip::Kind;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -283,7 +283,7 @@ fn tabs(v: &GameView, f: &GameFrame) -> Page {
     let inset = [0.0, side, f.wide.max(f.shut) * strip_h, side];
     let radii = [[0.0; 2], [0.0; 2], end, end];
     let paint = swirl(v, 0, (strip_w, strip_h), [0.3, 0.4], 57.0, UNITS.0, page.at);
-    page.swirls.push((rect((0.0, 0.0, strip_w, strip_h)), Swirl { inset, radii, ..paint }.cut(Kind::Ends, End::Right)));
+    page.swirls.push((rect((0.0, 0.0, strip_w, strip_h)), Swirl { inset, radii, ..paint }.cut(Cut::Ends, End::Right)));
     page
 }
 
@@ -332,10 +332,10 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         ..swirl(v, 1 + tool as u32, (w, tall), [0.2, 0.08], seed, UNITS.1, at)
     };
     let kind = match tool {
-        Tool::Crosshair => Kind::Slash,
-        Tool::Recorder => Kind::Two,
-        Tool::Mixer => Kind::Arrow,
-        Tool::System => Kind::Tally,
+        Tool::Crosshair => Cut::Slash,
+        Tool::Recorder => Cut::Two,
+        Tool::Mixer => Cut::Arrow,
+        Tool::System => Cut::Tally,
     };
     page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint.cut(kind, End::Right)));
 
