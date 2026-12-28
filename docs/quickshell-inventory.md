@@ -12,8 +12,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: window name, vitals, workspaces, clock, updates, unread count | works | `bar.rs` |
 | bar: an app's icon on its workspace | no | the design has numbers and dots |
 | bar: clicks and wheel (panels, light, volume, workspaces, overview, upgrade) | works | `bar.rs`; not the back button (special workspace, previous track): iced gets it as a left click |
-| bar: popup of cpu, gpu, temperature | works | the readout |
-| bar: popup of battery | core | what the kernel says is read (`vitals/sysfs.rs`); time left and health are not |
+| bar: popup of cpu, gpu, temperature, battery (watts, time left, health) | works | the readout, `readout.rs` |
 | bar: popup of the clock (date, uptime, five tasks) | core | `clock::ClockCard` |
 | bar: weather, ask again; its popup | works; core | `weather.rs`, `weather::More` |
 | bar: sign of an answer | core | `ViewModel::answered` |
@@ -22,7 +21,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: keyboard layout | core | `layout.rs`; David has one layout |
 | bar: tray | core | `tray/` |
 | run: apps, sub-actions, sums, units, commands, web, clipboard, emoji, `/` actions, scripts | works | `run.rs`, `apps/` |
-| run: preview of a clipboard image, hidden on public networks | core; no | the picture is listed by its size; the hiding belongs to the preview |
+| run: preview of a clipboard image, hidden on public networks | core | `Clip::hidden`; the picture is listed by its size |
 | run: `/konachanwallpaper`, seasonal osu! pictures | no | a script in `~/.config/hyprshell/actions/` can do it |
 | run: buttons for image search and music | core | `hyprshellctl snip search`, `song` |
 | overview: previews, click, close; drag to another workspace | works; core | `run.rs` (`Do::Grab`) |
