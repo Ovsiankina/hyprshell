@@ -1,6 +1,7 @@
 //! What the edges of the screen do: the bar that hides by itself and comes
 //! back when the pointer touches the bottom edge (`[bar] autohide`), and the
-//! corners that open the side panels (`[corners]`). Both are off by default.
+//! corners that open the side panels (`[corners]`). A held Super brings the
+//! bars back too (`hyprshellctl peek on`, `peek off`). Both are off by default.
 //!
 //! The strips and corners that feel the pointer are surfaces with nothing
 //! drawn on them.
@@ -24,6 +25,8 @@ pub struct Peek {
     pub motion: BarMotion,
 }
 
+/// Super shows the bars after this long, as in Quickshell: a shortcut does not.
+const HELD: Duration = Duration::from_millis(240);
 /// A corner that has just appeared under a pointer at rest was not pointed at.
 const REST: Duration = Duration::from_millis(400);
 
@@ -36,6 +39,16 @@ impl State {
         } else {
             self.bar_under.remove(&at);
         }
+    }
+
+    /// Super went down or up.
+    pub fn peek(&mut self, down: bool) {
+        self.peek_at = down.then_some(self.now + HELD);
+    }
+
+    /// When a held Super shows the bars, in shell time.
+    pub(crate) fn peek_next(&self) -> Option<Duration> {
+        self.peek_at.filter(|at| self.config.bar.autohide && self.visible && *at > self.now)
     }
 
     /// Show and hide the bars that hide by themselves. Called before every
@@ -78,7 +91,7 @@ impl State {
             || self.quit.as_ref().is_some_and(|q| q.open && q.output == name)
             || self.game.as_ref().is_some_and(|g| g.open && g.output == name)
             || self.readout.as_ref().is_some_and(|r| r.output == name);
-        self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen) && (pointed || menu)
+        self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen) && (pointed || menu || self.peek_at.is_some_and(|at| self.now >= at))
     }
 
     /// The bar of a monitor as it is now: whether it has its cells, and its
@@ -194,6 +207,27 @@ mod tests {
         assert_eq!(bars(&vm(&mut s, 60)), []);
         s.open_quit("DP-3");
         assert_eq!(bars(&vm(&mut s, 0)), [("DP-3", true)]);
+    }
+
+    #[test]
+    fn a_held_super_shows_them_all_and_a_shortcut_does_not() {
+        let mut s = state();
+        vm(&mut s, 1000);
+        s.peek(true);
+        assert_eq!(vm(&mut s, 0).wake, Some(s.now + HELD));
+        assert_eq!(bars(&vm(&mut s, 239)), []);
+        assert_eq!(bars(&vm(&mut s, 1)), [("DP-2", true), ("DP-3", true)]);
+        assert_eq!(vm(&mut s, 2000).wake, None);
+        s.peek(false);
+        assert_eq!(bars(&vm(&mut s, 0)), [("DP-2", false), ("DP-3", false)]);
+        s.peek(true);
+        vm(&mut s, 100);
+        s.peek(false);
+        assert_eq!(bars(&vm(&mut s, 1000)), []);
+        // A bar that never hides needs no timer.
+        s.config.bar.autohide = false;
+        s.peek(true);
+        assert_eq!(vm(&mut s, 0).wake, None);
     }
 
     #[test]

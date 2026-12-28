@@ -10,6 +10,14 @@ use crate::controls::{Line, Order, Slider};
 use crate::state::State;
 use std::time::Duration;
 
+/// What the wheel is over: a side of the bar or a corner, or the workspaces.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Part {
+    Left,
+    Centre,
+    Right,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Turn {
     Up,
@@ -243,13 +251,19 @@ impl State {
     /// The wheel, in notches, upwards: over the left half or the right one.
     /// What comes back is to be pressed, so many times.
     pub fn wheel(&mut self, left: bool, up: f32) -> Option<(Press, u32)> {
-        let (was_left, turned) = self.wheeled;
+        let whole = self.notches(if left { Part::Left } else { Part::Right }, up);
+        let turn = if whole > 0 { Turn::Up } else { Turn::Down };
+        (whole != 0).then(|| (if left { Press::Light(turn) } else { Press::Volume(turn) }, whole.unsigned_abs()))
+    }
+
+    /// The whole notches the wheel has turned over one part.
+    pub fn notches(&mut self, part: Part, up: f32) -> i32 {
+        let (last, turned) = self.wheeled;
         // Turned the other way or elsewhere, it starts from nothing.
-        let turned = if was_left == left && turned * up >= 0.0 { turned + up } else { up };
+        let turned = if last == part && turned * up >= 0.0 { turned + up } else { up };
         let whole = turned.trunc();
-        self.wheeled = (left, turned - whole);
-        let turn = if whole > 0.0 { Turn::Up } else { Turn::Down };
-        (whole != 0.0).then(|| (if left { Press::Light(turn) } else { Press::Volume(turn) }, whole.abs() as u32))
+        self.wheeled = (part, turned - whole);
+        whole as i32
     }
 
     /// The threads that write the values are wanted a while longer.

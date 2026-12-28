@@ -16,6 +16,9 @@ pub enum Command {
     Reload,
     /// Show or hide every surface.
     Toggle,
+    /// Super went down, or up: held a moment, it shows the bars that hide
+    /// by themselves.
+    Peek(bool),
     /// Open run on the focused monitor, or close it.
     Run,
     /// Open run on the clipboard history, or close it.
@@ -82,6 +85,8 @@ impl Command {
     pub const ALL: &[Command] = &[
         Command::Reload,
         Command::Toggle,
+        Command::Peek(true),
+        Command::Peek(false),
         Command::Run,
         Command::Clipboard,
         Command::Emoji,
@@ -137,6 +142,8 @@ impl Command {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
+            Command::Peek(true) => "peek on",
+            Command::Peek(false) => "peek off",
             Command::Run => "run",
             Command::Clipboard => "clipboard",
             Command::Emoji => "emoji",

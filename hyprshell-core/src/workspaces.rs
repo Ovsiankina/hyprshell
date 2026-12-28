@@ -62,6 +62,14 @@ pub fn dispatch(number: u32, provider: ConfigProvider) -> String {
     }
 }
 
+/// The next workspace of the monitor, also an empty one, or the one before.
+pub fn step(by: i32, provider: ConfigProvider) -> String {
+    match provider {
+        ConfigProvider::Legacy => format!("dispatch workspace r{by:+}"),
+        ConfigProvider::Lua => format!("dispatch hl.dsp.focus({{ workspace = \"r{by:+}\" }})"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -148,5 +156,7 @@ mod tests {
     fn a_click_is_written_for_the_config_manager_in_use() {
         assert_eq!(dispatch(3, ConfigProvider::Legacy), "dispatch workspace 3");
         assert_eq!(dispatch(3, ConfigProvider::Lua), "dispatch hl.dsp.focus({ workspace = 3 })");
+        assert_eq!(step(-1, ConfigProvider::Legacy), "dispatch workspace r-1");
+        assert_eq!(step(2, ConfigProvider::Lua), "dispatch hl.dsp.focus({ workspace = \"r+2\" })");
     }
 }

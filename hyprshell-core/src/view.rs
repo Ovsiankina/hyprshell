@@ -113,6 +113,9 @@ pub struct ViewModel {
     /// The on-screen keyboard, on one monitor. `None` until something draws
     /// it: see [`crate::osk::shown`].
     pub osk: Option<OskView>,
+    /// An answer came while the ask panel was closed. Nothing on the bar
+    /// shows it yet.
+    pub answered: bool,
 }
 
 /// Whether the shell registers as the polkit agent of its session. An agent
@@ -887,6 +890,7 @@ impl ViewModel {
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
         let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
+        let wake = wake.into_iter().chain(state.peek_next()).min();
         // Once more when the threads that wrote a value can go.
         let writes = state.writes().then_some(state.press_until);
         let wake = wake.into_iter().chain(osd.as_ref().map(|o| o.until)).chain(writes).min();
@@ -894,7 +898,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -1505,9 +1509,12 @@ mod tests {
         s.close_side(Side::Left);
         s.advance(Duration::from_secs(4));
         assert!(s.view_model().sides.is_empty());
+        assert!(!s.view_model().answered);
         assert!(s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) }).is_none());
         assert!(s.ask_reply(Reply { id: request.id, event: Event::Done }).is_none());
+        assert!(s.view_model().answered, "nobody has seen it");
         s.open_side(Side::Left, "DP-2");
+        assert!(!s.view_model().answered);
         let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
         assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));
         s.open_side(Side::Right, "DP-2");

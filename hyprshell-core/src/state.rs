@@ -22,7 +22,7 @@ use crate::polkit::Polkit;
 use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
-use crate::osd::{Osd, Press};
+use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
 use crate::session::{self, Action, Warning};
@@ -118,7 +118,12 @@ pub struct State {
     pub(crate) press_until: Duration,
     /// Over which half the wheel turned last, and what it has turned towards
     /// the next notch.
-    pub(crate) wheeled: (bool, f32),
+    pub(crate) wheeled: (Part, f32),
+    /// Super is down: when that shows the bars.
+    pub(crate) peek_at: Option<Duration>,
+    /// An answer came while the ask panel was closed, and it was not opened
+    /// since.
+    pub(crate) answered: bool,
     /// The color menu as it was last opened.
     pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
@@ -288,7 +293,9 @@ impl State {
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
-            wheeled: (false, 0.0),
+            wheeled: (Part::Centre, 0.0),
+            peek_at: None,
+            answered: false,
             color: None,
             agenda: Agenda::default(),
             month: Month::default(),
@@ -574,7 +581,10 @@ impl State {
         }
         self.readout = None;
         match side {
-            Side::Left => self.take_keyboard(Keys::Ask),
+            Side::Left => {
+                self.take_keyboard(Keys::Ask);
+                self.answered = false;
+            }
             // It takes no keys before it is clicked, but snip is in its way.
             Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
         }
@@ -658,7 +668,9 @@ impl State {
             self.config.ask = settings.clone();
         }
         let loaded = matches!(reply.event, ask::Event::Loaded(_));
+        let (id, waited) = (reply.id, self.ask.pending(reply.id));
         let job = self.ask.apply(reply, &self.config);
+        self.answered |= waited && !self.ask.pending(id) && !self.side_open(Side::Left);
         if loaded {
             self.mark_ask();
         }
@@ -869,6 +881,11 @@ impl State {
     /// When the weather is to be asked for, if ever.
     pub fn weather_at(&self) -> Option<Duration> {
         (self.bar_seen() && !self.config.weather.place.trim().is_empty()).then_some(self.weather_next)
+    }
+
+    /// Ask for it again now.
+    pub fn weather_again(&mut self) {
+        self.weather_next = self.now;
     }
 
     /// It is time to ask. The next time is set here and not by the answer, so

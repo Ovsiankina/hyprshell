@@ -42,7 +42,7 @@ use hyprshell_core::ask::Chat;
 use hyprshell_core::config::{self, Boxes, Config, Look};
 use hyprshell_core::battery::{self, Watch};
 use hyprshell_core::edges;
-use hyprshell_core::osd::{Need, Press, Step};
+use hyprshell_core::osd::{Need, Part, Press, Step};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
 use hyprshell_core::controls::{Field, Known, Order, Tile};
@@ -160,6 +160,10 @@ pub enum Message {
     Vital(String, Vital, Touch),
     /// The temperature outside, for the place that was asked about.
     Weather(config::Weather, Option<String>, Option<hyprshell_core::weather::More>),
+    /// The right button on the weather.
+    WeatherAgain,
+    /// The wheel over the workspaces, in notches upwards.
+    WheelWorkspaces(f32),
     /// One column of every heartbeat.
     Trace,
     Media(media::Playing),
@@ -604,14 +608,13 @@ struct App {
 
 impl App {
     fn boot(config_path: PathBuf, shell_events: ShellReceiver) -> (Self, Task<Message>) {
-        let config = match subscriptions::load(&config_path) {
-            Ok(c) => c,
-            Err(e) => {
-                tracing::error!("{e}");
-                Config::default()
-            }
-        };
-        let mut state = State::new(config, ClockTime::now(), hyprshell_core::clock::today());
+        let loaded = subscriptions::load(&config_path);
+        let problem = loaded.as_ref().err().cloned();
+        if let Some(e) = &problem {
+            tracing::error!("{e}");
+        }
+        let mut state = State::new(loaded.unwrap_or_default(), ClockTime::now(), hyprshell_core::clock::today());
+        state.config_error = problem;
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
@@ -826,6 +829,17 @@ impl App {
                 Some((press, times)) => Task::batch((0..times).map(|_| self.press(press, &output)).collect::<Vec<_>>()),
                 None => Task::none(),
             },
+            // On the monitor that has the focus, as a click on a dot does.
+            Message::WheelWorkspaces(up) => match self.state.notches(Part::Centre, up) {
+                0 => Task::none(),
+                // Down is the next one, as a page turns.
+                n => dispatch(hyprshell_core::workspaces::step(-n, self.state.provider), Duration::ZERO),
+            },
+            Message::WeatherAgain => {
+                self.state.weather_again();
+                let note = own_note("weather", "asking again".into(), &self.state.config.weather.place, None);
+                Task::batch([say(Note { id: u32::MAX - 6, transient: true, ..note }), self.reconcile()])
+            }
             Message::Upgrade(everything) => {
                 if let Err(e) = apps::spawn(&hyprshell_core::updates::upgrade(everything)) {
                     tracing::warn!("upgrade: {e}");
@@ -987,6 +1001,10 @@ impl App {
                 }
                 // Hyprland's events did not come while hidden.
                 Task::batch([self.reconcile(), hypr_start()])
+            }
+            Message::Ctl(Command::Peek(down)) => {
+                self.state.peek(down);
+                self.reconcile()
             }
             Message::Ctl(Command::Run) => {
                 if self.state.run_open() {
@@ -1573,7 +1591,7 @@ impl App {
                     notes
                 });
                 let chat = blocking(|| Chat::path().map(|path| Chat::load(&path)).unwrap_or_default());
-                Task::batch([read.map(Message::NotesRead), chat.map(Message::ChatRead), self.update(message)])
+                Task::batch([read.map(Message::NotesRead), chat.map(Message::ChatRead), self.config_note(), self.update(message)])
             }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
@@ -1854,7 +1872,21 @@ impl App {
             on if on == before || on == c.awake => Order::Nothing,
             _ => self.state.press_tile(Tile::Awake),
         };
-        self.obey(order)
+        let problem = self.config_note();
+        Task::batch([self.obey(order), problem])
+    }
+
+    /// A config that cannot be used is a card until it can: the shell goes on
+    /// with the last good one, which looks as if saving did nothing.
+    fn config_note(&mut self) -> Task<Message> {
+        const NOTE: u32 = u32::MAX - 7;
+        match &self.state.config_error {
+            Some(e) => say(Note { id: NOTE, transient: true, ..own_note("config", "not used".into(), e, None) }),
+            None => {
+                let signals = self.state.notes.withdraw(NOTE, self.state.now);
+                self.tell(&signals)
+            }
+        }
     }
 
     /// Tell Hyprland to be as the state says: one telling at a time, and the
@@ -2399,10 +2431,20 @@ impl App {
                 let on_media = |what| Message::MediaDo(None, what);
                 let on_wheel = {
                     let name = name.clone();
-                    move |left, up| Message::Wheel(name.clone(), left, up)
+                    move |part, up| match part {
+                        Part::Centre => Message::WheelWorkspaces(up),
+                        side => Message::Wheel(name.clone(), side == Part::Left, up),
+                    }
+                };
+                let on_press = |part| {
+                    Message::Ctl(match part {
+                        Part::Left => Command::Ask,
+                        Part::Centre => Command::Run,
+                        Part::Right => Command::Control,
+                    })
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_pointer)
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
