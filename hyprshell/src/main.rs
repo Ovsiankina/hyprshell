@@ -440,8 +440,11 @@ impl App {
             }
             Message::RunAt(Some((monitors, clients))) => {
                 self.state.open_run(&monitors, &clients);
-                // For one that turns around on its way out: its field is there.
-                Task::batch([self.reconcile(), focus_run()])
+                // One that turns around on its way out is not opened again. A
+                // new one waits for `Opened`: selecting twice would let the
+                // second key replace the first.
+                let there = self.windows.keys().any(|(_, role)| *role == Role::Run);
+                Task::batch([self.reconcile(), if there { focus_run() } else { Task::none() }])
             }
             Message::RunAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) => Task::none(),
             Message::RunInput(text) => {

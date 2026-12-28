@@ -123,7 +123,7 @@ fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) ->
     // has two, so the quiet words are a text of their own under it.
     let quiet = v.text.is_empty().then(|| {
         container(line("run anything", Font::with_name(type_::DOTS), (type_::QUIET.0, WINDOW.1), ink(p.ink_2, shown)))
-            .padding(Padding::ZERO.left(size::SPACE_4))
+            .padding(Padding::ZERO.left(size::SPACE_4).top(2.0))
     });
     stack![
         shader(plate(0, p.plate, radii)).width(BAR_W).height(BAR_H),
@@ -368,10 +368,10 @@ fn name<'a, Message: 'a>(p: &Palette, name: &str, hits: &[usize], selected: bool
         background: Some(Background::Color(fill)),
         ..Default::default()
     });
-    // The box is the letters' height and 4 more all round. A stack takes
-    // the size of its first layer, so the word is there twice: once for
-    // the size, once on top of the box.
-    stack![word(), container(boxed).padding(Padding::ZERO.top(4.0).bottom(4.0)), word()].into()
+    // The box is 4 larger than the letters all round and stops short of the
+    // underlines. A stack takes the size of its first layer, so the word is
+    // there twice: once for the size, once on top of the box.
+    stack![word(), container(boxed).padding(Padding::ZERO.top(4.0).bottom(7.0)), word()].into()
 }
 
 /// The small square in front of a match: the app's icon, or a letter.
