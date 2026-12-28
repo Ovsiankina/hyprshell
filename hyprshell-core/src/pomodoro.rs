@@ -201,6 +201,8 @@ mod tests {
         c.pomodoro.focus_minutes = 50;
         s.set_config(Ok(c.clone()));
         assert_eq!(view(&s).0, "50:00");
+        s.load_agenda(crate::agenda::Agenda::default());
+        assert_eq!(view(&s).0, "50:00");
         s.pomodoro(Go::Start);
         s.unix = at(10 * MIN);
         c.pomodoro.focus_minutes = 20;

@@ -490,6 +490,12 @@ impl State {
         Order::Nothing
     }
 
+    /// What the file had, at start.
+    pub fn load_agenda(&mut self, agenda: Agenda) {
+        self.agenda = agenda;
+        self.agenda.pomodoro.tune(&self.config.pomodoro);
+    }
+
     /// A key on the control menu. It is the page's, unless something over it
     /// or a field has the keyboard.
     pub fn agenda_key(&mut self, key: Key) -> Order {

@@ -460,7 +460,7 @@ impl App {
         let mut state = State::new(config, ClockTime::now(), hyprshell_core::clock::today());
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
-        state.agenda = Agenda::load(&hyprshell_core::agenda::path());
+        state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
         let vm = state.view_model();
         let app = Self {
