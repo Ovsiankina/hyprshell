@@ -3,49 +3,71 @@
 0,1048 1920x32 | footer#bar.hs-bar
 0,1048 1920x32 |   div.hs-bar-bg | plate
 8,1048 846x32 |   div.hs-g
-8,1051.5 115.8x25 |     span.hs-ttl
-12,1054.5 105.8x19 |       span.hs-head |  |  | desktop | Slate Grid 20px/24px | ink
-129.8,1055 168.5x26 |     canvas.hs-bar-sw.hs-swirl | plate | 14px 14px 0px 0px / 9px 9px 0px 0px
-304.3,1052 167.7x24 |     span.hs-cell.hs-media | ground | 4px
-335.3,1052 128.7x24 |       span |  |  | recording_2026-12-28 | Gemunu Libre 15px/24px | ink
-478,1052 376x24 |     div.hs-vits
-478,1052 124x24 |       button.hs-cell.hs-vit | ground | 4px 0px 0px 4px
-486,1052 18.4x24 |         span |  |  | cpu | Gemunu Libre 15px/24px | ink
-511.4,1052 30x24 |         b |  |  | 36% | Gemunu Libre 15px/24px 600 | ink
-549,1055 45x18 |         canvas
-604,1052 124x24 |       button.hs-cell.hs-vit | ground
-612,1052 19.8x24 |         span |  |  | gpu | Gemunu Libre 15px/24px | ink
-638.8,1052 30x24 |         b |  |  | 30% | Gemunu Libre 15px/24px 600 | ink
-675.8,1055 44.7x18 |         canvas
-730,1052 124x24 |       button.hs-cell.hs-vit | ground | 0px 4px 4px 0px
-738,1052 17.1x24 |         span |  |  | bat | Gemunu Libre 15px/24px | ink
-762.1,1052 30x24 |         b |  |  | 36% | Gemunu Libre 15px/24px 600 | ink
-801,1055 45x18 |         canvas
+8,1051.5 146.4x25 |     span.hs-ttl
+12,1054.5 61x19 |       span.hs-head |  |  | kitty | Slate Grid 20px/24px | ink
+79.3,1055.5 69x16 |       span.hs-2 |  |  | ~/dots/hypr | Gemunu Libre 15px/24px | ink-2
+160.4,1055 255.3x26 |     canvas.hs-bar-sw.hs-swirl | plate | 14px 14px 0px 0px / 9px 9px 0px 0px
+421.7,1052 108.4x24 |     button.hs-cell.hs-media | ground | 4px
+429.7,1056 16x16 |       span
+429.7,1056 16x16 |         svg.hs-ico
+452.7,1052 69.4x24 |       span |  |  | start gameee | Gemunu Libre 15px/24px | ink
+536,1052 318x24 |     div.hs-vits
+536,1052 124x24 |       button.hs-cell.hs-vit | ground | 4px 0px 0px 4px
+544,1052 18.4x24 |         span |  |  | cpu | Gemunu Libre 15px/24px | ink
+569.5,1052 30x24 |         b |  |  | 36% | Gemunu Libre 15px/24px 600 | ink
+607,1055 45x18 |         canvas
+662,1052 124x24 |       button.hs-cell.hs-vit | ground
+670,1052 19.8x24 |         span |  |  | gpu | Gemunu Libre 15px/24px | ink
+696.8,1052 30x24 |         b |  |  | 30% | Gemunu Libre 15px/24px 600 | ink
+733.8,1055 44.7x18 |         canvas
+788,1052 66x24 |       button.hs-cell.hs-vit.plain | ground | 0px 4px 4px 0px
+796,1052 17.1x24 |         span |  |  | bat | Gemunu Libre 15px/24px | ink
+820.1,1052 25.9x24 |         b |  |  | 36% | Gemunu Libre 15px/24px 600 | ink
 860,1048 200x32 |   div.hs-g
 860,1052 200x24 |     nav.hs-ws.hs-cell | ground | 4px
 864,1052 24x24 |       button.has.join
-872.8,1056.5 6.4x15 |         span |  |  | 1 | Gemunu Libre 15px/15px | ink
+872.8,1056.5 6.4x15 |         span |  |  | 1 | Gemunu Libre 15px/15px | on-accent
 888,1052 24x24 |       button.has.join
 896.6,1056.5 6.8x15 |         span |  |  | 2 | Gemunu Libre 15px/15px | ink
 912,1052 24x24 |       button.has
 920.6,1056.5 6.8x15 |         span |  |  | 3 | Gemunu Libre 15px/15px | ink
-944,1056.5 8x15 |         span |  |  | 4 | Gemunu Libre 15px/15px | on-accent
+936,1052 24x24 |       button
+944,1056.5 8x15 |         span |  |  | 4 | Gemunu Libre 15px/15px | ink-2
 960,1052 24x24 |       button.has
 968.6,1056.5 6.8x15 |         span |  |  | 5 | Gemunu Libre 15px/15px | ink
+984,1052 24x24 |       button
 992.2,1056.5 7.5x15 |         span |  |  | 6 | Gemunu Libre 15px/15px | ink-2
+1008,1052 24x24 |       button
 1016.9,1056.5 6.2x15 |         span |  |  | 7 | Gemunu Libre 15px/15px | ink-2
+1032,1052 24x24 |       button
 1039.9,1056.5 8.2x15 |         span |  |  | 8 | Gemunu Libre 15px/15px | ink-2
 1066,1048 846x32 |   div.hs-g
-1066,1052 138.8x24 |     span.hs-cell | ground | 4px
-1074,1053 50.5x24 |       span.hs-menu-xs |  |  | 11:39 | Slate Grid 20px/24px | ink
-1131.5,1052 65.3x24 |       span.hs-2 |  |  | mon 28 dec | Gemunu Libre 15px/24px | ink-2
-1210.8,1052 60.8x24 |     span.hs-cell | ground | 4px | 5 °C | Gemunu Libre 15px/24px | ink
-1277.5,1055 400.1x26 |     canvas.hs-bar-sw.hs-swirl | plate | 14px 14px 0px 0px / 9px 9px 0px 0px
-1683.6,1052 119.4x24 |     span.hs-cell | ground | 4px
-1691.6,1052 60.1x24 |       span |  |  | pacman | Gemunu Libre 15px/24px | ink
-1691.6,1056 14.1x16 |         b |  |  | 12 | Gemunu Libre 15px/24px 600 | ink
-1758.7,1058 1x12 |       hr | ink-2
-1766.7,1052 28.3x24 |       span |  |  | aur | Gemunu Libre 15px/24px | ink
-1766.7,1056 7.3x16 |         b |  |  | 3 | Gemunu Libre 15px/24px 600 | ink
+1066,1052 154.8x24 |     span.hs-cell | ground | 4px
+1074,1053 66.5x24 |       span.hs-menu-xs |  |  | 22:48 | Slate Grid 20px/24px | ink
+1147.5,1052 65.3x24 |       span.hs-2 |  |  | mon 28 dec | Gemunu Libre 15px/24px | ink-2
+1226.8,1052 59.6x24 |     button.hs-cell | ground | 4px | 5 °C | Gemunu Libre 15px/24px | ink
+1234.8,1056 16x16 |       svg.hs-ico
+1292.3,1055 302.3x26 |     canvas.hs-bar-sw.hs-swirl | plate | 14px 14px 0px 0px / 9px 9px 0px 0px
+1600.6,1052 96.4x24 |     span.hs-cell | ground | 4px
+1608.6,1052 36.1x24 |       span
+1608.6,1056 16x16 |         svg.hs-ico.hs-solid
+1630.6,1056 14.1x16 |         b |  |  | 12 | Gemunu Libre 15px/24px 600 | ink
+1651.7,1058 1x12 |       hr | rgb(88, 82, 73)
+1659.7,1052 29.3x24 |       span
+1659.7,1056 16x16 |         svg.hs-ico.hs-solid
+1681.7,1056 7.3x16 |         b |  |  | 3 | Gemunu Libre 15px/24px 600 | ink
+1703,1052 100x24 |     div.hs-cell.hs-tray | ground | 4px
+1706,1054 22x20 |       button.ask | swirl-3 | 4px
+1709,1056 16x16 |         svg.hs-ico
+1728,1052 24x24 |       button |  | 4px
+1732,1056 16x16 |         svg.hs-ico
+1752,1052 24x24 |       button |  | 4px
+1756,1056 16x16 |         svg.hs-ico
+1776,1052 24x24 |       button |  | 4px
+1780,1056 16x16 |         svg.hs-ico
 1809,1052 103x24 |     button.hs-cell | ground | 4px
-1840,1056 18x16 |       span.hs-count | swirl-3 | 3px | 4 | Gemunu Libre 13px/13px 600 | ink
+1817,1056 16x16 |       span
+1817,1056 16x16 |         svg.hs-ico
+1840,1056 18x16 |       span.hs-count | swirl-3 | 3px | 3 | Gemunu Libre 13px/13px 600 | ink
+1865,1056 16x16 |       svg.hs-ico
+1888,1056 16x16 |       svg.hs-ico

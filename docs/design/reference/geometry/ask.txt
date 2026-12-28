@@ -6,19 +6,34 @@
 0,0 440x44 |     canvas.hs-strip.hs-swirl | plate | 0px 0px 30px / 0px 0px 19px
 0,44 440x40 |   div.hs-notch | plate | 0px 0px 30px / 0px 0px 19px
 12,44 181.2x40 |     span.hs-title |  |  | ask menu | Slate Grid 30px/40px | ink
-205.2,64 178.8x0 |     span.hs-grow
 396,49 30x30 |     button.hs-x
+402.5,55.5 17x17 |       svg
 0,84 56x964 |   div.hs-col | plate
 0,84 56x964 |     canvas.hs-swirl | plate | 0px 30px 0px 0px / 0px 19px 0px 0px
 56,84 12x964 |   div.hs-frame | plate
 68,84 372x964 |   div.hs-body
-100,99 136x24 |       span.hs-caption | swirl-3 | 14px / 9px | pick a question | Gemunu Libre 16px/22px | ink
-68,131 360x112 |     div.hs-plate.hs-plate--r | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
-100,139 320x32 |       button.hs-row.hs-option |  | 14px / 9px | why is the fan loud? | Gemunu Libre 20px/30px | ink
-100,171 320x32 |       button.hs-row.hs-option |  | 14px / 9px | summarise my notifications | Gemunu Libre 20px/30px | ink
-100,203 320x32 |       button.hs-row.hs-option |  | 14px / 9px | how do i float a window? | Gemunu Libre 20px/30px | ink
-68,243 360x739 |     div.hs-thread
-68,982 360x52 |     form.hs-plate.hs-plate--r.hs-field | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
-100,986 312x44 |       input.hs-in |  | 14px / 9px | placeholder: ask anything
-202,516 104x193 |   span.hs-markbox.hs-fixture
-142,456 224x313 |     canvas
+68,98 360x34 |     div.hs-ask-top
+98,100 83x30 |       button.hs-menu-sm |  |  | chats | Slate Grid 20px/30px | accent
+361.8,100 58.2x30 |       button.hs-menu-sm |  |  | new | Slate Grid 20px/30px | accent
+68,132 360x47 |     div
+100,147 136x24 |       span.hs-caption | swirl-3 | 14px / 9px | pick a question | Gemunu Libre 16px/22px | ink
+68,179 360x144 |     div.hs-plate.hs-plate--r | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+100,187 320x32 |       button.hs-row.hs-option |  | 14px / 9px | why is the fan loud? | Gemunu Libre 20px/30px | ink
+100,219 320x32 |       button.hs-row.hs-option |  | 14px / 9px | summarise my notifications | Gemunu Libre 20px/30px | ink
+100,251 320x32 |       button.hs-row.hs-option |  | 14px / 9px | how do i float a window? | Gemunu Libre 20px/30px | ink
+100,283 320x32 |       button.hs-row.hs-option |  | 14px / 9px | clean the package cache | Gemunu Libre 20px/30px | ink
+68,323 360x625 |     div.hs-thread
+202,539 104x193 |       div
+68,948 360x86 |     form.hs-plate.hs-plate--r.hs-ask-f | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+100,952 320x44 |       div.hs-field
+100,952 312x44 |         input.hs-in |  | 14px / 9px | placeholder: ask anything | Gemunu Libre 20px/30px | ink
+100,996 320x30 |       div.hs-ask-low
+104,998 193.4x28 |         button.hs-cellbtn | ground | 4px
+114,1000 99.5x24 |           span |  |  | claude sonnet 5.6 | Gemunu Libre 16px/24px | ink
+220.5,1000 46x24 |           i |  |  | medium | Gemunu Libre 16px/24px | ink-2
+273.4,1005 14x14 |           svg.hs-ico
+303.4,998 80.6x28 |         button.hs-cellbtn | ground | 4px
+313.4,1005 14x14 |           svg.hs-ico
+334.4,1000 39.6x24 |           span |  |  | 4 tools | Gemunu Libre 16px/24px | ink
+202,539 104x193 |   span.hs-markbox.hs-fixture
+142,479 224x313 |     canvas

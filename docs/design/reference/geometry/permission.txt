@@ -1,0 +1,34 @@
+# permission, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#perm.hs-perm
+0,0 1920x1080 |   div.hs-scrim | scrim
+620,0 680x292 |   div.hs-ask4
+620,0 680x104 |     div.hs-ask4-t | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+632,0 656x46 |       div.hs-ask4-p
+632,0 656x46 |         canvas.hs-swirl | plate
+632,54 105.5x40 |       span.hs-title |  |  | kitty | Slate Grid 30px/40px | ink
+753.5,65 518.5x20 |       span.hs-small.hs-2 |  |  | from systemctl | Gemunu Libre 16px/20px | ink-2
+644,113 632x92 |     div.hs-ask4-a.hs-unit | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+662,131 56x56 |       span.hs-tile | slit | 4px | k | Gemunu Libre 36px/56px 600 | ink
+736,132 514x32 |       div.hs-want |  |  | wants to restart bluetooth.service | Gemunu Libre 26px/32px | ink
+736,166 514x20 |       div.hs-small.hs-2.hs-act |  |  | org.freedesktop.systemd1.manage-units, as root | Gemunu Libre 16px/20px | ink-2
+668,214 584x78 |     div.hs-ask4-b | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+682,220 302.3x64 |       form.hs-lock-field.hs-secret.hs-unit
+682,220 302.3x64 |         input.hs-in |  | 14px / 9px | hunter | Gemunu Libre 20px/30px | rgba(0, 0, 0, 0)
+682,220 302.3x64 |         div.hs-lock-shapes
+694,232 278.3x40 |           div
+694,232 40x40 |             span.in
+694,232 40x40 |               svg.hs-shape
+742,232 40x40 |             span.in
+742,232 40x40 |               svg.hs-shape
+790,232 40x40 |             span.in
+790,232 40x40 |               svg.hs-shape
+838,232 40x40 |             span.in
+838,232 40x40 |               svg.hs-shape
+886,232 40x40 |             span.in
+886,232 40x40 |               svg.hs-shape
+934,232 40x40 |             span.in
+934,232 40x40 |               svg.hs-shape
+983,233 3x38 |         i.hs-lock-caret | accent-fill
+994.3,233 122.1x38 |       button.hs-menu-sm |  |  | cancel | Slate Grid 24px/30px | accent
+1126.4,233 103.6x38 |       button.hs-menu-sm |  |  | allow | Slate Grid 24px/30px | accent

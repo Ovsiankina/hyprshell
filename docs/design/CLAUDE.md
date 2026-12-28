@@ -15,7 +15,7 @@ Do not load everything at once. The screenshots and `reference/index.html` are n
 
 | You need | Look in |
 | --- | --- |
-| a color, size or font size | `starter/theme.rs`, or `tokens/tokens.json` with the reason for each |
+| a color, size or font size | `starter/theme.rs`, or `tokens/tokens.json` with the reason for each. `well`, `on-well`, `on-well-2` and the type style `code` came later and are only in `tokens.json` |
 | where a part sits, its size, fill, radius, font | `reference/geometry/<surface>.txt`, measured at 1920 x 1080 |
 | how a part arrives or leaves | `motion.json`: part, duration, delay, easing, from, to |
 | how it should look | `reference/screens/<surface>-day.png` and `-night.png` |
@@ -33,16 +33,17 @@ Lines such as `HyprSlate.bar(el, { … })` in the specs are the prototype's call
 - **Attached parts pass behind the frame that holds them.** Draw the frame last.
 - **Every corner is an ellipse,** except the small square family with radius 4.
 - **Every header is Slate Grid, in `ink`.** Text nobody needs in order to act is Slate Dots. Everything else is Gemunu Libre.
-- **Red means critical load or battery.** Nothing else is red.
+- **Red means critical load or battery,** the last battery warning included. Nothing else is red, except the 0.2 s glitch of an arriving mark or password shape. A wrong password is `swirl-3`.
 - **Never write a literal color.** The user can change the inks, the text and the accent at run time.
 - Lowercase everywhere.
+- **The session is locked before the first dot of the lockscreen is drawn,** and only PAM opens it. What shows between the dots is a still, never the live desktop. No effect may delay the lock, no crash may lift it. What was typed never reaches a log or the view.
 
 ## Working here
 
 - The repo's own rules stand: view-model diffing, one surface per output per role, no polling, config as the only source of truth.
 - The swirl breaks "idle means zero work" on purpose. Keep it to visible windows and to its own timer, and make `still` cost nothing.
 - Compare with the reference at the same size: screenshot your surface at 1920 x 1080, put it beside the PNG, and check positions against the geometry file. A difference over 1px in a control is a bug.
-- The simulated data in the reference (devices, processes, notifications) is invented. Never ship it as a fallback.
+- The simulated data in the reference (devices, processes, notifications, weather, chats, pictures) is invented. Never ship it as a fallback.
 - No Wayland session on this machine? Build and unit-test what you can, then hand David a short list of things to look at on his desktop. Never say something looks right unless you saw it on a screen.
 - When something here cannot be done in iced, say so and propose the nearest thing. Do not quietly change the design.
 - Not decided yet: which assistant answers in ask, and what three of the buttons in David's old game overlay did. Ask him.

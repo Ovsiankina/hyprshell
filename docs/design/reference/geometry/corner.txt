@@ -1,0 +1,7 @@
+# corner, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 150x96 | div.hs-corner.hs-corner--tl.on
+0,0 150x96 |   div.hs-corner-p | plate
+0,0 150x96 |     div.hs-corner-w
+0,0 150x96 |       canvas.hs-swirl | plate
+158,10 74.2x32 |   span.hs-corner-n.hs-head | plate | 14px / 9px | ask | Slate Grid 20px/24px | ink

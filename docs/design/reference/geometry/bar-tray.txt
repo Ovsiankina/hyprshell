@@ -1,0 +1,53 @@
+# bar-tray, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1603,724 300x318 | div.hs-tray-p.hs-pop | plate | 4px
+1615,734 276x8 |   div.hs-thin
+1615,734 276x8 |     canvas.hs-swirl | plate
+1611,752 284x46 |   div.hs-tray-r
+1611,752 254x46 |     button |  | 4px
+1621,767 16x16 |       svg.hs-ico
+1649,756 49.5x38 |       span
+1649,756 49.5x20 |         b |  |  | discord | Gemunu Libre 18px/20px | ink
+1649,776 49.5x18 |         i |  |  | 3 unread | Gemunu Libre 16px/18px | ink-2
+1865,760 30x30 |     button.hs-x.hs-pin |  | 14px / 9px
+1872,767 16x16 |       svg.hs-ico
+1611,798 284x46 |   div.hs-tray-r
+1611,798 254x46 |     button |  | 4px
+1621,813 16x16 |       svg.hs-ico
+1649,802 115.1x38 |       span
+1649,802 115.1x20 |         b |  |  | nextcloud | Gemunu Libre 18px/20px | ink
+1649,822 115.1x18 |         i |  |  | everything is in sync | Gemunu Libre 16px/18px | ink-2
+1865,806 30x30 |     button.hs-x.hs-pin |  | 14px / 9px
+1872,813 16x16 |       svg.hs-ico
+1611,844 284x46 |   div.hs-tray-r
+1611,844 254x46 |     button |  | 4px
+1621,859 16x16 |       svg.hs-ico
+1649,848 96.2x38 |       span
+1649,848 96.2x20 |         b |  |  | proton vpn | Gemunu Libre 18px/20px | ink
+1649,868 96.2x18 |         i |  |  | connected, zurich | Gemunu Libre 16px/18px | ink-2
+1865,852 30x30 |     button.hs-x.hs-pin |  | 14px / 9px
+1872,859 16x16 |       svg.hs-ico
+1611,890 284x46 |   div.hs-tray-r
+1611,890 254x46 |     button |  | 4px
+1621,905 16x16 |       svg.hs-ico
+1649,894 66x38 |       span
+1649,894 66x20 |         b |  |  | keepassxc | Gemunu Libre 18px/20px | ink
+1649,914 66x18 |         i |  |  | locked | Gemunu Libre 16px/18px | ink-2
+1865,898 30x30 |     button.hs-x.hs-pin
+1872,905 16x16 |       svg.hs-ico
+1611,936 284x46 |   div.hs-tray-r
+1611,936 254x46 |     button |  | 4px
+1621,951 16x16 |       svg.hs-ico
+1649,940 106.1x38 |       span
+1649,940 106.1x20 |         b |  |  | steam | Gemunu Libre 18px/20px | ink
+1649,960 106.1x18 |         i |  |  | 1 update is loading | Gemunu Libre 16px/18px | ink-2
+1865,944 30x30 |     button.hs-x.hs-pin
+1872,951 16x16 |       svg.hs-ico
+1611,982 284x46 |   div.hs-tray-r
+1611,982 254x46 |     button |  | 4px
+1621,997 16x16 |       svg.hs-ico
+1649,986 133.3x38 |       span
+1649,986 133.3x20 |         b |  |  | udiskie | Gemunu Libre 18px/20px | ink
+1649,1006 133.3x18 |         i |  |  | backup disk is mounted | Gemunu Libre 16px/18px | ink-2
+1865,990 30x30 |     button.hs-x.hs-pin
+1872,997 16x16 |       svg.hs-ico

@@ -1,0 +1,31 @@
+# battery, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1516,16 404x306 | section#toasts.hs-toasts
+1516,16 404x126 |   article.hs-toast.hs-note--urgent
+1516,16 380x126 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1536,25 298x24 |       div.hs-from.hs-unit
+1536,25 99.8x24 |         span.hs-head |  |  | battery | Slate Grid 20px/24px | ink
+1647.8,27 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
+1524,49 86.5x25 |       button.hs-option.hs-unit | swirl-3 | 14px / 9px | 19% left | Gemunu Libre 20px/25px | ink
+1536,74 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | about 38 min. saver would make it 40 min more. | Gemunu Libre 16px/20px | ink
+1532,97 302x32 |       div.hs-toast-a
+1532,97 182.9x32 |         button.hs-menu-sm |  |  | power saver | Slate Grid 22px/30px | accent
+1806,22 30x30 |       button.hs-x
+1812.5,28.5 17x17 |         svg
+1866,16 54x126 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1878,25 42x108 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px
+1516,152 404x170 |   article.hs-toast.hs-note--critical
+1516,152 380x170 |     div.hs-toast-b.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1536,161 298x24 |       div.hs-from.hs-unit
+1536,161 99.8x24 |         span.hs-head |  |  | battery | Slate Grid 20px/24px | ink
+1647.8,163 54x20 |         span.hs-quiet-sm |  |  | now | Slate Dots 20px/20px | ink
+1524,185 77x25 |       button.hs-option.hs-unit | red | 14px / 9px | 5% left | Gemunu Libre 20px/25px | on-accent
+1536,216 240x36 |       canvas
+1536,254 298x20 |       div.hs-small.hs-unit.hs-tbody |  |  | hibernates in 59 s | Gemunu Libre 16px/20px | ink
+1532,277 302x32 |       div.hs-toast-a
+1532,277 63.2x32 |         button.hs-menu-sm |  |  | now | Slate Grid 22px/30px | accent
+1609.2,277 115.1x32 |         button.hs-menu-sm |  |  | not yet | Slate Grid 22px/30px | accent
+1806,158 30x30 |       button.hs-x
+1812.5,164.5 17x17 |         svg
+1866,152 54x170 |     div.hs-toast-c | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1878,161 42x152 |       canvas.hs-swirl | plate | 22px 0px 0px 22px / 14px 0px 0px 14px

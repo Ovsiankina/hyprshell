@@ -1,0 +1,95 @@
+# wallpaper-menu, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+240,0 1440x454 | section#pics.hs-pics
+640,0 640x56 |   div.hs-run-top | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+652,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+748,0 424x44 |     input.hs-in |  | 14px / 9px | placeholder: find a picture | Gemunu Libre 22px/30px | ink
+1172,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+240,56 1440x398 |   div.hs-pics-b | plate | 30px / 19px
+252,68 1416x320 |     div.hs-pics-s
+252,68 54.6x320 |       button.hs-slat | ground | 4px
+-4.7,68 568x320 |         div.hs-slat-m | ground
+331.3,158 156x84 |           div.hs-slat-d
+331.3,158 156x84 |             svg.hs-dots
+231.3,68 96x320 |           div.hs-slat-c | plate
+235.3,68 88x48.7 |             canvas.hs-swirl | plate | 0px 0px 9px 9px / 0px 0px 6px 6px
+235.3,116.7 88x28 |             span
+235.3,144.7 88x243.3 |             canvas.hs-swirl | plate | 9px 9px 0px 0px / 6px 6px 0px 0px
+273.3,366 12x12 |         i | accent-fill | 50%
+312.6,68 54.6x320 |       button.hs-slat | ground | 4px
+55.8,68 568x320 |         canvas.hs-swirl | plate
+333.8,366 12x12 |         i | accent-fill | 50%
+373.1,68 54.6x320 |       button.hs-slat | ground | 4px
+116.4,68 568x320 |         canvas
+394.4,366 12x12 |         i | accent-fill | 50%
+433.7,68 568x320 |       button.hs-slat | ground | 4px
+433.7,68 568x320 |         canvas
+711.7,366 12x12 |         i | accent-fill | 50%
+1007.7,68 54.6x320 |       button.hs-slat | ground | 4px
+751,68 568x320 |         canvas
+1029,366 12x12 |         i | accent-fill | 50%
+1068.3,68 54.6x320 |       button.hs-slat | ground | 4px
+811.6,68 568x320 |         canvas
+1089.6,366 12x12 |         i | accent-fill | 50%
+1128.8,68 54.6x320 |       button.hs-slat | ground | 4px
+872.1,68 568x320 |         canvas
+1150.1,366 12x12 |         i | accent-fill | 50%
+1189.4,68 54.6x320 |       button.hs-slat | ground | 4px
+932.7,68 568x320 |         canvas
+1210.7,366 12x12 |         i | accent-fill | 50%
+1250,68 54.6x320 |       button.hs-slat | ground | 4px
+993.3,68 568x320 |         canvas
+1271.3,366 12x12 |         i | accent-fill | 50%
+1310.6,68 54.6x320 |       button.hs-slat | ground | 4px
+1053.8,68 568x320 |         canvas
+1331.8,366 12x12 |         i | accent-fill | 50%
+1371.1,68 54.6x320 |       button.hs-slat | ground | 4px
+1114.4,68 568x320 |         canvas
+1392.4,366 12x12 |         i | accent-fill | 50%
+1431.7,68 54.6x320 |       button.hs-slat | ground | 4px
+1175,68 568x320 |         canvas
+1453,366 12x12 |         i | accent-fill | 50%
+1492.3,68 54.6x320 |       button.hs-slat | ground | 4px
+1235.5,68 568x320 |         canvas
+1513.5,366 12x12 |         i | accent-fill | 50%
+1552.8,68 54.6x320 |       button.hs-slat | ground | 4px
+1296.1,68 568x320 |         canvas
+1574.1,366 12x12 |         i | accent-fill | 50%
+1613.4,68 54.6x320 |       button.hs-slat | ground | 4px
+1356.7,68 568x320 |         canvas
+1634.7,366 12x12 |         i | accent-fill | 50%
+252,388 1416x56 |     div.hs-pics-f
+264,399 833.4x44 |       div.hs-pics-i
+264,399 833.4x24 |         div.hs-head |  |  | night city | Slate Grid 20px/24px | ink
+264,423 833.4x20 |         div.hs-small.hs-2 |  |  | 5120 × 2880, ~/pictures/walls | Gemunu Libre 16px/20px | ink-2
+1117.4,398 443.2x46 |       div.hs-btns
+1117.4,398 62.3x46 |         div.hs-btn | ground | 14px / 9px
+1117.4,398 62.3x46 |           button
+1131.4,403 34.3x36 |             span
+1131.4,403 34.3x19 |               b |  |  | fit | Gemunu Libre 18px/19px | ink
+1131.4,422 34.3x17 |               i |  |  | screen | Gemunu Libre 15px/17px | ink-2
+1185.7,398 89x46 |         div.hs-btn | ground | 14px / 9px
+1185.7,398 89x46 |           button
+1199.7,403 61x36 |             span
+1199.7,403 61x19 |               b |  |  | its colors | Gemunu Libre 18px/19px | ink
+1199.7,422 61x17 |               i.hs-swatches
+1199.7,424 13x13 |                 u | rgb(35, 61, 154) | 50%
+1215.7,424 13x13 |                 u | rgb(209, 150, 30) | 50%
+1231.7,424 13x13 |                 u | rgb(81, 198, 236) | 50%
+1247.7,424 13x13 |                 u | rgb(217, 236, 242) | 50%
+1280.7,398 73x46 |         div.hs-btn | ground | 14px / 9px
+1280.7,398 73x46 |           button
+1294.7,403 45x36 |             span
+1294.7,403 45x19 |               b |  |  | change | Gemunu Libre 18px/19px | ink
+1294.7,422 45x17 |               i |  |  | never | Gemunu Libre 15px/17px | ink-2
+1359.7,398 94.9x46 |         div.hs-btn | ground | 14px / 9px
+1359.7,398 94.9x46 |           button
+1373.7,403 66.9x36 |             span
+1373.7,403 66.9x19 |               b |  |  | on | Gemunu Libre 18px/19px | ink
+1373.7,422 66.9x17 |               i |  |  | both screens | Gemunu Libre 15px/17px | ink-2
+1460.6,398 100x46 |         div.hs-btn | ground | 14px / 9px
+1460.6,398 100x46 |           button
+1474.6,413 16x16 |             svg.hs-ico
+1498.6,411.5 48x19 |             span
+1498.6,411.5 48x19 |               b |  |  | random | Gemunu Libre 18px/19px | ink
+1580.5,398 79.5x46 |       button.hs-menu-sm |  |  | use | Slate Grid 24px/30px | accent

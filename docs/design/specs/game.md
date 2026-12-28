@@ -9,10 +9,10 @@ An overlay for playing and for looking after the machine. The screen dims, tabs 
 - **Pin** keeps a tool on screen after the menu closes. Pinning the crosshair keeps only the crosshair, not its card, and it never takes a click.
 - **Crosshair:** cross, circle or dot, with a dark edge so that it shows on any game. **Recorder:** screenshot or record, area or screen. With `onCapture(kind, where)` the menu closes and hands over to Snip. Without it, while recording, the button says `stop` and the line below counts. **Mixer:** output or input, the device, one slider per app. **System:** see System.
 - Esc or a click on the dimmed screen closes it.
-- In the shell this is one `overlay` surface. With the menu closed, its input region holds only the pinned cards.
 
 ## In the shell
 
 - **Surface:** `overlay`, all edges, exclusive zone -1. Closed with something pinned: input region of only the pinned cards. Closed with nothing pinned: unmapped.
 - The crosshair never takes input. The recorder hands over to snip.
-- **Done when:** a fullscreen game keeps its frame rate with the menu closed, with and without a pinned tool. Measure, do not assume: an overlay can stop direct scanout.
+- An overlay can stop direct scanout, so a fullscreen game can lose frames to a pinned tool. Measure it with and without one, do not assume.
+- **Look up:** positions in `reference/geometry/game.txt`, timings under `game` in `motion.json`, pictures in `reference/screens/game-day.png` and the same with `-night`, behavior in `reference/src/6-system-game.js`.

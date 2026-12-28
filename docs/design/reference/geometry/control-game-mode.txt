@@ -1,0 +1,38 @@
+# control-game-mode, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1492,220 360x314 | section.hs-sub.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,230 320x44 |   header.hs-unit
+1512,230 210.3x40 |     span.hs-title |  |  | game mode | Slate Grid 30px/40px | ink
+1786,235 30x30 |     button.hs-x
+1792.5,241.5 17x17 |       svg
+1500,274 320x204 |   div
+1500,274 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,275 222x30 |       span |  |  | paint stands still | Gemunu Libre 20px/30px | ink
+1734,275 74x30 |       span.hs-val
+1734,283 30x14 |         svg.hs-link
+1772,275 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,306 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,307 222x30 |       span |  |  | no window effects | Gemunu Libre 20px/30px | ink
+1734,307 74x30 |       span.hs-val
+1734,315 30x14 |         svg.hs-link
+1772,307 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,338 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,339 222x30 |       span |  |  | quiet, urgent still comes | Gemunu Libre 20px/30px | ink
+1734,339 74x30 |       span.hs-val
+1734,347 30x14 |         svg.hs-link
+1772,339 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,370 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,371 222x30 |       span |  |  | performance profile | Gemunu Libre 20px/30px | ink
+1734,371 74x30 |       span.hs-val
+1734,379 30x14 |         svg.hs-link
+1772,371 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,402 320x32 |     button.hs-row.hs-option |  | 14px / 9px
+1512,403 222x30 |       span |  |  | bar hides | Gemunu Libre 20px/30px | ink
+1734,403 74x30 |       span.hs-val
+1734,411 30x14 |         svg.hs-link
+1772,403 21.4x30 |         span |  |  | off | Gemunu Libre 20px/30px | ink
+1500,446 320x32 |     button.hs-row.hs-option.hs-gap |  | 14px / 9px
+1512,447 162x30 |       span |  |  | starts | Gemunu Libre 20px/30px | ink
+1674,447 134x30 |       span.hs-val |  |  | with a game | Gemunu Libre 20px/30px | ink
+1500,478 320x44 |   footer
+1726.1,488 85.9x34 |     button.hs-menu-sm |  |  | done | Slate Grid 24px/30px | accent
