@@ -1,0 +1,172 @@
+# From Quickshell to hyprshell
+
+Written 2026-12-28 from `~/.config/hypr` and `~/.config/quickshell/ii` as they
+were that day. Nothing there was changed, and none of the lines below has run
+on the real session: the commands and the layer rule were tried in the nested
+test compositor, the edits to Quickshell were not tried at all.
+
+**Do not remove Quickshell yet.** It still draws the lock screen, asks for the
+password of programs that want root, and holds the clipboard history. The last
+table lists everything that would be gone.
+
+## 1. Install and start
+
+```sh
+cargo install --path hyprshell
+cargo install --path hyprshellctl     # both go to ~/.cargo/bin, which Hyprland has in its PATH
+mkdir -p ~/.config/hyprshell && cp hyprshell.toml ~/.config/hyprshell/   # optional: every value has a default
+```
+
+In `~/.config/hypr/custom/rules.lua`. Without it Hyprland fades every surface
+in, over the shell's own motion:
+
+```lua
+hl.layer_rule({ name = "hyprshell", match = { namespace = "^hyprshell$" }, no_anim = true })
+```
+
+In `~/.config/hypr/custom/execs.lua`:
+
+```lua
+hl.on("hyprland.start", function()
+    hl.exec_cmd("hyprshell")
+end)
+```
+
+## 2. Binds
+
+Every bind of this setup lives in the submap `global`; one outside it does
+nothing. Two binds on one key both run, so comment the old line out in
+`hyprland/keybinds.lua` when you add the new one to the `global` block of
+`custom/keybinds.lua`.
+
+| Keys | Today | Replacement |
+|---|---|---|
+| Super+P | `searchToggle`, and a second line with `fuzzel` | `hyprshellctl run` |
+| Super+A, Super+B, Super+O | `sidebarLeftToggle` | `hyprshellctl ask` |
+| Super+N | `sidebarRightToggle` | `hyprshellctl control` |
+| Super+G | `overlayToggle` | `hyprshellctl game` |
+| Ctrl+Alt+Delete | `sessionToggle`, and a second line with `wlogout` | `hyprshellctl quit` |
+| Super+J | `barToggle`, and the dead `overviewToggleRelease` | `hyprshellctl toggle`: hides the whole shell, not only the bar |
+| Super+Shift+S | `regionScreenshot`, and a second line with `hyprshot` | `hyprshellctl snip` |
+| Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
+| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: switches between the two pictures, there is no picker |
+| none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
+
+```lua
+-- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua
+hl.bind("SUPER + P", hl.dsp.exec_cmd("hyprshellctl run"), { description = "Run" })
+hl.bind("SUPER + A", hl.dsp.exec_cmd("hyprshellctl ask"), { description = "Ask" })
+hl.bind("SUPER + B", hl.dsp.exec_cmd("hyprshellctl ask"))
+hl.bind("SUPER + O", hl.dsp.exec_cmd("hyprshellctl ask"))
+hl.bind("SUPER + N", hl.dsp.exec_cmd("hyprshellctl control"), { description = "Control menu" })
+hl.bind("SUPER + G", hl.dsp.exec_cmd("hyprshellctl game"), { description = "Game menu" })
+hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd("hyprshellctl quit"), { description = "Quit menu" })
+hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Show or hide the shell" })
+hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprshellctl snip"), { description = "Picture of a part of the screen" })
+hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = true, description = "Video of a part of the screen, again to stop" })
+hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+```
+
+Binds that call a program and not Quickshell keep working without a change:
+volume and mic keys, `playerctl`, `Print`, `hyprpicker`, windows and
+workspaces. Leave these pointed at Quickshell while it runs, they have no
+replacement:
+
+| Keys | Function |
+|---|---|
+| Super+Alt+L | lock |
+| Super+V, Super+E | clipboard history, emoji |
+| Super+Shift+T, Super+Shift+U, Super+Shift+A | OCR, OCR and translate, image search |
+| Super+Shift+V | record a region with sound |
+| Super+Shift+D | snip into Pinta. It drives Quickshell's snip |
+| Super+D | media popup |
+| Super+K, Super+/ | on-screen keyboard, cheatsheet |
+| Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
+| Super+Alt+A | ask in a window of its own |
+| Ctrl+Super+Alt+T, Ctrl+Super+P | random wallpaper, panel family |
+| brightness keys | they fall back to `brightnessctl` without Quickshell, which does not reach an external monitor |
+| hold Super, and the `searchToggleReleaseInterrupt` lines | workspace numbers and Quickshell's hidden bar; useless once its bar is gone |
+
+Ctrl+Super+R restarts Quickshell. For hyprshell:
+`pkill -x hyprshell; hyprshell`.
+
+## 3. Turn Quickshell off, part by part
+
+In this order. Each step stands alone and is undone by taking the `//` away.
+The lines are in `~/.config/quickshell/ii/panelFamilies/IllogicalImpulseFamily.qml`;
+Quickshell reads its files again when they are saved.
+
+1. **Background**: comment out `PanelLoader { component: Background {} }`.
+   Its wallpaper is on the `bottom` layer and covers hyprshell's. Its desktop
+   clock and weather widget go with it.
+2. **Bar**: comment out the line with `Bar {}`. Until then two bars lie at the
+   bottom. The tray, the weather and the scroll gestures go with it.
+3. **The notification daemon.** Only one program can have the name
+   `org.freedesktop.Notifications`. Commenting out `NotificationPopup {}` hides
+   the popups and does **not** give the name free: the server is in
+   `services/Notifications.qml`. There, put this in place of the whole
+   `NotificationServer { id: notifServer ... }` block, comment out the line with
+   `NotificationPopup {}`, restart Quickshell, then `hyprshellctl reload`:
+
+   ```qml
+   QtObject {
+       id: notifServer
+       property var trackedNotifications: ({ values: [] })
+   }
+   ```
+
+   The log then says `notifications: this shell shows them`. While Quickshell
+   still has the name it says `another notification daemon is running`, and
+   nothing is lost: Quickshell shows them.
+4. **The menus**: comment out `SidebarRight {}`, `SidebarLeft {}`,
+   `Overlay {}` and `SessionScreen {}`, once their binds point to hyprshell.
+5. **Keep**: `Lock {}`, `Polkit {}`, `Overview {}` (clipboard and emoji live in
+   it), `RegionSelector {}` and `TranslationResult {}` (OCR, search),
+   `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
+   `Cheatsheet {}`, `WallpaperSelector {}`, and `ScreenCorners {}` if you use the
+   corners. The corners open the side panels of step 4: without them they do
+   nothing.
+
+### Before Quickshell goes for good
+
+- **The lock.** `lock` in the quit menu and closing the lid both end in
+  `loginctl lock-session`, which `hypridle` turns into Quickshell's lock. Without
+  Quickshell **the screen does not lock and nothing says so**, also before
+  suspend. First change `$lock_cmd` in `hypridle.conf` to the line that is
+  already there as a remark, `pidof hyprlock || hyprlock`, and remove
+  `after_sleep_cmd`. Then try it: `loginctl lock-session`.
+- **A polkit agent** must be started in its place, or programs that ask for root
+  fail without a word.
+- **The clipboard watchers** in `hyprland/execs.lua` call `qs ... ipc` after
+  `cliphist store`. Leave out that second half.
+
+## 4. What has no replacement yet
+
+From `quickshell-inventory.md`, "Not in the design". Each of these is gone when
+Quickshell goes.
+
+| Function | State |
+|---|---|
+| lock screen | **NO REPLACEMENT.** `hyprlock` is installed; see above |
+| polkit agent | **NO REPLACEMENT** |
+| clipboard history, emoji | **NO REPLACEMENT.** `cliphist` with `fuzzel` works without a shell; the line is in `keybinds.lua` as Super+V's fallback |
+| OCR, OCR and translate, image search | **NO REPLACEMENT** |
+| volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
+| system tray | **NO REPLACEMENT** |
+| weather, in the bar and on the desktop | **NO REPLACEMENT** |
+| media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |
+| wallpaper picker, random wallpaper, pictures as wallpaper | **NO REPLACEMENT** |
+| colors for GTK, Qt, kitty, VS Code | **NO REPLACEMENT.** The color menu colors the shell only |
+| cheatsheet, on-screen keyboard, settings and welcome apps | **NO REPLACEMENT.** The settings are `hyprshell.toml` |
+| unit conversion, the `/` actions, sub-actions of apps, music recognition | **NO REPLACEMENT** |
+| low battery warning, suspend at 5%, plug sounds | **NO REPLACEMENT** |
+| power profile, game mode, anti-flashbang | **NO REPLACEMENT** |
+| keep awake, on by default | partly: the button is there and starts off |
+| pomodoro, stopwatch with laps, notes | partly: one countdown. No stopwatch, no notes |
+| bar: hide by itself, scroll for volume and brightness, hover popups, keyboard layout, click on updates | **NO REPLACEMENT** |
+| hot corners | **NO REPLACEMENT** |
+| the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |
+| windows in the overview: drag to another workspace, close | **NO REPLACEMENT.** The previews in run only show and switch |
+| record with sound | **NO REPLACEMENT** |
+| notifications: grouped by app, swipe, copy, a history that survives a restart | **NO REPLACEMENT** |
+| warnings in the session menu (package manager running, download in progress), hibernate, reboot to firmware | **NO REPLACEMENT** |

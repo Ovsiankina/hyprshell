@@ -510,8 +510,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
 - **Quickshell's wallpaper is on `bottom`,** above this one. While both
   shells run on the real session, this wallpaper is painted and not seen;
   `[swirl] mode = "still"` stops the cost until Quickshell goes.
-- **The old clock** (role `Clock`, `bottom`) is still there, over the
-  wallpaper. David has not said whether it stays.
+- **The old clock** (role `Clock`) is no longer mapped; its code is still
+  there, see the section on the whole shell.
 - **The quit menu** (`quit.rs` in both crates, role `Quit`, `overlay`,
   612 x 306, anchored to the top with a margin that puts the card 20 above
   the middle: 370 at 1080, as in the reference; exclusive keyboard):
@@ -941,6 +941,66 @@ times slower in a recording. Dragged, clicked, scrolled and typed at with
 - **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
   draws no line at an angle without its canvas.
 - **No cards pop up over it,** as over the control menu; the bell counts them.
+
+## The whole shell: facts verified (2026-12-28)
+
+Every surface opened once on the bench (H1, 1920 x 1080, release build) and put
+beside its reference. Sound, Bluetooth, NetworkManager and `ddcutil` were
+stand-ins, D-Bus was private. Not run on David's real monitors.
+
+- **One rule for the keyboard** (`State::take_keyboard`): whoever takes it
+  closes the others that had it. That is run, ask, quit and game. The control
+  menu only listens, so it stays beside them; it closes them when one of its
+  fields is typed in. The prototype closes only run and quit for each other,
+  but two layers with an exclusive keyboard at once have no clear owner. Seen
+  for seven orders of opening, each with keys that landed in the new one.
+- **Snip lies over whatever is open** and gives the keyboard back: run, snip,
+  Esc, a letter, Esc put the letter in run and then closed run. Anything that
+  opens while snip picks ends snip.
+- **Hidden means nobody listens:** `toggle` also ends the readers of Hyprland's
+  events and of MPRIS, and asks both again when it shows. What stays are the
+  doors: `hyprshellctl`, the notification server, inotify on the config and on
+  the app folders, and the agenda's countdown (one sleep). The main thread woke
+  0 times in 30 s.
+- **A video goes on while the shell is hidden,** and so does its border with the
+  stop button: nothing else on screen would say that it records.
+- **Every reader has a `Stop`** now and goes through `subscriptions::reader`.
+  One that loses its connection tries again every 3 s, without giving up.
+- **zbus leaves a thread that wakes twice a second** for each connection it
+  opens or closes: its `blocking` pool (1.7) never ends an idle thread.
+  `sysbus::builder` connects and `sysbus::hang_up` ends the socket itself.
+  Open every connection through `builder`.
+- **The bar's bell is a button:** it opens the control menu. A click on the
+  bar's recording cell ended a video.
+- **The proof-of-concept clock's second hand no longer sets the tick.** The
+  clock is not mapped, but its config still asked for a tick per second.
+- **A covered monitor:** with a real fullscreen window on H1 the paint lines in
+  the log fell from 255 to 127 per second, those of the other output. The
+  control menu opens over the fullscreen window.
+- **After an output is removed Hyprland may focus another monitor than the one
+  under the pointer,** and a menu opens there.
+- **Cost,** release build, the bench's two outputs (1600 x 900 and
+  1920 x 1080), 30 s per row, with a game running on the machine (rough):
+
+  | state | CPU | wakeups, process | wakeups, main thread | threads | RSS |
+  |---|---|---|---|---|---|
+  | everything closed, `still` | 14 ms/s | 518 /s | 122 /s | 50 | 331 MB |
+  | everything closed, `panel` | 42 ms/s | 1362 /s | 407 /s | 49 | 331 MB |
+  | control open, `panel` | 61 ms/s | 1417 /s | 394 /s | 55 | 337 MB |
+  | run open, live pictures, `panel` | 87 ms/s | 2513 /s | 428 /s | 50 | 375 MB |
+  | game with the system card, `panel` | 57 ms/s | 1439 /s | 413 /s | 51 | 376 MB |
+  | hidden | 0 ms/s | 138 /s | 0 /s | 38 | 310 MB |
+
+  A run before it had 31, 54, 105 and 52 ms/s for the four `panel` rows. The
+  138 of a hidden shell are the NVIDIA driver's (`[vkps] Update`). `still` is
+  the heartbeats, 15 frames per second on each bar. The clipboard's thread wakes
+  with every Wayland event: 100 per second in `still`, 375 in `panel`.
+- **Not built, though the specs have it:** the readout above a vital
+  (`specs/vitals.md`), and the network and bluetooth icons in the bar's status
+  cell. No source is chosen for the weather cell.
+- **`docs/binds.md`** has the binds to paste, the order in which Quickshell's
+  parts can go, and what has no replacement. Above all: without Quickshell
+  `hypridle` locks nothing until its `lock_cmd` is changed.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
