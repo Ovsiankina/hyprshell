@@ -51,6 +51,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: switches between the two pictures, there is no picker |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
+| none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
 
 ```lua
 -- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua
@@ -152,7 +153,7 @@ Quickshell goes.
 | clipboard history, emoji | **NO REPLACEMENT.** `cliphist` with `fuzzel` works without a shell; the line is in `keybinds.lua` as Super+V's fallback |
 | OCR, OCR and translate, image search | **NO REPLACEMENT** |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
-| system tray | **NO REPLACEMENT** |
+| system tray | **Built, waiting for its design.** The shell can read the icons and their menus and act on them (`hyprshell-core/src/tray`), and draws none of it. It is no host until it does, so the icons stay Quickshell's. `hyprshellctl tray` prints what a tray would show |
 | weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
 | weather on the desktop, and its popup | **NO REPLACEMENT** |
 | media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |
