@@ -2,6 +2,8 @@
 //! view-model is derived from it. No I/O here.
 
 use crate::apps::App;
+use crate::ask::{Ask, Job, Reply};
+use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
@@ -69,6 +71,8 @@ pub struct State {
     pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
+    /// The conversation. It goes on while the panel is closed.
+    pub ask: Ask,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
     /// The game menu, while it is open, leaving, or has something pinned.
@@ -170,6 +174,7 @@ impl State {
             apps: Vec::new(),
             icons: HashMap::new(),
             sides: BTreeMap::new(),
+            ask: Ask::default(),
             quit: None,
             game: None,
             kept: Kept::default(),
@@ -193,6 +198,9 @@ impl State {
     pub fn advance(&mut self, now: Duration) {
         self.now = now;
         self.notes.advance(now);
+        for mark in self.sides.values_mut().filter_map(|p| p.mark.as_mut()) {
+            mark.advance(now);
+        }
     }
 
     /// A notification, and the monitor that has the focus. All cards hang on
@@ -336,7 +344,38 @@ impl State {
                 self.sides.insert(side, Panel::opening(output, side.rows(), self.now, pace));
             }
         }
+        if side == Side::Left {
+            self.mark_ask();
+        }
         self.hush_notes();
+    }
+
+    /// The antenna stands in the thread until there is a message.
+    fn mark_ask(&mut self) {
+        let pace = self.config.motion.pace();
+        let Some(panel) = self.sides.get_mut(&Side::Left).filter(|p| p.open) else { return };
+        if self.ask.thread().is_empty() {
+            panel.mark.get_or_insert_with(|| Mark::new(Which::Antenna)).arrive(self.now, 200, pace);
+        } else if let Some(mark) = &mut panel.mark {
+            mark.leave(self.now, pace);
+        }
+    }
+
+    /// Ask a question, or what stands in the field. What comes back is to be
+    /// run; its replies go to `ask_reply`.
+    #[must_use = "nothing answers unless it runs"]
+    pub fn ask(&mut self, question: Option<&str>) -> Option<Job> {
+        let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
+        let job = match question {
+            Some(question) => self.ask.put(question, &notes),
+            None => self.ask.send(&notes),
+        };
+        self.mark_ask();
+        job
+    }
+
+    pub fn ask_reply(&mut self, reply: Reply) {
+        self.ask.apply(reply);
     }
 
     pub fn close_side(&mut self, side: Side) {

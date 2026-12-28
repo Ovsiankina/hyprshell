@@ -3,6 +3,8 @@
 //! defaults; config values always win.
 
 use crate::apps::Row;
+use crate::ask::Exchange;
+use crate::mark::{Mark, MarkView};
 use crate::run::Mini;
 use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
@@ -51,8 +53,8 @@ pub struct ViewModel {
     pub audio: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
-    /// When the notifications next change by themselves, in shell time.
-    /// `None` while no card is counting.
+    /// When the notifications or a mark next change by themselves, in shell
+    /// time. `None` while no card is counting and every mark stands.
     pub wake: Option<Duration>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
@@ -346,9 +348,21 @@ pub struct SideView {
     pub output: (u32, u32),
     pub frame: Frame<f32>,
     pub plates: Vec<PlateView>,
+    /// What stands in the ask panel; `None` on the right.
+    pub ask: Option<AskView>,
+    /// The mark in the panel, torn or whole. It does not move with it.
+    pub mark: Option<MarkView>,
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct AskView {
+    pub field: String,
+    /// There is something to send.
+    pub send: bool,
+    pub thread: Vec<Exchange>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -488,6 +502,12 @@ impl ViewModel {
                     phase,
                     output: monitor.size,
                     open: panel.open,
+                    ask: (*side == Side::Left).then(|| AskView {
+                        field: state.ask.field.clone(),
+                        send: state.ask.can_send(),
+                        thread: state.ask.thread().to_vec(),
+                    }),
+                    mark: panel.mark.as_ref().and_then(Mark::view),
                     frame: panel.frame_at(now),
                     plates: panel
                         .plates
@@ -692,8 +712,10 @@ impl ViewModel {
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
+        let marks = state.sides.values().filter_map(|p| p.mark.as_ref()?.next_deadline());
+        let wake = state.notes.next_deadline(now).into_iter().chain(marks).min();
         let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake: state.notes.next_deadline(now), motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake, motion, sample, trace }
     }
 }
 
@@ -1218,6 +1240,54 @@ mod tests {
         s.monitor_added("DP-2", (2560, 1440));
         let vm = s.view_model();
         assert!(!vm.motion && vm.bars["DP-2"].rise == 0.0 && vm.bars["DP-2"].wide == 0.0);
+    }
+
+    #[test]
+    fn the_antenna_arrives_and_leaves_with_the_first_message() {
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        s.advance(Duration::from_millis(1000));
+        s.open_side(Side::Left, "DP-2");
+        assert_eq!(s.view_model().wake, Some(Duration::from_millis(1200)));
+        assert_eq!(s.view_model().sides[&key].mark, None, "not before its first frame");
+        s.advance(Duration::from_millis(1200));
+        assert_eq!(s.view_model().sides[&key].mark.as_ref().unwrap().beats.len(), 2);
+        s.advance(Duration::from_secs(4));
+        let vm = s.view_model();
+        assert_eq!(vm.sides[&key].mark.as_ref().unwrap().beats, []);
+        assert_eq!((vm.wake, vm.motion), (None, false), "it stands and costs nothing");
+
+        assert!(s.ask(Some("why?")).is_some());
+        assert!(!s.view_model().sides[&key].mark.as_ref().unwrap().beats.is_empty());
+        s.advance(Duration::from_secs(5));
+        assert_eq!(s.view_model().sides[&key].mark, None);
+        s.close_side(Side::Left);
+        s.open_side(Side::Left, "DP-2");
+        s.advance(Duration::from_secs(8));
+        assert_eq!(s.view_model().sides[&key].mark, None, "the thread is not empty");
+    }
+
+    #[test]
+    fn an_answer_goes_on_while_the_panel_is_closed() {
+        use crate::ask::{Event, Job, Reply, Status};
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        s.open_side(Side::Left, "DP-2");
+        s.ask.field = "why".into();
+        assert!(s.view_model().sides[&key].ask.as_ref().unwrap().send);
+        let Some(Job::Assistant(request)) = s.ask(None) else { panic!() };
+        let ask = s.view_model().sides[&key].ask.clone().unwrap();
+        assert!(!ask.send && ask.field.is_empty() && ask.thread[0].loading());
+        s.close_side(Side::Left);
+        s.advance(Duration::from_secs(4));
+        assert!(s.view_model().sides.is_empty());
+        s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) });
+        s.ask_reply(Reply { id: request.id, event: Event::Done });
+        s.open_side(Side::Left, "DP-2");
+        let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
+        assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));
+        s.open_side(Side::Right, "DP-2");
+        assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Right)].ask, None);
     }
 
     #[test]
