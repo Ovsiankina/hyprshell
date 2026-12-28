@@ -1542,7 +1542,9 @@ build. PAM was never asked, not once: the real check is David's to try**
   `Secret` and is zeroed. `lock::Message` prints as `lock::Message`. The view
   has shape names, picked at random. The clipboard is off
   (`iced_exwlshell::disable_clipboard()`): no clipboard thread, ctrl+c and
-  ctrl+x left `wl-paste` empty.
+  ctrl+x left `wl-paste` empty. A normal build takes `WAYLAND_DEBUG` out of
+  its environment before it connects: libwayland would print every key code
+  (not run: a normal build never locked anything here).
 - **The stand-in** is the feature `lock-stand-in-that-protects-nothing` of
   `hyprshell`. Such a build has no PAM in it (`ldd` shows no libpam), takes
   `slate`, and whatever it is asked to do it refuses to start unless

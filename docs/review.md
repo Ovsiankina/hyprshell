@@ -65,8 +65,8 @@ Then:
 3. Type the right password once, with care, and enter. It must open.
    **If it says `wrong password` for the right one, stop:** do not try again,
    wait for the timer, and look at `/tmp/lock.log`. `could not check the
-   password` means PAM itself failed (the log names PAM's error); that one
-   does not count as a miss.
+   password` means PAM itself failed (the log names PAM's error); whether
+   that counted as a miss, `faillock --user $USER` says.
 4. In the log: `the compositor says locked, N ms after the start`. It was
    always 5000 on the bench, because one of its outputs draws no frame. With
    both monitors on it should be well under a second. Enter does nothing

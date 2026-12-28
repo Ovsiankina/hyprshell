@@ -177,6 +177,12 @@ pub fn run(preview: bool) -> iced_exwlshell::Result {
     if preview && !STAND_IN {
         refuse("lock-preview exists in a test build only");
     }
+    // libwayland prints every event with this set, key codes among them:
+    // the password, key by key, on stderr. Not in a build that protects.
+    if !STAND_IN {
+        // SAFETY: nothing has started a thread yet.
+        unsafe { std::env::remove_var("WAYLAND_DEBUG") };
+    }
     let instance = match only_one() {
         Some(Some(file)) => Some(file),
         Some(None) => {
