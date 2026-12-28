@@ -319,6 +319,12 @@ pub fn focused_monitor(monitors: &[Monitor]) -> Option<&str> {
     monitors.iter().find(|m| m.focused).map(|m| m.name.as_str())
 }
 
+/// The name of the monitor that has the focus. Blocking.
+pub fn ask_focused_monitor() -> Option<String> {
+    let monitors = monitors().map_err(|e| tracing::warn!("focused monitor query: {e}")).ok()?;
+    focused_monitor(&monitors).map(String::from)
+}
+
 pub fn monitors() -> Result<Vec<Monitor>, HyprError> {
     request_json("j/monitors")
 }

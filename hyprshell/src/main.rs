@@ -15,12 +15,14 @@ mod run;
 mod side;
 mod subscriptions;
 mod swirl;
+mod toasts;
 
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{Anchor as Position, Config};
 use hyprshell_core::ctl::Command;
 use hyprshell_core::hypr;
 use hyprshell_core::run::{Action, Do, TERMINAL};
+use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
 use hyprshell_core::Side;
@@ -37,6 +39,7 @@ use iced_exwlshell::to_layer_message;
 use iced_wayland_subscriber::shell::{ShellEvent, ShellReceiver};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
 
@@ -132,6 +135,17 @@ pub enum Message {
     QuitPointer(usize, (i32, i32)),
     /// A click on an entry of the quit menu.
     QuitPick(usize),
+    /// The shell got the name: notifications come to it from here on.
+    NotesServer(Arc<notify::Server>),
+    /// A notification, and the monitor that has the focus.
+    NoteArrived(Note, Option<String>),
+    /// Its sender took it back.
+    NoteWithdrawn(u32),
+    NoteClick(u32, toasts::Click),
+    /// How far down the pointer is on the cards, `None` when it left them.
+    NotePointer(Option<f32>),
+    /// The time the view-model asked to be woken at.
+    Wake,
     /// Esc on a surface that holds the keyboard.
     Escape(window::Id),
     /// A surface got its first configure and has a widget tree.
@@ -150,6 +164,7 @@ enum Role {
     Bar,
     Wall,
     Quit,
+    Toasts,
 }
 
 /// Output name and role.
@@ -205,7 +220,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let margin = Margin { top: quit::top(q.size.1), ..Margin::default() };
         ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(quit::SIZE.0, quit::SIZE.1), anchor: Anchor::Top, margin })
     });
-    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).collect()
+    let toasts = vm.toasts.iter().map(|t| {
+        ((t.output.clone(), Role::Toasts), Place::at(Position::TopRight, toasts::size(t.max), 0))
+    });
+    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).chain(toasts).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -216,6 +234,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
+        Role::Toasts => a.toasts == b.toasts,
     }
 }
 
@@ -239,6 +258,10 @@ struct App {
     /// Mapped surfaces by output name and role.
     windows: BTreeMap<Key, window::Id>,
     names: BTreeMap<window::Id, Key>,
+    /// While the shell owns the notifications.
+    notes_server: Option<Arc<notify::Server>>,
+    /// Counts the times it was asked for.
+    notes_attempt: u32,
     /// Where paint time starts.
     epoch: Instant,
 }
@@ -262,13 +285,15 @@ impl App {
             outputs: BTreeMap::new(),
             windows: BTreeMap::new(),
             names: BTreeMap::new(),
+            notes_server: None,
+            notes_attempt: 0,
             epoch: Instant::now(),
         };
         (app, Task::batch([fetch_defaults(), hypr_start()]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
-        self.state.now = self.epoch.elapsed();
+        self.state.advance(self.epoch.elapsed());
         match message {
             // An update is a new mode or scale: the size may have changed.
             Message::Shell(ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info)) => {
@@ -395,6 +420,9 @@ impl App {
                     tracing::error!("{e}");
                 }
                 self.state.set_config(result);
+                if self.notes_server.is_none() {
+                    self.notes_attempt += 1;
+                }
                 Task::batch([fetch_defaults(), self.reconcile()])
             }
             Message::Ctl(Command::Toggle) => {
@@ -533,6 +561,35 @@ impl App {
                 self.state.close_side(side);
                 self.reconcile()
             }
+            Message::NotesServer(server) => {
+                self.notes_server = Some(server);
+                Task::none()
+            }
+            Message::NoteArrived(note, focused) => {
+                let signals = self.state.note_arrived(note, focused);
+                self.tell(&signals)
+            }
+            Message::NoteWithdrawn(id) => {
+                let signals = self.state.notes.withdraw(id, self.state.now);
+                self.tell(&signals)
+            }
+            Message::NoteClick(id, click) => {
+                let (now, notes) = (self.state.now, &mut self.state.notes);
+                let action = |n: &Note| n.button().map(|a| a.key.clone());
+                let signals = match click {
+                    toasts::Click::Dismiss => notes.dismiss(id, now),
+                    toasts::Click::Open => notes.act(id, notify::DEFAULT_ACTION, now),
+                    toasts::Click::Action => match notes.history().iter().find(|n| n.id == id).and_then(action) {
+                        Some(key) => notes.act(id, &key, now),
+                        None => Vec::new(),
+                    },
+                };
+                self.tell(&signals)
+            }
+            Message::NotePointer(y) => {
+                self.state.notes.point(y, self.state.now);
+                self.reconcile()
+            }
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
@@ -552,7 +609,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Motion => self.reconcile(),
+            Message::Motion | Message::Wake => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -567,6 +624,17 @@ impl App {
             if let Err(e) = action.run(self.state.provider, spawn) {
                 tracing::error!("{}: {e}", action.name());
             }
+        }
+        self.reconcile()
+    }
+
+    /// Tell the senders what became of their notifications.
+    fn tell(&mut self, signals: &[Signal]) -> Task<Message> {
+        if !signals.is_empty() {
+            tracing::debug!("notifications: {signals:?}");
+        }
+        if let Some(server) = &self.notes_server {
+            server.emit(signals);
         }
         self.reconcile()
     }
@@ -605,7 +673,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
-                                Role::Side(_) | Role::Run | Role::Quit => Layer::Overlay,
+                                Role::Side(_) | Role::Run | Role::Quit | Role::Toasts => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
@@ -673,6 +741,7 @@ impl App {
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
@@ -726,6 +795,11 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::media(),
+            subscriptions::notifications(self.notes_attempt),
+            match self.vm.wake {
+                Some(at) => subscriptions::wake(self.epoch, at),
+                None => Subscription::none(),
+            },
             // Nothing shows the count while the shell is hidden.
             match self.state.visible {
                 true => subscriptions::updates(self.state.config.bar.updates_minutes),
@@ -859,13 +933,7 @@ fn hypr_start() -> Task<Message> {
 fn focused_monitor(then: impl Fn(Option<String>) -> Message + Send + 'static) -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| {
-                let monitors = hypr::monitors().map_err(|e| tracing::warn!("focused monitor query: {e}")).ok()?;
-                monitors.into_iter().find(|m| m.focused).map(|m| m.name)
-            })
-            .await
-            .ok()
-            .flatten()
+            tokio::task::spawn_blocking(hypr::ask_focused_monitor).await.ok().flatten()
         },
         then,
     )

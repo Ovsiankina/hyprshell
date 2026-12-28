@@ -600,6 +600,51 @@ real keyboard or from a real bind.
 - **Cost:** open and at rest it adds about 3 ms of CPU per second to the
   shell. Nothing of it runs while it is closed but the folder watch.
 
+## Step 5 of the slate plan, notifications: facts verified (2026-12-28)
+
+Seen on the bench's 1920 x 1080 output beside
+`reference/screens/notifications-day.png`, clicked with `wlpointer`, on a
+private D-Bus. Not yet run on David's session bus: Quickshell owns the name.
+
+- **The cards** (`toasts.rs`, role `Toasts`, `overlay`, top right, 404 wide):
+  the model in `hyprshell-core/src/notify/` decides who shows, where and for
+  how long; `notify/card.rs` has the heights and the motion. The surface has
+  room for `max` cards and keeps its size; only the cards are in its input
+  region. It is unmapped 380 ms after the last cross.
+- **One monitor for all cards:** the one that had the focus when the first of
+  them came. The next one is chosen when the stack was empty.
+- **The name is asked for, never taken.** While another daemon has it the log
+  says `no notifications: another notification daemon is running` and
+  `hyprshellctl reload` asks again. So: stop Quickshell's server, then reload.
+- **From `notify-send` to the first frame is 14 ms** (4 ms to the shell, 10 ms
+  to its surface's first submit). In that frame the card is still outside the
+  edge; the next one, at 43 ms, shows it.
+- **No card, no work:** 0 frames and 0 wakeups of the main thread in 5 s with
+  `still`. A card with a life wakes the shell once per dot, 42 times. An urgent
+  one that stands costs nothing with `still`, and the paint's 24 frames per
+  second otherwise, for as long as nobody deals with it.
+- **Cards rest under the pointer by position, not by card:** the pointer's
+  height is kept in `Notes`, so a card that moves up under a resting pointer
+  stops counting too.
+- **A picked action also ends the note:** `notify-send -A` printed the key and
+  exited. A click on the title sends `default` when the note has one, and
+  dismisses it either way. No activation token is sent, so a program that
+  wants the focus asks Hyprland by itself.
+- **Texts are cut on the reader thread** with iced's own `Paragraph`, before
+  the note enters the state. Lettering ends in three points: Slate Grid has no
+  `…`, and a glyph of another font moves its whole line down by 3px. The same
+  happens to an app or an action with an accent; the font only has ASCII.
+- **Control menu open, or shell hidden:** nothing pops up, not even urgent
+  ones; `quiet` lets urgent ones through. Everything is in `Notes::history()`
+  (100 at most, not kept across a restart), and the bar's bell counts it.
+- **For the control menu:** `state.notes.history()`, `dismiss`, `act`,
+  `clear`, `set_quiet`; hand the returned signals to `App::tell`.
+- **Testing:** never on the real session bus. Start
+  `dbus-daemon --session --nofork --print-address=1`, export its address as
+  `DBUS_SESSION_BUS_ADDRESS` for the shell and for `notify-send`.
+  `dbus-test-tool echo --name=org.freedesktop.Notifications` plays the other
+  daemon.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

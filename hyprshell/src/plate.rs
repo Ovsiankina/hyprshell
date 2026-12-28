@@ -34,6 +34,28 @@ impl<Message> shader::Program<Message> for Plate {
     }
 }
 
+/// A plate that is only there while the pointer is over it. Put it under
+/// what it lights up.
+pub struct Hover(pub Plate);
+
+impl<Message> shader::Program<Message> for Hover {
+    type State = bool;
+    type Primitive = Plate;
+
+    fn update(&self, over: &mut bool, _event: &iced::Event, bounds: Rectangle, cursor: mouse::Cursor) -> Option<shader::Action<Message>> {
+        let is = cursor.is_over(bounds);
+        (std::mem::replace(over, is) != is).then(shader::Action::request_redraw)
+    }
+
+    fn draw(&self, _over: &bool, cursor: mouse::Cursor, bounds: Rectangle) -> Plate {
+        let mut plate = self.0.clone();
+        if !cursor.is_over(bounds) {
+            plate.color.a = 0.0;
+        }
+        plate
+    }
+}
+
 /// Must match `struct Uniforms` in `plate.wgsl`: seven `vec4<f32>`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
@@ -72,6 +94,7 @@ impl shader::Primitive for Plate {
         viewport: &Viewport,
     ) {
         let s = viewport.scale_factor();
+        tracing::trace!(target: "hyprshell::gpu", "plate {} {}x{}", self.slot, b.width, b.height);
         let [a, c] = self.slits;
         let uniforms = Uniforms {
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],

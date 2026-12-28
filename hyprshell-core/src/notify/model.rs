@@ -4,7 +4,9 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::{Note, Reason, Signal};
+use super::{Note, Reason, Signal, card};
+use crate::config::Config;
+use crate::motion::{FAST, Pace, Tween};
 use crate::theme::motion::NOTIFICATION_LIFE;
 
 /// The row of dots under a note that has a life, when it is full.
@@ -12,18 +14,29 @@ pub const DOTS: u32 = 42;
 /// The list never grows past this: any program can add to it.
 pub const HISTORY: usize = 100;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Limits {
     /// At most this many cards on screen, those that are leaving included.
     pub max: usize,
     pub life: Duration,
-    /// How long a card takes to leave. It keeps its slot until then.
-    pub leave: Duration,
+    pub pace: Pace,
+}
+
+impl Limits {
+    pub fn of(config: &Config) -> Self {
+        let n = &config.notifications;
+        Self { max: n.max as usize, life: Duration::from_millis(n.life_ms.into()), pace: config.motion.pace() }
+    }
+
+    /// How long a card takes to leave. It keeps its place until then.
+    fn leave(&self) -> Duration {
+        Duration::from_millis(self.pace.control(100).max(self.pace.decor(380)))
+    }
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max: 3, life: Duration::from_millis(NOTIFICATION_LIFE), leave: Duration::from_millis(380) }
+        Self { max: 3, life: Duration::from_millis(NOTIFICATION_LIFE), pace: Pace::DESIGN }
     }
 }
 
@@ -36,6 +49,10 @@ pub struct Popup {
     /// When it began to leave: its motion out starts here, and it takes no
     /// more input.
     pub leaving: Option<Duration>,
+    /// Its own among the cards on screen, for as long as it is there.
+    pub slot: usize,
+    /// How far it still is from its place, after a change above it.
+    pub(super) shift: Tween,
     life: Option<Life>,
 }
 
@@ -113,6 +130,8 @@ pub struct Notes {
     waiting: VecDeque<u32>,
     quiet: bool,
     menu_open: bool,
+    /// How far down the pointer is, while it is over the cards.
+    pointer: Option<f32>,
 }
 
 impl Notes {
@@ -124,6 +143,26 @@ impl Notes {
     /// same id as one that just came.
     pub fn popups(&self) -> &[Popup] {
         &self.popups
+    }
+
+    /// The cards with how far down each one is right now.
+    pub fn places(&self, now: Duration) -> impl Iterator<Item = (&Popup, f32)> {
+        let mut y = card::TOP;
+        self.popups.iter().map(move |p| {
+            let at = y + p.shift.value(now);
+            y += p.note.card_height() + card::GAP;
+            (p, at)
+        })
+    }
+
+    /// What is above card `from` got shorter by this much: it and the ones
+    /// below it move there.
+    fn move_up(&mut self, from: usize, by: f32, now: Duration) {
+        let duration = self.limits.pace.control(110);
+        for popup in &mut self.popups[from..] {
+            popup.shift = Tween::still(popup.shift.value(now) + by);
+            popup.shift.retarget(0.0, now, 0, duration, FAST);
+        }
     }
 
     pub fn quiet(&self) -> bool {
@@ -144,10 +183,15 @@ impl Notes {
         let shows = !self.menu_open && (!self.quiet || note.urgent);
         self.history.retain(|n| n.id != id);
         self.history.insert(0, note.clone());
-        if let Some(popup) = self.live(id) {
+        if let Some(at) = self.popups.iter().position(|p| p.note.id == id && p.leaving.is_none()) {
+            let popup = &mut self.popups[at];
             let held = popup.life.is_some_and(|l| l.running.is_none());
+            let shorter = popup.note.card_height() - note.card_height();
             popup.life = Life::of(&note, life, (!held).then_some(now));
             popup.note = note;
+            if shorter != 0.0 {
+                self.move_up(at + 1, shorter, now);
+            }
         } else if !shows {
             self.waiting.retain(|w| *w != id);
         } else if !self.waiting.contains(&id) {
@@ -219,10 +263,22 @@ impl Notes {
         self.advance(now);
     }
 
-    /// The pointer or the focus came to a card, or both are gone.
-    pub fn hold(&mut self, id: u32, held: bool, now: Duration) {
-        if let Some(life) = self.live(id).and_then(|p| p.life.as_mut()) {
-            life.hold(held, now);
+    /// The pointer is this far down over the cards, or not over them. The
+    /// card under it does not age.
+    pub fn point(&mut self, y: Option<f32>, now: Duration) {
+        self.pointer = y;
+        self.advance(now);
+    }
+
+    /// Cards also move under a pointer that rests.
+    fn follow_pointer(&mut self, now: Duration) {
+        let under = self.pointer.and_then(|at| {
+            self.places(now).position(|(p, y)| (y..y + p.note.card_height()).contains(&at))
+        });
+        for (i, popup) in self.popups.iter_mut().enumerate().filter(|(_, p)| p.leaving.is_none()) {
+            if let Some(life) = &mut popup.life {
+                life.hold(under == Some(i), now);
+            }
         }
     }
 
@@ -250,23 +306,32 @@ impl Notes {
                 popup.leave(now);
             }
         }
-        let leave = self.limits.leave;
-        self.popups.retain(|p| p.leaving.is_none_or(|at| now < at + leave));
+        let leave = self.limits.leave();
+        while let Some(at) = self.popups.iter().position(|p| p.leaving.is_some_and(|at| now >= at + leave)) {
+            let gone = self.popups.remove(at);
+            self.move_up(at, gone.note.card_height() + card::GAP, now);
+        }
         while self.popups.len() < self.limits.max
             && let Some(id) = self.waiting.pop_front()
         {
             if let Some(note) = self.history.iter().find(|n| n.id == id).cloned() {
                 let life = Life::of(&note, self.limits.life, Some(now));
-                self.popups.push(Popup { note, since: now, leaving: None, life });
+                let slot = (0..).find(|s| !self.popups.iter().any(|p| p.slot == *s)).unwrap_or_default();
+                self.popups.push(Popup { note, since: now, leaving: None, slot, shift: Tween::still(0.0), life });
             }
         }
+        if self.popups.is_empty() {
+            // Their surface goes, and nobody will say that the pointer left.
+            self.pointer = None;
+        }
+        self.follow_pointer(now);
     }
 
     /// When [`Notes::advance`] next has something to do: a dot goes, a card
     /// has left. `None` means nothing will change by itself.
     pub fn next_deadline(&self, now: Duration) -> Option<Duration> {
         let next = |p: &Popup| match p.leaving {
-            Some(at) => Some(at + self.limits.leave),
+            Some(at) => Some(at + self.limits.leave()),
             None => p.life.and_then(|l| l.next_dot(now)),
         };
         self.popups.iter().filter_map(next).min()
@@ -276,7 +341,7 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::notify::{Action, DEFAULT_ACTION};
+    use crate::notify::{Action, CardText, DEFAULT_ACTION};
 
     fn ms(v: u64) -> Duration {
         Duration::from_millis(v)
@@ -294,6 +359,7 @@ mod tests {
             resident: false,
             timeout: None,
             icon: None,
+            card: CardText::default(),
         }
     }
 
@@ -357,13 +423,12 @@ mod tests {
     #[test]
     fn a_held_popup_does_not_age() {
         let mut n = filled(1);
-        n.hold(1, true, ms(3000));
-        // The pointer and the focus may both report.
-        n.hold(1, true, ms(4000));
+        n.point(Some(20.0), ms(3000));
+        n.point(Some(21.0), ms(4000));
         assert_eq!(n.next_deadline(ms(4000)), None);
         n.advance(ms(60_000));
         assert_eq!(n.popups()[0].left(ms(60_000)), Some(0.5));
-        n.hold(1, false, ms(60_000));
+        n.point(None, ms(60_000));
         n.advance(ms(62_999));
         assert_eq!(up(&n), [1]);
         n.advance(ms(63_000));
@@ -463,7 +528,7 @@ mod tests {
     #[test]
     fn a_replacement_under_the_pointer_stays_held() {
         let mut n = filled(1);
-        n.hold(1, true, ms(100));
+        n.point(Some(20.0), ms(100));
         n.arrive(note(1), ms(200));
         assert_eq!(n.next_deadline(ms(200)), None);
     }
@@ -558,5 +623,108 @@ mod tests {
         assert!(!n.any_urgent());
         n.arrive(urgent(2), ms(0));
         assert!(n.any_urgent());
+    }
+
+    /// Where each card is, whether it is leaving or not.
+    fn places(n: &Notes, now: Duration) -> Vec<f32> {
+        n.places(now).map(|(_, y)| y).collect()
+    }
+
+    #[test]
+    fn cards_stand_under_each_other_and_move_up_when_one_has_left() {
+        let mut n = filled(3);
+        assert_eq!(places(&n, ms(0)), [16.0, 102.0, 188.0]);
+        n.dismiss(1, ms(1000));
+        n.advance(ms(1379));
+        assert_eq!(places(&n, ms(1379)), [16.0, 102.0, 188.0]);
+        n.advance(ms(1380));
+        // Not a jump: they start where they were.
+        assert_eq!(places(&n, ms(1380)), [102.0, 188.0]);
+        assert!(places(&n, ms(1420))[0] < 102.0);
+        assert_eq!(places(&n, ms(1490)), [16.0, 102.0]);
+    }
+
+    #[test]
+    fn a_taller_text_moves_the_cards_below_it() {
+        let mut n = filled(2);
+        let card = CardText { body: vec!["a".into(), "b".into()], ..CardText::default() };
+        n.arrive(Note { card, ..note(1) }, ms(100));
+        assert_eq!(places(&n, ms(100)), [16.0, 102.0]);
+        assert_eq!(places(&n, ms(300)), [16.0, 137.0]);
+    }
+
+    #[test]
+    fn the_card_under_the_pointer_does_not_age() {
+        let mut n = filled(2);
+        n.point(Some(120.0), ms(1000));
+        n.advance(ms(6000));
+        assert_eq!(up(&n), [2]);
+        // The first has left, the second moved up from under the pointer.
+        n.advance(ms(6380));
+        assert_eq!(n.popups()[0].left(ms(6380)), n.popups()[0].left(ms(1000)));
+        n.advance(ms(6600));
+        let left = n.popups()[0].left(ms(6600));
+        n.advance(ms(6700));
+        assert!(n.popups()[0].left(ms(6700)) < left);
+        n.point(Some(20.0), ms(7000));
+        n.point(None, ms(8000));
+        assert!(n.next_deadline(ms(8000)).is_some());
+    }
+
+    #[test]
+    fn a_card_that_comes_under_the_pointer_is_held_from_the_start() {
+        let mut n = Notes::default();
+        n.arrive(note(1), ms(0));
+        n.point(Some(20.0), ms(100));
+        n.dismiss(1, ms(100));
+        n.arrive(note(2), ms(200));
+        assert_eq!(up(&n), [2]);
+        n.advance(ms(480));
+        n.advance(ms(700));
+        let left = n.popups()[0].left(ms(700));
+        n.advance(ms(5000));
+        assert_eq!(n.popups()[0].left(ms(5000)), left);
+    }
+
+    #[test]
+    fn a_card_keeps_its_slot_and_a_new_one_takes_a_free_one() {
+        let slots = |n: &Notes| n.popups().iter().map(|p| p.slot).collect::<Vec<_>>();
+        let mut n = filled(4);
+        assert_eq!(slots(&n), [0, 1, 2]);
+        n.dismiss(1, ms(0));
+        n.advance(ms(380));
+        assert_eq!((up(&n), slots(&n)), (vec![2, 3, 4], vec![1, 2, 0]));
+    }
+
+    #[test]
+    fn closing_halfway_through_opening_never_jumps() {
+        let pace = Pace::DESIGN;
+        for cut in [0, 10, 60, 130, 300, 500, 900] {
+            let mut n = filled(1);
+            let before = n.popups()[0].parts(ms(cut), pace);
+            n.dismiss(1, ms(cut));
+            assert_eq!(before, n.popups()[0].parts(ms(cut), pace), "after {cut} ms");
+            assert!(n.popups()[0].moving(ms(cut + 1), pace));
+        }
+    }
+
+    #[test]
+    fn the_text_is_there_before_the_swirl() {
+        let n = filled(1);
+        let at = |t| n.popups()[0].parts(ms(t), Pace::DESIGN);
+        assert_eq!((at(0).text, at(0).frame, at(0).swirl), (1.0, 1.0, 1.0));
+        assert_eq!((at(130).text, at(130).rows.as_slice(), at(130).swirl), (0.0, &[0.0; 3][..], 1.0));
+        assert_eq!((at(780).frame, at(780).swirl), (0.0, 0.0));
+        assert!(!n.popups()[0].moving(ms(780), Pace::DESIGN), "a card that stands asks for no frames");
+    }
+
+    #[test]
+    fn a_pointer_that_was_over_the_last_card_is_forgotten_with_it() {
+        let mut n = filled(1);
+        n.point(Some(20.0), ms(100));
+        n.dismiss(1, ms(100));
+        n.advance(ms(480));
+        n.arrive(note(2), ms(1000));
+        assert!(n.next_deadline(ms(1000)).is_some(), "the surface was gone, so nobody said the pointer left");
     }
 }
