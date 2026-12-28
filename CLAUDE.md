@@ -326,7 +326,7 @@ Tested in a nested Hyprland 0.57.2 (a window on DP-3, layout `us_qwerty-fr`)
 with `wtype`, so that David's keyboard was never taken. Not yet tried with a
 real keyboard or from a real bind.
 
-- **The test field** (`field.rs`, role `Field`, `overlay`, exclusive keyboard,
+- **The test field** (`field.rs`, gone since step 4; role `Field`, `overlay`, exclusive keyboard,
   on the focused monitor): `hyprshellctl field` opens and closes it. Step 4
   replaces it.
 - **Keyboard input works.** Plain text, accents sent as keysyms, dead keys
@@ -367,8 +367,8 @@ real keyboard or from a real bind.
     both ways, a right button held over two moves.
   - A kitty may open maximized and cover the others: check
     `hyprctl clients` before blaming a click.
-- **The clipboard is still off** (`disable_clipboard()`), so nothing can be
-  pasted. The launcher will want it.
+- **The clipboard was off** in this step (`disable_clipboard()`). Step 4 turned
+  it on.
 
 ## Step 2 of the slate plan: facts verified (2026-12-28)
 
@@ -552,6 +552,53 @@ monitors. No pointer ever moved over the quit menu or clicked it.
 - **`grim -g "x,y wxh"`** of a small region takes 16 ms, against 400 ms for
   a whole output: stills are enough to follow motion slowed six times.
 - **No mark in the quit menu:** the reference's card has none.
+
+## Step 4 of the slate plan, run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on the headless 1920 x 1080 output beside
+`reference/screens/run-day.png` and `run-search-day.png`, in day and night, in
+stills and in a 60 fps recording. Not yet run on David's real monitors, with a
+real keyboard or from a real bind.
+
+- **Run** (`run.rs` in both crates, role `Run`, `overlay`, 1040 wide, top,
+  exclusive keyboard): `hyprshellctl run` opens it on the focused monitor and
+  closes it, Esc closes. It replaces the test field of step 1. Three keys sent
+  10 ms after the command all land in the field.
+- **Every part is a number in `core/run.rs`,** as in the side panels. The
+  previews' cascade is a function of the time since it started.
+- **Switch workspace only after run let go of the keyboard.** Hyprland then
+  focuses the last window, on whatever workspace that is; a dispatch sent
+  before that is undone at once. Seen in the event log, three times in four.
+  The dispatch waits 30 ms now: eight times in eight it holds. Anything else
+  that dispatches while it closes an exclusive layer has the same problem.
+- **Never let the last layer of a clipped part be empty.** iced 0.14
+  (`iced_graphics` `Stack::merge`) is off by one: when it skips an empty layer
+  it merges what lies above into that layer and cuts it to its bounds. During
+  the cascade the bar, its swirls and the later cells were not drawn, because
+  an empty cell had no dots yet. Each cell ends with a transparent quad. A
+  `clip(true)` around a `stack!`, or any stack with a smaller viewport, needs
+  the same care. It shows in motion only: record, stills miss it.
+- **A `stack!` drops a `None`** and the parts after it move up a place, and
+  their state with them: the field lost its focus. `held` keeps the place.
+- **Input region:** the bar, and the previews or the list, following them as
+  they move; an empty rectangle while run leaves. Seen in `WAYLAND_DEBUG`.
+- **The clipboard is on.** Ctrl+v pastes into the field, and enter or a click
+  on a sum copies its value, seen through `wl-paste`. The cost is one more
+  thread, which sleeps on the display.
+- **Apps** are indexed at start and when a folder of desktop files changes
+  (`notify`), with their icons (`freedesktop-icons`, SVG or PNG): 100 apps, 94
+  with an icon here. The others get a letter.
+- **What starts:** an app or a command goes through `apps/exec.rs` in a process
+  group of its own (a test runs one), `sudo` and terminal apps in `kitty --`;
+  a search goes to DuckDuckGo through `xdg-open`, as in Quickshell, and only
+  into the log under `HYPRSHELL_DRY_RUN`. **No app, command or search was ever
+  started from run on a screen.**
+- **Not carried over from Quickshell:** clipboard history, emoji, the `/`
+  commands, unit conversion, excluded sites in a search, dragging or closing a
+  window in a preview. The design's run has no place for them; the functions
+  are still wanted.
+- **Cost:** open and at rest it adds about 3 ms of CPU per second to the
+  shell. Nothing of it runs while it is closed but the folder watch.
 
 ## Step 5 of the slate plan, notifications: facts verified (2026-12-28)
 

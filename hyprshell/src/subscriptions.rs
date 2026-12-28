@@ -4,6 +4,7 @@
 //! next wall-clock boundary.
 
 use crate::Message;
+use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::Config;
 use hyprshell_core::control::{AudioReader, System};
@@ -29,6 +30,8 @@ use std::time::{Duration, Instant};
 /// Editors write in bursts (truncate, write, close; or write-temp, rename).
 /// Reload once the file has been quiet this long.
 const CONFIG_QUIET: Duration = Duration::from_millis(100);
+/// Index the apps again once their folders have been quiet this long.
+const APPS_QUIET: Duration = Duration::from_millis(500);
 const MAX_EVENT_RECONNECTS: u32 = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
@@ -83,6 +86,46 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
                 }
             }
             drop(watcher);
+        })
+    })
+}
+
+/// The installed apps and their icons: once at start, and again whenever a
+/// folder of desktop files changes.
+pub fn apps() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel::<()>(1);
+            let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                // Reading a file is an event too; only a change counts.
+                if res.is_ok_and(|ev| !matches!(ev.kind, notify::EventKind::Access(_))) {
+                    let _ = tx.try_send(());
+                }
+            });
+            let dirs = apps::application_dirs(|key| std::env::var(key).ok());
+            // shortcut: a folder that does not exist yet is not watched; the
+            // apps put there later show after a restart.
+            let _watcher = watcher.map_err(|e| tracing::warn!("cannot watch the apps: {e}")).ok().map(|mut w| {
+                for dir in dirs.iter().filter(|dir| dir.is_dir()) {
+                    if let Err(e) = notify::Watcher::watch(&mut w, dir, notify::RecursiveMode::Recursive) {
+                        tracing::warn!("cannot watch {}: {e}", dir.display());
+                    }
+                }
+                w
+            });
+            loop {
+                let scan = tokio::task::spawn_blocking(|| {
+                    let apps = apps::installed();
+                    let icons = apps::icons(&apps);
+                    (apps, icons)
+                });
+                let Ok((apps, icons)) = scan.await else { return };
+                if out.send(Message::Apps(apps, icons)).await.is_err() || rx.next().await.is_none() {
+                    return;
+                }
+                // A package brings its files in a burst.
+                while tokio::time::timeout(APPS_QUIET, rx.next()).await.is_ok_and(|e| e.is_some()) {}
+            }
         })
     })
 }

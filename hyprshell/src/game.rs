@@ -239,7 +239,7 @@ fn tabs(v: &GameView, f: &GameFrame) -> Page {
     let (strip_w, strip_h) = STRIP;
     let mut page = Page::new(1, Vector::new((v.size.0 as f32 - strip_w) / 2.0, 0.0));
     let end = [size::CORNER_X, size::CORNER_Y];
-    let hanging = |slot, color| Plate { slot, color, radii: [[0.0; 2], [0.0; 2], end, end], inset: [0.0; 4], slits: [[0.0; 2]; 2] };
+    let hanging = |slot, color| Plate { slot, color, radii: [[0.0; 2], [0.0; 2], end, end], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
     let up = -OUT * f.out;
     // The sheet behind the strip, which shows at its corners.
     page.plates.push((rect((0.0, up, strip_w, strip_h + 1.0)), Plate { radii: [[0.0; 2]; 4], ..hanging(1, p.plate) }));
@@ -311,7 +311,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
     let mut page = Page::new(key(tool, 0), at);
     let slot = 8 + 4 * tool as u32;
     let round = |by: f32| [[size::CORNER_X + by, size::CORNER_Y + by]; 4];
-    let plate = |slot, color, radii| Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2] };
+    let plate = |slot, color, radii| Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
     page.plates.push((rect((-FRAME, -FRAME, w + 2.0 * FRAME, tall + 2.0 * FRAME)), plate(slot, p.ground, round(FRAME))));
     page.plates.push((rect((0.0, 0.0, w, tall)), plate(slot + 1, p.plate, round(0.0))));
     page.spot((0.0, 0.0, w, tall), Spot::Card(tool));
@@ -449,7 +449,7 @@ fn mixer(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<
 
 /// A small rounded plate: under a row, around a button.
 fn small(slot: u32, color: Rgba) -> Plate {
-    Plate { slot, color, radii: [[size::CORNER_SM_X, size::CORNER_SM_Y]; 4], inset: [0.0; 4], slits: [[0.0; 2]; 2] }
+    Plate { slot, color, radii: [[size::CORNER_SM_X, size::CORNER_SM_Y]; 4], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }
 }
 
 fn rect((x, y, width, height): (f32, f32, f32, f32)) -> Rectangle {

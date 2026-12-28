@@ -136,6 +136,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         radii: [big, none, none, big],
         inset: [0.0; 4],
         slits,
+        ring: 0.0,
     };
 
     // There is no ground behind a card to see through the slits. A pixel

@@ -2,6 +2,8 @@
 //! before anything touches the GPU. Hyprland options are folded in here as
 //! defaults; config values always win.
 
+use crate::apps::Row;
+use crate::run::Mini;
 use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
@@ -19,6 +21,7 @@ use crate::wall::{Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -30,8 +33,8 @@ pub struct ViewModel {
     pub sides: BTreeMap<(String, Side), SideView>,
     /// Frames per second of the paint timer. `None` means no timer at all.
     pub paint: Option<u32>,
-    /// The test field of step 1, on one monitor, while it is open.
-    pub field: Option<FieldView>,
+    /// Run, on one monitor, until it has left.
+    pub run: Option<RunView>,
     /// The bar, by monitor name. Empty while hidden.
     pub bars: BTreeMap<String, BarView>,
     /// The wallpaper, by monitor name. Empty while hidden.
@@ -255,11 +258,78 @@ pub struct ToastView {
     pub open: bool,
 }
 
+/// Run: the search bar and what hangs under it, each part where it is right
+/// now, 1 away and 0 home.
 #[derive(Clone, PartialEq, Debug)]
-pub struct FieldView {
+pub struct RunView {
     pub output: String,
     pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// As in `SideView`.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// False once it was told to close: it is still on screen, leaving, and
+    /// must hold neither the keyboard nor the pointer.
+    pub open: bool,
     pub text: String,
+    /// How far above the screen the search bar is, in its own heights.
+    pub top: f32,
+    /// How far its swirl windows are shut.
+    pub shutter: f32,
+    /// How far the field still has to drop, and how faint it is.
+    pub field: f32,
+    /// The workspaces, until they have folded away under the matches.
+    pub previews: Option<PreviewsView>,
+    pub matches: Option<MatchesView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct PreviewsView {
+    /// How far above its place the row is, in its own heights.
+    pub away: f32,
+    /// Where the ring is, in cells, and how faint.
+    pub ring: f32,
+    pub ring_faint: f32,
+    pub cells: Vec<CellView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct CellView {
+    pub number: u32,
+    /// The workspace the monitor is on.
+    pub current: bool,
+    /// How far it still has to drop.
+    pub drop: f32,
+    /// How much of its number is still hidden. Only an empty cell shows it.
+    pub wipe: f32,
+    pub windows: Vec<MiniView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct MiniView {
+    pub mini: Mini,
+    /// How far it still is from its place, toward `mini.enters()`.
+    pub slide: f32,
+    /// How much its letter still lacks of its full size.
+    pub pop: f32,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct MatchesView {
+    /// How far above its place the list is, in its own heights.
+    pub away: f32,
+    pub selected: usize,
+    pub rows: Vec<MatchView>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct MatchView {
+    pub row: Row,
+    /// The file of the app's icon, when its theme has one.
+    pub icon: Option<PathBuf>,
+    /// How far it still has to drop.
+    pub drop: f32,
 }
 
 /// A side panel: its frame and what hangs off it, each part where it is
@@ -536,8 +606,65 @@ impl ViewModel {
                 .collect(),
         });
         let fps = state.config.swirl.fps;
+        let run = state.run.as_ref().filter(|r| !r.gone(now)).and_then(|r| {
+            let monitor = state.monitors.get(&r.output)?;
+            let previews = r.previews(now).then(|| PreviewsView {
+                away: r.row_away(now),
+                ring: r.ring.value(now),
+                ring_faint: r.ring_faint(now),
+                cells: r
+                    .cells
+                    .iter()
+                    .enumerate()
+                    .map(|(i, cell)| CellView {
+                        number: cell.number,
+                        current: cell.number == r.active,
+                        drop: r.cell_drop(i, now),
+                        wipe: r.wipe(i, now),
+                        windows: cell
+                            .windows
+                            .iter()
+                            .enumerate()
+                            .map(|(j, mini)| MiniView { mini: mini.clone(), slide: r.mini_slide(i, j, now), pop: r.tile_pop(i, j, now) })
+                            .collect(),
+                    })
+                    .collect(),
+            });
+            let matches = r.listing.then(|| MatchesView {
+                away: r.body.value(now),
+                selected: r.selected,
+                rows: r
+                    .rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, row)| MatchView {
+                        row: row.clone(),
+                        icon: match row {
+                            Row::App(found) => found.app.icon.as_ref().and_then(|name| state.icons.get(name)).cloned(),
+                            _ => None,
+                        },
+                        drop: r.row_drop(i, now),
+                    })
+                    .collect(),
+            });
+            Some(RunView {
+                output: r.output.clone(),
+                palette: palette.clone(),
+                swirl: state.config.swirl.mode,
+                phase,
+                size: monitor.size,
+                open: r.open,
+                text: r.text.clone(),
+                top: r.top.value(now),
+                shutter: r.swirl.value(now),
+                field: r.field.value(now),
+                previews,
+                matches,
+            })
+        });
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
+            || run.is_some()
             || toasts.is_some()
             || quit.is_some()
             || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
@@ -555,22 +682,18 @@ impl ViewModel {
         } else {
             TickRate::Minute
         };
-        let field = state.field.as_ref().filter(|_| state.visible).map(|f| FieldView {
-            output: f.output.clone(),
-            palette: palette.clone(),
-            text: f.text.clone(),
-        });
         let motion = (!bars.is_empty() && state.bar.running(now))
             || state.sides.values().any(|p| p.running(now))
             || (!walls.is_empty() && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
+            || state.run.as_ref().is_some_and(|r| r.running(now))
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
         let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
-        Self { surfaces, tick, sides, paint, field, bars, walls, quit, game, machine, audio, toasts, wake: state.notes.next_deadline(now), motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake: state.notes.next_deadline(now), motion, sample, trace }
     }
 }
 
@@ -864,34 +987,133 @@ mod tests {
         assert_eq!(s.view_model().surfaces.keys().collect::<Vec<_>>(), vec!["DP-2"]);
     }
 
-    #[test]
-    fn the_field_opens_on_one_monitor_and_carries_its_text() {
-        let mut s = state();
-        assert_eq!(s.view_model().field, None);
-        s.open_field("DP-3");
-        s.field_input("héllo");
-        let field = s.view_model().field.expect("field is open");
-        assert_eq!(field.output, "DP-3");
-        assert_eq!(field.text, "héllo");
-        assert_eq!(field.palette, theme::DAY);
-        s.close_field();
-        assert_eq!(s.view_model().field, None);
+    fn focus_on(name: &str, workspace: i64) -> Vec<crate::hypr::Monitor> {
+        vec![crate::hypr::Monitor {
+            name: name.into(),
+            focused: true,
+            width: 3440,
+            height: 1440,
+            scale: 1.0,
+            active_workspace: crate::hypr::WorkspaceRef { id: workspace, ..Default::default() },
+            ..Default::default()
+        }]
+    }
+
+    fn app(name: &str, icon: &str) -> crate::apps::App {
+        crate::apps::App { id: format!("{name}.desktop"), name: name.into(), exec: name.into(), icon: Some(icon.into()), ..Default::default() }
     }
 
     #[test]
-    fn the_field_goes_with_its_monitor_and_with_hiding() {
+    fn run_opens_on_the_focused_monitor_with_five_previews() {
         let mut s = state();
-        s.open_field("HDMI-9");
-        assert_eq!(s.field, None, "an unknown monitor gets no field");
-        s.open_field("DP-3");
+        assert_eq!(s.view_model().run, None);
+        let kitty = crate::hypr::Client {
+            class: "kitty".into(),
+            workspace: crate::hypr::WorkspaceRef { id: 2, ..Default::default() },
+            size: (1720, 1440),
+            ..Default::default()
+        };
+        s.open_run(&focus_on("DP-3", 2), &[kitty]);
+        let run = s.view_model().run.expect("run is open");
+        assert_eq!((run.output.as_str(), run.size, run.open), ("DP-3", (3440, 1440), true));
+        assert_eq!(run.palette, theme::DAY);
+        assert_eq!(run.matches, None);
+        let previews = run.previews.expect("the workspaces show");
+        assert_eq!(previews.cells.iter().map(|c| (c.number, c.current, c.windows.len())).collect::<Vec<_>>(), [
+            (1, false, 0),
+            (2, true, 1),
+            (3, false, 0),
+            (4, false, 0),
+            (5, false, 0)
+        ]);
+        assert_eq!(previews.ring, 1.0);
+        assert_eq!(previews.cells[1].windows[0].mini.w, 0.5);
+        // Every part starts away.
+        assert_eq!((run.top, run.shutter, run.field, previews.away), (1.0, 1.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn run_asks_for_frames_and_paint_only_while_it_needs_them() {
+        let mut s = state();
+        s.config.bar.swirl = false;
+        // Covered, so that no wallpaper paints.
+        s.set_fullscreen_monitors(&["DP-2".into(), "DP-3".into()]);
+        s.now = Duration::from_secs(10);
+        assert_eq!((s.view_model().motion, s.view_model().paint), (false, None));
+        s.open_run(&focus_on("DP-3", 1), &[]);
+        assert_eq!((s.view_model().motion, s.view_model().paint), (true, Some(24)));
+        s.now = Duration::from_secs(12);
+        assert_eq!((s.view_model().motion, s.view_model().paint), (false, Some(24)), "it stands, its swirl still paints");
+        s.close_run();
+        assert!(s.view_model().motion);
+        assert_eq!(s.view_model().run.map(|r| r.open), Some(false), "it is on screen while it leaves");
+        s.now = Duration::from_secs(13);
+        let vm = s.view_model();
+        assert_eq!((vm.run, vm.motion, vm.paint), (None, false, None));
+    }
+
+    #[test]
+    fn typing_puts_the_matches_in_place_of_the_previews() {
+        let mut s = state();
+        s.apps = vec![app("kitty", "kitty"), app("zen browser", "zen")];
+        s.icons.insert("kitty".into(), "/usr/share/icons/kitty.svg".into());
+        s.open_run(&focus_on("DP-2", 1), &[]);
+        s.now = Duration::from_secs(2);
+        s.run_input("kit");
+        let run = s.view_model().run.unwrap();
+        assert_eq!(run.text, "kit");
+        assert!(run.previews.is_some(), "the previews are still folding away");
+        let matches = run.matches.expect("the matches show");
+        assert_eq!(matches.rows.len(), 3);
+        assert_eq!(matches.rows[0].icon.as_deref(), Some(std::path::Path::new("/usr/share/icons/kitty.svg")));
+        assert_eq!((matches.rows[1].icon.clone(), matches.selected), (None, 0));
+        s.now = Duration::from_secs(3);
+        assert_eq!(s.view_model().run.unwrap().previews, None);
+        s.run_act(crate::run::Do::Step(1));
+        assert_eq!(s.view_model().run.unwrap().matches.unwrap().selected, 1);
+    }
+
+    #[test]
+    fn an_action_closes_run_and_the_search_is_there_next_time() {
+        let mut s = state();
+        s.apps = vec![app("kitty", "kitty")];
+        s.open_run(&focus_on("DP-2", 1), &[]);
+        s.run_input(" kit ");
+        assert_eq!(s.run_act(crate::run::Do::Enter), Some(crate::run::Action::Launch(s.apps[0].clone())));
+        assert!(!s.run_open());
+        s.now = Duration::from_secs(5);
+        assert_eq!(s.view_model().run, None);
+        s.open_run(&focus_on("DP-2", 1), &[]);
+        let run = s.view_model().run.unwrap();
+        assert_eq!((run.text.as_str(), run.matches), ("kit", None), "the last search, not listed yet");
+        // Reopened while it leaves, it turns around with what it holds.
+        s.run_input("k");
+        s.now = Duration::from_secs(6);
+        s.close_run();
+        s.open_run(&focus_on("DP-2", 1), &[]);
+        let run = s.view_model().run.unwrap();
+        assert_eq!((run.text.as_str(), run.open, run.top), ("k", true, 0.0));
+    }
+
+    #[test]
+    fn run_goes_with_its_monitor_and_with_hiding() {
+        let mut s = state();
+        s.open_run(&focus_on("HDMI-9", 1), &[]);
+        assert_eq!(s.run, None, "an unknown monitor gets no run");
+        s.open_run(&[], &[]);
+        assert_eq!(s.run, None, "nor does no focused monitor");
+        s.open_run(&focus_on("DP-3", 1), &[]);
         s.monitor_removed("DP-3");
-        assert_eq!(s.field, None);
+        assert_eq!(s.run, None);
         s.monitor_added("DP-3", (3440, 1440));
-        s.open_field("DP-3");
+        s.open_run(&focus_on("DP-3", 1), &[]);
         s.toggle();
-        assert_eq!(s.view_model().field, None);
+        assert_eq!(s.view_model().run, None);
         s.toggle();
-        assert_eq!(s.view_model().field, None, "it does not come back by itself");
+        assert_eq!(s.view_model().run, None, "it does not come back by itself");
+        s.toggle();
+        s.open_run(&focus_on("DP-3", 1), &[]);
+        assert_eq!(s.run, None, "nothing opens while the shell is hidden");
     }
 
     #[test]

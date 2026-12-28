@@ -1,6 +1,8 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
+use crate::apps::App;
+use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
@@ -18,7 +20,8 @@ use crate::vitals::{Reading, Vital};
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use crate::wall::{Arrival, Wallpaper};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -56,8 +59,14 @@ pub struct State {
     /// Connected outputs by Wayland output name (matches Hyprland's monitor
     /// name). Fed by the compositor, not by Hyprland events.
     pub monitors: BTreeMap<String, MonitorState>,
-    /// The test field of step 1, while it is open.
-    pub field: Option<Field>,
+    /// Run, while it is open or still leaving.
+    pub run: Option<Run>,
+    /// The last search typed into run: the field holds it next time.
+    pub run_last: String,
+    /// The installed apps, as of the last scan of the desktop files.
+    pub apps: Vec<App>,
+    /// The icon file of each `App::icon` the icon theme knows.
+    pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
     /// The quit menu, while it is open or still leaving.
@@ -93,14 +102,6 @@ pub struct State {
     pub vitals: Vec<Reading>,
     /// The heartbeat of each vital, in the same order.
     pub traces: Vec<Trace>,
-}
-
-/// A text field that holds the keyboard.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Field {
-    /// The monitor it opened on.
-    pub output: String,
-    pub text: String,
 }
 
 /// The moving parts of the bar: the sheet and the two windows. The cells
@@ -164,7 +165,10 @@ impl State {
             surge_phase: 0.0,
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
-            field: None,
+            run: None,
+            run_last: String::new(),
+            apps: Vec::new(),
+            icons: HashMap::new(),
             sides: BTreeMap::new(),
             quit: None,
             game: None,
@@ -222,8 +226,8 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
-        if self.field.as_ref().is_some_and(|f| f.output == name) {
-            self.field = None;
+        if self.run.as_ref().is_some_and(|r| r.output == name) {
+            self.run = None;
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
@@ -347,22 +351,53 @@ impl State {
         self.sides.get(&side).is_some_and(|p| p.open)
     }
 
-    /// Open the field on a monitor, empty. An unknown monitor gets none.
-    pub fn open_field(&mut self, output: &str) {
-        self.field = self
-            .monitors
-            .contains_key(output)
-            .then(|| Field { output: output.to_string(), text: String::new() });
-    }
-
-    pub fn close_field(&mut self) {
-        self.field = None;
-    }
-
-    pub fn field_input(&mut self, text: &str) {
-        if let Some(field) = &mut self.field {
-            field.text = text.to_string();
+    /// Open run on the focused monitor, or turn a leaving one around. The
+    /// previews show the windows `j/clients` just reported.
+    pub fn open_run(&mut self, monitors: &[hypr::Monitor], clients: &[hypr::Client]) {
+        let Some(focused) = monitors.iter().find(|m| m.focused).filter(|m| self.visible && self.monitors.contains_key(&m.name)) else {
+            return;
+        };
+        match &mut self.run {
+            Some(run) if run.output == focused.name && !run.gone(self.now) => run.open(self.now),
+            _ => {
+                self.run = Some(Run::opening(
+                    &focused.name,
+                    &self.run_last,
+                    u32::try_from(focused.active_workspace.id).unwrap_or(0),
+                    self.config.bar.workspaces,
+                    |first| run::cells(first, monitors, clients),
+                    self.now,
+                    self.config.motion.pace(),
+                ));
+            }
         }
+    }
+
+    pub fn close_run(&mut self) {
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.close(self.now);
+        }
+    }
+
+    pub fn run_open(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| r.open)
+    }
+
+    pub fn run_input(&mut self, text: &str) {
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.input(text, &self.apps, self.now);
+            if !text.trim().is_empty() {
+                self.run_last = text.trim().to_string();
+            }
+        }
+    }
+
+    /// A key or the pointer on run. What comes back is to be done; run is
+    /// already closing.
+    pub fn run_act(&mut self, what: run::Do) -> Option<run::Action> {
+        let action = self.run.as_mut().filter(|r| r.open)?.act(what, &self.apps, self.now)?;
+        self.close_run();
+        Some(action)
     }
 
     /// Replace the fullscreen flags from a fresh Hyprland query.
@@ -490,7 +525,7 @@ impl State {
             bar.drop.retarget(1.0, now, 0, 60, LINEAR);
         }
         // Whatever held the keyboard lets go and does not come back by itself.
-        self.field = None;
+        self.run = None;
         self.sides.clear();
         self.quit = None;
         self.game = None;

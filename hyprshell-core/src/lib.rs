@@ -16,6 +16,7 @@ pub mod game;
 pub mod hypr;
 pub mod media;
 pub mod motion;
+pub mod run;
 pub mod quit;
 pub mod session;
 pub mod net;

@@ -160,7 +160,7 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message) -
         false => row![title, grow(), cross].padding(Padding::ZERO.left(12.0).right(14.0)),
     };
     let notch = pin(stack![
-        shader(Plate { slot: NOTCH_SLOT, color: p.plate, radii: inner(false), inset: [0.0; 4], slits: [[0.0; 2]; 2] })
+        shader(Plate { slot: NOTCH_SLOT, color: p.plate, radii: inner(false), inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 })
             .width(w)
             .height(NOTCH),
         words.width(w).height(NOTCH).align_y(Vertical::Center),
@@ -207,7 +207,7 @@ fn hung<'a, Message: 'a>(v: &SideView, slot: u32, hang: &Hang, plate: &PlateView
         y += hang.line + hang.between;
     }
     stack![
-        shader(Plate { slot, color: p.plate, radii, inset: [0.0; 4], slits }).width(w).height(h),
+        shader(Plate { slot, color: p.plate, radii, inset: [0.0; 4], slits, ring: 0.0 }).width(w).height(h),
         Quads { size: Size::new(w, h), shapes },
     ]
     .into()

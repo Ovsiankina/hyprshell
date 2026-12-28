@@ -10,10 +10,10 @@ mod quads;
 mod quit;
 mod wall;
 mod bar;
-mod field;
 mod game;
 mod graph;
 mod hit;
+mod run;
 mod sheet;
 mod side;
 mod subscriptions;
@@ -28,6 +28,7 @@ use hyprshell_core::control::{DryRun, Runner, System, Write, Writer};
 use hyprshell_core::game::{Around, Ask, Game, Kept, Spot};
 use hyprshell_core::hypr;
 use hyprshell_core::snip::Kind;
+use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
@@ -59,9 +60,8 @@ fn main() -> iced_exwlshell::Result {
         )
         .init();
 
-    // shortcut: no clipboard, so nothing can be pasted into a field; turn the
-    // worker thread on when the launcher needs paste.
-    iced_exwlshell::disable_clipboard();
+    // The clipboard is on: run's field takes a paste and gives a sum's
+    // value. It costs one worker thread that sleeps on the display.
     let (shell_broadcast, shell_events) = iced_exwlshell::shell::channel();
     let config_path = Config::default_path();
 
@@ -120,8 +120,13 @@ pub enum Message {
     Paint,
     /// One frame of something moving, while anything moves.
     Motion,
-    /// The focused monitor, asked for when the field is to open.
-    FieldAt(Option<String>),
+    /// The monitors and the windows, asked for when run is to open.
+    RunAt(Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
+    RunInput(String),
+    /// A key or the pointer on run.
+    RunDo(Do),
+    /// The installed apps and their icons, at start and when they change.
+    Apps(Vec<hyprshell_core::apps::App>, std::collections::HashMap<String, PathBuf>),
     /// The focused monitor, asked for when a side panel is to open.
     SideAt(Side, Option<String>),
     SideClose(Side),
@@ -129,6 +134,8 @@ pub enum Message {
     QuitAt(Option<String>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
     Arrow(window::Id, isize),
+    /// Tab, left or right on a surface that holds the keyboard: 1 or -1.
+    Across(window::Id, isize),
     /// Enter on a surface that holds the keyboard.
     Enter(window::Id),
     /// The pointer is over an entry of the quit menu, at this place on it.
@@ -168,8 +175,6 @@ pub enum Message {
     Wake,
     /// Esc on a surface that holds the keyboard.
     Escape(window::Id),
-    FieldInput(String),
-    FieldClose,
     /// A surface got its first configure and has a widget tree.
     Opened(window::Id),
     /// Emitted by `reconcile` for every surface whose view changed; the only
@@ -182,7 +187,7 @@ pub enum Message {
 enum Role {
     Clock,
     Side(Side),
-    Field,
+    Run,
     Bar,
     Wall,
     Quit,
@@ -223,8 +228,9 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin: Margin::default() };
         ((name.clone(), Role::Side(*side)), place)
     });
-    let field = vm.field.iter().map(|f| {
-        ((f.output.clone(), Role::Field), Place::at(Position::Top, field::SIZE, field::MARGIN))
+    let run = vm.run.iter().map(|r| {
+        let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default() };
+        ((r.output.clone(), Role::Run), place)
     });
     let bars = vm.bars.keys().map(|name| {
         let place = Place {
@@ -249,14 +255,14 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let toasts = vm.toasts.iter().map(|t| {
         ((t.output.clone(), Role::Toasts), Place::at(Position::TopRight, toasts::size(t.max), 0))
     });
-    clocks.chain(sides).chain(field).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).collect()
+    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
         Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
-        Role::Field => a.field == b.field,
+        Role::Run => a.run == b.run,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
@@ -269,6 +275,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
 fn holds(vm: &ViewModel, (name, role): &Key) -> Option<bool> {
     match role {
         Role::Side(side) => vm.sides.get(&(name.clone(), *side)).map(|v| v.open),
+        Role::Run => vm.run.as_ref().map(|r| r.open),
         Role::Quit => vm.quit.as_ref().map(|q| q.open),
         Role::Game => vm.game.as_ref().map(|g| g.open),
         _ => None,
@@ -488,19 +495,56 @@ impl App {
                 self.state.set_ease(generation, progress);
                 self.reconcile()
             }
-            Message::Ctl(Command::Field) => {
-                if self.state.field.is_some() {
-                    self.state.close_field();
+            Message::Ctl(Command::Run) => {
+                if self.state.run_open() {
+                    self.state.close_run();
                     self.reconcile()
                 } else {
-                    focused_monitor(Message::FieldAt)
+                    // The previews show the windows as they are right now.
+                    Task::perform(
+                        async {
+                            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?)))
+                                .await
+                                .ok()
+                                .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
+                        },
+                        Message::RunAt,
+                    )
                 }
             }
-            Message::FieldAt(Some(name)) => {
-                self.state.open_field(&name);
+            Message::RunAt(Some((monitors, clients))) => {
+                self.state.open_run(&monitors, &clients);
+                // One that turns around on its way out is not opened again. A
+                // new one waits for `Opened`: selecting twice would let the
+                // second key replace the first.
+                let there = self.windows.keys().any(|(_, role)| *role == Role::Run);
+                Task::batch([self.reconcile(), if there { focus_run() } else { Task::none() }])
+            }
+            Message::RunAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunInput(text) => {
+                self.state.run_input(&text);
                 self.reconcile()
             }
-            Message::FieldAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunDo(what) => {
+                let action = self.state.run_act(what);
+                tracing::debug!("run: {what:?} -> {action:?}");
+                let done = match action {
+                    Some(action) => act(action),
+                    // Left and right moved the ring, and the field's caret
+                    // with it: the last search stays selected.
+                    None if self.state.run.as_ref().is_some_and(|r| !r.listing && !r.text.is_empty()) => {
+                        iced::widget::operation::select_all(run::ID)
+                    }
+                    None => Task::none(),
+                };
+                Task::batch([self.reconcile(), done])
+            }
+            Message::Apps(apps, icons) => {
+                tracing::info!("{} apps, {} with an icon", apps.len(), icons.len());
+                self.state.apps = apps;
+                self.state.icons = icons;
+                Task::none()
+            }
             Message::Ctl(Command::Quit) => {
                 if self.state.quit_open() {
                     self.state.close_quit();
@@ -514,11 +558,17 @@ impl App {
                 self.reconcile()
             }
             Message::Arrow(id, by) => {
-                if let (Some((_, Role::Quit)), Some(quit)) = (self.names.get(&id), self.state.open_quit_mut()) {
-                    quit.step(by);
+                match (self.names.get(&id), self.state.open_quit_mut()) {
+                    (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
+                    (Some((_, Role::Quit)), Some(quit)) => quit.step(by),
+                    _ => {}
                 }
                 self.reconcile()
             }
+            Message::Across(id, by) => match self.names.get(&id) {
+                Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                _ => Task::none(),
+            },
             Message::QuitPointer(entry, at) => {
                 if let Some(quit) = self.state.open_quit_mut() {
                     quit.pointer(entry, at);
@@ -526,6 +576,7 @@ impl App {
                 self.reconcile()
             }
             Message::Enter(id) => match self.names.get(&id) {
+                Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
                 _ => Task::none(),
             },
@@ -650,25 +701,17 @@ impl App {
             }
             Message::Escape(id) => {
                 match self.names.get(&id) {
-                    Some((_, Role::Field)) => self.state.close_field(),
+                    Some((_, Role::Run)) => self.state.close_run(),
                     Some((_, Role::Side(side))) => self.state.close_side(*side),
                     Some((_, Role::Quit)) => self.state.close_quit(),
                     _ => {}
                 }
                 self.reconcile()
             }
-            Message::FieldInput(text) => {
-                tracing::debug!(target: "hyprshell::field", "{text:?}");
-                self.state.field_input(&text);
-                self.reconcile()
-            }
-            Message::FieldClose => {
-                self.state.close_field();
-                self.reconcile()
-            }
-            // Focus the field before the first key can arrive.
+            // Focus the field before the first key can arrive, with the last
+            // search selected so that typing replaces it.
             Message::Opened(id) => match self.names.get(&id) {
-                Some((_, Role::Field)) => iced::widget::operation::focus(field::ID),
+                Some((_, Role::Run)) => focus_run(),
                 _ => Task::none(),
             },
             Message::Paint => {
@@ -687,11 +730,7 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            let run = |argv: &[String]| match dry_run() {
-                true => Ok(tracing::warn!("dry run, not started: {argv:?}")),
-                false => hyprshell_core::apps::spawn(argv),
-            };
-            if let Err(e) = action.run(self.state.provider, run) {
+            if let Err(e) = action.run(self.state.provider, spawn) {
                 tracing::error!("{}: {e}", action.name());
             }
         }
@@ -808,7 +847,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
-                                Role::Side(_) | Role::Field | Role::Quit | Role::Game | Role::Toasts => Layer::Overlay,
+                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
@@ -823,8 +862,9 @@ impl App {
                             keyboard_interactivity: keyboard(key.1),
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
-                            // so mouse motion never wakes the loop.
-                            events_transparent: !matches!(key.1, Role::Field | Role::Side(_) | Role::Quit),
+                            // so mouse motion never wakes the loop. The bar
+                            // and run take it where they hold a `Hit`.
+                            events_transparent: !matches!(key.1, Role::Side(_) | Role::Quit),
                             namespace: Some(NAMESPACE.to_string()),
                             ..Default::default()
                         },
@@ -842,17 +882,16 @@ impl App {
                     {
                         let keyboard_interactivity = if is { keyboard(key.1) } else { KeyboardInteractivity::None };
                         tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }));
-                        // The game menu tells its own region: the pinned cards.
-                        if key.1 == Role::Game {
-                            tasks.push(Task::done(Message::Redraw(id)));
-                            continue;
+                        // Run and the game menu tell their own region; see
+                        // `run::view` and `game::view`.
+                        if matches!(key.1, Role::Side(_) | Role::Quit) {
+                            let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
+                                if is {
+                                    let _ = region.add(0, 0, i32::MAX, i32::MAX);
+                                }
+                            });
+                            tasks.push(Task::done(Message::SetInputRegion { id, callback }));
                         }
-                        let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
-                            if is {
-                                let _ = region.add(0, 0, i32::MAX, i32::MAX);
-                            }
-                        });
-                        tasks.push(Task::done(Message::SetInputRegion { id, callback }));
                     }
                     if before.get(key) != Some(place) {
                         tasks.push(Task::done(Message::LayoutChange { id, anchor: place.anchor, size: place.size }));
@@ -877,7 +916,7 @@ impl App {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side))),
-            Role::Field => self.vm.field.as_ref().map(|f| field::view(f, Message::FieldInput)),
+            Role::Run => self.vm.run.as_ref().map(|v| run::view(v, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
@@ -901,8 +940,9 @@ impl App {
             window::open_events().map(Message::Opened),
             // Esc closes whatever holds the keyboard. `keyboard::listen` only
             // reports keys no widget took, and a text input takes Esc.
-            // The quit menu takes the arrows (or ctrl j and k) and enter too.
-            match self.vm.field.is_some() || !self.vm.sides.is_empty() || self.vm.quit.is_some() {
+            // The quit menu takes the arrows (or ctrl j and k) and enter too,
+            // and run tab, left and right.
+            match self.vm.run.is_some() || !self.vm.sides.is_empty() || self.vm.quit.is_some() {
                 true => iced::event::listen_with(|event, _, id| {
                     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
                     let iced::Event::Keyboard(KeyPressed { key, modifiers, .. }) = event else { return None };
@@ -911,6 +951,9 @@ impl App {
                         Key::Named(Named::Enter) => Some(Message::Enter(id)),
                         Key::Named(Named::ArrowDown) => Some(Message::Arrow(id, 1)),
                         Key::Named(Named::ArrowUp) => Some(Message::Arrow(id, -1)),
+                        Key::Named(Named::ArrowRight) => Some(Message::Across(id, 1)),
+                        Key::Named(Named::ArrowLeft) => Some(Message::Across(id, -1)),
+                        Key::Named(Named::Tab) => Some(Message::Across(id, if modifiers.shift() { -1 } else { 1 })),
                         Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
                         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
                         _ => None,
@@ -930,6 +973,7 @@ impl App {
                 true => subscriptions::audio(),
                 false => Subscription::none(),
             },
+            subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
@@ -1007,8 +1051,8 @@ fn fetch_defaults() -> Task<Message> {
 /// Hyprland's events say that something changed, not what it is now: ask.
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
-        // Ask is for typing. Control takes keys only once it is clicked.
-        Role::Field | Role::Side(Side::Left) | Role::Quit | Role::Game => KeyboardInteractivity::Exclusive,
+        // Run and ask are for typing. Control takes keys only once it is clicked.
+        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }
@@ -1065,6 +1109,47 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Tas
             Task::none()
         }
     })
+}
+
+/// Start a program that must not start on a test bench: the benches set
+/// `HYPRSHELL_DRY_RUN`, so that none locks, suspends or powers off the
+/// machine it runs on, or opens a page in the user's browser.
+fn spawn(argv: &[String]) -> Result<(), hyprshell_core::apps::LaunchError> {
+    match dry_run() {
+        true => Ok(tracing::warn!("dry run, not started: {argv:?}")),
+        false => hyprshell_core::apps::spawn(argv),
+    }
+}
+
+/// Put the keyboard in run's field, its text selected.
+fn focus_run() -> Task<Message> {
+    iced::widget::operation::focus(run::ID).chain(iced::widget::operation::select_all(run::ID))
+}
+
+/// Do what run asked for as it closed. Whatever starts, starts detached.
+fn act(action: Action) -> Task<Message> {
+    use hyprshell_core::apps;
+    let start = |what: String, start: Box<dyn FnOnce() -> Result<(), apps::LaunchError> + Send>| {
+        Task::future(async move {
+            match tokio::task::spawn_blocking(start).await {
+                Ok(Ok(())) => tracing::info!("run: started {what}"),
+                Ok(Err(e)) => tracing::warn!("run: {what}: {e}"),
+                Err(e) => tracing::warn!("run: {what}: {e}"),
+            }
+        })
+        .discard()
+    };
+    match action {
+        Action::Launch(app) => start(app.id.clone(), Box::new(move || apps::launch(&app, TERMINAL))),
+        Action::Command(line) => start(format!("{line:?}"), Box::new(move || apps::run_command(&line, TERMINAL))),
+        Action::Open(url) => start("the browser".into(), Box::new(move || spawn(&["xdg-open".into(), url]))),
+        Action::Copy(value) => iced::clipboard::write(value),
+        // Letting go of the keyboard makes Hyprland focus the last window, on
+        // whatever workspace that is. Sent before that, the switch is undone.
+        // shortcut: a fixed wait, not an answer from the compositor, which
+        // sends none; raise it if a loaded machine jumps back.
+        Action::Workspace(number) => Task::perform(tokio::time::sleep(Duration::from_millis(30)), move |()| Message::Workspace(number)),
+    }
 }
 
 fn query_hypr() -> Task<Message> {

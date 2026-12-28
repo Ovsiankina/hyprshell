@@ -220,7 +220,7 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
             // The list has the corners of a row, so its first row shows them.
             let (cell, corner) = ([size::CELL; 2], [size::CORNER_SM_X, size::CORNER_SM_Y]);
             let top = if i == 0 { corner } else { cell };
-            let plate = Plate { slot: if row.selected { 92 } else { 93 }, color, radii: [top, top, cell, cell], inset: [0.0; 4], slits: [[0.0; 2]; 2] };
+            let plate = Plate { slot: if row.selected { 92 } else { 93 }, color, radii: [top, top, cell, cell], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
             page.plates.push((Rectangle { x: LEFT, y, width: 630.0, height: 25.0 }, plate));
         }
         let line = y + 2.0;

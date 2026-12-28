@@ -14,6 +14,7 @@ tracing.workspace = true
 chrono.workspace = true
 nvml-wrapper.workspace = true
 zbus.workspace = true
+freedesktop-icons.workspace = true
 minreq.workspace = true
 rustix.workspace = true
 png.workspace = true
