@@ -19,6 +19,7 @@ use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
+use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::vitals::{Sampler, Vital};
 use iced::advanced::image::Handle;
@@ -309,6 +310,19 @@ pub fn media() -> Subscription<Message> {
             Ok((reader, stop))
         };
         reader("mpris", connect, |media| Message::Media(media.flatten()))
+    })
+}
+
+/// The icons of other programs and their menus. The host blocks on the
+/// session bus; it is one only while this subscription lives.
+pub fn tray() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let host = tray::Host::connect().map_err(|e| e.to_string())?;
+            let stop = host.stop();
+            Ok((host, stop))
+        };
+        reader("tray", connect, Message::Tray)
     })
 }
 

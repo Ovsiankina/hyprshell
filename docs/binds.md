@@ -51,6 +51,11 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+J | `barToggle`, and the dead `overviewToggleRelease` | `hyprshellctl toggle`: hides the whole shell, not only the bar |
 | Super+Shift+S | `regionScreenshot`, and a second line with `hyprshot` | `hyprshellctl snip` |
 | Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
+| Super+Shift+V | `regionRecordWithSound` | `hyprshellctl record sound`: with what the default output plays; again to stop |
+| Super+Shift+T | OCR | `hyprshellctl ocr`: the text of the box is copied |
+| Super+Shift+U | OCR and translate | `hyprshellctl ocr translate`: German to English, the English is copied. Sends the text to Google |
+| Super+Shift+A | image search | `hyprshellctl snip search`: off until `[snip] search_host` names a host. Uploads the picture there |
+| Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: switches between the two pictures, there is no picker |
 | Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`: no gaps, blur, shadow, rounding or motion, tearing allowed; again to undo |
 | Super+F10 | same | `hyprshellctl flashbang`: a bright screen is darkened; again to undo |
@@ -60,6 +65,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question: think twice before you put one on a key |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
+| none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
 
 ```lua
 -- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua
@@ -75,6 +81,11 @@ hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd("hyprshellctl quit"), { descripti
 hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Show or hide the shell" })
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprshellctl snip"), { description = "Picture of a part of the screen" })
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = true, description = "Video of a part of the screen, again to stop" })
+hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("hyprshellctl record sound"), { locked = true, description = "Video with sound, again to stop" })
+hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("hyprshellctl ocr"), { description = "Copy the text of a part of the screen" })
+hl.bind("SUPER + SHIFT + U", hl.dsp.exec_cmd("hyprshellctl ocr translate"), { description = "Translate a part of the screen" })
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip search"), { description = "Search for a part of the screen" })
+hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("hyprshellctl snip edit"), { description = "Part of the screen into Pinta" })
 hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
 hl.bind("SUPER + F9", hl.dsp.exec_cmd("hyprshellctl gamemode"), { description = "Game mode" })
 hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description = "Darken a bright screen" })
@@ -102,9 +113,6 @@ replacement:
 | Keys | Function |
 |---|---|
 | Super+Alt+L | lock |
-| Super+Shift+T, Super+Shift+U, Super+Shift+A | OCR, OCR and translate, image search |
-| Super+Shift+V | record a region with sound |
-| Super+Shift+D | snip into Pinta. It drives Quickshell's snip |
 | Super+D | media popup |
 | Super+K, Super+/ | on-screen keyboard, cheatsheet |
 | Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
@@ -144,9 +152,9 @@ Quickshell reads its files again when they are saved.
    The log then says `notifications: this shell shows them`. While Quickshell
    still has the name it says `another notification daemon is running`, and
    nothing is lost: Quickshell shows them.
-4. **The menus**: comment out `SidebarRight {}`, `SidebarLeft {}`,
+4. **The menus**: comment out `RegionSelector {}` and `TranslationResult {}`, and `SidebarRight {}`, `SidebarLeft {}`,
    `Overlay {}` and `SessionScreen {}`, once their binds point to hyprshell.
-5. **Keep**: `Lock {}`, `Polkit {}`, `RegionSelector {}` and `TranslationResult {}` (OCR, search),
+5. **Keep**: `Lock {}`, `Polkit {}`,
    `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
    `Cheatsheet {}`, `WallpaperSelector {}`, and `ScreenCorners {}` if you use the
    corners. The corners open the side panels of step 4: without them they do
@@ -175,9 +183,9 @@ Quickshell goes.
 | lock screen | **NO REPLACEMENT.** `hyprlock` is installed; see above |
 | polkit agent | **NO REPLACEMENT** |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
-| OCR, OCR and translate, image search | **NO REPLACEMENT** |
+| OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
-| system tray | **NO REPLACEMENT** |
+| system tray | **Built, waiting for its design.** The shell can read the icons and their menus and act on them (`hyprshell-core/src/tray`), and draws none of it. It is no host until it does, so the icons stay Quickshell's. `hyprshellctl tray` prints what a tray would show |
 | weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
 | weather on the desktop, and its popup | **NO REPLACEMENT** |
 | media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |
@@ -199,7 +207,7 @@ Quickshell goes.
 | hot corners | **NO REPLACEMENT** |
 | the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
-| record with sound | **NO REPLACEMENT** |
+| record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
 | notifications: a history that survives a restart | works |
 | notifications: grouped by app, swipe, copy | built, waiting for their design |
 | warnings in the session menu (package manager running, download in progress) | work: a card while the quit menu is open. A line in the menu itself waits for its design |

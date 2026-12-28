@@ -34,8 +34,18 @@ pub enum Command {
     Wallpaper,
     /// Pick a part of the screen as a picture, or leave. Ends a recording.
     Snip,
+    /// The same, and the picture opens in the other editor.
+    SnipEdit,
+    /// Pick a part of the screen and search the web for what is in it.
+    SnipSearch,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
     Record,
+    /// The same with sound.
+    RecordSound,
+    /// Pick a part of the screen and copy the text in it.
+    Ocr,
+    /// The same, and copy what the text means.
+    OcrTranslate,
     /// Turn to this power profile, or to the next one.
     Profile(Option<&'static str>),
     /// Hyprland without gaps, blur, shadow and motion, and with tearing; or
@@ -48,6 +58,9 @@ pub enum Command {
     Lap,
     /// Find out what song is playing, or stop listening.
     Song,
+    /// Print what a tray would show. `hyprshellctl` reads it from the session
+    /// bus itself and prints it; the shell is not asked.
+    Tray,
 }
 
 impl Command {
@@ -70,7 +83,12 @@ impl Command {
         Command::Game,
         Command::Wallpaper,
         Command::Snip,
+        Command::SnipEdit,
+        Command::SnipSearch,
         Command::Record,
+        Command::RecordSound,
+        Command::Ocr,
+        Command::OcrTranslate,
         Command::Profile(None),
         Command::Profile(Some("power-saver")),
         Command::Profile(Some("balanced")),
@@ -85,6 +103,7 @@ impl Command {
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
         Command::Song,
+        Command::Tray,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -107,7 +126,12 @@ impl Command {
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
+            Command::SnipEdit => "snip edit",
+            Command::SnipSearch => "snip search",
             Command::Record => "record",
+            Command::RecordSound => "record sound",
+            Command::Ocr => "ocr",
+            Command::OcrTranslate => "ocr translate",
             Command::Profile(None) => "profile next",
             Command::Profile(Some("power-saver")) => "profile power-saver",
             Command::Profile(Some("balanced")) => "profile balanced",
@@ -122,6 +146,7 @@ impl Command {
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
             Command::Song => "song",
+            Command::Tray => "tray",
         }
     }
 
@@ -169,6 +194,9 @@ mod tests {
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
+        assert_eq!("record  sound".parse::<Command>().unwrap(), Command::RecordSound);
+        assert_eq!("ocr".parse::<Command>().unwrap(), Command::Ocr);
+        assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());
         assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));
         assert_eq!("session hibernate".parse::<Command>().unwrap(), Command::Session(Action::Hibernate));

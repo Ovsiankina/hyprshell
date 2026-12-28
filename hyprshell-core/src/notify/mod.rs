@@ -35,7 +35,7 @@
 //!   list and its actions still work there.
 
 pub mod card;
-mod clean;
+pub(crate) mod clean;
 pub mod history;
 mod model;
 mod server;

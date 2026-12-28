@@ -36,6 +36,7 @@ pub mod stopwatch;
 pub mod system;
 pub mod sysbus;
 pub mod theme;
+pub mod tray;
 pub mod updates;
 pub mod view;
 pub mod wall;

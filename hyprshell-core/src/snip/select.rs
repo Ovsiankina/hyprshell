@@ -23,14 +23,34 @@ const MORE: [Words; 4] = [
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     Picture,
+    /// A picture that goes to the other editor.
+    Editor,
+    /// The text in it.
+    Text,
+    Translation,
+    /// A search for what is in it.
+    Search,
     Video,
+    /// A video with sound, whatever the config says.
+    Sound,
 }
 
-/// The left button copies, the right one opens the editor.
+impl Kind {
+    pub fn is_video(self) -> bool {
+        matches!(self, Kind::Video | Kind::Sound)
+    }
+}
+
+/// For a picture the left button copies and the right one opens the editor;
+/// every other [`Kind`] has one way for both.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum How {
     Copy,
     Edit,
+    OtherEditor,
+    Text,
+    Translate,
+    Search,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -51,7 +71,7 @@ pub enum Act {
     None,
     Close,
     Shot { output: String, rect: Rect, how: How },
-    Record { output: String, rect: Rect },
+    Record { output: String, rect: Rect, sound: bool },
 }
 
 /// One surface at one moment.
@@ -212,7 +232,7 @@ impl Selection {
         Act::None
     }
 
-    /// `hyprshellctl snip` or `record` while this is open.
+    /// Another command, or the same, while this is open.
     pub fn again(&mut self, kind: Kind, now: Duration) -> Act {
         if kind == self.kind {
             return Act::Close;
@@ -229,10 +249,18 @@ impl Selection {
 
     fn take(&self, rect: Option<Rect>, how: How) -> Act {
         match (self.screens.get(self.on), rect) {
-            (Some(s), Some(rect)) if rect.w >= LEAST && rect.h >= LEAST => match self.kind {
-                Kind::Picture => Act::Shot { output: s.name.clone(), rect, how },
-                Kind::Video => Act::Record { output: s.name.clone(), rect },
-            },
+            (Some(s), Some(rect)) if rect.w >= LEAST && rect.h >= LEAST => {
+                let output = s.name.clone();
+                let how = match self.kind {
+                    Kind::Picture => how,
+                    Kind::Editor => How::OtherEditor,
+                    Kind::Text => How::Text,
+                    Kind::Translation => How::Translate,
+                    Kind::Search => How::Search,
+                    Kind::Video | Kind::Sound => return Act::Record { output, rect, sound: self.kind == Kind::Sound },
+                };
+                Act::Shot { output, rect, how }
+            }
             _ => Act::None,
         }
     }
@@ -266,7 +294,12 @@ impl Selection {
         if age < self.tip {
             let buttons: Words = match self.kind {
                 Kind::Picture => &[("lmb", "snip"), ("rmb", "edit")],
+                Kind::Editor => &[("lmb", "edit")],
+                Kind::Text => &[("lmb", "copy text")],
+                Kind::Translation => &[("lmb", "translate")],
+                Kind::Search => &[("lmb", "search")],
                 Kind::Video => &[("lmb", "record")],
+                Kind::Sound => &[("lmb", "record with sound")],
             };
             Some((buttons, self.tip - age))
         } else if age < self.tip * 2 {

@@ -11,10 +11,11 @@ const EASE_OUT: Ease = Ease(0.0, 0.0, 0.58, 1.0);
 /// What the shell has to do with what was picked.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Job {
-    /// Cut it out of the frozen frame and save it.
+    /// Cut it out of the frozen frame, and do what `how` says with it.
     Shot { screen: Screen, rect: Rect, how: How },
     /// Start a recorder and hand it to [`Snip::started`].
-    Record { screen: Screen, rect: Rect },
+    /// Without `sound` the config decides.
+    Record { screen: Screen, rect: Rect, sound: bool },
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -97,10 +98,10 @@ impl Snip {
                 self.stage = Stage::Flash { output, rect, alpha };
                 Some(Job::Shot { screen, rect, how })
             }
-            Act::Record { output, rect } => {
+            Act::Record { output, rect, sound } => {
                 let screen = screen(self, &output)?;
                 self.stage = Stage::Starting { output, rect };
-                Some(Job::Record { screen, rect })
+                Some(Job::Record { screen, rect, sound })
             }
         };
         self.settle(now, pace);

@@ -832,9 +832,9 @@ David's own monitors.
   paint goes one pixel under the lines, or a dark line shows between them.
 - **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
   376 x 377: yuv420p has even sizes only.
-- **Never with sound:** the design has no place to ask for it. `Video::start`
-  can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
-  installed; it is not, so its arguments are not tried either.
+- **Sound** has its own command and key now, see "Snip reads, searches and
+  records sound". `gpu-screen-recorder` is preferred when it is installed; it is
+  not, so its arguments are not tried.
 
 ## Live previews in run: facts verified (2026-12-28)
 
@@ -1209,6 +1209,130 @@ new is drawn: every row is one of run's, every note one of the shell's cards.
   handler of its own.
 - **After run closes on an empty workspace** the focus can go to the monitor
   under the pointer, and the next `hyprshellctl run` opens there.
+
+## The system tray, without its pixels: facts verified (2026-12-28)
+
+Everything of a tray but what is drawn: David designs that. Tested against a
+stand-in program on a private session bus, in unit tests and once in a shell
+on the bench. Nothing was ever registered with, or asked of, a program on
+David's own bus; one property of Quickshell's watcher was read there.
+
+- **Files:** `hyprshell-core/src/tray/`. `mod.rs` is the model (`Tray`,
+  `Item`, `Icon`, `Order`) and reads an item from its properties; `menu.rs`
+  reads a `com.canonical.dbusmenu` layout into rows; `host.rs` is the D-Bus
+  end. The top comment of `mod.rs` says how a widget is wired.
+- **The shell is no host yet.** `view::hosts_tray` returns `false`, so
+  `ViewModel::tray` is false and `subscriptions::tray()` never runs: seen on
+  the bench, no `StatusNotifier` name on the bus and no thread. A host that
+  registers makes programs believe their icon is in sight, and some then
+  close their window to it. To turn it on, make that one function return
+  "a bar is on screen".
+- **With it on** (a build that was not committed, the function reading an
+  environment variable): the shell owned `org.kde.StatusNotifierWatcher` on a
+  bus where it was free, the stand-in's two items were in `State::tray`
+  within a moment, hiding the shell gave both names back and ended the
+  threads it brings (`tray`, `tray-bus`, and by the count one of zbus),
+  showing it brought them and the items back. At rest `tray` woke 0 times in
+  5 s, `tray-bus` and each zbus thread 0 or 1. The bar looked as before: nothing draws `State::tray`.
+- **The watcher's name is asked for with flags 0, in a `RequestName` of the
+  shell's own.** zbus has no way to pass no flag, and
+  `BitFlags::<RequestNameFlags>::default()` is allow-replacement, replace and
+  do-not-queue: with it a second host took the name from the first, in the
+  test that is there for it. With 0 the bus queues the shell and hands it the
+  name when the owner leaves; the icons it knew stay meanwhile, and a program
+  that registers again is not there twice.
+- **Beside another watcher the shell is a host only:** it registers with it by
+  its connection, never by the name (a call to a name can start a program),
+  reads `RegisteredStatusNotifierItems` and follows its two signals.
+- **An item is known by service and path.** Quickshell lists
+  `:1.44/org/ayatana/NotificationItem/x`; a program registers with a bus name
+  (the path is then `/StatusNotifierItem`) or with a path alone on its own
+  connection. It goes when its connection closes or when it gives up the name
+  it registered as, whoever the watcher is.
+- **One queue for everything:** a thread forwards whatever the connection
+  receives, the watcher's object forwards registrations, the shell sends
+  orders; the host takes them in turn and blocks in between. Several signals
+  of one item are one `GetAll`, read when the queue is empty.
+- **Items of libappindicator** (David's session has one item today, and it is
+  of this kind) have no `Activate` and no `ItemIsMenu`. A plain press that
+  fails with a method error opens the menu instead. Seen with a real one:
+  a Python program with `AyatanaAppIndicator3` on the private bus, its window
+  system the bench's. Its id, title, named icon and menu were read (three
+  levels, a check, two radios, a row that is off, a hidden one left out,
+  `_Open window` as `Open window`), the press opened the menu, and a click on
+  a row printed in the program.
+- **Icons:** a name is looked up in the item's `IconThemePath` first (flat or
+  laid out as a theme, at most 2000 files looked at), then as run finds the
+  icons of apps; a name that is found wins over the pixmap. Of several
+  pixmaps the largest is kept, as RGBA with alpha not multiplied in. A menu
+  row's `icon-data` is a png and is decoded.
+- **zvariant keeps the children of a layout (`av`) as a variant in a
+  variant** when built from a `Vec<Value>`, and as one on the wire: the reader
+  unwraps as many as there are.
+- **Menus:** read whole (`GetLayout(0, -1, [])`) when opened and again on
+  `LayoutUpdated` or `ItemsPropertiesUpdated`; submenus that were open stay
+  open if they are still there. Rows that are not visible are left out, and
+  separators that separate nothing. `AboutToShow` is sent before the first
+  read and for each submenu. A click sends `Event(id, "clicked", 0, 0)` and
+  closes the menu.
+- **The wheel** is sent as 120 a notch, negative for down: what Qt counts and
+  Plasma sends. libayatana reads the sign the other way round: one notch down
+  arrived in the Python program as `scroll 120` with direction up. The
+  protocol names no sign; the one in `host.rs` is Qt's.
+- **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
+  context menu of its own, scroll, a click on a row) are only logged. Reading
+  items and menus, and `AboutToShow`, still happen.
+- **`hyprshellctl tray`** prints the items and every menu as text. It is
+  answered by `hyprshellctl` itself (`tray::snapshot`), which reads the
+  watcher's list and asks for no name, registers no host and sends no
+  `AboutToShow`. Without a watcher it says so.
+- **Testing:** `cargo test -p hyprshell-core tray -- --include-ignored` starts
+  a `dbus-daemon` of its own (`sysbus::testing::Bus`). For a shell on the
+  bench: `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  a_stand_in_for_the_bench -- --ignored` keeps the stand-in on that bus for a
+  minute; `HYPRSHELL_TEST_WATCH=1` gives it a host of its own, for
+  `hyprshellctl tray` without a shell. `a_host_for_the_bench` is a host that
+  acts for real on the item named in `HYPRSHELL_TEST_ITEM`. A GTK program on
+  a private bus wants `NO_AT_BRIDGE=1`, or it starts the accessibility bus.
+- **Not built:** which icons are shown and which wait behind a button
+  (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
+  is what a list in the config would name.
+
+## Snip reads, searches and records sound: facts verified (2026-12-28)
+
+Seen on H1 with a kitty of known German text, clicked with `wlpointer`. Not run
+on David's own monitors; no public service was asked.
+
+- **One layer, seven kinds.** `snip::Kind` says what a picked box is for:
+  `Picture`, `Editor`, `Text`, `Translation`, `Search`, `Video`, `Sound`. A
+  command opens the layer as its kind, turns an open one into it, or closes its
+  own. Only the words of the tag differ. Tab goes to a picture, then to a video.
+- **`snip/read.rs`** reads the text (`copy_text`), translates it (`translate`)
+  or uploads the picture (`search`). The picture is a file with mode 600 in
+  `$XDG_RUNTIME_DIR` for as long as that takes; nothing of it stays, and what
+  was read never goes into the log.
+- **`trans` gets the text with a space in front.** Without it a text that
+  starts with `-` is an option, and one that starts with `file://` or
+  `https://` is opened.
+- **`[snip] search_host` is empty,** so nothing is ever uploaded until a host is
+  named. It wants Quickshell's form: the field `files[]`, and `files[0].url` in
+  the answer. Tried against a loopback server.
+- **While a video runs,** `snip` and `record` in all their forms end it, except
+  the three that make neither a picture nor a video, and `snip edit`: they say
+  `not now`.
+- **Sound:** a 1 kHz tone on a null sink was in the file (`aac`, 3.69 s beside
+  3.70 s of video, -24 dB); a plain `record` has no audio stream, and has one
+  with `[snip] sound = true`. The null sink never became the default.
+- **A picture from `snip edit`** had 0 pixels different from the same window cut
+  out of a `grim`.
+- **tesseract** read plain text of 14 to 28 px without an error, so it is not
+  enlarged first, as Quickshell does. Text of a game was not tried.
+- **The bench's `WAYLAND-1` gives no frame** while its window is on a hidden
+  workspace: `grim` waits for ever, and snip with it. A stand-in `grim` in
+  `HYPRSHELL_FAKES` answers for that output. The same would happen with a real
+  monitor that gives no frames.
+- **A dry run** runs `tesseract` for real too. A command named by its path is
+  looked up in `HYPRSHELL_FAKES` by its file name, no longer run.
 
 ## What outlives a restart, and the session: facts verified (2026-12-28)
 

@@ -27,8 +27,9 @@
 //! the flash or to the recording. Input goes to [`Snip::selection`]: `moved`,
 //! `press`, `release`, `scroll` and `key`. What they answer goes through
 //! [`Snip::follow`], which says what is to be done:
-//! - [`Job::Shot`]: [`Screen::picture`] and [`save_shot`] on a worker; notify
-//!   with `Shot::title`.
+//! - [`Job::Shot`]: [`Screen::picture`] on a worker, then what its [`How`] says:
+//!   [`save_shot`], [`copy_text`], [`translate`] or [`search`]; notify with what
+//!   came of it.
 //! - [`Job::Record`]: [`Video::start`], [`Snip::started`] and [`Video::wait`],
 //!   the first and the last on one thread that does nothing else: it returns
 //!   when the file is finished, or when the recorder died, and the recorder is
@@ -44,6 +45,7 @@ mod content;
 mod frame;
 mod output;
 mod place;
+mod read;
 mod select;
 mod stage;
 mod target;
@@ -57,6 +59,7 @@ use content::without_twins;
 pub use frame::{Frame, cut};
 pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, runner, save_shot};
 pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate};
+pub use read::{Translation, copy_text, search, translate};
 pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};
 pub use stage::{Job, Sight, Snip};
 pub use target::{Pick, Screen, Target, Way};

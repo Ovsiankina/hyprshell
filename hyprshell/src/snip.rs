@@ -273,7 +273,7 @@ fn tag<'a, Message: 'a>(
         (true, true) => 2,
         (false, true) => 3,
     }] = [2.0; 2];
-    let icon = if kind == Kind::Video { CAMERA } else { SCISSORS };
+    let icon = if kind.is_video() { CAMERA } else { SCISSORS };
     let on = stack![
         pin(self::icon(icon, TAG_ICON, ink(p.accent))).x(TAG_PAD).y((TAG - TAG_ICON) / 2.0),
         pin(container(line).padding(iced::Padding::ZERO.left(WORDS_PAD.0)).width(shown).height(type_::BODY.1).clip(true))

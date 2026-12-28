@@ -1,4 +1,5 @@
 use super::*;
+use crate::config::{self, Ocr};
 use crate::hypr::{Client, Layer, Monitor, WorkspaceRef};
 use crate::motion::Pace;
 use chrono::{NaiveDate, NaiveDateTime};
@@ -267,7 +268,7 @@ fn the_keys_take_leave_and_change_what_is_made() {
     assert_eq!(s.key(Key::Space, ms(0)), shot(r(0, 0, 1920, 1080), How::Copy));
     assert_eq!(s.key(Key::Escape, ms(0)), Act::Close);
     assert_eq!(s.key(Key::Tab, ms(0)), Act::None);
-    assert_eq!(s.key(Key::Enter, ms(0)), Act::Record { output: "DP-3".into(), rect: WINDOW });
+    assert_eq!(s.key(Key::Enter, ms(0)), Act::Record { output: "DP-3".into(), rect: WINDOW, sound: false });
 }
 
 #[test]
@@ -305,6 +306,35 @@ fn the_tag_says_the_buttons_then_one_tip_then_folds() {
     assert_eq!(says(&s, 5000), Some(Says::Words(&[("lmb", "record")])));
     assert_eq!(says(&s, 6400), Some(Says::Words(&[("space", "whole screen")])));
     assert_eq!(s.tips(), 2);
+}
+
+#[test]
+fn each_purpose_takes_a_box_its_own_way() {
+    let both = |kind: Kind| {
+        let taken = |how| {
+            let mut s = selection(kind);
+            s.press((300, 700), how);
+            s.release((300, 700))
+        };
+        (taken(How::Copy), taken(How::Edit))
+    };
+    // Both buttons do the same, except for a plain picture.
+    for (kind, how) in [(Kind::Text, How::Text), (Kind::Translation, How::Translate), (Kind::Search, How::Search), (Kind::Editor, How::OtherEditor)] {
+        assert_eq!(both(kind), (shot(WINDOW, how), shot(WINDOW, how)), "{kind:?}");
+        let mut s = selection(kind);
+        assert_eq!(s.key(Key::Enter, ms(0)), shot(WINDOW, how));
+        assert_eq!(s.again(kind, ms(0)), Act::Close);
+        assert!(matches!(s.says(ms(0)), Some(Says::Words([("lmb", _)]))));
+        // The tip says "picture or video".
+        s.key(Key::Tab, ms(0));
+        assert_eq!(s.kind, Kind::Picture);
+    }
+    let video = |sound| Act::Record { output: "DP-3".into(), rect: WINDOW, sound };
+    assert_eq!(both(Kind::Video), (video(false), video(false)));
+    assert_eq!(both(Kind::Sound), (video(true), video(true)));
+    let mut s = selection(Kind::Sound);
+    assert_eq!(s.again(Kind::Text, ms(0)), Act::None);
+    assert_eq!(s.kind, Kind::Text);
 }
 
 #[test]
@@ -681,6 +711,125 @@ fn a_shot_that_cannot_be_saved_is_still_copied() {
 fn a_leading_tilde_is_the_home_folder() {
     assert_eq!(folder("~/Pictures/Screenshots", Path::new("/home/u")), Path::new("/home/u/Pictures/Screenshots"));
     assert_eq!(folder("/data/shots", Path::new("/home/u")), Path::new("/data/shots"));
+}
+
+// ── what is read off the screen ──
+
+/// Answers by the program's name, the last one for it first.
+struct Reads(&'static [(&'static str, &'static str)], Mutex<Vec<String>>, Mutex<Vec<u8>>);
+
+impl Reads {
+    fn of(answers: &'static [(&'static str, &'static str)]) -> Reads {
+        Reads(answers, Mutex::default(), Mutex::default())
+    }
+    /// The lines that were run, with the name of the picture's file for its path.
+    fn log(&self) -> Vec<String> {
+        self.1.lock().unwrap().clone()
+    }
+}
+
+impl Runner for Reads {
+    fn has(&self, program: &str) -> bool {
+        self.0.iter().any(|(name, _)| *name == program)
+    }
+    fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
+        let mut line = argv.join(" ");
+        if let Some(path) = argv.iter().find_map(|a| a.strip_prefix("files[]=@").or(Some(a)).filter(|a| a.ends_with(".png"))) {
+            use std::os::unix::fs::PermissionsExt;
+            assert_eq!(read_png(&std::fs::read(path).unwrap()), noise(9, 5));
+            assert_eq!(std::fs::metadata(path).unwrap().permissions().mode() & 0o077, 0, "nobody else reads it");
+            line = line.replace(path, "PICTURE");
+        }
+        self.1.lock().unwrap().push(line.clone());
+        let known = self.0.iter().find(|(name, _)| line.starts_with(name)).map(|(_, said)| said.as_bytes().to_vec());
+        known.ok_or(io::ErrorKind::NotFound.into())
+    }
+    fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()> {
+        self.1.lock().unwrap().push(argv.join(" "));
+        *self.2.lock().unwrap() = input.to_vec();
+        Ok(())
+    }
+    fn launch(&self, _: &[String]) -> io::Result<()> {
+        unreachable!()
+    }
+    fn start(&self, _: &[String]) -> io::Result<Box<dyn Process>> {
+        unreachable!()
+    }
+}
+
+/// Runs `f` with a folder that must be empty again afterwards.
+fn emptied<T>(test: &str, f: impl FnOnce(&Path) -> T) -> T {
+    let dir = Dir::new(test);
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let done = f(&dir.0);
+    assert_eq!(std::fs::read_dir(&dir.0).unwrap().count(), 0, "the picture does not stay");
+    done
+}
+
+#[test]
+fn text_is_read_in_every_installed_language_and_copied() {
+    let run = Reads::of(&[("tesseract --list-langs", "List of available languages (3):\ndeu\neng\nosd\n"), ("tesseract", "Guten Tag\nWelt \n\u{c}")]);
+    let text = emptied("ocr", |dir| copy_text(&run, &noise(9, 5), &Ocr::default(), dir)).unwrap();
+    assert_eq!(text, "Guten Tag\nWelt");
+    assert_eq!(run.log(), ["tesseract --list-langs", "tesseract PICTURE stdout -l deu+eng", "wl-copy -t text/plain;charset=utf-8"]);
+    assert_eq!(*run.2.lock().unwrap(), b"Guten Tag\nWelt");
+
+    let run = Reads::of(&[("tesseract", " \n\u{c}")]);
+    let config = Ocr { languages: vec!["fra".into()], ..Default::default() };
+    let none = emptied("ocr-none", |dir| copy_text(&run, &noise(9, 5), &config, dir));
+    assert_eq!(none.unwrap_err(), "there is no text in it");
+    assert_eq!(run.log(), ["tesseract PICTURE stdout -l fra"], "the clipboard keeps what it had");
+
+    let missing = emptied("ocr-missing", |dir| copy_text(&Reads::of(&[]), &noise(9, 5), &config, dir));
+    assert_eq!(missing.unwrap_err(), "tesseract is not installed");
+}
+
+#[test]
+fn a_translation_is_copied_and_knows_what_it_was() {
+    let run = Reads::of(&[("tesseract", "--- | Fort-\nschritt wird\n12 x\ngespeichert.\n\nEnde gut"), ("trans", " Progress is saved.\n\nAll well\n")]);
+    let done = emptied("trans", |dir| translate(&run, &noise(9, 5), &Ocr::default(), dir)).unwrap();
+    assert_eq!(done, Translation { from: "Fortschritt wird gespeichert.\n\nEnde gut".into(), to: "Progress is saved.\n\nAll well".into() });
+    assert_eq!(run.log()[0], "tesseract PICTURE stdout -l deu");
+    let long = |n| Translation { to: "x".repeat(n), ..done.clone() }.reading_time();
+    assert_eq!([long(10), long(100), long(9000)], [ms(8000), ms(11_000), ms(30_000)]);
+    // The space keeps `-x` from being an option and `file://` from being opened.
+    assert_eq!(run.log()[1], "trans -brief -no-bidi -no-ansi de:en  Fortschritt wird gespeichert.\n\nEnde gut");
+    assert_eq!(*run.2.lock().unwrap(), done.to.as_bytes());
+
+    let run = Reads::of(&[("tesseract", "Guten Tag"), ("trans", "\n")]);
+    let none = emptied("trans-none", |dir| translate(&run, &noise(9, 5), &Ocr::default(), dir));
+    assert_eq!(none.unwrap_err(), "no translation came back for: Guten Tag");
+    // Nothing is sent to anybody when there is nothing to read.
+    let run = Reads::of(&[("tesseract", "| -- 12\n"), ("trans", "x")]);
+    assert!(emptied("trans-empty", |dir| translate(&run, &noise(9, 5), &Ocr::default(), dir)).is_err());
+    assert_eq!(run.log().len(), 1);
+}
+
+#[test]
+fn another_reader_can_read_what_is_translated() {
+    let run = Reads::of(&[("rapid --quick", "Guten Tag"), ("trans", "Good day")]);
+    let config = Ocr { reader: "rapid --quick".into(), ..Default::default() };
+    assert_eq!(emptied("reader", |dir| translate(&run, &noise(9, 5), &config, dir)).unwrap().to, "Good day");
+    assert_eq!(run.log()[0], "rapid --quick PICTURE");
+}
+
+#[test]
+fn a_picture_is_uploaded_and_its_search_is_a_page() {
+    let config = config::Snip { search_host: "https://host.example/upload".into(), ..Default::default() };
+    let run = Reads::of(&[("curl", r#"{"success": true, "files": [{"url": "https://a.host.example/x y.png"}]}"#)]);
+    let page = emptied("search", |dir| search(&run, &noise(9, 5), &config, dir)).unwrap();
+    assert_eq!(page, "https://lens.google.com/uploadbyurl?url=https%3A%2F%2Fa.host.example%2Fx%20y.png");
+    assert_eq!(run.log(), ["curl --silent --show-error --fail --max-time 60 --form files[]=@PICTURE https://host.example/upload"]);
+
+    for said in ["<html>", r#"{"files": []}"#, r#"{"files": [{"url": "file:///etc/passwd"}]}"#] {
+        let run = Reads(Box::leak(Box::new([("curl", said)])), Mutex::default(), Mutex::default());
+        let none = emptied("search-odd", |dir| search(&run, &noise(9, 5), &config, dir));
+        assert_eq!(none.unwrap_err(), "the host gave no address for the picture");
+    }
+    // Without a host nothing is run.
+    let run = Reads::of(&[]);
+    assert!(emptied("search-off", |dir| search(&run, &noise(9, 5), &config::Snip::default(), dir)).is_err());
+    assert!(run.log().is_empty());
 }
 
 // ── video ──

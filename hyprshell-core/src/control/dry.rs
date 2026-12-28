@@ -33,7 +33,7 @@ impl Dry {
     }
 
     pub(crate) fn fake(&self, argv: &[&str]) -> Option<String> {
-        let path = self.fakes.as_ref()?.join(argv.first()?);
+        let path = self.fakes.as_ref()?.join(std::path::Path::new(argv.first()?).file_name()?);
         path.exists().then(|| path.to_string_lossy().into_owned())
     }
 }
@@ -113,5 +113,7 @@ mod tests {
         let said = dry.run(&["ddcutil", "setvcp", "10"]);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(said.as_deref(), Ok("fake setvcp 10\n"));
+        // Named by its path it is not the real one either.
+        assert_eq!(dry.fake(&["/bin/sh"]), None);
     }
 }
