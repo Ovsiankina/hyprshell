@@ -74,9 +74,26 @@ Then:
 5. Lock again, type one wrong password, on purpose and only one. The caption
    must say `wrong password, 2 tries left`. Then the right one: it opens, and
    `faillock --user $USER` is empty again.
-6. While locked: caps lock (a caption says it is on), Escape (clears the
+6. While locked: caps lock (a caption must say `caps lock is on`: **this one
+   was never seen**, the bench cannot press that key), Escape (clears the
    field), a click on `night mode` and back (the shell follows when you are
    back in), a click on `unlock`.
+6a. The look, with music playing in any player: the player's plate must show
+   title, artist, cover (or a piece of paint), and its three controls and the
+   seek line must act on the player. Stop the player and lock again: the plate
+   must be gone and the password plate must hang right above `night mode`.
+   The readings must be cpu, gpu and mem, with heartbeats that move.
+6b. The motion, beside `docs/design/lock/lock-unlock.mp4`: dots from the
+   bottom left, the column falls, the plates come out from under the rail, the
+   swirls are uncovered last; letters land torn in red and cyan; a wrong word
+   breaks them up; the right one closes the ground in to the column and both
+   leave through the top. On the bench this was within two frames of the
+   video. Say if the start feels late on the real monitors: the first frame
+   takes longer there than on a headless output.
+6c. Leave it locked until the monitors go off (or `sleep 5; hyprctl dispatch
+   'hl.dsp.dpms({ action = "off" })'`), wait two minutes, come back: the clock
+   must be right at once, the paint and the heartbeats may stand for up to a
+   minute if no key or pointer woke the monitors.
 7. `hyprshell lock` twice, the second from the timer's terminal with
    `sleep 3; hyprshell lock`: the second one must do nothing.
 8. Turn a monitor off and on while locked, or pull its cable: the lock must
@@ -476,8 +493,6 @@ Written by the agent that built each surface, unedited.
 - One check at a time: enter during a check is ignored (the prototype starts a second one). Enter before the compositor says `locked` is ignored, letters are kept
 - The password goes to the first hidden prompt only. Anything else a PAM module asks for ends the check as `could not check the password`, never as a success
 - DESIGN: the texts the design does not have: `wrong password, N tries left`, `too many tries. again in m:ss`, `too many tries` (when faillock gives no time), `could not check the password`, `caps lock is on`, and `wait` in the field during the countdown
-- DESIGN: the exit drawn now is a stand-in: the ground closes in to the column and both go up. The plumbing behind it is the design's (an overlay that takes over the picture, then the unlock)
-- DESIGN: no player plate and no readings until they are built; the password plate and the day and night plate hang where the design has them
 - The still under the dots is given up after 400 ms: a lock that comes late is worse than dots over nothing
 
 **Not done or not seen**
@@ -485,7 +500,6 @@ Written by the agent that built each surface, unedited.
 - PAM was never asked. The mapping of its answers is tested through a stand-in and unit tests of `lock::auth::verdict` and `lock::faillock`
 - Never run on the real session, on real monitors, from hypridle, before a suspend, or with a real keyboard
 - `locked` with every output presenting was not seen: the bench's first output never presents, so it always took the compositor's 5 s
-- The look: readings and heartbeats, the player and its controls, the torn look of shapes that land, shiver and break, the icon and the slits of the plates, the emblem at its size, any output narrower than 1920
 - `lock` sent to the shell's socket (the shell then starts the lock itself) was not tried; `hyprshellctl lock` does not use the socket
 - A monitor that is off (dpms) while the lock starts
 
@@ -494,8 +508,40 @@ Written by the agent that built each surface, unedited.
 - The password passes through `nonstick` and libpam as a copy that neither overwrites when it frees it, and each letter through iced's key event. The lock's own copies are zeroed
 - An account that is not in `/etc/passwd` (LDAP, systemd-homed) cannot lock: the lock refuses to start and says so
 - `deny` or `unlock_time` given as options in the PAM file, not in `faillock.conf`, are not read: the count on screen would be wrong, the check itself not
-- The paint's timer runs while the monitors are off: no frame is drawn, but the process wakes 24 times a second. `[swirl] mode = "still"` costs nothing
 - If hypridle's `lock_cmd` names a `hyprshell` that is not in its PATH, nothing locks and nothing says so; step 2 of `docs/binds.md` section 5 shows it
+
+### The lock screen: look and motion
+
+**Decided**
+
+- No battery: three readings (cpu, gpu, mem) share the row's width, by the prototype's own formula. No fourth cell is made up: a temperature would only repeat the cpu's line, and a process name does not belong on a locked screen. Cost if wrong: one entry in `lock::readings::readings`
+- No player with a title: no player plate, and the password plate hangs directly above the day and night plate, as `lock.js` does. Cost if wrong: an empty plate is one branch in `look.rs`
+- The lock never fetches a cover from the web: a locked screen should not open connections because a player names a URL. It shows a file cover or one the shell fetched before, else a piece of the paint. Cost if wrong: one call to `cover::fetch`
+- The player gets four orders only: play or pause, next, previous, seek. Never `Raise`, never a volume
+- The arrival's time counts from the first frame that was built, not from the start of the process: otherwise the first 130 ms and more of the dots are never seen. Keys typed meanwhile are kept
+- When every monitor is off (asked with the minute, Hyprland sends no event) the lock stops its timers and readers until a key, the pointer or the next minute. Cost if wrong: up to a minute of a standing picture after the monitors come back by themselves
+- DESIGN: on an output where the password plate would run over the right edge (under 1900 wide) the password and player plates are narrower by what is missing plus 20px; fewer shapes fit, the title and the seek line lose the same width. The design has 1920 only. Cost if wrong: `place::place`
+- DESIGN: memory is written as the system panel writes it (`18.0 GB`, `of 60.5 GB`); a battery that is not discharging has the driver's word (`charging`, `full`) as its line
+- DESIGN: a control the player cannot carry out (no previous track) is left out and its place stays empty
+- DESIGN: the day and night plate starts at 420 ms also when there is no player plate before it (the prototype would start it 20 ms earlier)
+- DESIGN: without a cover the square is a piece of the paint with its own seed, moved by the track's position: it stands when the track is paused or in `still` mode
+- Positions are whole pixels: up to 0.4px off `geometry.txt`, which has fractions
+
+**Not done or not seen**
+
+- `caps lock is on` was never seen on a screen: `wtype` cannot turn caps lock on for Hyprland
+- A cover from a real player was not seen: only a png file named by the stand-in player, day and night. A jpeg is not decoded (the `image` crate's `jpeg` feature is off), so such a cover shows as the paint
+- A battery cell: no battery here. Its text is unit-tested
+- The first frame without motion, and the arrival with every output presenting at once
+- 2560 x 1440 and 3440 x 1440 were seen at rest only, not in motion
+- A real suspend, a real dpms off on a real monitor
+
+**Risks**
+
+- The heartbeats redraw the whole surface 15 times a second on every monitor, also in `still` mode (17 ms of CPU per second on the bench). `[motion] decor_ms = 0` stops them
+- Title, artist and cover of what plays can be read on the locked screen, and anyone at the keyboard can skip, pause and seek
+- A program on the session bus that calls itself a player can name any image file of yours as its cover, and the lock shows it
+- On a slow first frame the lock is on screen later than the bind was pressed by that time (130 ms on the bench); nothing of the desktop can be used meanwhile, the session is locked before
 
 ### The whole shell together
 

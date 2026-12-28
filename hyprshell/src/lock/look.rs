@@ -209,11 +209,13 @@ fn player<'a>(m: &Player, width: f32, at: (f32, f32), p: &Palette, screen: Size,
             // An image has round corners only; the plate's own colour, as a
             // ring around it, cuts the design's ellipse out of it.
             let ring = Plate { slot: 37, color: p.plate, radii: [[size::CORNER_SM_X + 6.0, size::CORNER_SM_Y + 6.0]; 4], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 6.0 };
-            stack![
-                image(handle.clone()).width(COVER).height(COVER).content_fit(ContentFit::Cover),
-                pin(shader(ring).width(COVER + 12.0).height(COVER + 12.0)).x(-6.0).y(-6.0),
-            ]
-            .into()
+            // A stack is as large as its first layer: the ring needs its whole size.
+            let framed = stack![
+                Space::new().width(COVER + 12.0).height(COVER + 12.0),
+                pin(image(handle.clone()).width(COVER).height(COVER).content_fit(ContentFit::Cover)).x(6.0).y(6.0),
+                shader(ring).width(COVER + 12.0).height(COVER + 12.0),
+            ];
+            framed.into()
         }
         // No cover: a piece of paint that moves while it plays.
         None => {
@@ -231,7 +233,7 @@ fn player<'a>(m: &Player, width: f32, at: (f32, f32), p: &Palette, screen: Size,
                 dim: p.swirl_dim,
                 half: false,
             };
-            shader(paint).width(COVER).height(COVER).into()
+            container(shader(paint).width(COVER).height(COVER)).padding(6.0).into()
         }
     };
     let said = |i: usize, c: Rgba| faded(c, units[i].0);
@@ -272,7 +274,8 @@ fn player<'a>(m: &Player, width: f32, at: (f32, f32), p: &Palette, screen: Size,
     };
     stack![
         plate(21, (width, PLAYER.1), p),
-        pin(cover).x(44.0).y(14.0),
+        // Both kinds of cover have a rim of 6 around them.
+        pin(cover).x(38.0).y(8.0),
         pin(text).x(156.0).y(15.0 - 14.0 * units[0].1),
         pin(controls).x(width - 186.0).y(23.0),
         pin(line).x(156.0).y(69.0 - 14.0 * units[2].1),
