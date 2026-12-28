@@ -1,0 +1,28 @@
+# TODO Plasma 7: Change kcm_powerdevilprofilesconfig to kcm_powerdevil
+[Desktop Entry]
+Exec=systemsettings
+Icon=preferences-system
+Type=Application
+SingleMainWindow=true
+X-DocPath=systemsettings/index.html
+StartupNotify=true
+X-KDE-Shortcuts=Tools,Meta+I
+
+OnlyShowIn=KDE;
+Actions=kcm-lookandfeel;kcm-users;kcm-screenlocker;kcm-powerdevilprofilesconfig;kcm-kscreen;
+
+GenericName=System Settings
+
+Name=System Settings
+
+Comment=Configure the system’s behavior and appearance
+X-DBUS-StartupType=Unique
+X-DBUS-ServiceName=org.kde.systemsettings
+Categories=Qt;KDE;Settings;
+Keywords=systemsettings
+
+[Desktop Action kcm-lookandfeel]
+Name=Global Theme
+Icon=preferences-desktop-theme-global
+Exec=systemsettings kcm_lookandfeel
+
