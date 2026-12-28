@@ -2,6 +2,7 @@
 //! socket next to Hyprland's own sockets.
 
 use crate::agenda::Go;
+use crate::session::Action;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -25,6 +26,8 @@ pub enum Command {
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
+    /// What the quit menu does and two more, at once and without asking.
+    Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
     /// Switch the wallpaper between its two pictures, slate and swirl.
@@ -57,6 +60,13 @@ impl Command {
         Command::Ask,
         Command::Control,
         Command::Quit,
+        Command::Session(Action::Lock),
+        Command::Session(Action::Sleep),
+        Command::Session(Action::Hibernate),
+        Command::Session(Action::LogOut),
+        Command::Session(Action::Restart),
+        Command::Session(Action::Firmware),
+        Command::Session(Action::ShutDown),
         Command::Game,
         Command::Wallpaper,
         Command::Snip,
@@ -87,6 +97,13 @@ impl Command {
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
+            Command::Session(Action::Lock) => "session lock",
+            Command::Session(Action::Sleep) => "session sleep",
+            Command::Session(Action::Hibernate) => "session hibernate",
+            Command::Session(Action::LogOut) => "session logout",
+            Command::Session(Action::Restart) => "session restart",
+            Command::Session(Action::Firmware) => "session firmware",
+            Command::Session(Action::ShutDown) => "session shutdown",
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
@@ -154,6 +171,8 @@ mod tests {
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert!("hide".parse::<Command>().is_err());
         assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));
+        assert_eq!("session hibernate".parse::<Command>().unwrap(), Command::Session(Action::Hibernate));
+        assert!("session".parse::<Command>().is_err());
         assert!("pomodoro".parse::<Command>().is_err() && "profile turbo".parse::<Command>().is_err());
     }
 }

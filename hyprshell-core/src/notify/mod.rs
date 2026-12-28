@@ -26,11 +26,17 @@
 //!   and closing the control menu [`Notes::set_menu_open`].
 //! - **Every method that returns signals** wants them handed to
 //!   [`Server::emit`]: they are how a program learns what was clicked.
+//! - **Without a widget yet:** groups ([`Notes::groups`], [`Notes::fold`],
+//!   [`Notes::dismiss_app`]), copying ([`Note::copy`]), and pulling a note
+//!   sideways ([`Notes::grab`], [`Notes::pull`], [`Notes::let_go`]).
+//! - **Across a restart:** [`history`] has the file; the shell writes it when
+//!   [`Notes::changes`] has moved on.
 //! - A card whose life ran out is not reported as closed: it is still on the
 //!   list and its actions still work there.
 
 pub mod card;
 mod clean;
+pub mod history;
 mod model;
 mod server;
 
@@ -40,7 +46,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 
 pub use card::{CardParts, CardText, fit};
-pub use model::{DOTS, HISTORY, Limits, Notes, Popup};
+pub use model::{DOTS, DRAG_OUT, Group, HISTORY, Limits, Notes, Popup};
 pub use server::{Event, Events, NotifyError, Server, next_id};
 
 /// The key of the action a click on the note itself stands for.
@@ -58,6 +64,8 @@ pub struct Note {
     pub actions: Vec<Action>,
     /// Stays on the list after one of its actions was picked.
     pub resident: bool,
+    /// Not kept across a restart: only true while it is said.
+    pub transient: bool,
     /// How long the sender wants it on screen. `None` leaves it to the
     /// shell, zero means until someone deals with it.
     pub timeout: Option<Duration>,
@@ -73,6 +81,11 @@ impl Note {
     /// on the note itself.
     pub fn button(&self) -> Option<&Action> {
         self.actions.iter().find(|a| a.key != DEFAULT_ACTION)
+    }
+
+    /// Its text for the clipboard, or its title when it has no text.
+    pub fn copy(&self) -> crate::controls::Order {
+        crate::controls::Order::Copy(if self.body.is_empty() { &self.title } else { &self.body }.clone())
     }
 }
 
