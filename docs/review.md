@@ -9,7 +9,7 @@ design from him first, and where the new design and the code differ, is in
 
 ## State
 
-- @TESTS@; the release build has no warnings.
+- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
