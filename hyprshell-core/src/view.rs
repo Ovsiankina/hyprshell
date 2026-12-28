@@ -17,6 +17,7 @@ use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION};
 use crate::quit::Parts;
+use crate::readout::Fact;
 use crate::snip::Sight;
 use crate::state::State;
 use crate::theme::Palette;
@@ -52,7 +53,9 @@ pub struct ViewModel {
     /// Shared, and the same one while nothing in it changes: see the shell's
     /// `sheet.rs`.
     pub game: Option<Arc<GameView>>,
-    /// The system card is on screen: sample the machine.
+    /// The readout above a vital, on one monitor.
+    pub readout: Option<ReadoutView>,
+    /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
     /// The mixer is on screen: listen to the sound server.
     pub audio: bool,
@@ -65,6 +68,9 @@ pub struct ViewModel {
     pub wake: Option<Duration>,
     /// The control menu is open: its backends report what changes.
     pub control: bool,
+    /// A bar or the control menu shows what is connected: listen to
+    /// NetworkManager and BlueZ.
+    pub links: bool,
     /// The color menu is open instead: say when a button or a key goes up.
     pub colors: bool,
     /// A little menu looks for networks or devices.
@@ -83,11 +89,28 @@ pub struct ViewModel {
 /// One heartbeat cell of the bar.
 #[derive(Clone, PartialEq, Debug)]
 pub struct VitalView {
+    pub vital: Vital,
     pub name: &'static str,
     /// `36%`, `58°`, or nothing while the value is unknown.
     pub text: String,
     pub level: Level,
     pub trace: Trace,
+    /// Its readout is open.
+    pub open: bool,
+}
+
+/// The readout above a vital.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ReadoutView {
+    pub output: String,
+    pub palette: Palette,
+    /// Which cell of the row it hangs over.
+    pub index: usize,
+    pub name: &'static str,
+    /// Which part of the machine it is: `all 24 threads`.
+    pub place: String,
+    pub trace: Trace,
+    pub facts: Vec<Fact>,
 }
 
 /// The bottom bar of one monitor.
@@ -120,6 +143,12 @@ pub struct BarView {
     pub time: String,
     /// `mon 28 dec`.
     pub date: String,
+    /// `5 °C`. `None` without a place in the config or an answer.
+    pub weather: Option<String>,
+    /// Connected through something.
+    pub internet: bool,
+    /// On or off, `None` without an adapter.
+    pub bluetooth: Option<bool>,
     /// The cells. They are there from the first frame and gone at once.
     pub cells: bool,
     /// How far below its place the sheet is, as a part of the bar's height.
@@ -613,11 +642,17 @@ impl ViewModel {
                 .vitals
                 .iter()
                 .zip(&state.traces)
-                .map(|(r, trace)| VitalView { name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone() })
+                .map(|(r, trace)| VitalView { vital: r.vital, name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone(), open: false })
                 .collect();
             let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
+            let bluetooth = state.controls.bluetooth.as_ref().and_then(|b| Some(b.adapter.as_ref()?.powered));
+            let internet = state.controls.net.as_ref().is_some_and(|n| n.online);
             for (name, monitor) in &state.monitors {
+                let mut vitals = vitals.clone();
+                if let Some(readout) = state.readout.as_ref().filter(|r| r.output == *name) {
+                    vitals.iter_mut().for_each(|v| v.open = v.vital == readout.vital);
+                }
                 bars.insert(
                     name.clone(),
                     BarView {
@@ -628,13 +663,16 @@ impl ViewModel {
                         window: state.focused.clone(),
                         media: state.media.as_ref().and_then(|m| m.title.clone()),
                         // Nobody sees a covered bar: its heartbeats stand still.
-                        vitals: if monitor.fullscreen { Vec::new() } else { vitals.clone() },
+                        vitals: if monitor.fullscreen { Vec::new() } else { vitals },
                         workspaces: dots.remove(name).unwrap_or_default(),
                         updates,
                         notes,
                         recording: recording.clone(),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
+                        weather: state.weather.clone(),
+                        internet,
+                        bluetooth,
                         cells: state.visible,
                         rise: state.bar.rise.value(state.now),
                         wide: state.bar.wide.value(state.now),
@@ -824,12 +862,25 @@ impl ViewModel {
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace));
-        let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
+        let seen = state.bar_seen();
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).min();
-        let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
+        let readout = state.readout.as_ref().and_then(|r| {
+            Some(ReadoutView {
+                output: r.output.clone(),
+                palette: palette.clone(),
+                index: state.vitals.iter().position(|v| v.vital == r.vital)?,
+                name: r.vital.name(),
+                place: r.place(),
+                trace: r.trace.clone(),
+                facts: r.facts(),
+            })
+        });
+        let (machine, audio) = (state.game_shows(Tool::System) || readout.is_some(), state.game_shows(Tool::Mixer));
+        let wake = wake.into_iter().chain(state.weather_at()).min();
+        let links = state.visible && !bars.is_empty();
         let colors = state.color_open();
         let control = state.side_open(Side::Right) && !colors;
         let menu = state.controls.menu.as_ref();
@@ -837,7 +888,7 @@ impl ViewModel {
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
         let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, snips, wake, control, colors, scanning, countdown, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace }
     }
 }
 
@@ -1688,6 +1739,204 @@ mod tests {
         assert_eq!(s.view_model().bars["DP-2"].vitals[0].trace, after.vitals[0].trace);
         s.set_vitals(vec![Reading::new(Vital::Temp, Some(50.0), false)]);
         assert_eq!(s.view_model().bars["DP-2"].vitals.len(), 1);
+    }
+
+    fn with_vitals() -> State {
+        use crate::vitals::Reading;
+        let mut s = state();
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(50.0), false), Reading::new(Vital::Gpu, Some(30.0), false)]);
+        s
+    }
+
+    /// The monitor and the cell of the open readout.
+    fn readout(s: &State) -> Option<(String, usize)> {
+        s.view_model().readout.map(|r| (r.output, r.index))
+    }
+
+    #[test]
+    fn the_pointer_opens_a_readout_and_takes_it_away() {
+        use crate::readout::Touch::*;
+        let mut s = with_vitals();
+        let vm = s.view_model();
+        assert!(vm.readout.is_none() && !vm.machine, "nothing is read while none is open");
+        s.touch_vital("DP-3", Vital::Gpu, Enter);
+        let vm = s.view_model();
+        let r = vm.readout.as_ref().unwrap();
+        assert_eq!((r.output.as_str(), r.index, r.name), ("DP-3", 1, "gpu"));
+        assert!(vm.machine && r.facts.iter().all(|(_, value)| value.is_empty()));
+        assert!(vm.bars["DP-3"].vitals[1].open && !vm.bars["DP-3"].vitals[0].open && !vm.bars["DP-2"].vitals[1].open);
+        s.touch_vital("DP-3", Vital::Gpu, Leave);
+        let vm = s.view_model();
+        assert!(vm.readout.is_none() && !vm.machine);
+    }
+
+    #[test]
+    fn a_click_pins_a_readout_and_another_one_takes_it_away() {
+        use crate::readout::Touch::*;
+        let mut s = with_vitals();
+        s.touch_vital("DP-2", Vital::Cpu, Enter);
+        s.touch_vital("DP-2", Vital::Cpu, Press);
+        s.touch_vital("DP-2", Vital::Cpu, Leave);
+        assert_eq!(readout(&s), Some(("DP-2".into(), 0)), "it stays");
+        s.touch_vital("DP-2", Vital::Cpu, Enter);
+        assert_eq!(readout(&s), Some(("DP-2".into(), 0)));
+        s.touch_vital("DP-2", Vital::Cpu, Press);
+        assert_eq!(readout(&s), None, "under the pointer too");
+        s.touch_vital("DP-2", Vital::Cpu, Press);
+        s.touch_vital("DP-3", Vital::Gpu, Enter);
+        assert_eq!(readout(&s), Some(("DP-3".into(), 1)), "one at a time");
+        // The cell it came from is left after the new one was entered.
+        s.touch_vital("DP-2", Vital::Cpu, Leave);
+        assert_eq!(readout(&s), Some(("DP-3".into(), 1)));
+        s.touch_vital("DP-3", Vital::Gpu, Leave);
+        assert_eq!(readout(&s), None, "the pin went with the first");
+    }
+
+    #[test]
+    fn a_readout_shows_the_last_sample_and_its_own_heartbeat() {
+        use crate::readout::Touch::*;
+        let mut s = with_vitals();
+        s.set_sample(&Arc::new(crate::system::Sample::default()));
+        s.touch_vital("DP-2", Vital::Cpu, Press);
+        let before = s.view_model().readout.unwrap();
+        assert_eq!(before.facts.len(), 6, "names first; nobody kept the sample of before");
+        s.trace_step();
+        let after = s.view_model().readout.unwrap();
+        assert_ne!(before.trace, after.trace);
+        let mut sample = crate::system::Sample::default();
+        sample.machine.cpu.temperature = Some(58.0);
+        s.set_sample(&Arc::new(sample));
+        assert_eq!(s.view_model().readout.unwrap().facts, [("temperature", "58 °C".to_string())]);
+        // From one cell straight to the next, the numbers are there at once.
+        s.touch_vital("DP-2", Vital::Gpu, Enter);
+        assert_eq!(s.view_model().readout.unwrap().facts, []);
+    }
+
+    #[test]
+    fn a_readout_goes_with_its_bar() {
+        use crate::readout::Touch::*;
+        let open = || {
+            let mut s = with_vitals();
+            s.touch_vital("DP-2", Vital::Cpu, Press);
+            s
+        };
+        let mut s = open();
+        s.set_fullscreen_monitors(&["DP-3".to_string()]);
+        assert!(readout(&s).is_some());
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        s.set_fullscreen_monitors(&[]);
+        assert_eq!(readout(&s), None, "covered");
+        let mut s = open();
+        s.toggle();
+        assert_eq!(readout(&s), None, "hidden");
+        s.touch_vital("DP-2", Vital::Cpu, Enter);
+        assert_eq!(readout(&s), None, "a leaving bar opens none");
+        let mut s = open();
+        s.monitor_removed("DP-2");
+        assert_eq!(readout(&s), None);
+        let mut s = open();
+        s.open_side(Side::Right, "DP-2");
+        assert_eq!(readout(&s), None, "a click on the bell is a click elsewhere");
+        let mut s = open();
+        s.set_config(Config::parse("[bar]\nvitals = []\n").map_err(|_| String::new()));
+        let vm = s.view_model();
+        assert!(vm.readout.is_none() && !vm.machine);
+    }
+
+    #[test]
+    fn the_status_cell_says_what_is_connected() {
+        let mut s = state();
+        let status = |s: &State| {
+            let bar = &s.view_model().bars["DP-2"];
+            (bar.internet, bar.bluetooth)
+        };
+        assert_eq!(status(&s), (false, None), "before anybody answered");
+        s.controls.net = Some(crate::net::Net { online: true, ..Default::default() });
+        s.controls.bluetooth = Some(Default::default());
+        assert_eq!(status(&s), (true, None), "no adapter, no icon");
+        s.controls.bluetooth = Some(crate::bluetooth::Bluetooth::with_adapter(false));
+        assert_eq!(status(&s).1, Some(false));
+        s.controls.bluetooth = Some(crate::bluetooth::Bluetooth::with_adapter(true));
+        assert_eq!(status(&s).1, Some(true));
+    }
+
+    #[test]
+    fn the_buses_are_listened_to_while_a_bar_is_there() {
+        let mut s = state();
+        assert!(s.view_model().links);
+        s.toggle();
+        assert!(!s.view_model().links);
+        let mut s = state();
+        s.monitor_removed("DP-2");
+        s.monitor_removed("DP-3");
+        assert!(!s.view_model().links);
+    }
+
+    fn weather(place: &str) -> Result<Config, String> {
+        Ok(Config::parse(&format!("[weather]\nplace = \"{place}\"")).unwrap())
+    }
+
+    #[test]
+    fn without_a_place_nobody_is_asked_for_the_weather() {
+        for place in ["", "  "] {
+            let mut s = state();
+            s.set_config(weather(place));
+            assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
+            assert_eq!(s.view_model().bars["DP-2"].weather, None);
+        }
+    }
+
+    #[test]
+    fn the_weather_is_asked_for_every_half_hour_whatever_came_of_it() {
+        let half = Duration::from_secs(1800);
+        let mut s = state();
+        s.set_config(weather("bern"));
+        s.now = ms(500);
+        assert!(s.view_model().wake.is_some_and(|at| at <= s.now), "at once");
+        let asked = s.weather_due().unwrap();
+        assert_eq!(asked.place, "bern");
+        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half)));
+        s.weather_came(&asked, Some("5 °C".into()));
+        assert_eq!(s.view_model().bars["DP-2"].weather.as_deref(), Some("5 °C"));
+        s.now = ms(499) + half;
+        assert_eq!(s.weather_due(), None);
+        s.now = ms(500) + half;
+        assert!(s.weather_due().is_some());
+        s.weather_came(&asked, None);
+        assert_eq!(s.view_model().bars["DP-2"].weather, None, "no answer, no cell");
+        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half * 2)), "no hurry after a failure");
+    }
+
+    #[test]
+    fn nobody_is_asked_for_the_weather_while_no_bar_can_be_seen() {
+        let mut s = state();
+        s.set_config(weather("bern"));
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
+        s.set_fullscreen_monitors(&[]);
+        s.toggle();
+        assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
+        s.toggle();
+        assert!(s.weather_due().is_some());
+        // Hidden and shown again: still the same half hour.
+        s.toggle();
+        s.toggle();
+        assert_eq!(s.weather_due(), None);
+    }
+
+    #[test]
+    fn another_place_is_another_question() {
+        let mut s = state();
+        s.set_config(weather("bern"));
+        let bern = s.weather_due().unwrap();
+        s.weather_came(&bern, Some("5 °C".into()));
+        s.set_config(weather("bern"));
+        assert_eq!(s.weather_due(), None, "saving the file asks nothing");
+        s.set_config(weather("oslo"));
+        assert_eq!(s.view_model().bars["DP-2"].weather, None);
+        assert_eq!(s.weather_due().unwrap().place, "oslo");
+        s.weather_came(&bern, Some("5 °C".into()));
+        assert_eq!(s.view_model().bars["DP-2"].weather, None, "too late");
     }
 
     #[test]

@@ -1,0 +1,263 @@
+//! The readout above a vital of the bar: a larger heartbeat and what the
+//! machine says about it. The pointer over a cell opens it, a click pins it.
+//!
+//! The numbers are the system panel's: the shell samples the machine once a
+//! second while a readout is open, and never otherwise.
+
+use crate::system::{Process, Sample, text};
+use crate::vitals::sysfs::Battery;
+use crate::vitals::trace::{READOUT, Trace};
+use crate::vitals::{Reading, Vital};
+use std::sync::Arc;
+
+const GB: f64 = 1_073_741_824.0;
+/// A thread is busy from this load on, in percent.
+const BUSY: f32 = 50.0;
+/// The name of a process is cut to this, so that its load fits beside it.
+const NAME: usize = 16;
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Readout {
+    /// The monitor of the bar that was pointed at.
+    pub output: String,
+    pub vital: Vital,
+    /// It stays when the pointer leaves.
+    pub pinned: bool,
+    pub trace: Trace,
+    /// `None` until the first one came.
+    pub sample: Option<Arc<Sample>>,
+}
+
+/// What the hand does with a cell.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Touch {
+    Enter,
+    Leave,
+    Press,
+}
+
+/// A name and its value.
+pub type Fact = (&'static str, String);
+
+impl Readout {
+    pub fn new(output: &str, reading: &Reading) -> Self {
+        let trace = match reading.value {
+            Some(value) => Trace::primed(READOUT, reading.vital.gauge(), value),
+            None => Trace::new(READOUT.cols, READOUT.rows),
+        };
+        Self { output: output.into(), vital: reading.vital, pinned: false, trace, sample: None }
+    }
+
+    /// Beside the title: which part of the machine this is.
+    pub fn place(&self) -> String {
+        let machine = self.sample.as_deref().map(|s| &s.machine);
+        let place = match self.vital {
+            Vital::Temp => return "cpu package".into(),
+            Vital::Cpu => machine.map(|m| m.cpu.threads.len()).filter(|n| *n > 0).map(|n| format!("all {n} threads")),
+            Vital::Gpu => machine.and_then(|m| Some(m.gpu.as_ref()?.name.clone())),
+            Vital::Bat => machine.and_then(|m| m.battery.as_ref()).map(|b| [b.name.as_deref(), b.status.as_deref()].into_iter().flatten().collect::<Vec<_>>().join(", ")),
+        };
+        place.unwrap_or_default()
+    }
+
+    /// One line per thing the machine can tell. The names are there before
+    /// the first sample, so that the readout does not grow under the eye.
+    pub fn facts(&self) -> Vec<Fact> {
+        let Some(sample) = self.sample.as_deref() else {
+            let names: &[_] = match self.vital {
+                Vital::Cpu => &["temperature", "threads busy", "clock", "busiest", "memory", "swap"],
+                Vital::Gpu => &["temperature", "vram", "power"],
+                Vital::Temp => &["cpu", "gpu"],
+                Vital::Bat => &["time left", "draw", "health"],
+            };
+            return names.iter().map(|name| (*name, String::new())).collect();
+        };
+        let m = &sample.machine;
+        let degrees = |v: Option<f32>| v.map(|v| format!("{v:.0} °C"));
+        let of = |used: u64, all: u64| format!("{:.1} of {:.0} GB", used as f64 / GB, all as f64 / GB);
+        let gpu = m.gpu.as_ref();
+        let gpu_degrees = degrees(gpu.and_then(|g| g.temperature).map(|t| t as f32));
+        let battery = m.battery.as_ref();
+        let facts = match self.vital {
+            Vital::Cpu => vec![
+                ("temperature", degrees(m.cpu.temperature)),
+                ("threads busy", busy(sample)),
+                ("clock", m.cpu.mhz.map(|mhz| format!("{:.1} GHz", mhz / 1000.0))),
+                ("busiest", busiest(&sample.processes)),
+                ("memory", m.memory.map(|m| of(m.used(), m.total))),
+                ("swap", m.memory.and_then(|m| m.swap).map(|s| of(s.used, s.total))),
+            ],
+            Vital::Gpu => vec![
+                ("temperature", gpu_degrees),
+                ("vram", gpu.and_then(|g| g.vram).map(|(used, all)| of(used, all))),
+                ("power", gpu.and_then(|g| g.watts).map(|w| format!("{w:.0} W"))),
+            ],
+            Vital::Temp => vec![("cpu", degrees(m.cpu.temperature)), ("gpu", gpu_degrees)],
+            Vital::Bat => vec![
+                (if battery.is_some_and(|b| b.charging) { "full in" } else { "time left" }, battery.and_then(Battery::seconds).map(text::duration)),
+                ("draw", battery.and_then(|b| b.watts).map(|w| format!("{w:.0} W"))),
+                ("health", battery.and_then(|b| b.health).map(|h| format!("{h:.0}%"))),
+            ],
+        };
+        facts.into_iter().filter_map(|(name, value)| Some((name, value?))).collect()
+    }
+}
+
+/// Empty while there is only one sample: a load needs two.
+fn busy(sample: &Sample) -> Option<String> {
+    let threads = &sample.machine.cpu.threads;
+    if threads.is_empty() {
+        return None;
+    }
+    let loads: Vec<f32> = threads.iter().filter_map(|t| t.load).collect();
+    let busy = loads.iter().filter(|load| **load >= BUSY).count();
+    Some(if loads.is_empty() { String::new() } else { format!("{busy} of {}", threads.len()) })
+}
+
+/// The process that takes the most of the whole cpu. Empty as above.
+fn busiest(processes: &[Process]) -> Option<String> {
+    let load = |p: &Process| p.cpu.unwrap_or(-1.0);
+    let top = processes.iter().max_by(|a, b| load(a).total_cmp(&load(b)))?;
+    let name: String = top.name.chars().take(NAME).collect();
+    Some(top.cpu.map_or(String::new(), |cpu| format!("{}, {cpu:.0}%", name.to_lowercase())))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::system::{Card, Cpu, Machine, Memory, State, Swap, Thread};
+
+    fn open(vital: Vital, sample: Option<Sample>) -> Readout {
+        Readout { sample: sample.map(Arc::new), ..Readout::new("H1", &Reading::new(vital, Some(40.0), false)) }
+    }
+
+    fn facts(vital: Vital, sample: Sample) -> Vec<(&'static str, String)> {
+        open(vital, Some(sample)).facts()
+    }
+
+    fn process(name: &str, cpu: Option<f32>) -> Process {
+        Process {
+            pid: 1,
+            start: 0,
+            name: name.into(),
+            command: "".into(),
+            user: "".into(),
+            threads: 1,
+            memory: 0,
+            cpu,
+            parent: 0,
+            nice: 0,
+            state: State::Sleeping,
+            age: 0,
+        }
+    }
+
+    fn full() -> Sample {
+        let thread = |id, load| Thread { id, load: Some(load), temperature: None };
+        let gb = GB as u64;
+        Sample {
+            machine: Machine {
+                cpu: Cpu {
+                    temperature: Some(58.4),
+                    mhz: Some(3312.0),
+                    threads: vec![thread(0, 49.9), thread(1, 50.0), thread(2, 100.0)],
+                    ..Cpu::default()
+                },
+                memory: Some(Memory { total: 32 * gb, available: 20 * gb, cached: 0, free: 0, swap: Some(Swap { total: 8 * gb, used: gb / 5 }) }),
+                gpu: Some(Card {
+                    name: "RTX 5070".into(),
+                    load: None,
+                    temperature: Some(52),
+                    watts: Some(44.6),
+                    vram: Some((gb * 34 / 10, 12 * gb)),
+                    core_mhz: None,
+                    memory_mhz: None,
+                    fan: None,
+                    encoder: None,
+                    decoder: None,
+                    pcie_in: None,
+                    pcie_out: None,
+                }),
+                ..Machine::default()
+            },
+            processes: vec![process("kitty", Some(1.0)), process("Zen", Some(14.2))],
+        }
+    }
+
+    fn pairs(facts: &[Fact]) -> Vec<(&str, &str)> {
+        facts.iter().map(|(name, value)| (*name, value.as_str())).collect()
+    }
+
+    #[test]
+    fn the_cpu_says_what_the_design_shows() {
+        assert_eq!(
+            pairs(&facts(Vital::Cpu, full())),
+            [
+                ("temperature", "58 °C"),
+                ("threads busy", "2 of 3"),
+                ("clock", "3.3 GHz"),
+                ("busiest", "zen, 14%"),
+                ("memory", "12.0 of 32 GB"),
+                ("swap", "0.2 of 8 GB"),
+            ]
+        );
+        assert_eq!(open(Vital::Cpu, Some(full())).place(), "all 3 threads");
+    }
+
+    #[test]
+    fn the_gpu_and_the_temperatures() {
+        assert_eq!(pairs(&facts(Vital::Gpu, full())), [("temperature", "52 °C"), ("vram", "3.4 of 12 GB"), ("power", "45 W")]);
+        assert_eq!(open(Vital::Gpu, Some(full())).place(), "RTX 5070");
+        assert_eq!(pairs(&facts(Vital::Temp, full())), [("cpu", "58 °C"), ("gpu", "52 °C")]);
+        assert_eq!(open(Vital::Temp, None).place(), "cpu package");
+    }
+
+    #[test]
+    fn a_battery_leaves_or_fills() {
+        let battery = Battery {
+            percent: 36.0,
+            charging: false,
+            name: Some("bat0".into()),
+            status: Some("discharging".into()),
+            watts: Some(18.0),
+            health: Some(91.2),
+            hours: Some(1.25),
+        };
+        let with = |b: Battery| Sample { machine: Machine { battery: Some(b), ..Machine::default() }, processes: Vec::new() };
+        let r = open(Vital::Bat, Some(with(battery.clone())));
+        assert_eq!(pairs(&r.facts()), [("time left", "1 h 15 min"), ("draw", "18 W"), ("health", "91%")]);
+        assert_eq!(r.place(), "bat0, discharging");
+        assert_eq!(pairs(&facts(Vital::Bat, with(Battery { charging: true, ..battery })))[0], ("full in", "1 h 15 min"));
+    }
+
+    #[test]
+    fn what_the_machine_cannot_tell_has_no_line() {
+        for vital in [Vital::Cpu, Vital::Gpu, Vital::Temp, Vital::Bat] {
+            assert_eq!(facts(vital, Sample::default()), [], "{vital:?}");
+        }
+        assert_eq!(open(Vital::Gpu, Some(Sample::default())).place(), "");
+        let mut no_swap = full();
+        no_swap.machine.memory.as_mut().unwrap().swap = None;
+        assert_eq!(facts(Vital::Cpu, no_swap).len(), 5);
+    }
+
+    #[test]
+    fn the_lines_stand_before_their_values_come() {
+        let r = open(Vital::Cpu, None);
+        assert_eq!(r.facts().len(), 6);
+        assert!(r.facts().iter().all(|(_, value)| value.is_empty()));
+        // Loads need a second sample.
+        let mut first = full();
+        first.machine.cpu.threads.iter_mut().for_each(|t| t.load = None);
+        first.processes.iter_mut().for_each(|p| p.cpu = None);
+        let f = facts(Vital::Cpu, first);
+        assert_eq!((f[1].1.as_str(), f[3].1.as_str(), f.len()), ("", "", 6));
+    }
+
+    #[test]
+    fn a_heartbeat_starts_written_and_only_with_a_value() {
+        let lit = |r: &Readout| (0..READOUT.cols).any(|c| (0..READOUT.rows).any(|row| r.trace.dot(c, row).lit));
+        assert!(lit(&open(Vital::Cpu, None)));
+        assert!(!lit(&Readout::new("H1", &Reading::new(Vital::Gpu, None, false))));
+    }
+}

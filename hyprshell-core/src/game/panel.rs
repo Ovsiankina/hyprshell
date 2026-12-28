@@ -254,7 +254,7 @@ impl Panel {
         let m = &s.machine;
         let load = m.cpu.load_average.map(|l| ("load", l.map(|v| format!("{v:.2}")).join(" ")));
         let up = m.uptime.map(|u| ("up", text::duration(u)));
-        let battery = m.battery.map(|b| ("bat", format!("{:.0}%", b.percent)));
+        let battery = m.battery.as_ref().map(|b| ("bat", format!("{:.0}%", b.percent)));
         let gpu = m.gpu.as_ref();
         let known = |name, value: Option<String>| value.map(|v| (name, v));
         let mhz = |v: u32| format!("{v} MHz");

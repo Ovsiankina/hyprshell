@@ -73,6 +73,11 @@ pub enum Action {
 }
 
 impl Bluetooth {
+    #[cfg(test)]
+    pub(crate) fn with_adapter(powered: bool) -> Self {
+        Self { adapter: Some(Adapter { path: String::new(), powered, discovering: false }), devices: Vec::new() }
+    }
+
     pub(crate) fn read(objects: &Objects) -> Self {
         // shortcut: the first adapter only, take the powered one when someone has two
         let Some(hci) = objects.with(ADAPTER).next() else { return Self::default() };
