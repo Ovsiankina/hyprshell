@@ -942,6 +942,20 @@ times slower in a recording. Dragged, clicked, scrolled and typed at with
 - **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
   draws no line at an angle without its canvas.
 - **No cards pop up over it,** as over the control menu; the bell counts them.
+- **Color presets** are `[[colors.preset]]`: a `name` and the three groups. A
+  group that was the design's is left out, not written as its value: text and
+  accent are other colors at night. Two rows were added to the menu, 78px in
+  all; seen on H1 day and night, everything above them where it was.
+- **The preset row compares, it remembers nothing:** `Wheel::preset` is the
+  first of `default` and the presets whose three groups are the current ones,
+  else `free`. So a rename in the file shows at once, and a preset with the
+  colors of an earlier one is passed over.
+- **The writer only adds presets,** by name, and never changes or removes one:
+  a drag that ends while David edits the file cannot take his edit back. The
+  first goes to the end of the file, because toml_edit counts the comments
+  under `[colors]` to the next header and would put them below the preset.
+- **`save as preset` is written on the press, the preset row on the release,**
+  as `harmony` is. A core test holds each to one write.
 
 ## The whole shell: facts verified (2026-12-28)
 
