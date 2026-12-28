@@ -1,4 +1,7 @@
-//! Sums typed into run: `12*(3+4.5)`.
+//! Sums typed into run: `12*(3+4.5)`, and what only qalc can do:
+//! `10 cm to inch`, `=sqrt(2)`.
+
+use crate::control::Runner;
 
 /// The value of `text` when it is a sum: numbers joined by `+ - * / ^`, with
 /// parentheses, decimals and a leading minus. A lone number is not a sum, and
@@ -16,6 +19,37 @@ pub fn sum(text: &str) -> Option<f64> {
     }
     // `+ 0.0` turns a negative zero into zero.
     format!("{value:.11e}").parse::<f64>().ok().map(|rounded| rounded + 0.0)
+}
+
+/// Names of qalc's functions that run a program, touch a file or keep
+/// something. It would do so while the line is still being typed.
+const REACH_OUT: [&str; 7] = ["command", "export", "load", "message", "plot", "register", "save"];
+
+/// What to ask qalc for this line: what follows `=`, or a line that starts
+/// like a number. Nothing for a sum that [`sum`] can do.
+pub fn question(line: &str) -> Option<&str> {
+    let line = line.trim();
+    let text = match line.strip_prefix('=') {
+        Some(rest) => rest.trim(),
+        None => Some(line).filter(|l| l.trim_start_matches(['(', '-', '.']).starts_with(|c: char| c.is_ascii_digit()))?,
+    };
+    let lower = text.to_lowercase();
+    let asks = !text.is_empty() && text.len() <= 256 && sum(text).is_none() && !REACH_OUT.iter().any(|name| lower.contains(name));
+    asks.then_some(text)
+}
+
+/// What qalc makes of it: units, currencies, functions. `None` when it does
+/// not know a word of it, or only says it again. Blocking.
+pub fn qalc(runner: &dyn Runner, text: &str) -> Option<String> {
+    // It gives up by itself after a second. The rates of currencies are those
+    // it has: it only fetches new ones when its own config says so.
+    let said = runner.run(&["qalc", "-t", "-m", "1000", "--", text]).map_err(|e| tracing::debug!("qalc: {}", e.why)).ok()?;
+    // Its minus is one that no program reads.
+    let said = said.trim().replace('\u{2212}', "-");
+    let bare = |s: &str| s.split_whitespace().collect::<String>();
+    // shortcut: a result that does not fit in run's row is left out; shorten
+    // it once the row has a way to say so.
+    (!said.is_empty() && !said.contains('\n') && said.chars().count() <= 60 && bare(&said) != bare(text)).then_some(said)
 }
 
 struct Parser<'a> {
@@ -94,6 +128,41 @@ impl Parser<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::control::RunError;
+
+    #[test]
+    fn qalc_is_asked_for_what_the_sums_here_cannot_do() {
+        assert_eq!(question(" 10 cm to inch "), Some("10 cm to inch"));
+        assert_eq!(question("= sqrt(2)"), Some("sqrt(2)"));
+        assert_eq!(question("-5 cm to inch"), Some("-5 cm to inch"));
+        assert_eq!(question("(2 m)^2"), Some("(2 m)^2"));
+        for line in ["", "=", "2+3", "=2+3", "sqrt(2)", "kitty", "?5 usd", "=Command(touch, x)", "2 + export(1, x)"] {
+            assert_eq!(question(line), None, "{line}");
+        }
+    }
+
+    struct Fake(Option<&'static str>);
+
+    impl Runner for Fake {
+        fn run(&self, argv: &[&str]) -> Result<String, RunError> {
+            assert_eq!(argv[..5], ["qalc", "-t", "-m", "1000", "--"], "a line that starts with - is no option");
+            self.0.map(String::from).ok_or(RunError { command: "qalc".into(), why: "exit status: 1".into() })
+        }
+        fn start(&self, _: &[&str]) -> Result<(), RunError> {
+            unreachable!()
+        }
+    }
+
+    #[test]
+    fn what_qalc_says_is_taken_when_it_says_something() {
+        let ask = |text: &str, said| qalc(&Fake(said), text);
+        assert_eq!(ask("10 cm to inch", Some("3.937007874 in\n")).as_deref(), Some("3.937007874 in"));
+        assert_eq!(ask("-5 cm to inch", Some("\u{2212}1.968503937 in\n")).as_deref(), Some("-1.968503937 in"));
+        assert_eq!(ask("3kg", Some("3 kg\n")), None, "it says it again");
+        assert_eq!(ask("7up", None), None, "it does not know the word");
+        assert_eq!(ask("1", Some("")), None);
+    }
+
 
     #[test]
     fn the_sum_of_the_spec() {

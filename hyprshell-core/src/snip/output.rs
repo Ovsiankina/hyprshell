@@ -128,12 +128,17 @@ impl Dry {
 
 impl Runner for Dry {
     fn has(&self, program: &str) -> bool {
-        System.has(program)
+        System.has(program) || crate::control::Dry::from_env().fake(&[program]).is_some()
     }
 
     fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
-        // What the user has copied is not for a bench to see.
-        if argv[0] == "cliphist" { System.read(&Self::stand_in(argv)?) } else { System.read(argv) }
+        // Only what is known to look and change nothing. What the user has
+        // copied is not for a bench to see, and no service is asked.
+        let looks = ["grim", "pactl"].contains(&argv[0].as_str());
+        if looks && crate::control::Dry::from_env().fake(&[&argv[0]]).is_none() {
+            return System.read(argv);
+        }
+        System.read(&Self::stand_in(argv)?)
     }
 
     fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()> {

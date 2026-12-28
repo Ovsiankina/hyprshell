@@ -25,7 +25,8 @@ pub const MAX_APPS: usize = 5;
 /// 2. a later word of the name starts with it (earlier word first),
 /// 3. it sits inside a word of the name (earlier first),
 /// 4. a word of the generic name or of a keyword starts with it,
-/// 5. its letters are in the name in this order, scattered (more of them
+/// 5. the same four for the actions of an app, whose generic name is the app,
+/// 6. its letters are in the name in this order, scattered (more of them
 ///    adjacent or at the start of a word first, then the closest together).
 ///
 /// Equal matches are ordered by name, then by id, so the list does not depend
@@ -35,20 +36,23 @@ pub fn rank(query: &str, apps: &[App]) -> Vec<Match> {
     if q.is_empty() {
         return Vec::new();
     }
-    let mut found: Vec<_> = apps
-        .iter()
-        .filter_map(|app| {
+    let all = apps.iter().map(|app| (app, false)).chain(apps.iter().flat_map(|app| app.actions.iter().map(|a| (a, true))));
+    let mut found: Vec<_> = all
+        .filter_map(|(app, action)| {
             let name = lower(&app.name);
             let (class, order, hits) = if let Some((word, at)) = run(&name, &q) {
                 (if at == 0 { 1 } else if word { 2 } else { 3 }, (at as i64, 0), (at..at + q.len()).collect())
             } else if app.generic_name.iter().chain(&app.keywords).any(|text| matches!(run(&lower(text), &q), Some((true, _)))) {
                 (4, (0, 0), Vec::new())
+            } else if action {
+                return None;
             } else {
                 let (bonus, hits) = scattered(&name, &q)?;
                 // Among equal bonuses, the letters closest together.
                 let span = hits.last().zip(hits.first()).map_or(0, |(last, first)| last - first);
-                (5, (-bonus, span), hits)
+                (9, (-bonus, span), hits)
             };
+            let class = if action { class + 4 } else { class };
             Some(((class, order, name, &app.id), app, hits))
         })
         .collect();
@@ -112,6 +116,16 @@ mod tests {
     fn name_prefix_then_word_prefix_then_inside_a_word_then_scattered() {
         let apps = [app("Markdown Editor"), app("Camera"), app("mpv Media Player"), app("Media Info"), app("Vim")];
         assert_eq!(names("me", &apps), ["Media Info", "mpv Media Player", "Camera", "Markdown Editor"]);
+    }
+
+    #[test]
+    fn the_actions_of_an_app_come_after_the_apps_and_before_scattered_letters() {
+        let action = |name: &str| App { generic_name: Some("Zen".into()), ..app(name) };
+        let zen = App { actions: vec![action("New Window"), action("New Private Window")], ..app("Zen") };
+        let apps = [zen, app("Notes With Ink"), app("Zenity")];
+        assert_eq!(names("zen", &apps), ["Zen", "Zenity", "New Private Window", "New Window"]);
+        assert_eq!(names("win", &apps), ["New Window", "New Private Window", "Notes With Ink"]);
+        assert_eq!(names("nwd", &apps), [] as [&str; 0], "letters all over an action mean nothing");
     }
 
     #[test]

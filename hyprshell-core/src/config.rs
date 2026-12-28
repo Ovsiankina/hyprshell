@@ -28,6 +28,44 @@ pub struct Config {
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
+    pub run: Run,
+    pub song: Song,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Run {
+    /// Sites a web search leaves out.
+    pub excluded_sites: Vec<String>,
+}
+
+/// What `hyprshellctl song` does.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Song {
+    pub source: SongSource,
+    /// How long it listens before it asks, and before it asks again.
+    pub every_s: u32,
+    /// When it gives up.
+    pub timeout_s: u32,
+    /// Prints Shazam's answer for a sound file, whose path is put after it.
+    pub recognize: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SongSource {
+    /// What the speakers play.
+    #[default]
+    Monitor,
+    /// The microphone.
+    Input,
+}
+
+impl Default for Song {
+    fn default() -> Self {
+        Self { source: SongSource::Monitor, every_s: 4, timeout_s: 16, recognize: "songrec recognize --json".into() }
+    }
 }
 
 /// The game menu.
@@ -319,6 +357,16 @@ impl Config {
         if let Err(e) = crate::apps::exec::argv(&s.editor) {
             p.push(format!("snip.editor: {e}"));
         }
+        if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
+            p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
+        }
+        let song = &self.song;
+        if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
+            p.push(format!("song.every_s must be at least 1 and song.timeout_s from there to 120, got {} and {}", song.every_s, song.timeout_s));
+        }
+        if let Err(e) = crate::apps::exec::argv(&song.recognize) {
+            p.push(format!("song.recognize: {e}"));
+        }
         p
     }
 }
@@ -518,6 +566,18 @@ mod tests {
     fn empty_file_is_all_defaults() {
         let c = Config::parse("").unwrap();
         assert_eq!(c, Config::default());
+    }
+
+    #[test]
+    fn run_and_song_are_checked() {
+        let c = Config::parse("[run]\nexcluded_sites = [\"quora.com\"]\n[song]\nsource = \"input\"").unwrap();
+        assert_eq!((c.run.excluded_sites, c.song.source, c.song.every_s), (vec!["quora.com".to_string()], SongSource::Input, 4));
+        let Err(ParseError::Invalid(problems)) =
+            Config::parse("[run]\nexcluded_sites = [\"a b\"]\n[song]\nevery_s = 9\ntimeout_s = 8\nrecognize = \"\"")
+        else {
+            panic!("it was taken")
+        };
+        assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
     #[test]

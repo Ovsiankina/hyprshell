@@ -28,6 +28,7 @@ pub mod net;
 pub mod notify;
 pub mod side;
 pub mod snip;
+pub mod song;
 pub mod state;
 pub mod system;
 pub mod sysbus;

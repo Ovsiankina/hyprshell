@@ -42,7 +42,9 @@ use hyprshell_core::agenda::Agenda;
 use hyprshell_core::controls::{Field, Order};
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
-use hyprshell_core::hypr;
+use hyprshell_core::apps::Slash;
+use hyprshell_core::hypr::{self, WindowOrder};
+use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
@@ -138,12 +140,18 @@ pub enum Message {
     Motion,
     /// The monitors and the windows, asked for when run is to open.
     /// With the one place to look in, when it opens on one.
-    RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
+    RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>, Vec<apps::slash::Script>)>),
     RunInput(String),
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
     /// The clipboard history, read when run is to list it.
     RunClips(apps::Clips),
+    /// What qalc makes of a line in run.
+    RunMath(String, Option<String>),
+    /// A color was picked from the screen.
+    Accent(hyprshell_core::Rgba),
+    /// What came of listening for a song, for the note with this id.
+    SongOver(u32, Heard),
     /// Shift and delete.
     Delete(window::Id),
     /// A key or the pointer on run.
@@ -251,6 +259,8 @@ pub enum Message {
 pub enum Own {
     Edit(PathBuf),
     Folder(PathBuf),
+    /// The page of a song, for its title, and a search for its video.
+    Song { page: Option<String>, video: String },
 }
 
 /// Three frames: what left the screen is off the next picture of it.
@@ -434,6 +444,9 @@ struct App {
     agenda_keeping: bool,
     /// While a little menu scans. Dropping it ends the scan.
     scan: Option<std::sync::mpsc::Sender<()>>,
+    /// While the shell listens for a song: the note that says so, and what
+    /// ends it when it is dropped.
+    song: Option<(u32, std::sync::mpsc::Sender<()>)>,
 }
 
 impl App {
@@ -477,6 +490,7 @@ impl App {
             agenda,
             agenda_keeping: false,
             scan: None,
+            song: None,
         };
         (app, hypr_start())
     }
@@ -622,14 +636,7 @@ impl App {
             }
             Message::Workspace(number) => {
                 self.state.readout = None;
-                let dispatch = hyprshell_core::workspaces::dispatch(number, self.state.provider);
-                Task::future(async move {
-                    let sent = tokio::task::spawn_blocking(move || hypr::request(&dispatch)).await;
-                    if let Ok(Err(e)) = sent {
-                        tracing::warn!("workspace {number}: {e}");
-                    }
-                })
-                .discard()
+                dispatch(hyprshell_core::workspaces::dispatch(number, self.state.provider), Duration::ZERO)
             }
             Message::Ctl(Command::Reload) => {
                 tracing::info!("hyprshellctl reload");
@@ -669,7 +676,8 @@ impl App {
                 let then = if self.state.run_open() { self.focus_run() } else { Task::none() };
                 Task::batch([self.reconcile(), then, self.read_clips()])
             }
-            Message::RunAt(place, Some((monitors, clients))) => {
+            Message::RunAt(place, Some((monitors, clients, scripts))) => {
+                self.state.scripts = scripts;
                 match place {
                     Some(place) => self.state.open_run_in(place, &monitors, &clients),
                     None => self.state.open_run(&monitors, &clients),
@@ -688,8 +696,19 @@ impl App {
             }
             Message::RunInput(text) => {
                 self.state.run_input(&text);
-                Task::batch([self.reconcile(), self.read_clips()])
+                Task::batch([self.reconcile(), self.read_clips(), self.ask_qalc()])
             }
+            Message::RunMath(question, answer) => {
+                let action = self.state.run_math(&question, answer);
+                let done = self.run_done(action);
+                Task::batch([self.reconcile(), done])
+            }
+            Message::Accent(color) => {
+                self.state.recolor(|c| c.accent = Some(color));
+                Task::batch([self.reconcile(), self.keep_look()])
+            }
+            Message::Ctl(Command::Song) => self.song(),
+            Message::SongOver(id, heard) => self.song_over(id, heard),
             Message::RunClips(clips) => {
                 self.state.run_clips(clips);
                 self.reconcile()
@@ -697,29 +716,8 @@ impl App {
             Message::RunDo(what) => {
                 let action = self.state.run_act(what);
                 tracing::debug!("run: {what:?} -> {action:?}");
-                let done = match action {
-                    Some(Action::Clip(id)) => {
-                        let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
-                        worker(move || {
-                            let e = apps::clip::copy(shots::runner(), id).err()?;
-                            Some(Message::Tell(own_note("clipboard", "not copied".into(), &e.to_string(), None), output, None))
-                        })
-                    }
-                    // One that stays after all is listed again.
-                    Some(Action::Forget(id)) => worker(move || {
-                        let e = apps::clip::delete(shots::runner(), id).err()?;
-                        tracing::warn!("cannot delete entry {id} of the clipboard history: {e}");
-                        Some(Message::RunClips(apps::clip::list(shots::runner())))
-                    }),
-                    Some(action) => act(action),
-                    // Left and right moved the ring, and the field's caret
-                    // with it: the last search stays selected.
-                    None if self.state.run.as_ref().is_some_and(|r| !r.listing && !r.text.is_empty()) => {
-                        iced::widget::operation::select_all(run::ID)
-                    }
-                    None => Task::none(),
-                };
-                Task::batch([self.reconcile(), done])
+                let done = self.run_done(action);
+                Task::batch([self.reconcile(), done, self.ask_qalc()])
             }
             Message::Apps(apps, icons) => {
                 tracing::info!("{} apps, {} with an icon", apps.len(), icons.len());
@@ -1163,6 +1161,138 @@ impl App {
         focus(run::ID).chain(if looks { move_cursor_to_end(run::ID) } else { select_all(run::ID) })
     }
 
+    /// Do what run asked for, or keep its field as it was.
+    fn run_done(&mut self, action: Option<Action>) -> Task<Message> {
+        match action {
+            Some(Action::Clip(id)) => {
+                let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
+                worker(move || {
+                    let e = apps::clip::copy(shots::runner(), id).err()?;
+                    Some(Message::Tell(own_note("clipboard", "not copied".into(), &e.to_string(), None), output, None))
+                })
+            }
+            // One that stays after all is listed again.
+            Some(Action::Forget(id)) => worker(move || {
+                let e = apps::clip::delete(shots::runner(), id).err()?;
+                tracing::warn!("cannot delete entry {id} of the clipboard history: {e}");
+                Some(Message::RunClips(apps::clip::list(shots::runner())))
+            }),
+            Some(Action::Window(address, order)) => {
+                // As for a workspace: see `act`.
+                let after = if order == WindowOrder::Focus { LET_GO } else { Duration::ZERO };
+                dispatch(order.dispatch(&address, self.state.provider), after)
+            }
+            Some(Action::Slash(slash)) => self.slash(slash),
+            Some(Action::Retype) => iced::widget::operation::move_cursor_to_end(run::ID),
+            Some(action) => act(action),
+            // Left and right moved the ring, and the field's caret
+            // with it: the last search stays selected.
+            None if self.state.run.as_ref().is_some_and(|r| !r.listing && !r.text.is_empty()) => {
+                iced::widget::operation::select_all(run::ID)
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// What qalc makes of the line in run, when it is one for it.
+    fn ask_qalc(&mut self) -> Task<Message> {
+        let Some(question) = self.state.run.as_mut().and_then(|r| r.wants_math()) else { return Task::none() };
+        blocking(move || {
+            let answer = apps::sum::qalc(&*runner(), &question);
+            (question, answer)
+        })
+        .map(|(question, answer)| Message::RunMath(question, answer))
+    }
+
+    /// Do what a line that starts with `/` said. Run is closing.
+    fn slash(&mut self, slash: Slash) -> Task<Message> {
+        let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
+        let failed = move |app: &'static str, title: &str, e: String| Some(Message::Tell(own_note(app, title.into(), &e, None), output, None));
+        match slash {
+            Slash::Accent(Some(color)) => self.update(Message::Accent(color)),
+            Slash::Accent(None) => {
+                // It freezes the screen: run is off it by then.
+                let left = self.state.run.as_ref().map_or(Duration::ZERO, |r| r.gone_in(self.state.now)) + LEFT;
+                worker(move || {
+                    std::thread::sleep(left);
+                    match shots::runner().read(&["hyprpicker".into(), "--no-fancy".into()]) {
+                        // Nothing is said when it was left with esc.
+                        Ok(said) => hyprshell_core::Rgba::parse_hex(&String::from_utf8_lossy(&said)).ok().map(Message::Accent),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => failed("colors", "nothing picked", "hyprpicker is not installed".into()),
+                        Err(_) => None,
+                    }
+                })
+            }
+            Slash::Mode(mode) => {
+                self.state.recolor(|c| c.mode = mode);
+                self.keep_look()
+            }
+            Slash::Paste { count, images } => worker(move || {
+                // The window has the keyboard by then.
+                std::thread::sleep(LET_GO);
+                failed("clipboard", "not pasted", apps::clip::paste(shots::runner(), count, images).err()?)
+            }),
+            Slash::Todo(text) => {
+                self.state.agenda.add(&text);
+                self.keep_agenda()
+            }
+            Slash::Wallpaper => {
+                self.state.switch_wallpaper();
+                Task::none()
+            }
+            Slash::WipeClipboard => worker(move || failed("clipboard", "not wiped", apps::clip::wipe(shots::runner()).err()?.to_string())),
+            Slash::Script { path, args } => {
+                let argv: Vec<_> = std::iter::once(path.to_string_lossy().into_owned()).chain(args).collect();
+                worker(move || failed("run", "not started", apps::spawn(&argv).err()?.to_string()))
+            }
+        }
+    }
+
+    /// Listen for a song, or stop.
+    fn song(&mut self) -> Task<Message> {
+        if let Some((id, _)) = self.song.take() {
+            self.state.song = false;
+            let signals = self.state.notes.withdraw(id, self.state.now);
+            return self.tell(&signals);
+        }
+        let note = own_note("song", "listening".into(), "again to stop", None);
+        let (id, config) = (note.id, self.state.config.song.clone());
+        let (go_on, stop) = std::sync::mpsc::channel();
+        self.song = Some((id, go_on));
+        self.state.song = true;
+        let listen = blocking(move || {
+            // In memory and nobody else's, where there is such a folder.
+            let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            hyprshell_core::song::listen(shots::runner(), &config, &dir, &stop)
+        });
+        let said = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
+        Task::batch([self.reconcile(), said, listen.map(move |heard| Message::SongOver(id, heard))])
+    }
+
+    fn song_over(&mut self, id: u32, heard: Heard) -> Task<Message> {
+        // Stopped meanwhile, whatever it heard.
+        if self.song.take_if(|(now, _)| *now == id).is_none() {
+            return Task::none();
+        }
+        self.state.song = false;
+        let mut note = match heard {
+            Heard::Track(track) => {
+                let mut note = own_note("song", track.title.clone(), &track.artist, Some("youtube"));
+                if track.page.is_some() {
+                    note.actions.push(notify::Action { key: notify::DEFAULT_ACTION.into(), label: "shazam".into() });
+                }
+                self.own_notes.insert(id, Own::Song { video: track.video(), page: track.page });
+                note
+            }
+            Heard::Unknown => own_note("song", "not recognised".into(), "nobody knows this one", None),
+            Heard::Failed(e) => own_note("song", "not recognised".into(), &e, None),
+            Heard::Stopped => return self.reconcile(),
+        };
+        // In the place of the one that said it listens.
+        note.id = id;
+        focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
+    }
+
     /// Enter or a click in the quit menu: it closes, and the session does
     /// what the selected entry says.
     fn quit_pick(&mut self) -> Task<Message> {
@@ -1428,7 +1558,7 @@ impl App {
         // The shell's own are nobody else's business.
         for signal in signals {
             match signal {
-                Signal::Action { id, .. } => match self.own_notes.remove(id) {
+                Signal::Action { id, key } => match self.own_notes.remove(id) {
                     Some(Own::Edit(path)) => {
                         if let Err(e) = shots::edit(shots::runner(), &path, &self.state.config.snip.editor) {
                             tracing::error!("snip: {e}");
@@ -1437,6 +1567,12 @@ impl App {
                     Some(Own::Folder(dir)) => {
                         if let Err(e) = apps::spawn(&["xdg-open".into(), dir.display().to_string()]) {
                             tracing::error!("snip: {e}");
+                        }
+                    }
+                    Some(Own::Song { page, video }) => {
+                        let url = if key == notify::DEFAULT_ACTION { page.unwrap_or(video) } else { video };
+                        if let Err(e) = apps::spawn(&["xdg-open".into(), url]) {
+                            tracing::error!("song: {e}");
                         }
                     }
                     None => {}
@@ -1937,7 +2073,7 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
 fn run_at(place: Option<char>) -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?)))
+            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?, apps::slash::scripts(&apps::slash::folder()))))
                 .await
                 .ok()
                 .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
@@ -1989,6 +2125,26 @@ fn started(action: &Action) -> String {
     }
 }
 
+/// Letting go of the keyboard makes Hyprland focus the last window, on
+/// whatever workspace that is. Sent before that, a switch is undone.
+// shortcut: a fixed wait, not an answer from the compositor, which sends
+// none; raise it if a loaded machine jumps back.
+const LET_GO: Duration = Duration::from_millis(30);
+
+/// Ask Hyprland to do something, after a while.
+fn dispatch(what: String, after: Duration) -> Task<Message> {
+    Task::future(async move {
+        tokio::time::sleep(after).await;
+        let sent = tokio::task::spawn_blocking(move || (hypr::request(&what), what)).await;
+        match sent {
+            Ok((Ok(said), _)) if said.trim() == "ok" => {}
+            Ok((said, what)) => tracing::warn!("{what}: {said:?}"),
+            Err(e) => tracing::warn!("{e}"),
+        }
+    })
+    .discard()
+}
+
 /// Do what run asked for as it closed. Whatever starts, starts detached.
 fn act(action: Action) -> Task<Message> {
     let what = started(&action);
@@ -2007,13 +2163,9 @@ fn act(action: Action) -> Task<Message> {
         Action::Command(line) => start(Box::new(move || apps::run_command(&line, TERMINAL))),
         Action::Open(url) => start(Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
-        // The shell does these itself, off the loop.
-        Action::Clip(_) | Action::Forget(_) => Task::none(),
-        // Letting go of the keyboard makes Hyprland focus the last window, on
-        // whatever workspace that is. Sent before that, the switch is undone.
-        // shortcut: a fixed wait, not an answer from the compositor, which
-        // sends none; raise it if a loaded machine jumps back.
-        Action::Workspace(number) => Task::perform(tokio::time::sleep(Duration::from_millis(30)), move |()| Message::Workspace(number)),
+        Action::Workspace(number) => Task::perform(tokio::time::sleep(LET_GO), move |()| Message::Workspace(number)),
+        // The shell does these itself: `App::run_done`.
+        Action::Clip(_) | Action::Forget(_) | Action::Window(..) | Action::Slash(_) | Action::Retype => Task::none(),
     }
 }
 

@@ -4,7 +4,7 @@
 use crate::apps::Row;
 use crate::ask::Exchange;
 use crate::mark::{Mark, MarkView};
-use crate::run::Mini;
+use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::SwirlMode;
@@ -341,6 +341,9 @@ pub struct RunView {
     /// The workspaces, until they have folded away under the matches.
     pub previews: Option<PreviewsView>,
     pub matches: Option<MatchesView>,
+    /// The shell listens for a song, for a button that waits for its design:
+    /// a press on it is `Command::Song`.
+    pub song: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -350,6 +353,9 @@ pub struct PreviewsView {
     /// Where the ring is, in cells, and how faint.
     pub ring: f32,
     pub ring_faint: f32,
+    /// The window that is being dragged, and the cell it is over. Nothing
+    /// draws it yet: it waits for its design.
+    pub held: Option<Held>,
     pub cells: Vec<CellView>,
 }
 
@@ -652,6 +658,7 @@ impl ViewModel {
                 away: r.row_away(now),
                 ring: r.ring.value(now),
                 ring_faint: r.ring_faint(now),
+                held: r.held,
                 cells: r
                     .cells
                     .iter()
@@ -705,6 +712,7 @@ impl ViewModel {
                 field: r.field.value(now),
                 previews,
                 matches,
+                song: state.song,
             })
         });
         let mut snips = BTreeMap::new();
