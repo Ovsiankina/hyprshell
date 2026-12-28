@@ -7,15 +7,37 @@ use std::process::ExitCode;
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|word| word == Command::Keys.as_str()) {
+        // Hyprland is asked from here: it works without the shell too.
+        return print(hyprshell_core::keys::read().map(|sheet| sheet.filter(&args[1..].join(" ")).to_string()));
+    }
     let command = match args.join(" ").parse::<Command>() {
         Ok(c) => c,
         Err(e) => return usage(&e),
     };
+    if command == Command::Tray {
+        // Read here: the shell hosts no tray until something shows one.
+        return print(hyprshell_core::tray::snapshot());
+    }
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
         Ok(reply) => {
             eprintln!("hyprshell: {reply}");
             ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("hyprshellctl: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Text on stdout. Whoever reads it may stop early, as `head` does.
+fn print(text: Result<String, impl std::fmt::Display>) -> ExitCode {
+    match text {
+        Ok(text) => {
+            let _ = std::io::stdout().write_all(text.as_bytes());
+            ExitCode::SUCCESS
         }
         Err(e) => {
             eprintln!("hyprshellctl: {e}");

@@ -30,6 +30,7 @@ pub struct Config {
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
+    pub ocr: Ocr,
     pub run: Run,
     pub song: Song,
     pub lock: Lock,
@@ -205,8 +206,42 @@ pub struct Snip {
     pub tip_ms: u32,
     pub pictures: String,
     pub videos: String,
-    /// The path of the picture is put after it.
+    /// Whether a plain `record` has the sound of the default output.
+    pub sound: bool,
+    /// The path of the picture is put after it, and after `other_editor`.
     pub editor: String,
+    /// For `hyprshellctl snip edit`.
+    pub other_editor: String,
+    /// Where `snip search` uploads the picture; empty turns it off.
+    pub search_host: String,
+    /// The address of the uploaded picture is put after it.
+    pub search_page: String,
+}
+
+/// Reading text off the screen. Languages are named as tesseract names them.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ocr {
+    /// Empty: all that are installed.
+    pub languages: Vec<String>,
+    /// What `ocr translate` reads.
+    pub foreign: Vec<String>,
+    /// A command that reads for `ocr translate` in place of tesseract. It gets
+    /// the path of the picture and prints the text.
+    pub reader: String,
+    /// The text is put after it.
+    pub translate: String,
+}
+
+impl Default for Ocr {
+    fn default() -> Self {
+        Self {
+            languages: Vec::new(),
+            foreign: vec!["deu".into()],
+            reader: String::new(),
+            translate: "trans -brief -no-bidi -no-ansi de:en".into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -225,7 +260,11 @@ impl Default for Snip {
             tip_ms: snip::TIP_MS as u32,
             pictures: snip::PICTURES.into(),
             videos: snip::VIDEOS.into(),
+            sound: false,
             editor: snip::EDITOR.into(),
+            other_editor: "pinta".into(),
+            search_host: String::new(),
+            search_page: "https://lens.google.com/uploadbyurl?url=".into(),
         }
     }
 }
@@ -239,7 +278,46 @@ pub struct Colors {
     pub swirl: Option<[Rgba; 4]>,
     pub text: Option<Rgba>,
     pub accent: Option<Rgba>,
+    /// Kept by the color menu, renamed and deleted in the file only.
+    pub preset: Vec<Preset>,
 }
+
+/// The three things the color menu changes, under a name. `None` is the
+/// design's, which for text and accent is not the same by day and at night.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preset {
+    pub name: String,
+    #[serde(default)]
+    pub swirl: Option<[Rgba; 4]>,
+    #[serde(default)]
+    pub text: Option<Rgba>,
+    #[serde(default)]
+    pub accent: Option<Rgba>,
+}
+
+/// Swirl, text and accent.
+pub type Own = (Option<[Rgba; 4]>, Option<Rgba>, Option<Rgba>);
+
+impl Colors {
+    pub fn own(&self) -> Own {
+        (self.swirl, self.text, self.accent)
+    }
+}
+
+impl Preset {
+    pub fn own(&self) -> Own {
+        (self.swirl, self.text, self.accent)
+    }
+}
+
+/// What the menu says when the colors are the design's, and when they are no
+/// preset's.
+pub const DEFAULT: &str = "default";
+pub const FREE: &str = "free";
+
+/// As many presets as there can be: the menu shows one at a time.
+pub const PRESETS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -359,12 +437,27 @@ impl Config {
                 p.push(format!("motion.{name} must be at most {max}, got {value}"));
             }
         }
-        let swirl = self.colors.swirl.iter().flatten().map(|c| ("swirl", *c));
-        let single = [("text", self.colors.text), ("accent", self.colors.accent)];
-        for (name, c) in swirl.chain(single.into_iter().filter_map(|(n, c)| Some((n, c?)))) {
-            if c.a < 1.0 {
-                p.push(format!("colors.{name} must be opaque, got {c}"));
+        let own = [("colors.".to_string(), self.colors.own())];
+        let presets = &self.colors.preset;
+        for (of, (swirl, text, accent)) in own.into_iter().chain(presets.iter().map(|s| (format!("colors.preset {:?} ", s.name), s.own()))) {
+            let swirl = swirl.into_iter().flatten().map(|c| ("swirl", c));
+            let single = [("text", text), ("accent", accent)];
+            for (name, c) in swirl.chain(single.into_iter().filter_map(|(n, c)| Some((n, c?)))) {
+                if c.a < 1.0 {
+                    p.push(format!("{of}{name} must be opaque, got {c}"));
+                }
             }
+        }
+        for (i, name) in presets.iter().map(|s| &s.name).enumerate() {
+            if name.trim().is_empty() || name.contains(char::is_control) || [DEFAULT, FREE].contains(&name.as_str()) {
+                p.push(format!("colors.preset needs a name of its own on one line, not {DEFAULT:?} or {FREE:?}, got {name:?}"));
+            }
+            if presets[..i].iter().any(|s| s.name == *name) {
+                p.push(format!("colors.preset lists {name:?} twice"));
+            }
+        }
+        if presets.len() > PRESETS {
+            p.push(format!("colors.preset can be there {PRESETS} times, got {}", presets.len()));
         }
         let b = &self.bar;
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
@@ -413,8 +506,27 @@ impl Config {
                 p.push(format!("snip.{name} must start with / or ~/, got {path:?}"));
             }
         }
-        if let Err(e) = crate::apps::exec::argv(&s.editor) {
-            p.push(format!("snip.editor: {e}"));
+        for (name, line) in [("snip.editor", &s.editor), ("snip.other_editor", &s.other_editor), ("ocr.translate", &self.ocr.translate)] {
+            if let Err(e) = crate::apps::exec::argv(line) {
+                p.push(format!("{name}: {e}"));
+            }
+        }
+        // A picture of the screen goes there: never in the clear, except to
+        // this machine.
+        let here = ["127.0.0.1", "localhost"];
+        let local = s.search_host.strip_prefix("http://").and_then(|h| h.split([':', '/']).next()).is_some_and(|h| here.contains(&h));
+        if !(s.search_host.is_empty() || s.search_host.starts_with("https://") || local) {
+            p.push(format!("snip.search_host must be an https:// address or empty, got {:?}", s.search_host));
+        }
+        if !s.search_page.starts_with("https://") {
+            p.push(format!("snip.search_page must be an https:// address, got {:?}", s.search_page));
+        }
+        let o = &self.ocr;
+        if let Some(l) = o.languages.iter().chain(&o.foreign).find(|l| l.is_empty() || l.contains(char::is_whitespace)) {
+            p.push(format!("ocr.languages and ocr.foreign must be names such as deu, got {l:?}"));
+        }
+        if let Some(e) = Some(&o.reader).filter(|r| !r.is_empty()).and_then(|r| crate::apps::exec::argv(r).err()) {
+            p.push(format!("ocr.reader: {e}"));
         }
         if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
             p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
@@ -455,7 +567,8 @@ impl ParseError {
 /// Makes `[colors]` in the file say `colors` and leaves every other byte alone:
 /// comments, order, spacing. A color that is `None` loses its key, not its
 /// comment. A missing file is created, one the shell rejects is left as it
-/// is. Blocking, and one call at a time.
+/// is. A preset whose name the file does not have is added; none is ever
+/// changed or taken out. Blocking, and one call at a time.
 pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
@@ -568,7 +681,41 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
             }
         }
     }
-    Ok(doc.to_string())
+    let known = now.map(|now| now.preset).unwrap_or_default();
+    let mut tail = String::new();
+    for preset in colors.preset.iter().filter(|p| known.iter().all(|k| k.name != p.name)) {
+        let mut table = toml_edit::Table::new();
+        table.insert("name", toml_edit::value(&preset.name));
+        if let Some(swirl) = preset.swirl {
+            table.insert("swirl", toml_edit::value(swirl.iter().map(|c| c.hex()).collect::<toml_edit::Array>()));
+        }
+        for (name, color) in [("text", preset.text), ("accent", preset.accent)] {
+            if let Some(color) = color {
+                table.insert(name, toml_edit::value(color.hex()));
+            }
+        }
+        if let Some(section) = doc.get_mut("colors").and_then(toml_edit::Item::as_inline_table_mut) {
+            section.entry("preset").or_insert(toml_edit::Array::new().into());
+        }
+        match doc.get_mut("colors").and_then(|section| section.get_mut("preset")) {
+            Some(toml_edit::Item::ArrayOfTables(all)) => {
+                table.decor_mut().set_prefix("\n");
+                all.push(table);
+            }
+            Some(toml_edit::Item::Value(toml_edit::Value::Array(all))) => all.push(table.into_inline_table()),
+            // At the end of the file: comments under `[colors]` belong to the
+            // next header for toml_edit, and would end up below the preset.
+            _ => tail += &format!("\n[[colors.preset]]\n{table}"),
+        }
+    }
+    let mut text = doc.to_string();
+    if !tail.is_empty() {
+        if !text.is_empty() && !text.ends_with('\n') {
+            text.push('\n');
+        }
+        text += if text.is_empty() { tail.trim_start() } else { &tail };
+    }
+    Ok(text)
 }
 
 fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
@@ -720,6 +867,23 @@ mod tests {
         assert_eq!((c.pictures.as_str(), c.videos.as_str(), c.editor.as_str()), ("/data", "~/Videos", "satty -f"));
         for bad in ["boxes = [\"menus\"]", "tip_ms = 60001", "pictures = \"snips\"", "videos = \"\"", "editor = \"\""] {
             assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
+        }
+        let c = Config::default().snip;
+        assert_eq!((c.sound, c.other_editor.as_str(), c.search_host.as_str()), (false, "pinta", ""), "no host: nothing is ever uploaded");
+        for good in ["https://a.b/upload", "http://127.0.0.1:8000/", "http://localhost:8000/", ""] {
+            assert!(Config::parse(&format!("[snip]\nsearch_host = \"{good}\"\n")).is_ok(), "{good}");
+        }
+        for bad in ["search_host = \"http://a.b/\"", "search_host = \"http://127.0.0.1.a.b/\"", "search_host = \"-o x\"", "search_page = \"a.b\"", "other_editor = \"\""] {
+            assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_ocr_section_parses_and_is_checked() {
+        let c = Config::parse("[ocr]\nlanguages = [\"eng\"]\nforeign = [\"fra\"]\nreader = \"rapid\"\ntranslate = \"trans fr:en\"\n").unwrap().ocr;
+        assert_eq!((c.languages, c.foreign, c.reader, c.translate), (vec!["eng".into()], vec!["fra".into()], "rapid".into(), "trans fr:en".into()));
+        for bad in ["languages = [\"\"]", "foreign = [\"deu eng\"]", "reader = \"'\"", "translate = \"\""] {
+            assert!(Config::parse(&format!("[ocr]\n{bad}\n")).is_err(), "{bad}");
         }
     }
 
@@ -914,5 +1078,72 @@ mod tests {
             assert!(done.is_err());
         }
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn presets_parse_and_are_checked_like_the_colors() {
+        let c = Config::parse("[[colors.preset]]\nname = \"sea\"\naccent = \"#123456\"\n").unwrap().colors;
+        assert_eq!(c.preset, [Preset { name: "sea".into(), swirl: None, text: None, accent: Some(hex("#123456")) }]);
+        let problems = |text: &str| match Config::parse(text) {
+            Err(ParseError::Invalid(p)) => p,
+            other => panic!("{other:?}"),
+        };
+        for (bad, says) in [
+            ("[[colors.preset]]\nname = \" \"\n", "name"),
+            ("[[colors.preset]]\nname = \"a\\nb\"\n", "name"),
+            ("[[colors.preset]]\nname = \"free\"\n", "name"),
+            ("[[colors.preset]]\nname = \"a\"\n[[colors.preset]]\nname = \"a\"\n", "twice"),
+            ("[[colors.preset]]\nname = \"a\"\ntext = \"#15101A80\"\n", "opaque"),
+        ] {
+            let p = problems(bad);
+            assert!(p.len() == 1 && p[0].starts_with("colors.preset") && p[0].contains(says), "{p:?}");
+        }
+        let many: String = (0..=PRESETS).map(|n| format!("[[colors.preset]]\nname = \"{n}\"\n")).collect();
+        assert_eq!(problems(&many).len(), 1);
+        assert!(Config::parse("[[colors.preset]]\naccent = \"#123456\"\n").is_err(), "it needs a name");
+        assert!(Config::parse("[[colors.preset]]\nname = \"a\"\nmode = \"day\"\n").is_err());
+    }
+
+    #[test]
+    fn a_new_preset_goes_to_the_end_and_touches_nothing_else() {
+        let kept = |name: &str, accent: &str| Preset { name: name.into(), swirl: None, text: None, accent: Some(hex(accent)) };
+        let mut c = Config::parse(FILE).unwrap().colors;
+        c.preset.push(Preset { swirl: Some([hex("#abcdef"); 4]), ..kept("preset 1", "#222222") });
+        let one = edit_colors(FILE, &c).unwrap();
+        let first = "\n[[colors.preset]]\nname = \"preset 1\"\nswirl = [\"#ABCDEF\", \"#ABCDEF\", \"#ABCDEF\", \"#ABCDEF\"]\naccent = \"#222222\"\n";
+        assert_eq!(one, format!("{FILE}{first}"));
+        assert_eq!(edit_colors(&one, &c).unwrap(), one);
+        c.preset.push(kept("preset 2", "#333333"));
+        let two = edit_colors(&one, &c).unwrap();
+        assert_eq!(two, format!("{one}\n[[colors.preset]]\nname = \"preset 2\"\naccent = \"#333333\"\n"));
+        // The colors above change without them.
+        c.accent = None;
+        assert_eq!(edit_colors(&two, &c).unwrap(), two.replacen("accent = \"#222222\"\n", "", 1));
+        // One the shell has not heard of yet is the user's.
+        assert_eq!(edit_colors(&two, &Config::parse(FILE).unwrap().colors).unwrap(), two);
+    }
+
+    #[test]
+    fn a_preset_fits_every_way_to_write_the_section() {
+        let new = Preset { name: "preset 1".into(), swirl: Some([hex("#abcdef"); 4]), text: None, accent: Some(hex("#222222")) };
+        for file in [
+            "",
+            "[bar]\nworkspaces = 5",
+            "[bar]\nworkspaces = 5\n\n# the end\n",
+            "[colors]\r\nmode = \"night\"\r\n",
+            "colors = { mode = \"night\" }\n[bar]\n",
+            "colors = { preset = [{ name = \"a\" }] }\n",
+            "colors.mode = \"night\"\n[bar]\n",
+            "[colors]\npreset = [\n  { name = \"a\" }, # mine\n]\n[bar]\n",
+            "[colors]\npreset = []\n",
+            "[[colors.preset]]\nname = \"a\" # mine\n\n# bar\n[bar]\n",
+        ] {
+            let mut want = Config::parse(file).unwrap();
+            want.colors.preset.push(new.clone());
+            want.colors.text = Some(hex("#010203"));
+            let text = edit_colors(file, &want.colors).unwrap();
+            assert_eq!(Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}")), want, "{text}");
+            assert!(!file.contains("# mine") || text.contains("# mine"), "{text}");
+        }
     }
 }

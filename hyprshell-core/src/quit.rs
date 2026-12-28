@@ -6,7 +6,7 @@
 //! and durations, delays and easings are `motion.json`'s.
 
 use crate::motion::{EASE, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
-use crate::session::Action;
+use crate::session::{Action, Warning};
 use std::time::Duration;
 
 /// The last part to leave has left after this.
@@ -37,6 +37,9 @@ pub struct Quit {
     pub selected: usize,
     /// Where the pointer was last seen: an entry, and a place on it.
     pointer: Option<(usize, i32, i32)>,
+    /// What speaks against ending the session now. Looked for at every
+    /// opening.
+    pub warnings: Vec<Warning>,
     pub parts: Parts<Tween>,
     /// The entries, each dropping into place.
     pub rows: [Tween; ENTRIES],
@@ -52,6 +55,7 @@ impl Quit {
             gone_at: now,
             selected: 0,
             pointer: None,
+            warnings: Vec::new(),
             parts: Parts { col: away, swirl: away, main: away, title: away },
             rows: [away; ENTRIES],
         };

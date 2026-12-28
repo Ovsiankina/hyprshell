@@ -7,6 +7,13 @@ mode = "day"           # day | night
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]  # the four inks, most to least
 # text = "#15101A"     # moved in lightness, never in hue, until it reads
 # accent = "#6F1FD0"   # the same as lettering; exact as a fill
+# "save as preset" in the color menu adds these at the end of the file, 32 at most. Rename or
+# delete them there; a color that is left out is the design's.
+# [[colors.preset]]
+# name = "preset 1"
+# swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
+# text = "#15101A"
+# accent = "#6F1FD0"
 
 [swirl]
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
@@ -52,7 +59,17 @@ boxes = ["windows", "panels", "content"]  # what gets a box of its own; content 
 tip_ms = 1400          # how long each of the tag's two texts stays, at most 60000; 0 shows only its icon
 pictures = "~/Pictures/Screenshots"
 videos = "~/Videos"
+sound = false          # whether hyprshellctl record has the sound of the default output; record sound always has it
 editor = "swappy -f"   # the path of the picture is put after it
+other_editor = "pinta" # the same, for hyprshellctl snip edit
+search_host = ""       # hyprshellctl snip search uploads the picture there, and anybody with its address can see it, such as "https://uguu.se/upload"; empty: off
+search_page = "https://lens.google.com/uploadbyurl?url="  # then opens this in the browser, with the address of the picture after it
+
+[ocr]
+languages = []         # what hyprshellctl ocr reads, such as ["deu", "eng"]; empty: every language tesseract has
+foreign = ["deu"]      # what hyprshellctl ocr translate reads
+reader = ""            # a command that reads it better than tesseract: gets the path of the picture, prints the text; empty: tesseract
+translate = "trans -brief -no-bidi -no-ansi de:en"  # gets the text; trans sends it to Google, only when you ask
 
 [run]
 excluded_sites = []    # sites a web search leaves out, such as "quora.com"

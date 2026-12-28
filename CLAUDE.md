@@ -530,8 +530,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   in; the shell passes `apps::spawn`. **None of them was ever run.** On the
   bench the runner was a line in the log, and enter on `log out` wrote
   `would run ["hyprctl", "dispatch", "hl.dsp.exit()"]`.
-- **Quickshell killed every window before logging out or powering off.**
-  This does not: Hyprland's exit and systemd's shutdown end them.
+- **Quickshell ended every window's program before logging out or powering
+  off,** and since the section on what outlives a restart this shell does too.
 - **A menu that opens under the pointer must not follow it.** The middle of
   the screen is `log out`, and iced reports the pointer as soon as the
   surface is mapped. Only a pointer that has moved selects
@@ -832,9 +832,9 @@ David's own monitors.
   paint goes one pixel under the lines, or a dark line shows between them.
 - **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
   376 x 377: yuv420p has even sizes only.
-- **Never with sound:** the design has no place to ask for it. `Video::start`
-  can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
-  installed; it is not, so its arguments are not tried either.
+- **Sound** has its own command and key now, see "Snip reads, searches and
+  records sound". `gpu-screen-recorder` is preferred when it is installed; it is
+  not, so its arguments are not tried.
 
 ## Live previews in run: facts verified (2026-12-28)
 
@@ -942,6 +942,20 @@ times slower in a recording. Dragged, clicked, scrolled and typed at with
 - **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
   draws no line at an angle without its canvas.
 - **No cards pop up over it,** as over the control menu; the bell counts them.
+- **Color presets** are `[[colors.preset]]`: a `name` and the three groups. A
+  group that was the design's is left out, not written as its value: text and
+  accent are other colors at night. Two rows were added to the menu, 78px in
+  all; seen on H1 day and night, everything above them where it was.
+- **The preset row compares, it remembers nothing:** `Wheel::preset` is the
+  first of `default` and the presets whose three groups are the current ones,
+  else `free`. So a rename in the file shows at once, and a preset with the
+  colors of an earlier one is passed over.
+- **The writer only adds presets,** by name, and never changes or removes one:
+  a drag that ends while David edits the file cannot take his edit back. The
+  first goes to the end of the file, because toml_edit counts the comments
+  under `[colors]` to the next header and would put them below the preset.
+- **`save as preset` is written on the press, the preset row on the release,**
+  as `harmony` is. A core test holds each to one write.
 
 ## The whole shell: facts verified (2026-12-28)
 
@@ -1209,6 +1223,250 @@ new is drawn: every row is one of run's, every note one of the shell's cards.
   handler of its own.
 - **After run closes on an empty workspace** the focus can go to the monitor
   under the pointer, and the next `hyprshellctl run` opens there.
+
+## The system tray, without its pixels: facts verified (2026-12-28)
+
+Everything of a tray but what is drawn: David designs that. Tested against a
+stand-in program on a private session bus, in unit tests and once in a shell
+on the bench. Nothing was ever registered with, or asked of, a program on
+David's own bus; one property of Quickshell's watcher was read there.
+
+- **Files:** `hyprshell-core/src/tray/`. `mod.rs` is the model (`Tray`,
+  `Item`, `Icon`, `Order`) and reads an item from its properties; `menu.rs`
+  reads a `com.canonical.dbusmenu` layout into rows; `host.rs` is the D-Bus
+  end. The top comment of `mod.rs` says how a widget is wired.
+- **The shell is no host yet.** `view::hosts_tray` returns `false`, so
+  `ViewModel::tray` is false and `subscriptions::tray()` never runs: seen on
+  the bench, no `StatusNotifier` name on the bus and no thread. A host that
+  registers makes programs believe their icon is in sight, and some then
+  close their window to it. To turn it on, make that one function return
+  "a bar is on screen".
+- **With it on** (a build that was not committed, the function reading an
+  environment variable): the shell owned `org.kde.StatusNotifierWatcher` on a
+  bus where it was free, the stand-in's two items were in `State::tray`
+  within a moment, hiding the shell gave both names back and ended the
+  threads it brings (`tray`, `tray-bus`, and by the count one of zbus),
+  showing it brought them and the items back. At rest `tray` woke 0 times in
+  5 s, `tray-bus` and each zbus thread 0 or 1. The bar looked as before: nothing draws `State::tray`.
+- **The watcher's name is asked for with flags 0, in a `RequestName` of the
+  shell's own.** zbus has no way to pass no flag, and
+  `BitFlags::<RequestNameFlags>::default()` is allow-replacement, replace and
+  do-not-queue: with it a second host took the name from the first, in the
+  test that is there for it. With 0 the bus queues the shell and hands it the
+  name when the owner leaves; the icons it knew stay meanwhile, and a program
+  that registers again is not there twice.
+- **Beside another watcher the shell is a host only:** it registers with it by
+  its connection, never by the name (a call to a name can start a program),
+  reads `RegisteredStatusNotifierItems` and follows its two signals.
+- **An item is known by service and path.** Quickshell lists
+  `:1.44/org/ayatana/NotificationItem/x`; a program registers with a bus name
+  (the path is then `/StatusNotifierItem`) or with a path alone on its own
+  connection. It goes when its connection closes or when it gives up the name
+  it registered as, whoever the watcher is.
+- **One queue for everything:** a thread forwards whatever the connection
+  receives, the watcher's object forwards registrations, the shell sends
+  orders; the host takes them in turn and blocks in between. Several signals
+  of one item are one `GetAll`, read when the queue is empty.
+- **Items of libappindicator** (David's session has one item today, and it is
+  of this kind) have no `Activate` and no `ItemIsMenu`. A plain press that
+  fails with a method error opens the menu instead. Seen with a real one:
+  a Python program with `AyatanaAppIndicator3` on the private bus, its window
+  system the bench's. Its id, title, named icon and menu were read (three
+  levels, a check, two radios, a row that is off, a hidden one left out,
+  `_Open window` as `Open window`), the press opened the menu, and a click on
+  a row printed in the program.
+- **Icons:** a name is looked up in the item's `IconThemePath` first (flat or
+  laid out as a theme, at most 2000 files looked at), then as run finds the
+  icons of apps; a name that is found wins over the pixmap. Of several
+  pixmaps the largest is kept, as RGBA with alpha not multiplied in. A menu
+  row's `icon-data` is a png and is decoded.
+- **zvariant keeps the children of a layout (`av`) as a variant in a
+  variant** when built from a `Vec<Value>`, and as one on the wire: the reader
+  unwraps as many as there are.
+- **Menus:** read whole (`GetLayout(0, -1, [])`) when opened and again on
+  `LayoutUpdated` or `ItemsPropertiesUpdated`; submenus that were open stay
+  open if they are still there. Rows that are not visible are left out, and
+  separators that separate nothing. `AboutToShow` is sent before the first
+  read and for each submenu. A click sends `Event(id, "clicked", 0, 0)` and
+  closes the menu.
+- **The wheel** is sent as 120 a notch, negative for down: what Qt counts and
+  Plasma sends. libayatana reads the sign the other way round: one notch down
+  arrived in the Python program as `scroll 120` with direction up. The
+  protocol names no sign; the one in `host.rs` is Qt's.
+- **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
+  context menu of its own, scroll, a click on a row) are only logged. Reading
+  items and menus, and `AboutToShow`, still happen.
+- **`hyprshellctl tray`** prints the items and every menu as text. It is
+  answered by `hyprshellctl` itself (`tray::snapshot`), which reads the
+  watcher's list and asks for no name, registers no host and sends no
+  `AboutToShow`. Without a watcher it says so.
+- **Testing:** `cargo test -p hyprshell-core tray -- --include-ignored` starts
+  a `dbus-daemon` of its own (`sysbus::testing::Bus`). For a shell on the
+  bench: `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  a_stand_in_for_the_bench -- --ignored` keeps the stand-in on that bus for a
+  minute; `HYPRSHELL_TEST_WATCH=1` gives it a host of its own, for
+  `hyprshellctl tray` without a shell. `a_host_for_the_bench` is a host that
+  acts for real on the item named in `HYPRSHELL_TEST_ITEM`. A GTK program on
+  a private bus wants `NO_AT_BRIDGE=1`, or it starts the accessibility bus.
+- **Not built:** which icons are shown and which wait behind a button
+  (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
+  is what a list in the config would name.
+
+## Snip reads, searches and records sound: facts verified (2026-12-28)
+
+Seen on H1 with a kitty of known German text, clicked with `wlpointer`. Not run
+on David's own monitors; no public service was asked.
+
+- **One layer, seven kinds.** `snip::Kind` says what a picked box is for:
+  `Picture`, `Editor`, `Text`, `Translation`, `Search`, `Video`, `Sound`. A
+  command opens the layer as its kind, turns an open one into it, or closes its
+  own. Only the words of the tag differ. Tab goes to a picture, then to a video.
+- **`snip/read.rs`** reads the text (`copy_text`), translates it (`translate`)
+  or uploads the picture (`search`). The picture is a file with mode 600 in
+  `$XDG_RUNTIME_DIR` for as long as that takes; nothing of it stays, and what
+  was read never goes into the log.
+- **`trans` gets the text with a space in front.** Without it a text that
+  starts with `-` is an option, and one that starts with `file://` or
+  `https://` is opened.
+- **`[snip] search_host` is empty,** so nothing is ever uploaded until a host is
+  named. It wants Quickshell's form: the field `files[]`, and `files[0].url` in
+  the answer. Tried against a loopback server.
+- **While a video runs,** `snip` and `record` in all their forms end it, except
+  the three that make neither a picture nor a video, and `snip edit`: they say
+  `not now`.
+- **Sound:** a 1 kHz tone on a null sink was in the file (`aac`, 3.69 s beside
+  3.70 s of video, -24 dB); a plain `record` has no audio stream, and has one
+  with `[snip] sound = true`. The null sink never became the default.
+- **A picture from `snip edit`** had 0 pixels different from the same window cut
+  out of a `grim`.
+- **tesseract** read plain text of 14 to 28 px without an error, so it is not
+  enlarged first, as Quickshell does. Text of a game was not tried.
+- **The bench's `WAYLAND-1` gives no frame** while its window is on a hidden
+  workspace: `grim` waits for ever, and snip with it. A stand-in `grim` in
+  `HYPRSHELL_FAKES` answers for that output. The same would happen with a real
+  monitor that gives no frames.
+- **A dry run** runs `tesseract` for real too. A command named by its path is
+  looked up in `HYPRSHELL_FAKES` by its file name, no longer run.
+
+## What outlives a restart, and the session: facts verified (2026-12-28)
+
+The bench, on H1, on a private D-Bus, under the dry run. No session command
+has ever run for real, and nothing but a test's own `sleep` was ever sent a signal.
+
+- **The list of notifications** is in
+  `$XDG_STATE_HOME/hyprshell/notifications.json` (`~/.local/state` without the
+  variable), `notify/history.rs`: 100 at most, app, time, title, text, urgent.
+  No actions, no pictures, nothing with the `transient` hint. The folder is
+  0700. Seen: six notes in a burst were one write, five seconds after the first;
+  no second write; after `kill -9` the control menu had five of them, without
+  the transient one. The last five seconds before a crash are lost.
+- **A dry run keeps no list unless `XDG_STATE_HOME` is set,** so that a bench
+  never mixes with David's.
+- **It is read after the first surface opened:** iced loads the fonts with the
+  compositor, and a card's text is measured with them. Until then nothing is
+  written.
+- **Restored notes have ids from 2^31,** which the server never gives out: a
+  program that still holds an id from before cannot replace somebody else's.
+- **In the core, without a widget:** `view::note_groups`, `Notes::fold`,
+  `Notes::dismiss_app`, `Note::copy` (gives `Order::Copy`), and pulling a note
+  aside: `Notes::grab`, `pull`, `let_go`, with `pulled` in `ToastView` and
+  `NoteView`. Further than 70px dismisses, less turns around in 110 ms.
+- **`hyprshellctl session lock|sleep|hibernate|logout|restart|firmware|shutdown`**
+  acts at once and asks nothing. The quit menu goes the same way
+  (`App::session`).
+- **The programs of all windows get SIGTERM before the session ends,** and up to
+  five seconds. Hyprland and the programs are in one `session-N.scope`, so
+  systemd signals them together, and an exit of Hyprland takes the display
+  from them. The processes above the shell are spared: started from a
+  terminal, it would die before it could say `poweroff`.
+- **If systemd or logind refuses then, the windows are gone and the machine is
+  on.** Quickshell had the same.
+- **Hibernate does nothing on this machine today:** logind says `na`, there is no
+  swap. Firmware: `yes`.
+- **Warnings** (`session::warnings`: program names in `/proc`, `db.lck`,
+  `*.part` and `*.crdownload` in `~/Downloads`) are looked for when the quit
+  menu opens. They are in `QuitView::warnings`, which the menu does not draw; one
+  of the shell's own cards says them while the menu is open, and goes with it.
+- **A kitty on a private D-Bus starts a set of portals there;**
+  `xdg-desktop-portal-kde` outlives that bus. End it by pid.
+
+## The keybinds as data: facts verified (2026-12-28)
+
+`hyprshell-core/src/keys.rs`, printed by `hyprshellctl keys [words]`, which asks
+Hyprland itself and needs no running shell. No surface draws it yet. Run on the
+bench with a fixture of 32 binds and with the 217 of David's own file.
+
+- **`j/binds` does not hold the commands under the Lua config.** `dispatcher` is
+  `HL.Dispatcher(exec_cmd)` or `function: 0x...`, `arg` a number: the place of the
+  bind's function in Lua's registry. `debug.getregistry()[arg]` is a C closure
+  whose upvalues are what the dispatcher was made with; a function of the config
+  has a file and a line. Under a `.conf` both fields are plain words.
+- **`repl <lua>`** on the request socket is `eval` that answers with the returned
+  value; `eval` only says `ok`. In a `[[BATCH]]` with `j/binds` both see the same
+  config. No `;` in the Lua: a batch is cut there. 300 kB came back whole.
+- **Both commands empty Hyprland's list of config errors** (from the source:
+  `CConfigManager::eval`), so `hyprctl configerrors` says nothing after one.
+- **`key` is as it was written,** empty with a keycode or `catchall`. A bare
+  `Super_L` has super's bit in `modmask` too. `submap_universal` is a string.
+  Not in the reply: `transparent`, `ignore_mods`, `click`, `drag`, devices, and
+  all but the last of several plain keys.
+- **`mouse_down` is the wheel turned down.** Quickshell's sheet had it reversed.
+- **`focus` with `+1` may be a workspace or a monitor:** nothing tells which, so
+  the text says `focus +1`.
+- **`hyprctl reload` on the bench drops H1's size and place and the `no_anim`
+  rule:** set them again before the lock goes.
+
+## Media without its popup: facts verified (2026-12-28)
+
+Every player, not only the one the bar shows. The popup waits for David's
+design. Tested against a stand-in player on a private session bus, in a test
+and on the bench; no player on David's own bus was ever told anything, and no
+real player was on the private one.
+
+- **Files:** `hyprshell-core/src/media/`. `mod.rs` is the reader and the model
+  (`Playing { players, current() }`), `order.rs` what a hand asks (`Do`),
+  `cover.rs` the picture, `view.rs` the data of the popup and how to wire it.
+- **The position is a model:** the last known place, the moment it was read,
+  the rate. The reader asks again when status, track or rate change, and takes
+  it from `Seeked`; counted in the test, a seek costs no question. It asks with
+  `GetAll`, because a player may change what it can do without a signal.
+- **A rate of 0 counts as 1:** Firefox reports 0 while paused (the fixture).
+- **`Seeked` needs a match rule of its own** (its argument is a number), and a
+  zbus iterator takes one rule. So the reader sends two `AddMatch` itself and
+  reads every message of its connection. The queue is 1024 then: the answers to
+  its own calls land in it too, and a full one holds up the next answer.
+- **Players that speak for another one are left out** as in Quickshell:
+  playerctld, a browser beside Plasma's extension, an mpd bridge.
+  `Playing::listed` also takes two players of one track as one. Quickshell's
+  rule for that hides players of other tracks (it subtracts without `abs`), so
+  here two lengths that differ by more than 2 s are two tracks, and the current
+  player always stands for its group.
+- **Clicks on the bar's cell:** middle plays or pauses, right is next; the cell
+  is in the input region. In stills before and after, the cell differs only
+  under the pointer. **The back and forward buttons reach iced as a left
+  click** (`iced_exwlshell` 0.21.4 `event.rs`, `from_u32_to_icedmouse`), so
+  Quickshell's back button for the previous track cannot be had without a
+  change there. Left does nothing: it is the popup's.
+- **`hyprshellctl media play-pause|next|previous`** act on the player the bar
+  shows. While the shell is hidden no reader runs: the order reads the players
+  once, and the one that was last current wins among equals. Seen: with two
+  paused players the right one was told, and the thread count stayed at 43.
+- **A dry run tells a player only on a bus outside `/run/`,** never on the
+  user's own (`control::dry::session_allowed`).
+- **`media::view::shown` is false,** so `vm.media` is `None`: no wake for a
+  position, no cover fetched. With it on (a build that was not committed): one
+  view per second with the position counting, a cover from a loopback server
+  fetched once and in the view 7 ms later, and nothing more once the shell was
+  hidden. `PlayerView::part` moves in whole seconds: with fractions every
+  message made another view, at 24 a second with the paint.
+- **Covers on the web** are fetched with `curl`, http and https only, 8 s and
+  10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
+  logout. The shell decodes png only: jpeg needs the `jpeg` feature of `image`.
+- **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
+  bench --skip session_bus`. For a shell on the bench:
+  `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  players_for_the_bench -- --ignored --nocapture`, two players for a minute
+  that print what they are told; `HYPRSHELL_TEST_COVER` is their cover.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

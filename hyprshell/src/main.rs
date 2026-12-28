@@ -47,7 +47,10 @@ use hyprshell_core::apps::Slash;
 use hyprshell_core::hypr::{self, WindowOrder};
 use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
-use hyprshell_core::notify::{self, Note, Signal};
+use hyprshell_core::media;
+use hyprshell_core::notify::{self, Note, Signal, history};
+use hyprshell_core::session;
+use hyprshell_core::tray;
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
@@ -136,7 +139,16 @@ pub enum Message {
     Weather(config::Weather, Option<String>),
     /// One column of every heartbeat.
     Trace,
-    Media(Option<hyprshell_core::media::Media>),
+    Media(media::Playing),
+    /// Tell the player with this key, or the one the bar shows.
+    MediaDo(Option<String>, media::Do),
+    /// The file of a cover on the web, `None` when it did not come.
+    Cover(String, Option<PathBuf>),
+    /// From the tray's host; `None` when it has ended.
+    Tray(Option<tray::Update>),
+    /// A hand on an icon of the tray or on a row of its menu.
+    #[allow(dead_code)] // No widget sends it: the tray waits for its design.
+    TrayOrder(tray::Order),
     Updates(hyprshell_core::updates::Updates),
     /// A click on a numbered dot of the bar.
     Workspace(u32),
@@ -179,6 +191,8 @@ pub enum Message {
     Key(window::Id, iced::Event),
     /// The focused monitor, asked for when the quit menu is to open.
     QuitAt(Option<String>),
+    /// What speaks against ending the session, looked for as the menu opened.
+    QuitWarned(Vec<session::Warning>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
     Arrow(window::Id, isize),
     /// Tab, left or right on a surface that holds the keyboard: 1 or -1.
@@ -215,6 +229,11 @@ pub enum Message {
     NotesServer(Arc<notify::Server>),
     /// A notification, and the monitor that has the focus.
     NoteArrived(Note, Option<String>),
+    /// Those of before the restart, cut to the width of a card.
+    NotesRead(Vec<Note>),
+    /// The list changed a while ago: write it.
+    NotesKeep,
+    NotesKept,
     /// Its sender took it back.
     NoteWithdrawn(u32),
     NoteClick(u32, toasts::Click),
@@ -270,6 +289,13 @@ pub enum Own {
     /// The page of a song, for its title, and a search for its video.
     Song { page: Option<String>, video: String },
 }
+
+/// The list of notifications is written this long after it changed, with all
+/// that changed meanwhile.
+const KEEP_NOTES: Duration = Duration::from_secs(5);
+
+/// How long the programs get to end before the session does.
+const END_PROGRAMS: Duration = Duration::from_secs(5);
 
 /// Three frames: what left the screen is off the next picture of it.
 const LEFT: Duration = Duration::from_millis(50);
@@ -423,6 +449,16 @@ struct App {
     notes_server: Option<Arc<notify::Server>>,
     /// Counts the times it was asked for.
     notes_attempt: u32,
+    /// The list of before the restart is in the state, or on its way there.
+    /// Until then the file is not written over.
+    notes_read: bool,
+    notes_asked: bool,
+    /// The list the file has, by [`notify::Notes::changes`], and whether it
+    /// is about to be written.
+    notes_kept: u64,
+    notes_keeping: bool,
+    /// The way to the tray's host, while it runs.
+    tray: Option<tray::Orders>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -476,6 +512,7 @@ impl App {
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
         let vm = state.view_model();
+        let epoch = state.epoch;
         let app = Self {
             state,
             vm,
@@ -486,6 +523,11 @@ impl App {
             names: BTreeMap::new(),
             notes_server: None,
             notes_attempt: 0,
+            notes_read: false,
+            notes_asked: false,
+            notes_kept: 0,
+            notes_keeping: false,
+            tray: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             own_notes: BTreeMap::new(),
@@ -493,7 +535,7 @@ impl App {
             unfrozen: Default::default(),
             awake: None,
             saving: None,
-            epoch: Instant::now(),
+            epoch,
             writer: None,
             down: Down::default(),
             selected: subscriptions::Selected::default(),
@@ -712,8 +754,49 @@ impl App {
                 self.reconcile()
             }
             Message::Media(media) => {
-                self.state.media = media;
+                self.state.set_media(media);
                 self.reconcile()
+            }
+            Message::Ctl(Command::Media(what)) => self.update(Message::MediaDo(None, what)),
+            Message::MediaDo(key, what) => {
+                let known = self.state.media.find(key.as_deref()).cloned();
+                // Hidden, the shell does not follow the players: look again.
+                let live = self.state.visible;
+                blocking(move || {
+                    let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
+                    match player {
+                        Ok(Some(player)) => {
+                            tracing::info!("media: {what:?} for {}", player.player);
+                            if let Err(e) = media::order::tell(&player, what) {
+                                tracing::warn!("media: {}: {e}", player.player);
+                            }
+                        }
+                        Ok(None) => tracing::info!("media: no player for {what:?}"),
+                        Err(e) => tracing::warn!("media: {e}"),
+                    }
+                })
+                .discard()
+            }
+            Message::Cover(url, file) => {
+                self.state.covers.insert(url, file);
+                self.reconcile()
+            }
+            Message::Tray(update) => {
+                match update {
+                    Some(tray::Update::Ready(orders)) => self.tray = Some(orders),
+                    Some(tray::Update::Now(tray)) => {
+                        tracing::debug!("tray: {} items, menu {}", tray.items.len(), tray.menu.is_some());
+                        self.state.tray = tray;
+                    }
+                    None => (self.tray, self.state.tray) = (None, tray::Tray::default()),
+                }
+                self.reconcile()
+            }
+            Message::TrayOrder(order) => {
+                if let Some(orders) = &self.tray {
+                    orders.send(order);
+                }
+                Task::none()
             }
             Message::Updates(updates) => {
                 self.state.updates = updates;
@@ -819,7 +902,21 @@ impl App {
             }
             Message::QuitAt(Some(name)) => {
                 self.state.open_quit(&name);
-                self.reconcile()
+                Task::batch([self.reconcile(), blocking(session::warnings).map(Message::QuitWarned)])
+            }
+            Message::QuitWarned(warnings) => {
+                let output = self.state.quit.as_ref().map(|q| q.output.clone());
+                match self.state.quit_warned(warnings) {
+                    Some(mut note) => {
+                        toasts::cut(&mut note);
+                        self.update(Message::NoteArrived(note, output))
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::Ctl(Command::Session(action)) => {
+                tracing::info!("hyprshellctl session: {}", action.name());
+                self.session(action)
             }
             Message::Key(id, event) => {
                 let event = self.down.mark(event);
@@ -959,6 +1056,8 @@ impl App {
                 self.asked = Some((kind, extent));
                 self.reconcile()
             }
+            // `hyprshellctl` answers this one by itself.
+            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
                 self.reconcile()
@@ -1016,6 +1115,21 @@ impl App {
                 let signals = self.state.note_arrived(note, focused);
                 self.tell(&signals)
             }
+            Message::NotesRead(notes) => {
+                self.state.notes.restore(notes);
+                self.notes_read = true;
+                self.reconcile()
+            }
+            Message::NotesKeep => {
+                let Some(path) = history::path() else { return Task::none() };
+                self.notes_kept = self.state.notes.changes();
+                let notes = self.state.notes.history().to_vec();
+                blocking(move || keep_notes(&path, &notes)).map(|()| Message::NotesKept)
+            }
+            Message::NotesKept => {
+                self.notes_keeping = false;
+                self.reconcile()
+            }
             Message::NoteWithdrawn(id) => {
                 let signals = self.state.notes.withdraw(id, self.state.now);
                 self.tell(&signals)
@@ -1037,16 +1151,13 @@ impl App {
                 self.state.notes.point(y, self.state.now);
                 self.reconcile()
             }
-            Message::Ctl(command @ (Command::Snip | Command::Record)) => {
-                let kind = if command == Command::Snip { Kind::Picture } else { Kind::Video };
-                match &self.state.snip {
-                    None => self.capture(kind, false, Duration::ZERO),
-                    Some(s) if s.is_recording() => self.update(Message::SnipStop),
-                    // During the flash of the last picture there is nothing
-                    // to turn, and nothing happens.
-                    Some(_) => self.snip_do(|s, now| s.again(kind, now)),
-                }
-            }
+            Message::Ctl(Command::Snip) => self.snip(Kind::Picture),
+            Message::Ctl(Command::SnipEdit) => self.snip(Kind::Editor),
+            Message::Ctl(Command::SnipSearch) => self.snip(Kind::Search),
+            Message::Ctl(Command::Record) => self.snip(Kind::Video),
+            Message::Ctl(Command::RecordSound) => self.snip(Kind::Sound),
+            Message::Ctl(Command::Ocr) => self.snip(Kind::Text),
+            Message::Ctl(Command::OcrTranslate) => self.snip(Kind::Translation),
             Message::SnipAt(captured) => {
                 let Some(c) = captured.filter(|_| self.state.snip.is_none()) else { return Task::none() };
                 self.state.open_snip(c.kind, c.screens.clone(), c.pointer);
@@ -1217,6 +1328,16 @@ impl App {
             }
             // Focus the field before the first key can arrive, with the last
             // search selected so that typing replaces it.
+            // The fonts come with the first surface, and the notes of before
+            // are measured with them.
+            Message::Opened(_) if !std::mem::replace(&mut self.notes_asked, true) => {
+                let read = blocking(|| {
+                    let mut notes = history::path().map(|path| history::load(&path)).unwrap_or_default();
+                    notes.iter_mut().for_each(toasts::cut);
+                    notes
+                });
+                Task::batch([read.map(Message::NotesRead), self.update(message)])
+            }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
@@ -1343,15 +1464,13 @@ impl App {
             let signals = self.state.notes.withdraw(id, self.state.now);
             return self.tell(&signals);
         }
-        let note = own_note("song", "listening".into(), "again to stop", None);
+        let note = Note { transient: true, ..own_note("song", "listening".into(), "again to stop", None) };
         let (id, config) = (note.id, self.state.config.song.clone());
         let (go_on, stop) = std::sync::mpsc::channel();
         self.song = Some((id, go_on));
         self.state.song = true;
         let listen = blocking(move || {
-            // In memory and nobody else's, where there is such a folder.
-            let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
-            hyprshell_core::song::listen(shots::runner(), &config, &dir, &stop)
+            hyprshell_core::song::listen(shots::runner(), &config, &private_dir(), &stop)
         });
         let said = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
         Task::batch([self.reconcile(), said, listen.map(move |heard| Message::SongOver(id, heard))])
@@ -1386,11 +1505,55 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            if let Err(e) = action.run(self.state.provider, apps::spawn) {
-                tracing::error!("{}: {e}", action.name());
-            }
+            return Task::batch([self.reconcile(), self.session(action)]);
         }
         self.reconcile()
+    }
+
+    /// Do it to the session. When that ends it, what is not in a file yet
+    /// goes there first, then the programs end, then the session.
+    fn session(&self, action: session::Action) -> Task<Message> {
+        let provider = self.state.provider;
+        let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
+        let run = move || {
+            if action.ends() {
+                if let (Some(notes), Some(path)) = (notes, history::path()) {
+                    keep_notes(&path, &notes);
+                }
+                let windows = hypr::clients().map_err(|e| tracing::warn!("windows: {e}")).unwrap_or_default();
+                let proc = std::path::Path::new("/proc");
+                let pids = session::programs(windows.iter().map(|w| w.pid), proc);
+                // Nobody was told anything in a dry run.
+                let at_most = if dry_run() { Duration::ZERO } else { END_PROGRAMS };
+                match session::end(&pids, proc, at_most, apps::spawn) {
+                    Ok(true) => {}
+                    Ok(false) => tracing::warn!("{}: a program did not end by itself", action.name()),
+                    Err(e) => tracing::warn!("{}: {e}", action.name()),
+                }
+            }
+            if let Err(e) = action.run(provider, apps::spawn) {
+                tracing::error!("{}: {e}", action.name());
+            }
+        };
+        blocking(run).discard()
+    }
+
+    /// One of the commands of snip: open it, turn it into this kind, close it,
+    /// or end a recording.
+    fn snip(&mut self, kind: Kind) -> Task<Message> {
+        let refused = |app, title: &'static str, body| focused_monitor(move |name| Message::NoteArrived(own_note(app, title.into(), body, None), name));
+        if kind == Kind::Search && self.state.config.snip.search_host.is_empty() {
+            return refused("image search", "not set up", "name a host in the config: [snip] search_host");
+        }
+        match &self.state.snip {
+            None => self.capture(kind, false, Duration::ZERO),
+            Some(s) if s.is_recording() && (kind.is_video() || kind == Kind::Picture) => self.update(Message::SnipStop),
+            // The others have nothing to do with the video, and must not end it.
+            Some(s) if s.is_recording() => refused("snip", "not now", "a video is being recorded"),
+            // During the flash of the last picture there is nothing to turn,
+            // and nothing happens.
+            Some(_) => self.snip_do(|s, now| s.again(kind, now)),
+        }
     }
 
     /// Capture every output, before anything of snip is mapped.
@@ -1409,12 +1572,21 @@ impl App {
         let done = match self.state.snip_do(input) {
             Some(Job::Shot { screen, rect, how }) => match self.frozen.get(&screen.name).cloned() {
                 Some(frozen) => {
-                    let config = self.state.config.snip.clone();
-                    worker(move || Some(shoot(&screen, &frozen, rect, how, &config)))
+                    let config = self.state.config.clone();
+                    worker(move || {
+                        let picture = screen.picture(&frozen.frame, rect);
+                        Some(match how {
+                            How::Copy | How::Edit | How::OtherEditor => shoot(&screen, &picture, how, &config.snip),
+                            How::Text | How::Translate | How::Search => read(&screen, &picture, how, &config),
+                        })
+                    })
                 }
                 None => Task::none(),
             },
-            Some(Job::Record { screen, rect }) => record(screen, rect, &self.state.config.snip.videos, self.epoch),
+            Some(Job::Record { screen, rect, sound }) => {
+                let config = &self.state.config.snip;
+                record(screen, rect, sound || config.sound, &config.videos, self.epoch)
+            }
             None => Task::none(),
         };
         Task::batch([self.reconcile(), done])
@@ -1754,6 +1926,7 @@ impl App {
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
             self.frozen.clear();
         }
+        self.state.end_quit_warning();
         let mut new = self.state.view_model();
         if new.run.is_none() {
             self.pictures.clear();
@@ -1857,6 +2030,11 @@ impl App {
         if !new.scanning {
             self.scan = None;
         }
+        // Not while nothing changes, and a burst is one write.
+        if self.notes_read && !self.notes_keeping && self.notes_kept != self.state.notes.changes() && history::path().is_some() {
+            self.notes_keeping = true;
+            tasks.push(Task::perform(tokio::time::sleep(KEEP_NOTES), |()| Message::NotesKeep));
+        }
         // It went while a key or a button was still down.
         if self.vm.colors && !new.colors && self.state.colors_changed() {
             tasks.push(self.keep_look());
@@ -1881,7 +2059,8 @@ impl App {
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
-                bar::view(bar, Message::Workspace, on_vital, Message::SnipStop, Message::Ctl(Command::Control))
+                let on_media = |what| Message::MediaDo(None, what);
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control))
             }),
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
@@ -1960,6 +2139,11 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::notifications(self.notes_attempt),
+            match self.vm.tray {
+                true => subscriptions::tray(),
+                false => Subscription::none(),
+            },
+            Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
             subscriptions::lights(self.outputs.values().cloned().collect()),
             // One reader each, for the bar and the control menu.
             match self.vm.links {
@@ -2088,6 +2272,13 @@ fn say(note: Note) -> Task<Message> {
     focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
 }
 
+/// Blocking.
+fn keep_notes(path: &std::path::Path, notes: &[Note]) {
+    if let Err(e) = history::save(path, notes) {
+        tracing::error!("{}: {e}", path.display());
+    }
+}
+
 /// Keys of the game menu. The filter takes the letters itself; the menu
 /// knows when it has the keyboard.
 fn game_key(event: iced::Event, id: window::Id) -> Option<Message> {
@@ -2163,11 +2354,16 @@ fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
-/// Cut the picture out, save it, and copy it or open it. Blocking.
-fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, config: &config::Snip) -> Message {
-    let picture = screen.picture(&frozen.frame, rect);
+/// In memory and nobody else's, where there is such a folder.
+fn private_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
+/// Save the picture, and copy it or open it. Blocking.
+fn shoot(screen: &Screen, picture: &shots::Frame, how: How, config: &config::Snip) -> Message {
     let time = chrono::Local::now().naive_local();
-    let (note, own) = match shots::save_shot(shots::runner(), &picture, how, &shots::folder(&config.pictures, &home()), &config.editor, time) {
+    let editor = if how == How::OtherEditor { &config.other_editor } else { &config.editor };
+    let (note, own) = match shots::save_shot(shots::runner(), picture, how, &shots::folder(&config.pictures, &home()), editor, time) {
         Ok(shot) => {
             let edit = (how == How::Copy).then_some("edit");
             (own_note("snip", shot.title, &config.pictures, edit), Some(Own::Edit(shot.path)))
@@ -2177,17 +2373,43 @@ fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, 
     Message::Tell(note, screen.name.clone(), own)
 }
 
+/// Read the text in the picture, or search for the picture. Blocking.
+fn read(screen: &Screen, picture: &shots::Frame, how: How, config: &Config) -> Message {
+    let (runner, dir) = (shots::runner(), private_dir());
+    let note = match how {
+        How::Translate => match shots::translate(runner, picture, &config.ocr, &dir) {
+            Ok(done) => {
+                let mut note = own_note("translate", "translation copied".into(), &done.to, None);
+                note.timeout = Some(done.reading_time());
+                note
+            }
+            Err(e) => own_note("translate", "not translated".into(), &e, None),
+        },
+        How::Search => match shots::search(runner, picture, &config.snip, &dir) {
+            Ok(page) => match apps::spawn(&["xdg-open".into(), page]) {
+                Ok(()) => own_note("image search", "picture uploaded".into(), "the browser has the answer", None),
+                Err(e) => own_note("image search", "no browser".into(), &e.to_string(), None),
+            },
+            Err(e) => own_note("image search", "not searched".into(), &e, None),
+        },
+        _ => match shots::copy_text(runner, picture, &config.ocr, &dir) {
+            Ok(text) => own_note("ocr", "text copied".into(), &text, None),
+            Err(e) => own_note("ocr", "nothing copied".into(), &e, None),
+        },
+    };
+    // Past the log: what was read is nobody's business.
+    Message::NoteArrived(note, Some(screen.name.clone()))
+}
+
 /// Run the recorder on a thread of its own: it ends with that thread.
-fn record(screen: Screen, rect: shots::Rect, videos: &str, epoch: Instant) -> Task<Message> {
+fn record(screen: Screen, rect: shots::Rect, sound: bool, videos: &str, epoch: Instant) -> Task<Message> {
     let dir = shots::folder(videos, &home());
     Task::stream(iced::stream::channel(2, async move |mut out| {
         use iced::futures::{SinkExt, StreamExt, channel::mpsc, executor::block_on};
         let (mut tx, mut rx) = mpsc::channel(2);
         let started = std::thread::Builder::new().name("recorder".into()).spawn(move || {
             let time = chrono::Local::now().naive_local();
-            // shortcut: never with sound, the design has no place to ask for
-            // it; the backend can (`sound`) once it has one.
-            match Video::start(shots::runner(), &screen, rect, false, &dir, time, epoch.elapsed()) {
+            match Video::start(shots::runner(), &screen, rect, sound, &dir, time, epoch.elapsed()) {
                 Ok(video) => {
                     let _ = block_on(tx.send(Message::SnipStarted(video.clone())));
                     let failed = video.wait().err().map(|e| e.to_string());
@@ -2227,10 +2449,12 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
         app: app.into(),
         time: chrono::Local::now(),
         title,
-        body: body.into(),
+        // A card has lines of its own.
+        body: body.split_whitespace().collect::<Vec<_>>().join(" "),
         urgent: false,
         actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
         resident: false,
+        transient: false,
         timeout: None,
         icon: None,
         card: notify::CardText::default(),

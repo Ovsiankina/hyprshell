@@ -13,12 +13,13 @@ use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, light};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
-use hyprshell_core::media::MediaReader;
+use hyprshell_core::media::{MediaReader, cover};
 use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
+use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::vitals::{Sampler, Vital};
 use iced::advanced::image::Handle;
@@ -308,7 +309,32 @@ pub fn media() -> Subscription<Message> {
             let stop = reader.stop();
             Ok((reader, stop))
         };
-        reader("mpris", connect, |media| Message::Media(media.flatten()))
+        reader("mpris", connect, |media| Message::Media(media.unwrap_or_default()))
+    })
+}
+
+/// A cover on the web, fetched off the loop.
+pub fn cover(url: String) -> Subscription<Message> {
+    Subscription::run_with(url, |url| {
+        let url = url.clone();
+        stream::channel(1, async move |mut out| {
+            let from = url.clone();
+            let fetch = tokio::task::spawn_blocking(move || cover::fetch(&control::runner(), &from, &cover::folder()?));
+            let _ = out.send(Message::Cover(url, fetch.await.ok().flatten())).await;
+        })
+    })
+}
+
+/// The icons of other programs and their menus. The host blocks on the
+/// session bus; it is one only while this subscription lives.
+pub fn tray() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let host = tray::Host::connect().map_err(|e| e.to_string())?;
+            let stop = host.stop();
+            Ok((host, stop))
+        };
+        reader("tray", connect, Message::Tray)
     })
 }
 

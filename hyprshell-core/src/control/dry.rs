@@ -18,6 +18,16 @@ pub fn bus_allowed() -> bool {
     !dry_run() || std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_some()
 }
 
+/// The same for the session bus. Its variable is set for everybody, so a dry
+/// run looks at where it leads: never to the bus of the user's own session.
+pub(crate) fn session_allowed() -> bool {
+    !dry_run() || private(&std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default())
+}
+
+fn private(address: &str) -> bool {
+    !address.is_empty() && !address.contains("/run/")
+}
+
 /// The machine, or in a dry run what may be done to it.
 pub fn runner() -> Arc<dyn Runner> {
     if dry_run() { Arc::new(Dry::from_env()) } else { Arc::new(System) }
@@ -33,7 +43,7 @@ impl Dry {
     }
 
     pub(crate) fn fake(&self, argv: &[&str]) -> Option<String> {
-        let path = self.fakes.as_ref()?.join(argv.first()?);
+        let path = self.fakes.as_ref()?.join(std::path::Path::new(argv.first()?).file_name()?);
         path.exists().then(|| path.to_string_lossy().into_owned())
     }
 }
@@ -102,6 +112,14 @@ mod tests {
     }
 
     #[test]
+    fn the_session_bus_of_the_user_is_not_a_private_one() {
+        assert!(private("unix:path=/tmp/dbus-6Dz1,guid=0"));
+        for own in ["", "unix:path=/run/user/1000/bus", "unix:path=/run/user/1000/bus;unix:path=/tmp/x"] {
+            assert!(!private(own), "{own:?}");
+        }
+    }
+
+    #[test]
     fn a_stand_in_runs_in_the_place_of_the_program() {
         use std::os::unix::fs::PermissionsExt;
         let dir = std::env::temp_dir().join(format!("hyprshell-fakes-{}", std::process::id()));
@@ -113,5 +131,7 @@ mod tests {
         let said = dry.run(&["ddcutil", "setvcp", "10"]);
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(said.as_deref(), Ok("fake setvcp 10\n"));
+        // Named by its path it is not the real one either.
+        assert_eq!(dry.fake(&["/bin/sh"]), None);
     }
 }

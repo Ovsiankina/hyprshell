@@ -14,12 +14,13 @@ use crate::control::Audio;
 use crate::controls::Controls;
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
-use crate::media::Media;
+use crate::media::Playing;
+use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
-use crate::session::Action;
+use crate::session::{self, Action, Warning};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::system::Sample;
 use crate::updates::Updates;
@@ -32,7 +33,7 @@ use crate::wall::{Arrival, Wallpaper};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct State {
@@ -127,7 +128,15 @@ pub struct State {
     /// How this Hyprland wants a dispatch written.
     pub provider: hypr::ConfigProvider,
     /// What is playing, as MPRIS reports it.
-    pub media: Option<Media>,
+    pub media: Playing,
+    /// The file of every cover on the web that was fetched, by address;
+    /// `None` for one that did not come.
+    pub covers: BTreeMap<String, Option<PathBuf>>,
+    /// Where `now` counts from: a player's position is kept in this clock.
+    pub epoch: Instant,
+    /// The icons of other programs and the open menu of one. Empty while
+    /// no host runs: see [`crate::tray`].
+    pub tray: Tray,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
@@ -245,7 +254,10 @@ impl State {
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),
             provider: hypr::ConfigProvider::default(),
-            media: None,
+            media: Playing::default(),
+            covers: BTreeMap::new(),
+            epoch: Instant::now(),
+            tray: Tray::default(),
             readout: None,
             weather: None,
             weather_next: Duration::ZERO,
@@ -456,6 +468,23 @@ impl State {
         let (now, pace) = (self.now, self.config.motion.pace());
         if let Some(quit) = self.open_quit_mut() {
             quit.close(now, pace);
+        }
+    }
+
+    /// What was looked for when the quit menu opened, and the card that says
+    /// it. `None` when there is nothing to say, or nobody to say it to.
+    pub fn quit_warned(&mut self, warnings: Vec<Warning>) -> Option<Note> {
+        let unix = self.unix;
+        let quit = self.open_quit_mut()?;
+        quit.warnings = warnings;
+        session::warning(&quit.warnings, unix)
+    }
+
+    /// The card goes with the menu, however that was closed.
+    pub fn end_quit_warning(&mut self) {
+        if !self.quit_open() {
+            // The shell's own: there is nobody to tell.
+            let _ = self.notes.withdraw(session::WARNING, self.now);
         }
     }
 
