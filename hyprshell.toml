@@ -23,6 +23,9 @@ swirl = true           # false leaves plain sheet between the cells
 workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
 updates_minutes = 60   # how often pending updates are counted; never at start
 
+[game]
+tools = ["crosshair", "recorder", "mixer", "system"]  # which tabs the game menu has, in this order
+
 [notifications]
 life_ms = 6000         # how long a card stays, 500 to 600000; urgent ones stay until you deal with them
 max = 3                # cards at once, 1 to 6; the next ones wait

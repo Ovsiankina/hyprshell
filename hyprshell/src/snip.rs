@@ -10,7 +10,7 @@ use crate::hit::Hit;
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
 use crate::toasts::width_of;
-use crate::{bar, quit, run, side, toasts};
+use crate::{bar, game, quit, run, side, toasts};
 use hyprshell_core::Rgba;
 use hyprshell_core::Side as Edge;
 use hyprshell_core::config::SwirlMode;
@@ -115,6 +115,11 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
     if vm.quit.as_ref().is_some_and(|q| q.output == name) {
         let (wide, tall) = (quit::SIZE.0 as i32, quit::SIZE.1 as i32);
         all.push(("quit menu", Rect { x: (w - wide) / 2, y: quit::top(h as u32), w: wide, h: tall }));
+    }
+    for g in vm.game.iter().filter(|g| g.output == name) {
+        all.extend(g.cards.iter().map(|((x, y), card)| {
+            (card.tool.name(), Rect { x: *x as i32, y: *y as i32, w: card.tool.width() as i32, h: game::height(card) as i32 })
+        }));
     }
     all.into_iter().map(|(name, b)| (name.to_string(), b)).collect()
 }

@@ -12,6 +12,7 @@ pub mod config;
 pub mod dots;
 pub mod control;
 pub mod ctl;
+pub mod game;
 pub mod hypr;
 pub mod media;
 pub mod motion;

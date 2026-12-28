@@ -6,6 +6,8 @@ use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
+use crate::control::Audio;
+use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Media;
 use crate::notify::{Limits, Note, Notes, Signal};
@@ -74,6 +76,12 @@ pub struct State {
     pub snip: Option<Snip>,
     /// How many tips snip has shown: each time has another one.
     pub snip_tips: usize,
+    /// The game menu, while it is open, leaving, or has something pinned.
+    pub game: Option<Game>,
+    /// What the game menu remembers. Loaded and saved by the shell.
+    pub kept: Kept,
+    /// The sound server's state. Known only while something shows it.
+    pub audio: Option<Audio>,
     /// The notifications: the cards on screen and the list of all of them.
     pub notes: Notes,
     /// The monitor the cards on screen hang on.
@@ -170,6 +178,9 @@ impl State {
             quit: None,
             snip: None,
             snip_tips: 0,
+            game: None,
+            kept: Kept::default(),
+            audio: None,
             notes,
             notes_output: None,
             wallpaper: Wallpaper::default(),
@@ -265,6 +276,7 @@ impl State {
     /// Also called when a known monitor changes its mode or scale.
     pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
         self.monitors.entry(name.to_string()).or_default().size = size;
+        self.with_game(|_, _| ());
     }
 
     pub fn monitor_removed(&mut self, name: &str) {
@@ -276,7 +288,53 @@ impl State {
         self.quit.take_if(|q| q.output == name);
         // The frames no longer fit the outputs. A recorder ends by itself.
         self.snip.take_if(|s| !s.is_recording() && s.holds(name));
+        self.game.take_if(|g| g.output == name);
         self.hush_notes();
+    }
+
+    /// Everything that happens to the game menu goes through here: it needs
+    /// a look at most of the state. `None` without a menu.
+    pub fn with_game<T>(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> T) -> Option<T> {
+        let game = self.game.as_mut()?;
+        let mut around = Around {
+            tools: &self.config.game.tools,
+            kept: &mut self.kept,
+            audio: self.audio.as_ref(),
+            now: self.now,
+            paint: self.paint,
+            pace: self.config.motion.pace(),
+        };
+        if let Some(monitor) = self.monitors.get(&game.output) {
+            game.changed(monitor.size, &mut around);
+        }
+        let out = f(game, &mut around);
+        self.game.take_if(|g| g.gone(&self.config.game.tools, &self.kept, self.now));
+        Some(out)
+    }
+
+    /// Open the game menu on a monitor. What is pinned on another one comes
+    /// along. An unknown monitor gets none.
+    pub fn open_game(&mut self, output: &str) {
+        let Some(monitor) = self.monitors.get(output).filter(|_| self.visible) else { return };
+        self.game = Some(match self.game.take() {
+            Some(game) if game.output == output => game,
+            Some(game) => game.moved_to(output, monitor.size),
+            None => Game::new(output, monitor.size),
+        });
+        self.with_game(|g, a| g.open(a));
+    }
+
+    pub fn close_game(&mut self) {
+        self.with_game(|g, a| g.close(a));
+    }
+
+    pub fn game_open(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| g.open)
+    }
+
+    /// A tool's card is on screen, in the menu or pinned.
+    pub fn game_shows(&self, tool: Tool) -> bool {
+        self.visible && self.game.as_ref().is_some_and(|g| g.shows(tool))
     }
 
     /// Open the quit menu on a monitor, or turn a leaving one around. An
@@ -454,6 +512,7 @@ impl State {
                 self.notes.limits = Limits::of(&config);
                 self.config = config;
                 self.config_error = None;
+                self.with_game(|_, _| ());
             }
             Err(e) => self.config_error = Some(e),
         }
@@ -527,6 +586,7 @@ impl State {
         self.sides.clear();
         self.quit = None;
         self.snip.take_if(|s| s.is_picking());
+        self.game = None;
         self.hush_notes();
     }
 

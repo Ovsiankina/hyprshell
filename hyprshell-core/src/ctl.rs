@@ -20,6 +20,8 @@ pub enum Command {
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
+    /// Open the game menu on the focused monitor, or close it.
+    Game,
     /// Switch the wallpaper between its two pictures, slate and swirl.
     Wallpaper,
     /// Pick a part of the screen as a picture, or leave. Ends a recording.
@@ -29,13 +31,14 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 9] = [
+    pub const ALL: [Command; 10] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
         Command::Ask,
         Command::Control,
         Command::Quit,
+        Command::Game,
         Command::Wallpaper,
         Command::Snip,
         Command::Record,
@@ -49,6 +52,7 @@ impl Command {
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
+            Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
             Command::Record => "record",

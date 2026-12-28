@@ -82,6 +82,21 @@ impl Palette {
         }
         p
     }
+
+    /// The same colors, all of them this much there: 1 is unchanged. For a
+    /// card that fades as one.
+    pub fn faded(&self, alpha: f32) -> Self {
+        let mut p = self.clone();
+        let inks = p.swirl.iter_mut();
+        for c in inks.chain([
+            &mut p.ground, &mut p.plate, &mut p.plate_hi, &mut p.slit, &mut p.ink, &mut p.ink_2, &mut p.accent, &mut p.accent_fill,
+            &mut p.on_accent, &mut p.on_swirl_2, &mut p.on_swirl_3, &mut p.red, &mut p.on_red, &mut p.scrim, &mut p.scrim_ink,
+            &mut p.snip_line, &mut p.glitch_red, &mut p.glitch_cyan,
+        ]) {
+            c.a *= alpha;
+        }
+        p
+    }
 }
 
 pub const DAY: Palette = Palette {

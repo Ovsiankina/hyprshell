@@ -22,8 +22,23 @@ pub struct Config {
     pub swirl: Swirl,
     pub motion: Motion,
     pub bar: Bar,
+    pub game: Game,
     pub notifications: Notifications,
     pub snip: Snip,
+}
+
+/// The game menu.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Game {
+    /// Which tools have a tab, in this order.
+    pub tools: Vec<crate::game::Tool>,
+}
+
+impl Default for Game {
+    fn default() -> Self {
+        Self { tools: crate::game::Tool::ALL.to_vec() }
+    }
 }
 
 /// How long things take to arrive and leave. The design's values are the
@@ -387,6 +402,10 @@ impl Config {
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
         }
+        let tools = &self.game.tools;
+        if let Some((_, twice)) = tools.iter().enumerate().find(|(i, t)| tools[..*i].contains(t)) {
+            p.push(format!("game.tools lists {} twice", twice.name()));
+        }
         if !(1..=10).contains(&b.workspaces) {
             p.push(format!("bar.workspaces must be between 1 and 10, got {}", b.workspaces));
         }
@@ -663,6 +682,16 @@ mod tests {
         for bad in ["boxes = [\"menus\"]", "tip_ms = 60001", "pictures = \"snips\"", "videos = \"\"", "editor = \"\""] {
             assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn the_game_menu_has_the_tools_it_is_given() {
+        use crate::game::Tool;
+        assert_eq!(Config::default().game.tools, Tool::ALL);
+        assert_eq!(Config::parse("[game]\ntools = [\"system\", \"mixer\"]").unwrap().game.tools, [Tool::System, Tool::Mixer]);
+        let Err(ParseError::Invalid(problems)) = Config::parse("[game]\ntools = [\"mixer\", \"mixer\"]") else { panic!() };
+        assert_eq!(problems, ["game.tools lists mixer twice"]);
+        assert!(Config::parse("[game]\ntools = [\"fps\"]").is_err());
     }
 
     #[test]

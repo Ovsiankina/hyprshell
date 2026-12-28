@@ -7,6 +7,7 @@ use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// What a volume belongs to.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -212,7 +213,7 @@ impl Node {
 pub struct AudioReader {
     runner: Box<dyn Runner>,
     events: BufReader<Box<dyn Read + Send>>,
-    child: Option<Child>,
+    child: Option<AudioStop>,
     last: Option<Audio>,
     started: bool,
     subscribed: bool,
@@ -228,8 +229,14 @@ impl AudioReader {
             .spawn()?;
         let events = child.stdout.take().expect("stdout is piped");
         let mut reader = Self::over(runner, Box::new(events));
-        reader.child = Some(child);
+        reader.child = Some(AudioStop(Arc::new(Mutex::new(child))));
         Ok(reader)
+    }
+
+    /// Ends the reader from another thread: it sleeps until the sound server
+    /// says something, which may be never.
+    pub fn stop(&self) -> Option<AudioStop> {
+        self.child.clone()
     }
 
     pub(super) fn over(runner: Box<dyn Runner>, events: Box<dyn Read + Send>) -> Self {
@@ -237,11 +244,22 @@ impl AudioReader {
     }
 }
 
+/// See [`AudioReader::stop`].
+#[derive(Clone, Debug)]
+pub struct AudioStop(Arc<Mutex<Child>>);
+
+impl AudioStop {
+    pub fn stop(&self) {
+        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        let _ = child.kill();
+        let _ = child.wait();
+    }
+}
+
 impl Drop for AudioReader {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.child {
-            let _ = child.kill();
-            let _ = child.wait();
+        if let Some(child) = &self.child {
+            child.stop();
         }
     }
 }

@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 hyprshell-core.workspace = true
 iced.workspace = true
+iced_wgpu.workspace = true
 image.workspace = true
 iced_exwlshell.workspace = true
 iced_wayland_subscriber.workspace = true
