@@ -1,0 +1,8 @@
+# wallpaper, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | div#wall.hs-wall.hs-play | ground
+800,0 320x1080 |   div.column | plate
+812,0 296x164.7 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+812,172.7 296x76 |     div.hs-title |  |  | monday
+28 december | Slate Grid 30px/38px | ink
+812,256.7 296x823.3 |     canvas.hs-swirl | plate | 30px 30px 0px 0px / 19px 19px 0px 0px

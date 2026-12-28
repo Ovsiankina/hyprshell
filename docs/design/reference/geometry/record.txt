@@ -1,0 +1,11 @@
+# record, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#snip.hs-snip.rec
+400,200 900x560 |   div.hs-snip-f.own
+392,192 916x6 |     canvas.hs-snip-t.hs-swirl | plate
+392,762 916x6 |     canvas.hs-snip-b.hs-swirl | plate
+392,192 6x576 |     canvas.hs-snip-l.hs-swirl | plate
+1302,192 6x576 |     canvas.hs-snip-r.hs-swirl | plate
+1092,771 215.5x40 |   div.hs-snip-hud | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+1136,779 62x24 |     span.hs-head |  |  | 00:01 | Slate Grid 20px/24px | ink
+1210,774 87.5x34 |     button.hs-menu-sm |  |  | stop | Slate Grid 24px/30px | accent

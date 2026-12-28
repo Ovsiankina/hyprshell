@@ -1,0 +1,382 @@
+# game, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#game.hs-game
+0,0 1920x1080 |   div.hs-scrim | #15101A 0.5
+480,0 960x72 |   div.hs-gtabs
+480,0 960x26 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+480,26 176.2x46 |       button.hs-gtab | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+502.9,34 130.5x30 |         span.hs-menu-sm.hs-sel |  |  | crosshair | Slate Grid 22px/30px | on-accent
+664.2,26 168.1x46 |       button.hs-gtab | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+687.1,34 122.3x30 |         span.hs-menu-sm.hs-sel |  |  | recorder | Slate Grid 22px/30px | on-accent
+840.3,26 115.1x46 |       button.hs-gtab | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+863.2,34 69.3x30 |         span.hs-menu-sm.hs-sel |  |  | mixer | Slate Grid 22px/30px | on-accent
+963.3,26 149.6x46 |       button.hs-gtab | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+986.2,34 103.8x30 |         span.hs-menu-sm.hs-sel |  |  | system | Slate Grid 22px/30px | on-accent
+1120.9,26 319.1x46 |       div.hs-gtab.hs-gend | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+1143.8,29 210.3x40 |         span.hs-title |  |  | game menu | Slate Grid 30px/40px | ink
+1368.1,37 49x24 |         span.hs-menu-xs |  |  | 11:40 | Slate Grid 20px/24px | ink
+939.6,519.6 40.8x40.8 |   div.hs-reticle
+40,624 380x230 |   section.hs-float | plate | 30px / 19px
+52,636 78.1x34 |       canvas.hs-swirl | plate | 22px 14px 14px 22px / 14px 9px 9px 14px
+136.1,633 199.9x40 |       span.hs-title |  |  | crosshair | Slate Grid 30px/40px | ink
+342,638 30x30 |       button.hs-x.hs-pin
+378,638 30x30 |       button.hs-x
+52,678 356x164 |     div.hs-float-b
+52,678 356x92 |       div.hs-unit.hs-aim | #1B1026 | 4px
+52,778 356x32 |       button.hs-row.hs-option |  | 14px / 9px
+64,779 198x30 |         span |  |  | shape | Gemunu Libre 20px/30px | ink
+262,779 134x30 |         span.hs-val |  |  | cross | Gemunu Libre 20px/30px | ink
+52,810 356x32 |       div.hs-row.hs-option |  | 14px / 9px
+64,811 198x30 |         span |  |  | size | Gemunu Libre 20px/30px | ink
+96.3,819 29.4x17 |           span.hs-small.hs-2 |  |  | 40% | Gemunu Libre 16px/20px | ink-2
+262,811 134x30 |         div.hs-dash
+40,104 380x226 |   section.hs-float | plate | 30px / 19px
+52,116 89.2x34 |       canvas.hs-swirl | plate | 22px 14px 14px 22px / 14px 9px 9px 14px
+147.2,113 188.8x40 |       span.hs-title |  |  | recorder | Slate Grid 30px/40px | ink
+342,118 30x30 |       button.hs-x.hs-pin
+378,118 30x30 |       button.hs-x
+52,158 356x160 |     div.hs-float-b
+52,158 356x40 |       div.hs-unit.hs-option.hs-pair
+64,163 96.8x30 |         span |  |  | screenshot | Gemunu Libre 20px/30px | ink
+182.8,161 77.1x34 |         button.hs-menu-sm |  |  | area | Slate Grid 24px/30px | accent
+281.9,161 114.1x34 |         button.hs-menu-sm |  |  | screen | Slate Grid 24px/30px | accent
+52,198 356x40 |       div.hs-unit.hs-option.hs-pair
+64,203 96.8x30 |         span |  |  | record | Gemunu Libre 20px/30px | ink
+182.8,201 77.1x34 |         button.hs-menu-sm |  |  | area | Slate Grid 24px/30px | accent
+281.9,201 114.1x34 |         button.hs-menu-sm |  |  | screen | Slate Grid 24px/30px | accent
+52,238 356x32 |       button.hs-row.hs-option |  | 14px / 9px
+64,239 198x30 |         span |  |  | open recordings | Gemunu Libre 20px/30px | ink
+262,244 134x20 |         span.hs-val.hs-small.hs-2 |  |  | ~/videos | Gemunu Libre 16px/20px | ink-2
+52,270 356x48 |       div.hs-unit.hs-say.hs-quiet |  |  | not recording | Slate Dots 30px/40px | ink-2
+40,348 380x234 |   section.hs-float | plate | 30px / 19px
+52,360 161.5x34 |       canvas.hs-swirl | plate | 22px 14px 14px 22px / 14px 9px 9px 14px
+219.5,357 116.5x40 |       span.hs-title |  |  | mixer | Slate Grid 30px/40px | ink
+342,362 30x30 |       button.hs-x.hs-pin
+378,362 30x30 |       button.hs-x
+52,402 356x168 |     div.hs-float-b
+52,402 356x40 |       div.hs-unit.hs-pair.hs-pair--l
+64,405 114.1x34 |         button.hs-menu-sm.hs-sel |  |  | output | Slate Grid 24px/30px | on-accent
+200.1,405 83.6x34 |         button.hs-menu-sm |  |  | input | Slate Grid 24px/30px | accent
+52,442 356x32 |         button.hs-row.hs-option |  | 14px / 9px
+64,443 162x30 |           span |  |  | device | Gemunu Libre 20px/30px | ink
+226,443 170x30 |           span.hs-val |  |  | WH-1000XM6 | Gemunu Libre 20px/30px | ink
+52,474 356x32 |         div.hs-row.hs-option |  | 14px / 9px
+64,475 198x30 |           span |  |  | zen browser | Gemunu Libre 20px/30px | ink
+156.6,483 28.8x17 |             span.hs-small.hs-2 |  |  | 90% | Gemunu Libre 16px/20px | ink-2
+262,475 134x30 |           div.hs-dash
+52,506 356x32 |         div.hs-row.hs-option |  | 14px / 9px
+64,507 198x30 |           span |  |  | Wwise | Gemunu Libre 20px/30px | ink
+118.2,515 36.4x17 |             span.hs-small.hs-2 |  |  | 100% | Gemunu Libre 16px/20px | ink-2
+262,507 134x30 |           div.hs-dash
+52,538 356x32 |         div.hs-row.hs-option |  | 14px / 9px
+64,539 198x30 |           span |  |  | mpv | Gemunu Libre 20px/30px | ink
+99.2,547 26.7x17 |             span.hs-small.hs-2 |  |  | 55% | Gemunu Libre 16px/20px | ink-2
+262,539 134x30 |           div.hs-dash
+484,104 1376x861 |   section.hs-float.hs-float--big | plate | 30px / 19px
+496,116 1110.4x34 |       canvas.hs-swirl | plate | 22px 14px 14px 22px / 14px 9px 9px 14px
+1612.4,113 163.6x40 |       span.hs-title |  |  | system | Slate Grid 30px/40px | ink
+1782,118 30x30 |       button.hs-x.hs-pin
+1818,118 30x30 |       button.hs-x
+496,158 1352x795 |     div.hs-float-b.hs-sys | ground
+496,158 1352x168 |       section.hs-unit.hs-sec.cpu | plate
+510,169 46.2x24 |           b.hs-head |  |  | cpu | Slate Grid 20px/24px | ink
+568.2,171 117.5x20 |           span.hs-small.hs-2 |  |  | 3.3 GHz, 59 °C, 60 W | Gemunu Libre 16px/20px | ink-2
+1564.9,170 269.1x22 |           span.hs-small.end |  |  | 1.38 1.01 0.82 3 d 4 h 36% | Gemunu Libre 16px/20px | ink
+1564.9,173 24.2x17 |             span.hs-2 |  |  | load | Gemunu Libre 16px/20px | ink-2
+1679.6,173 14.2x17 |             span.hs-2 |  |  | up | Gemunu Libre 16px/20px | ink-2
+1739.1,173 18.3x17 |             span.hs-2 |  |  | bat | Gemunu Libre 16px/20px | ink-2
+1800.4,169 33.6x22 |             b |  |  | 35% | Gemunu Libre 20px/20px 600 | ink
+510,202 608x112 |         canvas
+1146,202 688x112 |         div.hs-threads.hs-small
+1146,206 20x20 |             span |  |  | 0 | Gemunu Libre 16px/20px | ink-2
+1172,213.5 60x5 |             span.hs-meter
+1238,206 32x20 |             b |  |  | 13% | Gemunu Libre 16px/20px | ink
+1276,206 30x20 |             span |  |  | 45° | Gemunu Libre 16px/20px | ink-2
+1146,234 20x20 |             span |  |  | 1 | Gemunu Libre 16px/20px | ink-2
+1172,241.5 60x5 |             span.hs-meter
+1238,234 32x20 |             b |  |  | 45% | Gemunu Libre 16px/20px | ink
+1276,234 30x20 |             span |  |  | 60° | Gemunu Libre 16px/20px | ink-2
+1146,262 20x20 |             span |  |  | 2 | Gemunu Libre 16px/20px | ink-2
+1172,269.5 60x5 |             span.hs-meter
+1238,262 32x20 |             b |  |  | 59% | Gemunu Libre 16px/20px | ink
+1276,262 30x20 |             span |  |  | 67° | Gemunu Libre 16px/20px | ink-2
+1146,290 20x20 |             span |  |  | 3 | Gemunu Libre 16px/20px | ink-2
+1172,297.5 60x5 |             span.hs-meter
+1238,290 32x20 |             b |  |  | 38% | Gemunu Libre 16px/20px | ink
+1276,290 30x20 |             span |  |  | 56° | Gemunu Libre 16px/20px | ink-2
+1322,206 20x20 |             span |  |  | 4 | Gemunu Libre 16px/20px | ink-2
+1348,213.5 60x5 |             span.hs-meter
+1414,206 32x20 |             b |  |  | 24% | Gemunu Libre 16px/20px | ink
+1452,206 30x20 |             span |  |  | 51° | Gemunu Libre 16px/20px | ink-2
+1322,234 20x20 |             span |  |  | 5 | Gemunu Libre 16px/20px | ink-2
+1348,241.5 60x5 |             span.hs-meter
+1414,234 32x20 |             b |  |  | 51% | Gemunu Libre 16px/20px | ink
+1452,234 30x20 |             span |  |  | 63° | Gemunu Libre 16px/20px | ink-2
+1322,262 20x20 |             span |  |  | 6 | Gemunu Libre 16px/20px | ink-2
+1348,269.5 60x5 |             span.hs-meter
+1414,262 32x20 |             b |  |  | 52% | Gemunu Libre 16px/20px | ink
+1452,262 30x20 |             span |  |  | 62° | Gemunu Libre 16px/20px | ink-2
+1322,290 20x20 |             span |  |  | 7 | Gemunu Libre 16px/20px | ink-2
+1348,297.5 60x5 |             span.hs-meter
+1414,290 32x20 |             b |  |  | 31% | Gemunu Libre 16px/20px | ink
+1452,290 30x20 |             span |  |  | 54° | Gemunu Libre 16px/20px | ink-2
+1498,206 20x20 |             span |  |  | 8 | Gemunu Libre 16px/20px | ink-2
+1524,213.5 60x5 |             span.hs-meter
+1590,206 32x20 |             b |  |  | 32% | Gemunu Libre 16px/20px | ink
+1628,206 30x20 |             span |  |  | 55° | Gemunu Libre 16px/20px | ink-2
+1498,234 20x20 |             span |  |  | 9 | Gemunu Libre 16px/20px | ink-2
+1524,241.5 60x5 |             span.hs-meter
+1590,234 32x20 |             b |  |  | 47% | Gemunu Libre 16px/20px | ink
+1628,234 30x20 |             span |  |  | 60° | Gemunu Libre 16px/20px | ink-2
+1498,262 20x20 |             span |  |  | 10 | Gemunu Libre 16px/20px | ink-2
+1524,269.5 60x5 |             span.hs-meter
+1590,262 32x20 |             b |  |  | 49% | Gemunu Libre 16px/20px | ink
+1628,262 30x20 |             span |  |  | 62° | Gemunu Libre 16px/20px | ink-2
+1498,290 20x20 |             span |  |  | 11 | Gemunu Libre 16px/20px | ink-2
+1524,297.5 60x5 |             span.hs-meter
+1590,290 32x20 |             b |  |  | 27% | Gemunu Libre 16px/20px | ink
+1628,290 30x20 |             span |  |  | 53° | Gemunu Libre 16px/20px | ink-2
+1674,206 20x20 |             span |  |  | 12 | Gemunu Libre 16px/20px | ink-2
+1700,213.5 60x5 |             span.hs-meter
+1766,206 32x20 |             b |  |  | 41% | Gemunu Libre 16px/20px | ink
+1804,206 30x20 |             span |  |  | 57° | Gemunu Libre 16px/20px | ink-2
+1674,234 20x20 |             span |  |  | 13 | Gemunu Libre 16px/20px | ink-2
+1700,241.5 60x5 |             span.hs-meter
+1766,234 32x20 |             b |  |  | 53% | Gemunu Libre 16px/20px | ink
+1804,234 30x20 |             span |  |  | 63° | Gemunu Libre 16px/20px | ink-2
+1674,262 20x20 |             span |  |  | 14 | Gemunu Libre 16px/20px | ink-2
+1700,269.5 60x5 |             span.hs-meter
+1766,262 32x20 |             b |  |  | 45% | Gemunu Libre 16px/20px | ink
+1804,262 30x20 |             span |  |  | 61° | Gemunu Libre 16px/20px | ink-2
+1674,290 20x20 |             span |  |  | 15 | Gemunu Libre 16px/20px | ink-2
+1700,297.5 60x5 |             span.hs-meter
+1766,290 32x20 |             b |  |  | 19% | Gemunu Libre 16px/20px | ink
+1804,290 30x20 |             span |  |  | 48° | Gemunu Libre 16px/20px | ink-2
+496,329 1352x136 |       section.hs-unit.hs-sec.gpu | plate
+510,340 46.2x24 |           b.hs-head |  |  | gpu | Slate Grid 20px/24px | ink
+568.2,342 129.6x20 |           span.hs-small.hs-2 |  |  | RTX 5070, 52 °C, 45 W | Gemunu Libre 16px/20px | ink-2
+1788.6,341 45.4x22 |           span.hs-small.end
+1798.6,340 35.4x22 |             b |  |  | 30% | Gemunu Libre 20px/20px 600 | ink
+510,373 608x72 |         canvas
+1146,373 688x80 |         dl.hs-kv.hs-small
+1146,373 27.9x20 |             dt |  |  | vram | Gemunu Libre 16px/20px | ink-2
+1405.1,373 70.9x20 |             dd |  |  | 3.4 of 12 GB | Gemunu Libre 16px/20px | ink
+1504,373 23.7x20 |             dt |  |  | core | Gemunu Libre 16px/20px | ink-2
+1773,373 61x20 |             dd |  |  | 1408 MHz | Gemunu Libre 16px/20px | ink
+1146,393 46.9x20 |             dt |  |  | memory | Gemunu Libre 16px/20px | ink-2
+1408.2,393 67.8x20 |             dd |  |  | 14001 MHz | Gemunu Libre 16px/20px | ink
+1504,393 18.1x20 |             dt |  |  | fan | Gemunu Libre 16px/20px | ink-2
+1805.2,393 28.8x20 |             dd |  |  | 40% | Gemunu Libre 16px/20px | ink
+1146,413 44.7x20 |             dt |  |  | encoder | Gemunu Libre 16px/20px | ink-2
+1457.2,413 18.8x20 |             dd |  |  | 2% | Gemunu Libre 16px/20px | ink
+1504,413 44.7x20 |             dt |  |  | decoder | Gemunu Libre 16px/20px | ink-2
+1814.4,413 19.6x20 |             dd |  |  | 9% | Gemunu Libre 16px/20px | ink
+1146,433 36.2x20 |             dt |  |  | pcie in | Gemunu Libre 16px/20px | ink-2
+1419.9,433 56.1x20 |             dd |  |  | 116 MB/s | Gemunu Libre 16px/20px | ink
+1504,433 44.5x20 |             dt |  |  | pcie out | Gemunu Libre 16px/20px | ink-2
+1776.8,433 57.2x20 |             dd |  |  | 105 MB/s | Gemunu Libre 16px/20px | ink
+496,468 300x306 |       section.hs-unit.hs-sec.mem | plate
+510,479 96.4x24 |           b.hs-head |  |  | memory | Slate Grid 20px/24px | ink
+737.5,481 44.5x20 |           span.hs-small.end |  |  | 31.2 GB | Gemunu Libre 16px/20px | ink
+510,512 272x38 |         div.hs-bar-row.hs-small
+510,516 227.3x20 |           span |  |  | used | Gemunu Libre 16px/20px | ink
+737.3,516 44.7x20 |           b |  |  | 11.9 GB | Gemunu Libre 16px/20px | ink
+510,539 272x7 |           span.hs-meter
+510,550 272x38 |         div.hs-bar-row.hs-small
+510,554 226.8x20 |           span |  |  | available | Gemunu Libre 16px/20px | ink
+736.8,554 45.2x20 |           b |  |  | 19.3 GB | Gemunu Libre 16px/20px | ink
+510,577 272x7 |           span.hs-meter
+510,588 272x38 |         div.hs-bar-row.hs-small
+510,592 232.8x20 |           span |  |  | cached | Gemunu Libre 16px/20px | ink
+742.8,592 39.2x20 |           b |  |  | 9.6 GB | Gemunu Libre 16px/20px | ink
+510,615 272x7 |           span.hs-meter
+510,626 272x38 |         div.hs-bar-row.hs-small
+510,630 234.3x20 |           span |  |  | free | Gemunu Libre 16px/20px | ink
+744.3,630 37.7x20 |           b |  |  | 9.7 GB | Gemunu Libre 16px/20px | ink
+510,653 272x7 |           span.hs-meter
+510,664 272x38 |         div.hs-bar-row.hs-small
+510,668 206.4x20 |           span |  |  | swap | Gemunu Libre 16px/20px | ink
+716.4,668 65.6x20 |           b |  |  | 0.2 of 8 GB | Gemunu Libre 16px/20px | ink
+510,691 272x7 |           span.hs-meter
+510,714 272x48 |         canvas
+799,468 388x306 |       section.hs-unit.hs-sec.disks | plate
+813,479 65x24 |           b.hs-head |  |  | disks | Slate Grid 20px/24px | ink
+813,512 360x59 |         div.hs-bar-row.hs-small
+813,516 292x20 |           span |  |  | / | Gemunu Libre 16px/20px | ink
+1105,516 68x20 |           b |  |  | 519 GB free | Gemunu Libre 16px/20px | ink
+813,539 360x7 |           span.hs-meter
+813,549 360x18 |           em.hs-2 |  |  | 412 GB of 931 GB, reads 6.0, writes 1.5 MB/s, busy 3% | Gemunu Libre 15px/18px | ink-2
+813,571 360x59 |         div.hs-bar-row.hs-small
+813,575 291.5x20 |           span |  |  | /home | Gemunu Libre 16px/20px | ink
+1104.5,575 68.5x20 |           b |  |  | 623 GB free | Gemunu Libre 16px/20px | ink
+813,598 360x7 |           span.hs-meter
+813,608 360x18 |           em.hs-2 |  |  | 1.2 TB of 1.8 TB, reads 16.2, writes 1.4 MB/s, busy 8% | Gemunu Libre 15px/18px | ink-2
+813,630 360x59 |         div.hs-bar-row.hs-small
+813,634 291.5x20 |           span |  |  | /games | Gemunu Libre 16px/20px | ink
+1104.5,634 68.5x20 |           b |  |  | 292 GB free | Gemunu Libre 16px/20px | ink
+813,657 360x7 |           span.hs-meter
+813,667 360x18 |           em.hs-2 |  |  | 1.5 TB of 1.8 TB, reads 61.3, writes 1.6 MB/s, busy 29% | Gemunu Libre 15px/18px | ink-2
+813,689 360x59 |         div.hs-bar-row.hs-small
+813,693 295.9x20 |           span |  |  | /boot | Gemunu Libre 16px/20px | ink
+1108.9,693 64.1x20 |           b |  |  | 0.7 GB free | Gemunu Libre 16px/20px | ink
+813,716 360x7 |           span.hs-meter
+813,726 360x18 |           em.hs-2 |  |  | 0.3 GB of 1.0 GB | Gemunu Libre 15px/18px | ink-2
+496,777 691x176 |       section.hs-unit.hs-sec.net | plate
+510,788 105.8x24 |           b.hs-head |  |  | network | Slate Grid 20px/24px | ink
+627.8,790 125.7x20 |           span.hs-small.hs-2 |  |  | enp5s0, 192.168.1.24 | Gemunu Libre 16px/20px | ink-2
+510,821 384x56 |         canvas
+510,891 384x40 |         canvas
+918,821 255x120 |         dl.hs-kv.hs-small
+918,821 32.1x20 |             dt |  |  | down | Gemunu Libre 16px/20px | ink-2
+1120.5,822 52.5x17 |               b |  |  | 1.2 MB/s | Gemunu Libre 16px/20px 600 | ink
+918,841 18.7x20 |             dt |  |  | top | Gemunu Libre 16px/20px | ink-2
+1111,841 62x20 |             dd |  |  | 48.2 MB/s | Gemunu Libre 16px/20px | ink
+918,861 26.1x20 |             dt |  |  | total | Gemunu Libre 16px/20px | ink-2
+1125.8,861 47.2x20 |             dd |  |  | 18.4 GB | Gemunu Libre 16px/20px | ink
+918,881 14.2x20 |             dt |  |  | up | Gemunu Libre 16px/20px | ink-2
+1118.5,882 54.5x17 |               b |  |  | 2.0 MB/s | Gemunu Libre 16px/20px 600 | ink
+918,901 18.7x20 |             dt |  |  | top | Gemunu Libre 16px/20px | ink-2
+1119.5,901 53.5x20 |             dd |  |  | 9.6 MB/s | Gemunu Libre 16px/20px | ink
+918,921 26.1x20 |             dt |  |  | total | Gemunu Libre 16px/20px | ink-2
+1135.8,921 37.2x20 |             dd |  |  | 2.1 GB | Gemunu Libre 16px/20px | ink
+1190,468 658x485 |       section.hs-unit.hs-sec.procs | plate
+1204,479 134.6x24 |           b.hs-head |  |  | processes | Slate Grid 20px/24px | ink
+1350.6,481 49.7x20 |           span.hs-small.hs-2 |  |  | 20 of 20 | Gemunu Libre 16px/20px | ink-2
+1490.9,481 221.1x20 |           span.hs-tools.hs-small
+1490.9,481 50.5x20 |             button |  |  | tree | Gemunu Libre 16px/20px | ink
+1555.4,481 73x20 |             button |  |  | per core | Gemunu Libre 16px/20px | ink
+1642.3,481 69.7x20 |             button |  |  | reverse | Gemunu Libre 16px/20px | ink
+1724,477 110x28 |           input.hs-hex | ground | 4px | placeholder: filter
+1204,512 630x25 |         div.hs-proc.hs-proc-h.hs-small |  | 4px
+1212,514.5 46x20 |           button |  |  | pid | Gemunu Libre 16px/20px | ink-2
+1266,514.5 288x20 |           button |  |  | program | Gemunu Libre 16px/20px | ink-2
+1562,514.5 52x20 |           button |  |  | threads | Gemunu Libre 16px/20px | ink-2
+1622,514.5 48x20 |           button |  |  | user | Gemunu Libre 16px/20px | ink-2
+1678,514.5 66x20 |           button |  |  | memory | Gemunu Libre 16px/20px | ink-2
+1752,514.5 74x20 |           button |  |  | cpu | Gemunu Libre 16px/20px 600 | accent
+1204,538 630x328 |         div.hs-procs.hs-small |  | 14px / 9px
+1204,538 630x25 |           div.hs-proc | accent | 4px
+1212,540.5 46x20 |             span |  |  | 2971 | Gemunu Libre 16px/20px | on-accent
+1266,541.5 27.5x17 |               span |  |  | rustc | Gemunu Libre 16px/20px | on-accent
+1296.5,541.5 129.2x17 |               span.hs-2 |  |  | --crate-name hyprshell | Gemunu Libre 16px/20px | on-accent
+1562,540.5 52x20 |             span |  |  | 17 | Gemunu Libre 16px/20px | on-accent
+1622,540.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | on-accent
+1678,540.5 66x20 |             span |  |  | 1.4 GB | Gemunu Libre 16px/20px | on-accent
+1757,548 29x5 |               span.hs-meter
+1792,540.5 34x20 |               b |  |  | 10.4 | Gemunu Libre 16px/20px | on-accent
+1204,563 630x25 |           div.hs-proc |  | 4px
+1212,565.5 46x20 |             span |  |  | 2210 | Gemunu Libre 16px/20px | ink
+1266,566.5 19.7x17 |               span |  |  | zen | Gemunu Libre 16px/20px | ink
+1562,565.5 52x20 |             span |  |  | 96 | Gemunu Libre 16px/20px | ink
+1622,565.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,565.5 66x20 |             span |  |  | 1.8 GB | Gemunu Libre 16px/20px | ink
+1757,573 29x5 |               span.hs-meter
+1792,565.5 34x20 |               b |  |  | 6.2 | Gemunu Libre 16px/20px | ink
+1204,588 630x25 |           div.hs-proc |  | 4px
+1212,590.5 46x20 |             span |  |  | 2301 | Gemunu Libre 16px/20px | ink
+1266,591.5 96.5x17 |               span |  |  | zen: web content | Gemunu Libre 16px/20px | ink
+1365.5,591.5 49.4x17 |               span.hs-2 |  |  | claude.ai | Gemunu Libre 16px/20px | ink-2
+1562,590.5 52x20 |             span |  |  | 31 | Gemunu Libre 16px/20px | ink
+1622,590.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,590.5 66x20 |             span |  |  | 901 MB | Gemunu Libre 16px/20px | ink
+1757,598 29x5 |               span.hs-meter
+1792,590.5 34x20 |               b |  |  | 3.4 | Gemunu Libre 16px/20px | ink
+1204,613 630x25 |           div.hs-proc |  | 4px
+1212,615.5 46x20 |             span |  |  | 3388 | Gemunu Libre 16px/20px | ink
+1266,616.5 62.9x17 |               span |  |  | Wwise.exe | Gemunu Libre 16px/20px | ink
+1562,615.5 52x20 |             span |  |  | 61 | Gemunu Libre 16px/20px | ink
+1622,615.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,615.5 66x20 |             span |  |  | 1.2 GB | Gemunu Libre 16px/20px | ink
+1757,623 29x5 |               span.hs-meter
+1792,615.5 34x20 |               b |  |  | 2.5 | Gemunu Libre 16px/20px | ink
+1204,638 630x25 |           div.hs-proc |  | 4px
+1212,640.5 46x20 |             span |  |  | 1320 | Gemunu Libre 16px/20px | ink
+1266,641.5 51.9x17 |               span |  |  | Hyprland | Gemunu Libre 16px/20px | ink
+1562,640.5 52x20 |             span |  |  | 9 | Gemunu Libre 16px/20px | ink
+1622,640.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,640.5 66x20 |             span |  |  | 286 MB | Gemunu Libre 16px/20px | ink
+1757,648 29x5 |               span.hs-meter
+1792,640.5 34x20 |               b |  |  | 2.5 | Gemunu Libre 16px/20px | ink
+1204,663 630x25 |           div.hs-proc |  | 4px
+1212,665.5 46x20 |             span |  |  | 2266 | Gemunu Libre 16px/20px | ink
+1266,666.5 96.5x17 |               span |  |  | zen: web content | Gemunu Libre 16px/20px | ink
+1365.5,666.5 38.8x17 |               span.hs-2 |  |  | docs.rs | Gemunu Libre 16px/20px | ink-2
+1562,665.5 52x20 |             span |  |  | 28 | Gemunu Libre 16px/20px | ink
+1622,665.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,665.5 66x20 |             span |  |  | 739 MB | Gemunu Libre 16px/20px | ink
+1757,673 29x5 |               span.hs-meter
+1792,665.5 34x20 |               b |  |  | 2.1 | Gemunu Libre 16px/20px | ink
+1204,688 630x25 |           div.hs-proc |  | 4px
+1212,690.5 46x20 |             span |  |  | 3551 | Gemunu Libre 16px/20px | ink
+1266,691.5 24.5x17 |               span |  |  | mpv | Gemunu Libre 16px/20px | ink
+1293.5,691.5 81.8x17 |               span.hs-2 |  |  | recording.mp4 | Gemunu Libre 16px/20px | ink-2
+1562,690.5 52x20 |             span |  |  | 12 | Gemunu Libre 16px/20px | ink
+1622,690.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,690.5 66x20 |             span |  |  | 188 MB | Gemunu Libre 16px/20px | ink
+1757,698 29x5 |               span.hs-meter
+1792,690.5 34x20 |               b |  |  | 2.1 | Gemunu Libre 16px/20px | ink
+1204,713 630x25 |           div.hs-proc |  | 4px
+1212,715.5 46x20 |             span |  |  | 1402 | Gemunu Libre 16px/20px | ink
+1266,716.5 52.1x17 |               span |  |  | hyprshell | Gemunu Libre 16px/20px | ink
+1562,715.5 52x20 |             span |  |  | 14 | Gemunu Libre 16px/20px | ink
+1622,715.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,715.5 66x20 |             span |  |  | 311 MB | Gemunu Libre 16px/20px | ink
+1757,723 29x5 |               span.hs-meter
+1792,715.5 34x20 |               b |  |  | 1.1 | Gemunu Libre 16px/20px | ink
+1204,738 630x25 |           div.hs-proc |  | 4px
+1212,740.5 46x20 |             span |  |  | 1204 | Gemunu Libre 16px/20px | ink
+1266,741.5 49.7x17 |               span |  |  | pipewire | Gemunu Libre 16px/20px | ink
+1562,740.5 52x20 |             span |  |  | 3 | Gemunu Libre 16px/20px | ink
+1622,740.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,740.5 66x20 |             span |  |  | 38 MB | Gemunu Libre 16px/20px | ink
+1757,748 29x5 |               span.hs-meter
+1792,740.5 34x20 |               b |  |  | 1.0 | Gemunu Libre 16px/20px | ink
+1204,763 630x25 |           div.hs-proc |  | 4px
+1212,765.5 46x20 |             span |  |  | 3120 | Gemunu Libre 16px/20px | ink
+1266,766.5 34.8x17 |               span |  |  | steam | Gemunu Libre 16px/20px | ink
+1562,765.5 52x20 |             span |  |  | 42 | Gemunu Libre 16px/20px | ink
+1622,765.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,765.5 66x20 |             span |  |  | 514 MB | Gemunu Libre 16px/20px | ink
+1757,773 29x5 |               span.hs-meter
+1792,765.5 34x20 |               b |  |  | 1.0 | Gemunu Libre 16px/20px | ink
+1204,788 630x25 |           div.hs-proc |  | 4px
+1212,790.5 46x20 |             span |  |  | 2954 | Gemunu Libre 16px/20px | ink
+1266,791.5 30.3x17 |               span |  |  | cargo | Gemunu Libre 16px/20px | ink
+1299.3,791.5 89x17 |               span.hs-2 |  |  | run -p hyprshell | Gemunu Libre 16px/20px | ink-2
+1562,790.5 52x20 |             span |  |  | 5 | Gemunu Libre 16px/20px | ink
+1622,790.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,790.5 66x20 |             span |  |  | 88 MB | Gemunu Libre 16px/20px | ink
+1757,798 29x5 |               span.hs-meter
+1792,790.5 34x20 |               b |  |  | 0.9 | Gemunu Libre 16px/20px | ink
+1204,813 630x25 |           div.hs-proc |  | 4px
+1212,815.5 46x20 |             span |  |  | 1811 | Gemunu Libre 16px/20px | ink
+1266,816.5 26.8x17 |               span |  |  | kitty | Gemunu Libre 16px/20px | ink
+1562,815.5 52x20 |             span |  |  | 8 | Gemunu Libre 16px/20px | ink
+1622,815.5 48x20 |             span |  |  | david | Gemunu Libre 16px/20px | ink
+1678,815.5 66x20 |             span |  |  | 142 MB | Gemunu Libre 16px/20px | ink
+1757,823 29x5 |               span.hs-meter
+1792,815.5 34x20 |               b |  |  | 0.6 | Gemunu Libre 16px/20px | ink
+1757,848 29x5 |               span.hs-meter
+1792,840.5 34x20 |               b |  |  | 0.4 | Gemunu Libre 16px/20px | ink
+1757,873 29x5 |               span.hs-meter
+1792,865.5 34x20 |               b |  |  | 0.4 | Gemunu Libre 16px/20px | ink
+1757,898 29x5 |               span.hs-meter
+1792,890.5 34x20 |               b |  |  | 0.1 | Gemunu Libre 16px/20px | ink
+1757,923 29x5 |               span.hs-meter
+1792,915.5 34x20 |               b |  |  | 0.1 | Gemunu Libre 16px/20px | ink
+1757,948 29x5 |               span.hs-meter
+1792,940.5 34x20 |               b |  |  | 0.1 | Gemunu Libre 16px/20px | ink
+1757,973 29x5 |               span.hs-meter
+1792,965.5 34x20 |               b |  |  | 0.0 | Gemunu Libre 16px/20px | ink
+1757,998 29x5 |               span.hs-meter
+1792,990.5 34x20 |               b |  |  | 0.0 | Gemunu Libre 16px/20px | ink
+1757,1023 29x5 |               span.hs-meter
+1792,1015.5 34x20 |               b |  |  | 0.0 | Gemunu Libre 16px/20px | ink
+1204,872 630x69 |         div.hs-detail
+1204,883 630x20 |           div.hs-small
+1204,884 28.4x17 |             b |  |  | rustc | Gemunu Libre 16px/20px 600 | ink
+1204,907 146.9x34 |             button.hs-menu-sm |  |  | terminate | Slate Grid 22px/30px | accent
+1364.9,907 57.8x34 |             button.hs-menu-sm |  |  | kill | Slate Grid 22px/30px | accent
+1440.6,908 64.4x32 |             button.hs-row.hs-option.hs-small |  | 14px / 9px
+1523,908 114x32 |             button.hs-row.hs-option.hs-small |  | 14px / 9px
+1651,907 79.8x34 |             button.hs-menu-sm |  |  | send | Slate Grid 22px/30px | accent

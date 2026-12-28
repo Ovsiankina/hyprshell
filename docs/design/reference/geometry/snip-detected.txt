@@ -1,0 +1,14 @@
+# snip-detected, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#snip.hs-snip
+33,33 576x145 |     i.kid |  | 1px
+33,194 567x53 |     i.kid |  | 1px
+16,16 936x1016 |   div.hs-snip-f.hit
+13,1035 167.8x32 |   div.hs-snip-n.in | plate | 0px 0px 14px / 0px 0px 9px
+25,1039 61x24 |     span.hs-head |  |  | kitty | Slate Grid 20px/24px | ink
+98,1041 66.8x20 |     span.hs-small.hs-2 |  |  | 936 × 1016 | Gemunu Libre 16px/20px | ink-2
+314,264 174.5x38 |   div.hs-snip-tag.open | plate | 2px 14px 14px
+344,271 136.5x24 |     div.hs-snip-tip
+344,271 136.5x24 |       span |  |  | snip edit | Gemunu Libre 18px/24px | ink
+354,273 24.5x20 |         b |  |  | lmb | Gemunu Libre 18px/24px 600 | accent
+421,273 25.6x20 |         b |  |  | rmb | Gemunu Libre 18px/24px 600 | accent

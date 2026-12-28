@@ -1,0 +1,23 @@
+# run-search, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+440,0 1040x230 | section#run.hs-run
+640,0 640x56 |   div.hs-run-top | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+652,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+748,0 424x44 |     input.hs-in |  | 14px / 9px | placeholder: run anything
+1172,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+640,56 640x174 |   div.hs-run-list | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+652,62 616x3 |     div.rule | ground
+652,71 616x44 |     button | plate-hi | 14px / 9px
+666,79 28x28 |       span.hs-tile | slit | 4px | k | Gemunu Libre 19px/28px 600 | ink
+708,78 67.1x30 |       span.hs-menu-sm.hs-sel |  |  | tty | Slate Grid 22px/30px | on-accent
+708,82 17x21 |         u |  |  | k | Slate Grid 22px/30px | on-accent
+725,82 3.8x21 |         u |  |  | i | Slate Grid 22px/30px | on-accent
+789.1,83 46.9x20 |       span.hs-small.hs-2 |  |  | terminal | Gemunu Libre 16px/20px | ink-2
+1225.9,83 28.1x20 |       span.do.hs-small |  |  | open | Gemunu Libre 16px/20px | ink
+652,121 616x3 |     div.rule | ground
+666,142 76x20 |       span.hs-small.hs-2 |  |  | command | Gemunu Libre 16px/20px | ink-2
+756,137 13.5x30 |       span.hs-option |  |  | ki | Gemunu Libre 20px/30px | ink
+1235.4,142 18.6x20 |       span.do.hs-small |  |  | run | Gemunu Libre 16px/20px | ink
+666,186 76x20 |       span.hs-small.hs-2 |  |  | web | Gemunu Libre 16px/20px | ink-2
+756,181 13.5x30 |       span.hs-option |  |  | ki | Gemunu Libre 20px/30px | ink
+1217.8,186 36.2x20 |       span.do.hs-small |  |  | search | Gemunu Libre 16px/20px | ink

@@ -1,0 +1,11 @@
+# snip-own-box, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 1920x1080 | section#snip.hs-snip
+500,300 700x340 |   div.hs-snip-f.own
+492,292 716x6 |     canvas.hs-snip-t.hs-swirl | plate
+492,642 716x6 |     canvas.hs-snip-b.hs-swirl | plate
+492,292 6x356 |     canvas.hs-snip-l.hs-swirl | plate
+1202,292 6x356 |     canvas.hs-snip-r.hs-swirl | plate
+1214,654 123.4x38 |   div.hs-snip-tag.open | plate | 2px 14px 14px
+1244,661 85.4x24 |     div.hs-snip-tip
+1244,661 85.4x24 |       span |  |  | 700 × 340 | Gemunu Libre 18px/24px | ink

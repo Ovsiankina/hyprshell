@@ -1,0 +1,51 @@
+# color, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1480,0 440x1048 | aside#color.hs-side.hs-side--right
+1480,0 440x1048 |   div.hs-ground | ground
+1480,0 440x44 |   div.hs-top | plate
+1480,0 440x44 |     canvas.hs-strip.hs-swirl | plate | 0px 0px 0px 30px / 0px 0px 0px 19px
+1480,44 440x40 |   div.hs-notch | plate | 0px 0px 0px 30px / 0px 0px 0px 19px
+1692.6,44 215.4x40 |     span.hs-title |  |  | color menu | Slate Grid 30px/40px | ink
+1536,64 144.6x0 |     span.hs-grow
+1494,49 30x30 |     button.hs-x
+1864,84 56x964 |   div.hs-col | plate
+1864,84 56x964 |     canvas.hs-swirl | plate | 30px 0px 0px / 19px 0px 0px
+1852,84 12x964 |   div.hs-frame | plate
+1480,84 372x964 |   div.hs-body
+1492,98 360x50 |     div.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,98 320x50 |       div.hs-tabs
+1512,106 81.2x34 |         button.hs-menu-sm.hs-sel |  |  | swirl | Slate Grid 24px/30px | on-accent
+1607,106 74.7x34 |         button.hs-menu-sm |  |  | text | Slate Grid 24px/30px | accent
+1695.5,106 116.5x34 |         button.hs-menu-sm |  |  | accent | Slate Grid 24px/30px | accent
+1492,160 360x472 |     div.hs-plate.hs-plate--l.hs-gap | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1534,174 252x252 |       div.hs-wheel
+1534,174 252x252 |         canvas
+1639.7,198.2 32x32 |         b.on | accent | 50% | 1 | Gemunu Libre 15px/15px 600 | on-accent
+1550.6,273.5 26x26 |         b | swirl-2 | 50% | 2 | Gemunu Libre 15px/15px 600 | ink
+1721.8,375.6 26x26 |         b | swirl-3 | 50% | 3 | Gemunu Libre 15px/15px 600 | ink
+1679.6,329.9 26x26 |         b | plate | 50% | 4 | Gemunu Libre 15px/15px 600 | ink
+1500,436 320x42 |       div.hs-inks
+1512,436 69.5x34 |         button | accent | 4px | 1 | Gemunu Libre 18px/24px 600 | on-accent
+1587.5,436 69.5x34 |         button | swirl-2 | 4px | 2 | Gemunu Libre 18px/24px 600 | ink
+1663,436 69.5x34 |         button | swirl-3 | 4px | 3 | Gemunu Libre 18px/24px 600 | ink
+1738.5,436 69.5x34 |         button | plate | 4px | 4 | Gemunu Libre 18px/24px 600 | ink
+1500,478 320x32 |       div.hs-row.hs-option |  | 14px / 9px
+1512,479 162x30 |         span |  |  | lightness | Gemunu Libre 20px/30px | ink
+1581.8,487 27.3x17 |           span.hs-small.hs-2 |  |  | 47% | Gemunu Libre 16px/20px | ink-2
+1674,479 134x30 |         div.hs-dash
+1500,510 320x32 |       div.hs-row.hs-option |  | 14px / 9px
+1512,511 162x30 |         span |  |  | hex | Gemunu Libre 20px/30px | ink
+1674,512 110x28 |         input.hs-hex | ground | 4px
+1500,542 320x32 |       button.hs-row.hs-option |  | 14px / 9px
+1512,543 162x30 |         span |  |  | harmony | Gemunu Libre 20px/30px | ink
+1674,543 134x30 |         span.hs-val |  |  | free | Gemunu Libre 20px/30px | ink
+1500,574 320x50 |       div.hs-small.hs-2.hs-unit |  |  | covers the most. | Gemunu Libre 16px/20px | ink-2
+1492,644 360x48 |     div.hs-plate.hs-plate--l.hs-gap | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,652 320x32 |       button.hs-row.hs-option |  | 14px / 9px
+1512,653 162x30 |         span |  |  | night mode | Gemunu Libre 20px/30px | ink
+1674,653 134x30 |         span.hs-val
+1712,653 21.4x30 |           span |  |  | off | Gemunu Libre 20px/30px | ink
+1504,710 290.8x38 |       button.hs-menu-sm |  |  | revert to default | Slate Grid 24px/30px | accent
+1504,756 89.9x38 |       button.hs-menu-sm |  |  | back | Slate Grid 24px/30px | accent
+1504,924 92x108 |   span.hs-markbox.hs-fixture
+1444,864 212x228 |     canvas

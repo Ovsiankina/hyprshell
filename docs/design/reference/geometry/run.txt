@@ -1,0 +1,29 @@
+# run, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+440,0 1040x190.7 | section#run.hs-run
+640,0 640x56 |   div.hs-run-top | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+652,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+748,0 424x44 |     input.hs-in |  | 14px / 9px | placeholder: run anything
+1172,0 96x44 |     canvas.hs-swirl | plate | 0px 0px 30px 30px / 0px 0px 19px 19px
+440,56 1040x134.7 |   div.hs-run-ws | plate | 30px / 19px
+452,68 196.8x110.7 |     button | ground | 4px 4px 4px 30px / 4px 4px 4px 19px
+459.2,74.9 86x95.7 |       span.hs-mini.hs-mini--term | #1B1026 | 2px
+486.8,107.4 30.7x30.7 |         span.hs-tile | slit | 4px | k | Gemunu Libre 19px/28px 600 | ink
+553.6,74.9 86x95.7 |       span.hs-mini.hs-mini--term | #1B1026 | 2px
+581.3,107.4 30.7x30.7 |         span.hs-tile | slit | 4px | k | Gemunu Libre 19px/28px 600 | ink
+656.8,68 196.8x110.7 |     button | ground | 4px
+660.7,71.3 187x102.9 |       span.hs-mini.hs-mini--web | #1B1026 | 2px
+740.2,108.8 28x28 |         span.hs-tile | slit | 4px | z | Gemunu Libre 19px/28px 600 | ink
+861.6,68 196.8x110.7 |     button | ground | 4px
+865.5,71.3 115.2x102.9 |       span.hs-mini.hs-mini--code | #1B1026 | 2px
+909.1,108.8 28x28 |         span.hs-tile | slit | 4px | c | Gemunu Libre 19px/28px 600 | ink
+982.7,71.3 69.8x50.9 |       span.hs-mini.hs-mini--term | #1B1026 | 2px
+1003.6,82.8 28x28 |         span.hs-tile | slit | 4px | k | Gemunu Libre 19px/28px 600 | ink
+982.7,123.3 69.8x50.9 |       span.hs-mini.hs-mini--term | #1B1026 | 2px
+1003.6,134.8 28x28 |         span.hs-tile | slit | 4px | b | Gemunu Libre 19px/28px 600 | ink
+1066.4,68 196.8x110.7 |     button | ground | 4px
+1271.2,68 196.8x110.7 |     button | ground | 4px
+1275.1,71.3 187x103 |       span.hs-mini.hs-mini--media | #1B1026 | 2px
+1286.1,160.3 165x3 |         i | #6B5F77
+1354.6,108.8 28x28 |         span.hs-tile | slit | 4px | m | Gemunu Libre 19px/28px 600 | ink
+452,68 196.8x110.7 |     i.hs-run-ring |  | 4px

@@ -1,0 +1,24 @@
+# ask, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+0,0 440x1048 | aside#ask.hs-side.hs-side--left
+0,0 440x1048 |   div.hs-ground | ground
+0,0 440x44 |   div.hs-top | plate
+0,0 440x44 |     canvas.hs-strip.hs-swirl | plate | 0px 0px 30px / 0px 0px 19px
+0,44 440x40 |   div.hs-notch | plate | 0px 0px 30px / 0px 0px 19px
+12,44 181.2x40 |     span.hs-title |  |  | ask menu | Slate Grid 30px/40px | ink
+205.2,64 178.8x0 |     span.hs-grow
+396,49 30x30 |     button.hs-x
+0,84 56x964 |   div.hs-col | plate
+0,84 56x964 |     canvas.hs-swirl | plate | 0px 30px 0px 0px / 0px 19px 0px 0px
+56,84 12x964 |   div.hs-frame | plate
+68,84 372x964 |   div.hs-body
+100,99 136x24 |       span.hs-caption | swirl-3 | 14px / 9px | pick a question | Gemunu Libre 16px/22px | ink
+68,131 360x112 |     div.hs-plate.hs-plate--r | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+100,139 320x32 |       button.hs-row.hs-option |  | 14px / 9px | why is the fan loud? | Gemunu Libre 20px/30px | ink
+100,171 320x32 |       button.hs-row.hs-option |  | 14px / 9px | summarise my notifications | Gemunu Libre 20px/30px | ink
+100,203 320x32 |       button.hs-row.hs-option |  | 14px / 9px | how do i float a window? | Gemunu Libre 20px/30px | ink
+68,243 360x739 |     div.hs-thread
+68,982 360x52 |     form.hs-plate.hs-plate--r.hs-field | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+100,986 312x44 |       input.hs-in |  | 14px / 9px | placeholder: ask anything
+202,516 104x193 |   span.hs-markbox.hs-fixture
+142,456 224x313 |     canvas

@@ -1,0 +1,115 @@
+// Paint swirl: polar twist around an eye, five rounds of sine feedback,
+// distance bands in four hard inks. Same method as the Balatro background,
+// written from scratch for hyprshell. Same conventions as clock.wgsl: one
+// full-screen triangle, no vertex buffer, premultiplied output.
+//
+// Per panel:  fs_main, one pass at full resolution. Eye inside the panel.
+// Per screen: fs_field into a half-size R16Float target, then fs_ink to the
+//             surface. Eye at the centre of the output for every surface.
+// Still:      draw fs_main once and stop.
+//
+// The window onto the paint is cut in the shader: elliptical corners and an
+// inset on each side, which is what the opening animations move.
+
+struct Uniforms {
+    // Widget rectangle in physical pixels of the current render target.
+    rect: vec4<f32>,
+    // Widget origin and eye, logical px. Both relative to the panel when the
+    // swirl is per panel, both relative to the output when it is per screen.
+    place: vec4<f32>,
+    // seconds * speed + seed, logical px per field unit (output diagonal / 30),
+    // output diagonal in logical px, physical px per logical px of the target.
+    time: vec4<f32>,
+    // contrast, band width, twist, turn.
+    shape: vec4<f32>,
+    // Corner radii in logical px: top left, top right, bottom right, bottom left.
+    radii_x: vec4<f32>,
+    radii_y: vec4<f32>,
+    // How much is cut from the top, right, bottom and left, in logical px.
+    inset: vec4<f32>,
+    // The four swirl inks, most to least. Opaque. Multiplied by 0.8 at night.
+    inks: array<vec4<f32>, 4>,
+};
+
+@group(0) @binding(0) var<uniform> u: Uniforms;
+// Only used by fs_ink.
+@group(1) @binding(0) var field_texture: texture_2d<f32>;
+@group(1) @binding(1) var field_sampler: sampler;
+
+struct VertexOut {
+    @builtin(position) position: vec4<f32>,
+};
+
+@vertex
+fn vs_main(@builtin(vertex_index) i: u32) -> VertexOut {
+    var out: VertexOut;
+    let x = f32(i32(i & 1u) * 4 - 1);
+    let y = f32(i32(i >> 1u) * 4 - 1);
+    out.position = vec4<f32>(x, y, 0.0, 1.0);
+    return out;
+}
+
+// Coverage of the window at a physical pixel.
+fn window(position: vec2<f32>) -> f32 {
+    let size = u.rect.zw / u.time.w;
+    let p = (position - u.rect.xy) / u.time.w;
+    let left = p.x < size.x * 0.5;
+    let top = p.y < size.y * 0.5;
+    let i = select(select(2, 3, left), select(1, 0, left), top);
+    let r = vec2<f32>(u.radii_x[i], u.radii_y[i]);
+    // Distance to the two nearest edges.
+    let q = vec2<f32>(select(size.x - p.x, p.x, left), select(size.y - p.y, p.y, top));
+    var d = min(q.x, q.y);
+    if (r.x > 0.0 && r.y > 0.0 && q.x < r.x && q.y < r.y) {
+        let e = (r - q) / r;
+        let l = max(length(e), 0.0001);
+        d = min(d, (1.0 - l) * l / length(e / r));
+    }
+    let cut = min(min(p.y - u.inset.x, size.x - u.inset.y - p.x), min(size.y - u.inset.z - p.y, p.x - u.inset.w));
+    return clamp(d * u.time.w + 0.5, 0.0, 1.0) * clamp(cut * u.time.w + 0.5, 0.0, 1.0);
+}
+
+fn field(position: vec2<f32>) -> f32 {
+    let d = u.place.xy + (position - u.rect.xy) / u.time.w - u.place.zw;
+    let r = length(d);
+    let a = atan2(d.y, d.x) + u.shape.w - u.shape.z * r / u.time.z;
+    var p = r / u.time.y * vec2<f32>(cos(a), sin(a));
+    let home = p;
+    let t = u.time.x * 2.0;
+    var q = vec2<f32>(p.x + p.y);
+    for (var i = 0; i < 5; i++) {
+        q += sin(max(p.x, p.y)) + p;
+        p += 0.5 * vec2<f32>(cos(5.1 + 0.353 * q.y + 0.131 * t), sin(q.x - 0.113 * t));
+        p -= cos(p.x + p.y) - sin(0.711 * p.x - p.y);
+    }
+    // Distance from where the point started, so the bands stay even from the
+    // eye to the edges.
+    return length(p - home * 0.82) * 0.05 * u.shape.x;
+}
+
+fn ink(v: f32, slope: f32) -> vec4<f32> {
+    let w = clamp(slope * 0.75, 0.0001, 0.4);
+    let b = u.shape.y;
+    var c = u.inks[0];
+    c = mix(c, u.inks[1], smoothstep(b - w, b + w, v));
+    c = mix(c, u.inks[2], smoothstep(b * 2.0 - w, b * 2.0 + w, v));
+    c = mix(c, u.inks[3], smoothstep(b * 2.9 - w, b * 2.9 + w, v));
+    return c;
+}
+
+@fragment
+fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
+    let v = field(in.position.xy);
+    return ink(v, fwidth(v)) * window(in.position.xy);
+}
+
+@fragment
+fn fs_field(in: VertexOut) -> @location(0) f32 {
+    return field(in.position.xy);
+}
+
+@fragment
+fn fs_ink(in: VertexOut) -> @location(0) vec4<f32> {
+    let v = textureSample(field_texture, field_sampler, (in.position.xy - u.rect.xy) / u.rect.zw).r;
+    return ink(v, fwidth(v)) * window(in.position.xy);
+}

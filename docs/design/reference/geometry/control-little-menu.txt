@@ -1,0 +1,23 @@
+# control-little-menu, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1492,220 360x349 | section.hs-sub.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,230 320x44 |   header.hs-unit
+1512,230 195.9x40 |     span.hs-title |  |  | bluetooth | Slate Grid 30px/40px | ink
+1786,235 30x30 |     button.hs-x | plate-hi | 14px / 9px
+1512,274 296x7 |   div.hs-scan.on
+1500,287 320x226 |     div.hs-devs
+1500,287 320x46 |       div.hs-dev | accent | 14px / 9px
+1512,290 174.5x22 |             b |  |  | Xbox Wireless Controller | Gemunu Libre 20px/22px | on-accent
+1512,312 174.5x18 |             i |  |  | connected, 70% | Gemunu Libre 16px/18px | on-accent
+1500,335 320x46 |       div.hs-dev |  | 14px / 9px
+1512,338 49.6x22 |             b |  |  | BadKB | Gemunu Libre 20px/22px | ink
+1512,360 49.6x18 |             i |  |  | paired | Gemunu Libre 16px/18px | ink-2
+1500,383 320x46 |       div.hs-dev |  | 14px / 9px
+1512,386 108x22 |             b |  |  | WH-1000XM6 | Gemunu Libre 20px/22px | ink
+1512,408 108x18 |             i |  |  | paired | Gemunu Libre 16px/18px | ink-2
+1500,431 320x40 |       div.hs-dev |  | 14px / 9px
+1512,440 96.3x22 |             b |  |  | living room tv | Gemunu Libre 20px/22px | ink
+1500,473 320x40 |       div.hs-dev |  | 14px / 9px
+1512,482 47x22 |             b |  |  | printer | Gemunu Libre 20px/22px | ink
+1508,523 85.9x34 |     button.hs-menu-sm |  |  | scan | Slate Grid 24px/30px | accent
+1726.1,523 85.9x34 |     button.hs-menu-sm |  |  | done | Slate Grid 24px/30px | accent

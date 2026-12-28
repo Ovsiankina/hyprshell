@@ -1,0 +1,33 @@
+# The part of hyprshell.toml this design needs. Every value is optional; these are the defaults.
+
+[colors]
+mode = "day"            # day | night
+# swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
+# text = "#15101A"      # missing means the default of the mode
+# accent = "#6F1FD0"
+
+[swirl]
+mode = "panel"          # panel | screen | still
+fps = 24                # screen mode uses half
+
+[motion]
+controls_ms = 90        # per control; 0 turns it off
+decor_ms = 950          # swirl, frame, title; 0 turns it off
+
+[bar]
+vitals = ["cpu", "gpu", "bat"]
+swirl = true            # false leaves plain sheet between the cells
+
+[notifications]
+life_ms = 6000          # urgent ones stay
+max = 3
+
+[snip]
+boxes = ["windows", "panels", "content"]
+tip_ms = 1400           # 0 shows only the icon
+pictures = "~/pictures/snips"
+videos = "~/videos"
+editor = "satty -f -"
+
+[game]
+tools = ["crosshair", "recorder", "mixer", "system"]

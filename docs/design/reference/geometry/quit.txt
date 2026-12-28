@@ -1,0 +1,23 @@
+# quit, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+660,370 600x300 | section#quit.hs-card
+660,370 154x300 |   div.hs-card-col | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+672,382 130x276 |     canvas.hs-swirl | plate | 22px / 14px
+784,370 476x300 |   div.hs-card-main | plate | 30px / 19px
+840,382 404x48 |     span.hs-title |  |  | quit menu | Slate Grid 30px/40px | ink
+840,430 404x220 |     div.hs-list |  | 14px / 9px
+840,430 404x44 |       button.
+854,430 86.4x44 |         span.hs-menu.hs-sel |  |  | lock | Slate Grid 30px/44px | on-accent
+1086.5,442 143.5x20 |         span.hs-small.hs-2 |  |  | everything keeps running | Gemunu Libre 16px/20px | ink-2
+840,474 404x44 |       button.
+854,474 109.5x44 |         span.hs-menu |  |  | sleep | Slate Grid 30px/44px | accent
+1062,486 168x20 |         span.hs-small.hs-2 |  |  | windows stay where they are | Gemunu Libre 16px/20px | ink-2
+840,518 404x44 |       button.
+854,518 143.1x44 |         span.hs-menu |  |  | log out | Slate Grid 30px/44px | accent
+1111.3,530 118.8x20 |         span.hs-small.hs-2 |  |  | every window closes | Gemunu Libre 16px/20px | ink-2
+840,562 404x44 |       button.
+854,562 143.7x44 |         span.hs-menu |  |  | restart | Slate Grid 30px/44px | accent
+1111.3,574 118.8x20 |         span.hs-small.hs-2 |  |  | every window closes | Gemunu Libre 16px/20px | ink-2
+840,606 404x44 |       button.
+854,606 201.3x44 |         span.hs-menu |  |  | shut down | Slate Grid 30px/44px | accent
+1113.8,618 116.2x20 |         span.hs-small.hs-2 |  |  | unsaved work is lost | Gemunu Libre 16px/20px | ink-2
