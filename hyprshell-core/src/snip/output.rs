@@ -106,6 +106,49 @@ impl Runner for System {
     }
 }
 
+/// The real one, or in a dry run one that only reads.
+pub fn runner() -> &'static dyn Runner {
+    if crate::control::dry_run() { &Dry } else { &System }
+}
+
+/// Looks and takes frames, but gives nothing to the clipboard and starts
+/// nothing, except a stand-in from `HYPRSHELL_FAKES`.
+struct Dry;
+
+impl Dry {
+    fn stand_in(argv: &[String]) -> io::Result<Vec<String>> {
+        let words: Vec<&str> = argv.iter().map(String::as_str).collect();
+        let fake = crate::control::Dry::from_env().fake(&words).ok_or_else(|| {
+            tracing::warn!("dry run, not started: {argv:?}");
+            io::Error::other("dry run, not started")
+        })?;
+        Ok(std::iter::once(fake).chain(argv[1..].iter().cloned()).collect())
+    }
+}
+
+impl Runner for Dry {
+    fn has(&self, program: &str) -> bool {
+        System.has(program)
+    }
+
+    fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
+        System.read(argv)
+    }
+
+    fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()> {
+        // Nobody can tell a clipboard that got nothing: that is no failure.
+        Self::stand_in(argv).map_or(Ok(()), |argv| System.feed(&argv, input))
+    }
+
+    fn launch(&self, argv: &[String]) -> io::Result<()> {
+        System.launch(argv)
+    }
+
+    fn start(&self, argv: &[String]) -> io::Result<Box<dyn Process>> {
+        System.start(&Self::stand_in(argv)?)
+    }
+}
+
 /// Ten seconds for a recorder to finish its file.
 const TRIES: u32 = 50;
 const AGAIN: Duration = Duration::from_millis(200);

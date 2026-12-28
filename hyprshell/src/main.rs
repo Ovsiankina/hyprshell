@@ -31,6 +31,7 @@ mod swirl;
 mod system;
 mod toasts;
 
+use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
@@ -1071,7 +1072,7 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            if let Err(e) = action.run(self.state.provider, spawn) {
+            if let Err(e) = action.run(self.state.provider, apps::spawn) {
                 tracing::error!("{}: {e}", action.name());
             }
         }
@@ -1333,12 +1334,12 @@ impl App {
             match signal {
                 Signal::Action { id, .. } => match self.own_notes.remove(id) {
                     Some(Own::Edit(path)) => {
-                        if let Err(e) = shots::edit(&shots::System, &path, &self.state.config.snip.editor) {
+                        if let Err(e) = shots::edit(shots::runner(), &path, &self.state.config.snip.editor) {
                             tracing::error!("snip: {e}");
                         }
                     }
                     Some(Own::Folder(dir)) => {
-                        if let Err(e) = spawn(&["xdg-open".into(), dir.display().to_string()]) {
+                        if let Err(e) = apps::spawn(&["xdg-open".into(), dir.display().to_string()]) {
                             tracing::error!("snip: {e}");
                         }
                     }
@@ -1704,16 +1705,6 @@ fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Tas
     })
 }
 
-/// Start a program that must not start on a test bench: the benches set
-/// `HYPRSHELL_DRY_RUN`, so that none locks, suspends or powers off the
-/// machine it runs on, or opens a page in the user's browser.
-fn spawn(argv: &[String]) -> Result<(), hyprshell_core::apps::LaunchError> {
-    match dry_run() {
-        true => Ok(tracing::warn!("dry run, not started: {argv:?}")),
-        false => hyprshell_core::apps::spawn(argv),
-    }
-}
-
 /// Blocking work off the loop, and what comes of it.
 fn worker(work: impl FnOnce() -> Option<Message> + Send + 'static) -> Task<Message> {
     Task::future(async { tokio::task::spawn_blocking(work).await.ok().flatten() }).and_then(Task::done)
@@ -1728,7 +1719,7 @@ fn capture(kind: Kind, whole: bool, own: &BTreeMap<String, Vec<(String, shots::R
     let pointer = shots::pointer().unwrap_or_default();
     // Side by side: they should show the same moment.
     let frames = std::thread::scope(|s| {
-        let all: Vec<_> = monitors.iter().map(|m| s.spawn(|| shots::capture(&shots::System, &m.name).map(freeze::Frozen::new))).collect();
+        let all: Vec<_> = monitors.iter().map(|m| s.spawn(|| shots::capture(shots::runner(), &m.name).map(freeze::Frozen::new))).collect();
         all.into_iter().map(|t| t.join().map_err(|_| "a capture panicked".to_string())?.map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()
     })?;
     let panels = |m: &hypr::Monitor| if boxes.contains(&Boxes::Panels) { own[&m.name].as_slice() } else { &[] };
@@ -1749,7 +1740,7 @@ fn home() -> PathBuf {
 fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, config: &config::Snip) -> Message {
     let picture = screen.picture(&frozen.frame, rect);
     let time = chrono::Local::now().naive_local();
-    let (note, own) = match shots::save_shot(&shots::System, &picture, how, &shots::folder(&config.pictures, &home()), &config.editor, time) {
+    let (note, own) = match shots::save_shot(shots::runner(), &picture, how, &shots::folder(&config.pictures, &home()), &config.editor, time) {
         Ok(shot) => {
             let edit = (how == How::Copy).then_some("edit");
             (own_note("snip", shot.title, &config.pictures, edit), Some(Own::Edit(shot.path)))
@@ -1769,7 +1760,7 @@ fn record(screen: Screen, rect: shots::Rect, videos: &str, epoch: Instant) -> Ta
             let time = chrono::Local::now().naive_local();
             // shortcut: never with sound, the design has no place to ask for
             // it; the backend can (`sound`) once it has one.
-            match Video::start(&shots::System, &screen, rect, false, &dir, time, epoch.elapsed()) {
+            match Video::start(shots::runner(), &screen, rect, false, &dir, time, epoch.elapsed()) {
                 Ok(video) => {
                     let _ = block_on(tx.send(Message::SnipStarted(video.clone())));
                     let failed = video.wait().err().map(|e| e.to_string());
@@ -1861,7 +1852,6 @@ fn answer(job: hyprshell_core::ask::Job, assistant: hyprshell_core::ask::Ollama)
 
 /// Do what run asked for as it closed. Whatever starts, starts detached.
 fn act(action: Action) -> Task<Message> {
-    use hyprshell_core::apps;
     let start = |what: String, start: Box<dyn FnOnce() -> Result<(), apps::LaunchError> + Send>| {
         Task::future(async move {
             match tokio::task::spawn_blocking(start).await {
@@ -1875,7 +1865,7 @@ fn act(action: Action) -> Task<Message> {
     match action {
         Action::Launch(app) => start(app.id.clone(), Box::new(move || apps::launch(&app, TERMINAL))),
         Action::Command(line) => start(format!("{line:?}"), Box::new(move || apps::run_command(&line, TERMINAL))),
-        Action::Open(url) => start("the browser".into(), Box::new(move || spawn(&["xdg-open".into(), url]))),
+        Action::Open(url) => start("the browser".into(), Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
         // Letting go of the keyboard makes Hyprland focus the last window, on
         // whatever workspace that is. Sent before that, the switch is undone.

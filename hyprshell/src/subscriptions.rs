@@ -189,7 +189,7 @@ pub fn pictures(wants: Vec<Want>) -> Subscription<Message> {
 
 /// A window as it is now, cut and shrunk to `size`, in RGBA.
 fn picture(id: &str, (w, h): (u32, u32)) -> Option<Vec<u8>> {
-    let frame = snip::capture_window(&snip::System, id).map_err(|e| tracing::debug!("run: {e}")).ok()?;
+    let frame = snip::capture_window(snip::runner(), id).map_err(|e| tracing::debug!("run: {e}")).ok()?;
     let frame = frame.crop(frame.middle(w, h));
     let whole = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb)?;
     let small = image::DynamicImage::ImageRgb8(image::imageops::thumbnail(&whole, w, h));

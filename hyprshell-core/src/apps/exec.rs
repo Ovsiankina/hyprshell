@@ -106,8 +106,16 @@ pub fn run_command(text: &str, terminal: &str) -> Result<(), LaunchError> {
 
 /// Start `argv` with no terminal and in a process group of its own, so that
 /// nothing sent to the shell reaches it and it lives on when the shell ends.
+///
+/// Everything the shell starts and lets go of starts here. In a dry run
+/// nothing does: a bench must not lock or power off the machine it runs on,
+/// or open a page in the user's browser.
 pub fn spawn(argv: &[String]) -> Result<(), LaunchError> {
     let (program, args) = argv.split_first().ok_or(ExecError::Empty)?;
+    if crate::control::dry_run() {
+        tracing::warn!("dry run, not started: {argv:?}");
+        return Ok(());
+    }
     let mut child = Command::new(program)
         .args(args)
         .stdin(Stdio::null())
@@ -176,6 +184,39 @@ mod tests {
         let _ = std::fs::remove_file(&out);
         let ids: Vec<u32> = ids.expect("the command ran").split_whitespace().map(|n| n.parse().unwrap()).collect();
         assert_eq!(ids[0], ids[1], "it leads its own group");
+    }
+
+    /// Runs itself again with the variable set: setting it here would reach the
+    /// tests beside this one.
+    #[test]
+    fn a_dry_run_starts_nothing() {
+        const DIR: &str = "HYPRSHELL_TEST_DIR";
+        let Some(dir) = std::env::var_os(DIR).map(std::path::PathBuf::from) else {
+            let dir = std::env::temp_dir().join(format!("hyprshell-dry-{}", std::process::id()));
+            std::fs::create_dir_all(&dir).unwrap();
+            let done = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "apps::exec::tests::a_dry_run_starts_nothing"])
+                .env(DIR, &dir)
+                .env("HYPRSHELL_DRY_RUN", "1")
+                .env_remove("HYPRSHELL_FAKES")
+                .output()
+                .unwrap();
+            let there: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|f| f.unwrap().file_name()).collect();
+            std::fs::remove_dir_all(&dir).unwrap();
+            assert_eq!(there, Vec::<std::ffi::OsString>::new());
+            assert!(done.status.success(), "{done:?}");
+            return;
+        };
+        let touch = |name: &str| ["touch".to_string(), dir.join(name).display().to_string()];
+        launch(&App { exec: touch("app").join(" "), ..Default::default() }, "").unwrap();
+        run_command(&touch("command").join(" "), "").unwrap();
+        let snip = crate::snip::runner();
+        snip.launch(&touch("editor")).unwrap();
+        snip.feed(&touch("clipboard"), b"").unwrap();
+        let recorder = snip.start(&touch("recorder"));
+        assert_eq!(snip.read(&["echo".into(), "seen".into()]).unwrap(), b"seen\n", "reading is allowed");
+        std::thread::sleep(std::time::Duration::from_millis(300));
+        assert!(recorder.is_err());
     }
 
     fn ok(exec: &str) -> Vec<String> {

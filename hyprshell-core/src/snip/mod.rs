@@ -6,7 +6,7 @@
 //!
 //! # How the shell wires it
 //!
-//! `System` is the [`Runner`]. "Worker" is the blocking pool; nothing below
+//! [`runner`] gives the [`Runner`]. "Worker" is the blocking pool; nothing below
 //! may run on the UI thread except the calls on [`Selection`].
 //!
 //! **Open** (`hyprshellctl snip` or `record`), when nothing is open:
@@ -55,7 +55,7 @@ pub use content::content;
 #[cfg(test)]
 use content::without_twins;
 pub use frame::{Frame, cut};
-pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, save_shot};
+pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, runner, save_shot};
 pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate};
 pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};
 pub use stage::{Job, Sight, Snip};

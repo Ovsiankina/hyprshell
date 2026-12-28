@@ -32,7 +32,7 @@ impl Dry {
         Self { fakes: std::env::var_os("HYPRSHELL_FAKES").map(PathBuf::from) }
     }
 
-    fn fake(&self, argv: &[&str]) -> Option<String> {
+    pub(crate) fn fake(&self, argv: &[&str]) -> Option<String> {
         let path = self.fakes.as_ref()?.join(argv.first()?);
         path.exists().then(|| path.to_string_lossy().into_owned())
     }
