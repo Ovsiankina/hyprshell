@@ -75,6 +75,11 @@ impl Default for Bar {
 #[serde(default, deny_unknown_fields)]
 pub struct Colors {
     pub mode: Mode,
+    /// The user's own colors; `None` is the design's. Resolved by
+    /// `theme::Palette::of`, written by [`write_colors`].
+    pub swirl: Option<[Rgba; 4]>,
+    pub text: Option<Rgba>,
+    pub accent: Option<Rgba>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
@@ -253,6 +258,12 @@ pub enum ConfigError {
         #[source]
         source: std::io::Error,
     },
+    #[error("cannot write {path}: {source}")]
+    Write {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
     #[error("{path}: {source}")]
     Parse {
         path: PathBuf,
@@ -312,6 +323,13 @@ impl Config {
                 p.push(format!("motion.{name} must be at most {max}, got {value}"));
             }
         }
+        let swirl = self.colors.swirl.iter().flatten().map(|c| ("swirl", *c));
+        let single = [("text", self.colors.text), ("accent", self.colors.accent)];
+        for (name, c) in swirl.chain(single.into_iter().filter_map(|(n, c)| Some((n, c?)))) {
+            if c.a < 1.0 {
+                p.push(format!("colors.{name} must be opaque, got {c}"));
+            }
+        }
         let b = &self.bar;
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
@@ -351,6 +369,114 @@ pub enum ParseError {
     Toml(toml::de::Error),
     #[error("invalid config:\n  {}", .0.join("\n  "))]
     Invalid(Vec<String>),
+}
+
+/// Makes `[colors]` in the file say `colors` and leaves every other byte alone:
+/// comments, order, spacing. A color that is `None` loses its key, not its
+/// comment. A missing file is created. Blocking, and one call at a time.
+pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
+    let text = match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        other => other.map_err(|source| ConfigError::Io { path: path.to_path_buf(), source })?,
+    };
+    let new = edit_colors(&text, colors)
+        .map_err(|problem| ConfigError::Invalid { path: path.to_path_buf(), problems: vec![problem] })?;
+    if new == text {
+        return Ok(());
+    }
+    write_atomic(path, &new).map_err(|source| ConfigError::Write { path: path.to_path_buf(), source })
+}
+
+fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
+    let old = toml_edit::Document::parse(text).map_err(|e| e.to_string())?;
+    let mode = match colors.mode {
+        Mode::Day => "day",
+        Mode::Night => "night",
+    };
+    let wanted = [
+        ("mode", Some(toml_edit::Value::from(mode))),
+        ("swirl", colors.swirl.map(|s| s.iter().map(|c| c.hex()).collect())),
+        ("text", colors.text.map(|c| c.hex().into())),
+        ("accent", colors.accent.map(|c| c.hex().into())),
+    ];
+
+    // toml_edit drops the comment above a key together with the key, so a key
+    // that goes is cut out of the text by its lines.
+    let mut kept = text.to_string();
+    let section = old.get("colors");
+    if let Some(section) = section.filter(|s| !s.is_inline_table()) {
+        let table = section.as_table_like().ok_or("colors is not a table")?;
+        let mut cuts: Vec<_> = wanted
+            .iter()
+            .filter(|(_, value)| value.is_none())
+            .filter_map(|(name, _)| {
+                let (key, item) = table.get_key_value(name)?;
+                let start = text[..key.span()?.start].rfind('\n').map_or(0, |i| i + 1);
+                let end = item.span()?.end;
+                Some(start..text[end..].find('\n').map_or(text.len(), |i| end + i + 1))
+            })
+            .collect();
+        cuts.sort_by_key(|c| std::cmp::Reverse(c.start));
+        for cut in cuts {
+            kept.replace_range(cut, "");
+        }
+    }
+
+    let mut doc: toml_edit::DocumentMut = kept.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    // What the file says now; a value that is already right keeps its spelling.
+    let now = Config::parse(text).ok().map(|c| c.colors);
+    for (name, value) in wanted {
+        let same = now.as_ref().is_some_and(|now| match name {
+            "mode" => now.mode == colors.mode,
+            "swirl" => now.swirl == colors.swirl,
+            "text" => now.text == colors.text,
+            _ => now.accent == colors.accent,
+        });
+        if same {
+            continue;
+        }
+        match value {
+            Some(mut value) => {
+                let table = doc.entry("colors").or_insert(toml_edit::table());
+                let table = table.as_table_like_mut().ok_or("colors is not a table")?;
+                match table.get_mut(name).and_then(toml_edit::Item::as_value_mut) {
+                    Some(old) => {
+                        *value.decor_mut() = old.decor().clone();
+                        *old = value;
+                    }
+                    None => {
+                        table.insert(name, value.into());
+                    }
+                }
+            }
+            None => {
+                if let Some(table) = doc.get_mut("colors").and_then(toml_edit::Item::as_table_like_mut) {
+                    table.remove(name);
+                }
+            }
+        }
+    }
+    Ok(doc.to_string())
+}
+
+/// Replaces a file in one step: a reader sees the old text or the new one,
+/// never half. Follows a symlink, because a stowed config is one, and creates
+/// the folder. Blocking; two calls for one path must not overlap.
+pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
+    use std::io::Write;
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let mut temp = path.clone().into_os_string();
+    temp.push(".tmp");
+    let mut file = std::fs::File::create(&temp)?;
+    if let Ok(old) = std::fs::metadata(&path) {
+        file.set_permissions(old.permissions())?;
+    }
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    std::fs::rename(&temp, &path)
 }
 
 #[cfg(test)]
@@ -464,5 +590,96 @@ mod tests {
     fn default_serializes_and_parses_back() {
         let text = toml::to_string_pretty(&Config::default()).unwrap();
         assert_eq!(Config::parse(&text).unwrap(), Config::default());
+    }
+
+    fn hex(s: &str) -> Rgba {
+        Rgba::parse_hex(s).unwrap()
+    }
+
+    #[test]
+    fn custom_colors_parse_and_must_be_opaque() {
+        let c = Config::parse("").unwrap().colors;
+        assert_eq!((c.swirl, c.text, c.accent), (None, None, None));
+        let c = Config::parse(
+            "[colors]\nswirl = [\"#000001\", \"#000002\", \"#000003\", \"#000004\"]\ntext = \"#15101A\"\naccent = \"#6F1FD0\"\n",
+        )
+        .unwrap()
+        .colors;
+        assert_eq!(c.swirl, Some(["#000001", "#000002", "#000003", "#000004"].map(hex)));
+        assert_eq!((c.text, c.accent), (Some(hex("#15101A")), Some(hex("#6F1FD0"))));
+        assert!(Config::parse("[colors]\nswirl = [\"#000001\"]\n").is_err(), "four inks or none");
+        let err = Config::parse("[colors]\ntext = \"#15101A80\"\naccent = \"#6F1FD000\"\n").unwrap_err();
+        let ParseError::Invalid(p) = err else { panic!("{err}") };
+        assert_eq!(p.len(), 2, "{p:?}");
+    }
+
+    const FILE: &str = "# mine\n[colors]\nmode = \"day\"   # day | night\n# my text\ntext = \"#111111\"  # dark\n# my accent\naccent = \"#222222\"\n\n# the paint\n[swirl]\nfps   =  30\n";
+
+    #[test]
+    fn writing_colors_touches_only_what_changed() {
+        let c = Config::parse(FILE).unwrap().colors;
+        assert_eq!(edit_colors(FILE, &c).unwrap(), FILE);
+        let c = Colors { mode: Mode::Night, accent: Some(hex("#abcdef")), ..c };
+        let want = FILE.replace("mode = \"day\" ", "mode = \"night\" ").replace("#222222", "#ABCDEF");
+        assert_eq!(edit_colors(FILE, &c).unwrap(), want);
+    }
+
+    #[test]
+    fn a_reverted_color_leaves_the_file_and_the_comments_stay() {
+        let c = Config::parse(FILE).unwrap().colors;
+        let text = edit_colors(FILE, &Colors { accent: None, ..c.clone() }).unwrap();
+        assert_eq!(text, FILE.replace("accent = \"#222222\"\n", ""));
+        let text = edit_colors(FILE, &Colors { text: None, ..c }).unwrap();
+        assert_eq!(text, FILE.replace("text = \"#111111\"  # dark\n", ""));
+    }
+
+    #[test]
+    fn every_way_to_write_the_section_can_be_edited() {
+        let set = Colors { swirl: Some(["#000001", "#000002", "#000003", "#000004"].map(hex)), text: Some(hex("#010203")), ..Colors::default() };
+        let old = "swirl = [\n  \"#111111\", \"#222222\", # two\n  \"#333333\", \"#444444\",\n]\naccent = \"#555555\"\n";
+        for file in [
+            String::new(),
+            "[clock]\nsize = 100".to_string(),
+            format!("[colors]\n{old}"),
+            format!("[colors]\r\n{}[bar]\r\n", old.replace('\n', "\r\n")),
+            "colors = { accent = \"#555555\", mode = \"night\" }\n".to_string(),
+            "colors.accent = \"#555555\"\ncolors.text = \"#555555\"\n".to_string(),
+            "[colors]\naccent = \"#555555\"".to_string(),
+        ] {
+            let before = Config::parse(&file).unwrap();
+            for want in [&set, &Colors::default()] {
+                let text = edit_colors(&file, want).unwrap();
+                let after = Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}"));
+                assert_eq!(after, Config { colors: want.clone(), ..before.clone() }, "{text}");
+                assert!(want.accent.is_some() || !text.contains("accent"), "{text}");
+            }
+        }
+        assert_eq!(edit_colors("", &Colors::default()).unwrap(), "", "nothing to say, nothing written");
+    }
+
+    #[test]
+    fn a_file_that_is_not_toml_is_not_overwritten() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-colors-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (real, link) = (dir.join("real.toml"), dir.join("link.toml"));
+        for broken in ["[colors\n", "colors = 3\n"] {
+            std::fs::write(&real, broken).unwrap();
+            assert!(write_colors(&real, &Colors::default()).is_err());
+            assert_eq!(std::fs::read_to_string(&real).unwrap(), broken);
+        }
+
+        // A stowed config is a symlink: the link stays, its target changes.
+        std::fs::write(&real, FILE).unwrap();
+        let _ = std::fs::remove_file(&link);
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        let night = Colors { mode: Mode::Night, ..Colors::default() };
+        write_colors(&link, &night).unwrap();
+        assert!(link.is_symlink());
+        assert_eq!(Config::load(&real).unwrap().colors, night);
+
+        let fresh = dir.join("new/hyprshell.toml");
+        write_colors(&fresh, &night).unwrap();
+        assert_eq!(Config::load(&fresh).unwrap().colors, night);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 }

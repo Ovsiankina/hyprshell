@@ -4,6 +4,10 @@
 
 [colors]
 mode = "day"           # day | night
+# The color menu writes these three; without them the design's colors are used.
+# swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]  # the four inks, most to least
+# text = "#15101A"     # moved in lightness, never in hue, until it reads
+# accent = "#6F1FD0"   # the same as lettering; exact as a fill
 
 [swirl]
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame

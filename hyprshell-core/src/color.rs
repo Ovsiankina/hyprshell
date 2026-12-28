@@ -79,8 +79,99 @@ impl Rgba {
         [self.r * self.a, self.g * self.a, self.b * self.a, self.a]
     }
 
+    /// The three channels as whole bytes over 255, the color a `#RRGGBB` names.
+    fn channels(self) -> [f64; 3] {
+        [self.r, self.g, self.b].map(|v| (f64::from(v.clamp(0.0, 1.0)) * 255.0).round() / 255.0)
+    }
+
+    fn from_channels(c: [f64; 3]) -> Self {
+        let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        Self::from_rgba8(r, g, b, 255)
+    }
+
+    /// `#6F1FD0`: how the color menu shows and writes a color. No alpha.
+    pub fn hex(self) -> String {
+        self.to_string()[..7].to_ascii_uppercase()
+    }
+
+    pub fn hsl(self) -> Hsl {
+        let [r, g, b] = self.channels();
+        let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+        let (d, l) = (max - min, (max + min) / 2.0);
+        if d == 0.0 {
+            return Hsl { h: 0.0, s: 0.0, l };
+        }
+        let h = if max == r {
+            ((g - b) / d).rem_euclid(6.0)
+        } else if max == g {
+            (b - r) / d + 2.0
+        } else {
+            (r - g) / d + 4.0
+        };
+        Hsl { h: h * 60.0, s: d / (1.0 - (2.0 * l - 1.0).abs()), l }
+    }
+
+    /// WCAG relative luminance.
+    pub fn luminance(self) -> f64 {
+        let [r, g, b] = self.channels().map(|v| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+
+    /// WCAG contrast, 1 to 21.
+    pub fn contrast(self, other: Self) -> f64 {
+        let (a, b) = (self.luminance(), other.luminance());
+        (a.max(b) + 0.05) / (a.min(b) + 0.05)
+    }
+
+    /// `t` of the way from this color to `other`.
+    pub fn mix(self, other: Self, t: f64) -> Self {
+        let (a, b) = (self.channels(), other.channels());
+        Self::from_channels(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t))
+    }
+
+    /// This color, moved in lightness and never in hue until it has `ratio` on
+    /// every ground: lighter on dark grounds, darker on light ones.
+    pub fn readable(self, grounds: &[Self], ratio: f64) -> Self {
+        let step = if grounds.iter().any(|g| g.luminance() < 0.2) { 0.01 } else { -0.01 };
+        let (mut hsl, mut out) = (self.hsl(), self);
+        for _ in 0..100 {
+            if grounds.iter().all(|g| out.contrast(*g) >= ratio) {
+                break;
+            }
+            hsl.l = (hsl.l + step).clamp(0.0, 1.0);
+            out = hsl.rgba();
+        }
+        out
+    }
+
+    /// Letters on a fill of this color: white where white reads, else ink.
+    pub fn letters(self) -> Self {
+        let white = Self::new(1.0, 1.0, 1.0, 1.0);
+        if white.contrast(self) >= 4.5 { white } else { crate::theme::DAY.ink }
+    }
+
     pub fn to_array(self) -> [f32; 4] {
         [self.r, self.g, self.b, self.a]
+    }
+}
+
+/// Hue in degrees, strength (saturation) and lightness in `0.0..=1.0`.
+/// `f64` and whole bytes at the ends, so the results are the prototype's.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Hsl {
+    pub h: f64,
+    pub s: f64,
+    pub l: f64,
+}
+
+impl Hsl {
+    pub fn rgba(self) -> Rgba {
+        let h = self.h.rem_euclid(360.0);
+        let a = self.s * self.l.min(1.0 - self.l);
+        Rgba::from_channels([0.0, 8.0, 4.0].map(|n| {
+            let k = (n + h / 30.0) % 12.0;
+            self.l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+        }))
     }
 }
 
@@ -139,5 +230,59 @@ mod tests {
         let c = Rgba::from_rgba8(0x0d, 0xb7, 0xd4, 0x55);
         assert_eq!(c.to_string(), "#0db7d455");
         assert_eq!(Rgba::parse_hex(&c.to_string()).unwrap(), c);
+    }
+
+    fn hex(s: &str) -> Rgba {
+        Rgba::parse_hex(s).unwrap()
+    }
+
+    // Every expected value below was printed by the prototype's own functions
+    // (`1-theme-swirl-motion.js`, color math) under node.
+
+    #[test]
+    fn hsl_matches_the_prototype_and_comes_back() {
+        for (c, h, s, l) in [
+            ("#6F1FD0", 267.118_644, 0.740_586, 0.468_627),
+            ("#12B5CE", 187.978_723, 0.839_286, 0.439_216),
+            ("#FFD91F", 49.821_429, 1.0, 0.560_784),
+            ("#808080", 0.0, 0.0, 0.501_961),
+        ] {
+            let got = hex(c).hsl();
+            assert!((got.h - h).abs() < 1e-5 && (got.s - s).abs() < 1e-5 && (got.l - l).abs() < 1e-5, "{c}: {got:?}");
+            assert_eq!(got.rgba().hex(), c);
+        }
+        assert_eq!(Hsl { h: -30.0, s: 0.8, l: 0.4 }.rgba().hex(), "#B81466");
+        assert_eq!(Hsl { h: 200.0, s: 0.5, l: 0.7 }.rgba().hex(), "#8CBFD9");
+    }
+
+    #[test]
+    fn contrast_matches_the_prototype() {
+        assert!((hex("#6F1FD0").contrast(hex("#ECE8CB")) - 6.098_940_1).abs() < 1e-6);
+        assert!((hex("#000000").contrast(hex("#FFFFFF")) - 21.0).abs() < 1e-6);
+    }
+
+    #[test]
+    fn letters_on_a_fill_are_white_or_ink() {
+        for (fill, letters) in
+            [("#6F1FD0", "#FFFFFF"), ("#D3203A", "#FFFFFF"), ("#12B5CE", "#15101A"), ("#FFD91F", "#15101A"), ("#808080", "#15101A")]
+        {
+            assert_eq!(hex(fill).letters().hex(), letters, "on {fill}");
+        }
+    }
+
+    #[test]
+    fn readable_moves_lightness_until_every_ground_passes() {
+        let day = ["#ECE8CB", "#DFDEC0", "#F9F6E2"].map(hex);
+        let night = ["#251D31", "#17121F", "#33293F"].map(hex);
+        for (c, grounds, ratio, out) in [
+            ("#15101A", day, 7.0, "#15101A"),
+            ("#12B5CE", day, 7.0, "#074A54"),
+            ("#FFD91F", day, 4.6, "#715D00"),
+            ("#D3203A", night, 7.0, "#F1A5B0"),
+            ("#15101A", night, 7.0, "#C2B4D1"),
+            ("#12B5CE", night, 4.6, "#12B5CE"),
+        ] {
+            assert_eq!(hex(c).readable(&grounds, ratio).hex(), out, "{c} at {ratio}");
+        }
     }
 }
