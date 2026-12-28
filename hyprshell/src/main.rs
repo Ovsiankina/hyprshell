@@ -1,10 +1,12 @@
-//! hyprshell: one layer-shell surface per monitor with a shader-drawn clock.
+//! hyprshell: layer-shell surfaces per monitor, one per role. So far a
+//! shader-drawn clock and the test surface of the slate design.
 //!
 //! Data flow: events -> `State` -> `ViewModel` (plain data) -> per-surface
 //! diff -> only surfaces whose view changed are redrawn.
 
 mod clock;
 mod plate;
+mod sheet;
 mod subscriptions;
 mod swirl;
 
@@ -25,6 +27,7 @@ use iced_exwlshell::to_layer_message;
 use iced_wayland_subscriber::shell::{ShellEvent, ShellReceiver};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
 
 const NAMESPACE: &str = "hyprshell";
@@ -60,6 +63,10 @@ fn main() -> iced_exwlshell::Result {
         shell_broadcast,
         ..Default::default()
     })
+    .font(include_bytes!("../assets/fonts/SlateGrid-Regular.ttf").as_slice())
+    .font(include_bytes!("../assets/fonts/SlateDots-Regular.ttf").as_slice())
+    .font(include_bytes!("../assets/fonts/GemunuLibre-Regular.ttf").as_slice())
+    .font(include_bytes!("../assets/fonts/GemunuLibre-SemiBold.ttf").as_slice())
     .run()
 }
 
@@ -78,9 +85,47 @@ pub enum Message {
     /// One frame of the eased hand movement after a tick, progress `0..=1`,
     /// tagged with the tick generation that started the burst.
     Ease { generation: u64, progress: f32 },
+    /// One frame of the paint, from its own timer.
+    Paint,
     /// Emitted by `reconcile` for every surface whose view changed; the only
     /// message the redraw scope maps to a window.
     Redraw(window::Id),
+}
+
+/// What a surface shows. One surface per output per role.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Role {
+    Clock,
+    Sheet,
+}
+
+/// Output name and role.
+type Key = (String, Role);
+
+/// Where a surface sits on its output. A change is a new layout request.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Place {
+    size: (u32, u32),
+    anchor: Position,
+    margin: u32,
+}
+
+/// Every surface a view-model asks for.
+fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
+    let clocks = vm.surfaces.iter().map(|(name, v)| {
+        ((name.clone(), Role::Clock), Place { size: (v.size, v.size), anchor: v.anchor, margin: v.margin })
+    });
+    let sheets = vm.sheets.keys().map(|name| {
+        ((name.clone(), Role::Sheet), Place { size: sheet::SIZE, anchor: Position::TopLeft, margin: sheet::MARGIN })
+    });
+    clocks.chain(sheets).collect()
+}
+
+fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
+    match role {
+        Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
+        Role::Sheet => a.sheets.get(name) == b.sheets.get(name),
+    }
 }
 
 struct App {
@@ -90,9 +135,11 @@ struct App {
     shell_events: ShellReceiver,
     /// Connected outputs: wl_registry global name -> output name.
     outputs: BTreeMap<u32, String>,
-    /// Mapped surfaces by output name.
-    windows: BTreeMap<String, window::Id>,
-    names: BTreeMap<window::Id, String>,
+    /// Mapped surfaces by output name and role.
+    windows: BTreeMap<Key, window::Id>,
+    names: BTreeMap<window::Id, Key>,
+    /// Where paint time starts.
+    epoch: Instant,
 }
 
 impl App {
@@ -114,6 +161,7 @@ impl App {
             outputs: BTreeMap::new(),
             windows: BTreeMap::new(),
             names: BTreeMap::new(),
+            epoch: Instant::now(),
         };
         (app, fetch_defaults())
     }
@@ -157,9 +205,11 @@ impl App {
                 // The compositor closes a layer surface when its output goes
                 // away. Forget the output too, so the next tick does not
                 // reopen a surface on a dead global; OutputAdded brings it back.
-                if let Some(name) = self.names.remove(&id) {
+                if let Some((name, _)) = self.names.remove(&id) {
                     tracing::info!("surface for {name} closed by the compositor");
-                    self.windows.remove(&name);
+                    // The other roles on that output are being closed too.
+                    self.windows.retain(|(n, _), _| *n != name);
+                    self.names.retain(|_, (n, _)| *n != name);
                     self.outputs.retain(|_, n| *n != name);
                     self.state.monitor_removed(&name);
                     self.vm = self.state.view_model();
@@ -231,6 +281,10 @@ impl App {
                 self.state.set_ease(generation, progress);
                 self.reconcile()
             }
+            Message::Paint => {
+                self.state.paint = self.epoch.elapsed();
+                self.reconcile()
+            }
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -241,36 +295,41 @@ impl App {
     /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
         let new = self.state.view_model();
+        let wanted = places(&new);
+        let before = places(&self.vm);
         let mut tasks = Vec::new();
 
-        for (name, id) in self.windows.clone() {
-            if !new.surfaces.contains_key(&name) {
-                tracing::debug!("closing surface on {name}");
-                self.windows.remove(&name);
+        for (key, id) in self.windows.clone() {
+            if !wanted.contains_key(&key) {
+                tracing::debug!("closing {key:?}");
+                self.windows.remove(&key);
                 self.names.remove(&id);
                 tasks.push(window::close(id));
             }
         }
 
-        for (name, view) in &new.surfaces {
-            match self.windows.get(name) {
+        for (key, place) in &wanted {
+            match self.windows.get(key) {
                 None => {
-                    let Some(global) = self.outputs.iter().find(|(_, n)| *n == name).map(|(g, _)| *g) else {
+                    let Some(global) = self.outputs.iter().find(|(_, n)| **n == key.0).map(|(g, _)| *g) else {
                         continue;
                     };
                     let id = window::Id::unique();
-                    tracing::debug!("opening surface on {name} as {id}");
-                    self.windows.insert(name.clone(), id);
-                    self.names.insert(id, name.clone());
+                    tracing::debug!("opening {key:?} as {id}");
+                    self.windows.insert(key.clone(), id);
+                    self.names.insert(id, key.clone());
                     tasks.push(Task::done(Message::NewLayerShell {
                         settings: NewLayerShellSettings {
-                            size: LayerSize::px(view.size, view.size),
-                            layer: Layer::Bottom,
-                            anchor: layer_anchor(view.anchor),
+                            size: LayerSize::px(place.size.0, place.size.1),
+                            layer: match key.1 {
+                                Role::Clock => Layer::Bottom,
+                                Role::Sheet => Layer::Overlay,
+                            },
+                            anchor: layer_anchor(place.anchor),
                             // Protocol default 0: sit inside other surfaces'
                             // exclusive zones (bars), never over them.
                             exclusive_zone: None,
-                            margin: Some(layer_margin(view.anchor, view.margin)),
+                            margin: Some(layer_margin(place.anchor, place.margin)),
                             keyboard_interactivity: KeyboardInteractivity::None,
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
@@ -283,19 +342,18 @@ impl App {
                     }));
                 }
                 Some(&id) => {
-                    let old = self.vm.surfaces.get(name);
-                    if old == Some(view) {
+                    if same_view(&self.vm, &new, key) {
                         continue;
                     }
-                    if old.is_none_or(|o| (o.size, o.anchor, o.margin) != (view.size, view.anchor, view.margin)) {
+                    if before.get(key) != Some(place) {
                         tasks.push(Task::done(Message::LayoutChange {
                             id,
-                            anchor: layer_anchor(view.anchor),
-                            size: LayerSize::px(view.size, view.size),
+                            anchor: layer_anchor(place.anchor),
+                            size: LayerSize::px(place.size.0, place.size.1),
                         }));
                         tasks.push(Task::done(Message::MarginChange {
                             id,
-                            margin: layer_margin(view.anchor, view.margin),
+                            margin: layer_margin(place.anchor, place.margin),
                         }));
                     }
                     tasks.push(Task::done(Message::Redraw(id)));
@@ -308,13 +366,13 @@ impl App {
     }
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
-        match self.names.get(&id).and_then(|name| self.vm.surfaces.get(name)) {
-            Some(view) => shader(clock::ClockProgram::new(view.clone()))
-                .width(Length::Fill)
-                .height(Length::Fill)
-                .into(),
-            None => iced::widget::space::horizontal().into(),
-        }
+        let view = self.names.get(&id).and_then(|(name, role)| match role {
+            Role::Clock => self.vm.surfaces.get(name).map(|view| {
+                shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
+            }),
+            Role::Sheet => self.vm.sheets.get(name).map(sheet::view),
+        });
+        view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
 
     fn style(&self, theme: &iced::Theme) -> iced::theme::Style {
@@ -332,6 +390,11 @@ impl App {
             subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
             subscriptions::ticks(self.vm.tick),
+            // The paint has its own timer and stops when nothing is painted.
+            match self.vm.paint {
+                Some(fps) => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(fps))).map(|_| Message::Paint),
+                None => Subscription::none(),
+            },
         ])
     }
 

@@ -32,6 +32,8 @@ pub struct Swirl {
     pub inks: [Rgba; 4],
     /// `Palette::swirl_dim`.
     pub dim: f32,
+    /// `screen` mode: compute the pattern at half size, ink it at full size.
+    pub half: bool,
 }
 
 impl<Message> shader::Program<Message> for Swirl {
@@ -72,16 +74,105 @@ impl Uniforms {
     }
 }
 
+const LABEL: &str = "hyprshell.swirl";
+const FIELD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
+
 pub struct SwirlPipeline {
     pipeline: wgpu::RenderPipeline,
     layout: wgpu::BindGroupLayout,
     slots: HashMap<u32, (wgpu::Buffer, wgpu::BindGroup)>,
+    /// `screen` mode: `fs_field` into a half-size target, then `fs_ink`.
+    field: wgpu::RenderPipeline,
+    ink: wgpu::RenderPipeline,
+    field_layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
+    /// Half-size targets by slot and size in pixels. iced shares this pipeline
+    /// between all surfaces, and the same slot can have another size on a
+    /// monitor with another scale.
+    // shortcut: a size that is no longer used is never freed; add `trim` when
+    // swirl windows start to change size.
+    halves: HashMap<(u32, [u32; 2]), Half>,
+    /// The size each slot was last prepared at; `draw` has no bounds.
+    latest: HashMap<u32, [u32; 2]>,
+}
+
+struct Half {
+    uniforms: wgpu::Buffer,
+    group: wgpu::BindGroup,
+    view: wgpu::TextureView,
+    /// Group 1 of `fs_ink`: the field and its sampler.
+    sample: wgpu::BindGroup,
+}
+
+impl Half {
+    fn new(device: &wgpu::Device, p: &SwirlPipeline, size: [u32; 2]) -> Self {
+        let (uniforms, group) = slot::<Uniforms>(device, &p.layout);
+        let view = device
+            .create_texture(&wgpu::TextureDescriptor {
+                label: Some(LABEL),
+                size: wgpu::Extent3d { width: size[0], height: size[1], depth_or_array_layers: 1 },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FIELD_FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let sample = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some(LABEL),
+            layout: &p.field_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&p.sampler) },
+            ],
+        });
+        Self { uniforms, group, view, sample }
+    }
 }
 
 impl shader::Pipeline for SwirlPipeline {
     fn new(device: &wgpu::Device, _queue: &wgpu::Queue, format: wgpu::TextureFormat) -> Self {
-        let (pipeline, layout) = pipeline(device, format, "hyprshell.swirl", include_str!("shaders/swirl.wgsl"));
-        Self { pipeline, layout, slots: HashMap::new() }
+        let module = module(device, LABEL, include_str!("shaders/swirl.wgsl"));
+        let layout = uniform_layout(device, LABEL);
+        let field_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some(LABEL),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let field_target = wgpu::ColorTargetState { format: FIELD_FORMAT, blend: None, write_mask: wgpu::ColorWrites::ALL };
+        Self {
+            pipeline: build(device, LABEL, &module, "fs_main", &[&layout], premultiplied(format)),
+            field: build(device, LABEL, &module, "fs_field", &[&layout], field_target),
+            ink: build(device, LABEL, &module, "fs_ink", &[&layout, &field_layout], premultiplied(format)),
+            sampler: device.create_sampler(&wgpu::SamplerDescriptor {
+                label: Some(LABEL),
+                mag_filter: wgpu::FilterMode::Linear,
+                min_filter: wgpu::FilterMode::Linear,
+                ..Default::default()
+            }),
+            layout,
+            field_layout,
+            slots: HashMap::new(),
+            halves: HashMap::new(),
+            latest: HashMap::new(),
+        }
     }
 }
 
@@ -96,17 +187,69 @@ impl shader::Primitive for Swirl {
         bounds: &Rectangle,
         viewport: &Viewport,
     ) {
+        let scale = viewport.scale_factor();
+        let uniforms = Uniforms::new(self, bounds, scale);
         let layout = &p.layout;
         let (buffer, _) = p.slots.entry(self.slot).or_insert_with(|| slot::<Uniforms>(device, layout));
-        queue.write_buffer(buffer, 0, bytemuck::bytes_of(&Uniforms::new(self, bounds, viewport.scale_factor())));
+        queue.write_buffer(buffer, 0, bytemuck::bytes_of(&uniforms));
+        // One line per swirl per frame; count them to measure the cost.
+        tracing::debug!(target: "hyprshell::gpu", "swirl {} {}x{} @{scale} half={}", self.slot, bounds.width, bounds.height, self.half);
+        if !self.half {
+            return;
+        }
+
+        let size = [bounds.width, bounds.height].map(|v| ((v * scale / 2.0).ceil() as u32).max(1));
+        let key = (self.slot, size);
+        if !p.halves.contains_key(&key) {
+            let half = Half::new(device, p, size);
+            p.halves.insert(key, half);
+        }
+        p.latest.insert(self.slot, size);
+        let half = &p.halves[&key];
+        // The same field in a target of half the size: the rectangle is the
+        // whole target, with half as many pixels per logical pixel.
+        let field = Uniforms {
+            rect: [0.0, 0.0, size[0] as f32, size[1] as f32],
+            time: [uniforms.time[0], uniforms.time[1], uniforms.time[2], size[0] as f32 / bounds.width],
+            ..uniforms
+        };
+        queue.write_buffer(&half.uniforms, 0, bytemuck::bytes_of(&field));
+        // `prepare` has no encoder and `render` would paint this swirl after
+        // every plate of its layer, so the field pass is a submission of its own.
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some(LABEL) });
+        {
+            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some(LABEL),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &half.view,
+                    depth_slice: None,
+                    resolve_target: None,
+                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+            });
+            pass.set_pipeline(&p.field);
+            pass.set_bind_group(0, &half.group, &[]);
+            pass.draw(0..3, 0..1);
+        }
+        queue.submit([encoder.finish()]);
     }
 
     fn draw(&self, p: &SwirlPipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {
-        if let Some((_, group)) = p.slots.get(&self.slot) {
+        let Some((_, group)) = p.slots.get(&self.slot) else { return true };
+        if self.half {
+            let Some(half) = p.latest.get(&self.slot).and_then(|size| p.halves.get(&(self.slot, *size))) else {
+                return true;
+            };
+            pass.set_pipeline(&p.ink);
+            pass.set_bind_group(1, &half.sample, &[]);
+        } else {
             pass.set_pipeline(&p.pipeline);
-            pass.set_bind_group(0, group, &[]);
-            pass.draw(0..3, 0..1);
         }
+        pass.set_bind_group(0, group, &[]);
+        pass.draw(0..3, 0..1);
         true
     }
 }
@@ -119,11 +262,20 @@ pub(crate) fn pipeline(
     label: &str,
     source: &str,
 ) -> (wgpu::RenderPipeline, wgpu::BindGroupLayout) {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+    let layout = uniform_layout(device, label);
+    let pipeline = build(device, label, &module(device, label, source), "fs_main", &[&layout], premultiplied(format));
+    (pipeline, layout)
+}
+
+fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
-    });
-    let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+    })
+}
+
+fn uniform_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGroupLayout {
+    device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some(label),
         entries: &[wgpu::BindGroupLayoutEntry {
             binding: 0,
@@ -135,29 +287,43 @@ pub(crate) fn pipeline(
             },
             count: None,
         }],
-    });
-    let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+    })
+}
+
+fn premultiplied(format: wgpu::TextureFormat) -> wgpu::ColorTargetState {
+    wgpu::ColorTargetState {
+        format,
+        blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        write_mask: wgpu::ColorWrites::ALL,
+    }
+}
+
+fn build(
+    device: &wgpu::Device,
+    label: &str,
+    module: &wgpu::ShaderModule,
+    fragment: &str,
+    groups: &[&wgpu::BindGroupLayout],
+    target: wgpu::ColorTargetState,
+) -> wgpu::RenderPipeline {
+    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
         label: Some(label),
-        bind_group_layouts: &[&layout],
+        bind_group_layouts: groups,
         push_constant_ranges: &[],
     });
-    let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
-        layout: Some(&pipeline_layout),
+        layout: Some(&layout),
         vertex: wgpu::VertexState {
-            module: &module,
+            module,
             entry_point: Some("vs_main"),
             buffers: &[],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         },
         fragment: Some(wgpu::FragmentState {
-            module: &module,
-            entry_point: Some("fs_main"),
-            targets: &[Some(wgpu::ColorTargetState {
-                format,
-                blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
-                write_mask: wgpu::ColorWrites::ALL,
-            })],
+            module,
+            entry_point: Some(fragment),
+            targets: &[Some(target)],
             compilation_options: wgpu::PipelineCompilationOptions::default(),
         }),
         primitive: wgpu::PrimitiveState::default(),
@@ -165,8 +331,7 @@ pub(crate) fn pipeline(
         multisample: wgpu::MultisampleState::default(),
         multiview: None,
         cache: None,
-    });
-    (pipeline, layout)
+    })
 }
 
 pub(crate) fn slot<U>(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> (wgpu::Buffer, wgpu::BindGroup) {
