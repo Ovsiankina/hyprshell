@@ -76,6 +76,8 @@ pub struct Table {
     filter: String,
     /// Pid and start.
     selected: Option<(i32, u64)>,
+    /// The user picked it. A row the list selected by itself gets no orders.
+    picked: bool,
     /// The button that asks, and until when.
     sure: Option<(End, Duration)>,
 }
@@ -93,6 +95,7 @@ impl Table {
                 below.iter().chain(above.iter().rev()).map(|&(i, _)| id(&old[i])).find(|&id| self.find(id).is_some())
             });
             self.set_selected(next);
+            self.picked = false;
         }
         self.arrange();
     }
@@ -229,6 +232,7 @@ impl Table {
 
     fn set_selected(&mut self, selected: Option<(i32, u64)>) {
         self.selected = selected;
+        self.picked = true;
         self.sure = None;
     }
 
@@ -256,13 +260,19 @@ impl Table {
         self.select_row(0);
     }
 
+    /// The first row, before the user picked one: it shows, no more.
+    pub fn suggest(&mut self) {
+        self.first();
+        self.picked = false;
+    }
+
     /// `G`.
     pub fn last(&mut self) {
         self.select_row(usize::MAX);
     }
 
     fn order(&self, act: Act) -> Option<Order> {
-        self.selected().map(|p| Order { pid: p.pid, start: p.start, act })
+        self.selected().filter(|_| self.picked).map(|p| Order { pid: p.pid, start: p.start, act })
     }
 
     /// `t`, `K` and their buttons. The first press asks, a second one within
@@ -542,6 +552,7 @@ mod tests {
         let left: Vec<_> = some().into_iter().filter(|p| p.pid != 5).collect();
         t.replace(left, 4);
         assert_eq!(t.sure(S), None);
+        t.select(1);
         assert_eq!(t.press(End::Kill, S), None);
         // The same process a tick later keeps it.
         let same = t.processes.clone();
@@ -555,5 +566,21 @@ mod tests {
         t.select(5);
         assert_eq!(t.signal(Signal::Stop), Some(Order { pid: 5, start: 50, act: Act::Signal(Signal::Stop) }));
         assert_eq!(t.renice(10), Some(Order { pid: 5, start: 50, act: Act::Nice(10) }));
+    }
+
+    #[test]
+    fn a_selection_the_user_did_not_make_gets_no_orders() {
+        let mut t = table(); // 7 9 5 1
+        t.select(9);
+        assert!(t.signal(Signal::Stop).is_some());
+        let left: Vec<_> = some().into_iter().filter(|p| p.pid != 9).collect();
+        t.replace(left, 4);
+        assert_eq!(t.selected().unwrap().pid, 5, "the neighbour shows");
+        assert_eq!((t.signal(Signal::Stop), t.renice(5)), (None, None));
+        for end in [End::Terminate, End::Kill] {
+            assert_eq!((t.press(end, S), t.press(end, S), t.sure(S)), (None, None, None));
+        }
+        t.select(5);
+        assert_eq!(t.signal(Signal::Stop).unwrap().pid, 5);
     }
 }

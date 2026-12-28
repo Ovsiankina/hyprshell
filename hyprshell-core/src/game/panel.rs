@@ -165,7 +165,7 @@ impl Panel {
         self.samples += 1;
         // Loads need two samples; then the busiest one is the first choice.
         if self.samples == 2 && self.system.table.selected().is_none() {
-            self.system.table.first();
+            self.system.table.suggest();
         }
         self.clamp();
         self.refresh(now);
@@ -503,6 +503,7 @@ pub(super) mod tests {
     #[test]
     fn nice_goes_round_and_an_order_that_failed_says_why() {
         let mut p = panel(3);
+        p.select(|t| t.first());
         let order = p.renice().unwrap();
         assert_eq!((order.pid, order.act), (3, Act::Nice(5)));
         p.done(order, Err("permission denied".into()));
@@ -522,5 +523,14 @@ pub(super) mod tests {
         let p = Panel::again(p);
         assert_eq!((p.view.sort, p.view.rows[0].pid), (Column::Pid, 1));
         assert_eq!(p.view.cpu[75], (0, false));
+    }
+
+    #[test]
+    fn the_first_choice_of_the_panel_gets_no_orders() {
+        let mut p = panel(3);
+        assert!(p.view.rows[0].selected);
+        assert_eq!((p.send(), p.renice()), (None, None));
+        p.select(|t| t.first());
+        assert_eq!(p.send().unwrap().pid, 3);
     }
 }

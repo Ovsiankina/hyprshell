@@ -56,6 +56,12 @@ pub fn event_socket() -> Result<PathBuf, HyprError> {
     Ok(instance_dir()?.join(".socket2.sock"))
 }
 
+/// The process of the Hyprland the shell runs in: the first line of the lock
+/// file it writes into its folder, where `hyprctl instances` finds it too.
+pub fn compositor_pid() -> Option<i32> {
+    std::fs::read_to_string(instance_dir().ok()?.join("hyprland.lock")).ok()?.lines().next()?.trim().parse().ok()
+}
+
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One request, raw reply. `cmd` is what you would pass to `hyprctl`, e.g.

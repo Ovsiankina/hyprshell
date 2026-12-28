@@ -204,6 +204,9 @@ fn terminate_asks_first_and_another_choice_takes_it_back() {
     b.game.panel.apply(sample(3), b.now);
     let sure = |b: &Bench| b.game.panel.view.detail.as_ref().unwrap().sure;
     assert_eq!(b.key(Key::Char('t')), None);
+    assert_eq!(sure(&b), None, "nobody picked the first row");
+    b.key(Key::Char('g'));
+    assert_eq!(b.key(Key::Char('t')), None);
     assert_eq!(sure(&b), Some(End::Terminate));
     b.key(Key::Char('j'));
     assert_eq!(sure(&b), None);

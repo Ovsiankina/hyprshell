@@ -61,10 +61,20 @@ pub struct Order {
     pub act: Act,
 }
 
+/// The shell itself, the first process, and the compositor the shell runs in:
+/// the panel that stops one of them cannot start it again.
+fn stands_on(pid: i32, compositor: Option<i32>) -> bool {
+    pid == 1 || pid as u32 == std::process::id() || Some(pid) == compositor
+}
+
 impl Order {
     /// Blocks for a few system calls. `NotFound` when the process is gone,
-    /// `PermissionDenied` when it belongs to someone else.
+    /// `PermissionDenied` when it belongs to someone else, and a refusal
+    /// when the session stands on it.
     pub fn carry_out(self) -> io::Result<()> {
+        if stands_on(self.pid, crate::hypr::compositor_pid()) {
+            return Err(io::Error::other("the session stands on it"));
+        }
         let gone = || io::Error::from(io::ErrorKind::NotFound);
         let pid = Some(self.pid).filter(|p| *p > 0).and_then(Pid::from_raw).ok_or_else(gone)?;
         // Hold the process first, then look at who it is: a signal through
@@ -152,5 +162,15 @@ mod tests {
         let nice = (before as i32 + 3).min(19);
         child.order(Act::Nice(nice)).carry_out().unwrap();
         assert_eq!(child.stat(|s| s.nice.into()), i64::from(nice));
+    }
+
+    #[test]
+    fn what_the_session_stands_on_takes_no_orders() {
+        // To go on does nothing to a process that runs.
+        let own = Order { pid: std::process::id() as i32, start: 0, act: Act::Signal(Signal::Cont) };
+        for order in [own, Order { pid: 1, ..own }] {
+            assert_eq!(order.carry_out().unwrap_err().to_string(), "the session stands on it");
+        }
+        assert!(stands_on(77, Some(77)) && !stands_on(77, Some(78)) && !stands_on(77, None));
     }
 }
