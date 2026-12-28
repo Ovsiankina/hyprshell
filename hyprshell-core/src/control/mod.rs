@@ -31,6 +31,8 @@
 //!   gamma slider runs over [`Night::gamma_range`], `warmth` over
 //!   [`night::KELVIN`]. Night light on is `Write::Warmth(kelvin)` with the
 //!   last warmth the shell kept, off is `Write::NightOff`.
+//! - **Power:** [`Power::read`] when the panel opens and after [`Power::next`]
+//!   ran.
 //! - **Awake:** [`Awake::hold`] on the blocking pool; keep the value in the
 //!   state while the button is on, drop it to let go.
 //!
@@ -43,6 +45,7 @@ pub mod awake;
 mod dry;
 pub mod light;
 pub mod night;
+pub(crate) mod power;
 #[cfg(test)]
 mod tests;
 
@@ -51,6 +54,7 @@ pub use awake::Awake;
 pub use dry::{Dry, bus_allowed, dry_run, runner};
 pub use light::Light;
 pub use night::Night;
+pub use power::Power;
 
 use std::process::{Command, Stdio};
 use std::sync::Arc;

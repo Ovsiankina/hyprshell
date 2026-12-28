@@ -7,6 +7,7 @@
 //! were checked against a running 0.57.2 with the Lua config.
 
 pub mod event;
+mod modes;
 
 use serde::Deserialize;
 use std::collections::BTreeMap;
@@ -16,6 +17,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use event::{Event, EventReader};
+pub use modes::Modes;
 
 #[derive(Debug, thiserror::Error)]
 pub enum HyprError {
@@ -35,6 +37,8 @@ pub enum HyprError {
         #[source]
         source: serde_json::Error,
     },
+    #[error("hyprland refuses: {0}")]
+    Refused(String),
 }
 
 /// `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/`.
