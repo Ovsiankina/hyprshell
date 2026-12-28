@@ -112,7 +112,7 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
   by the shell itself, so nothing about the machine leaves it.
 - **Side panels have no bottom margin:** the spec's 32px left a hole above the bar.
 - **The `no_anim` layer rule and the binds are documented, not injected.**
-- **The wallpaper mode is state, not config:** a restart forgets it.
+- The wallpaper is kept in the config (`[wallpaper]`), also a picture.
 - **Review findings:** the ten that could harm data or a session, or that David
   would meet every day, were fixed; six minor ones were left (last section).
 
@@ -301,7 +301,6 @@ Written by the agent that built each surface, unedited.
 
 - The little menus, the color menu and the agenda content: left for the next agent, as the task says; the hooks only log
 - The emblem fades in instead of arriving datamoshed
-- The wallpaper choice is not kept in the config
 - Never run on the real monitors or real devices: no real DDC, sound card, NetworkManager, BlueZ or logind write came from the panel. Gamma and night light were written only to the hyprsunset inside the bench
 - A click on a note's title (its default action) was not tested by itself; dismiss, action button and clear were
 

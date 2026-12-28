@@ -34,7 +34,7 @@ use crate::vitals::{Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
-use crate::wall::{Arrival, Wallpaper};
+use crate::wall::Arrival;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -137,10 +137,10 @@ pub struct State {
     /// keyboard.
     pub draft: String,
     pub typing: bool,
-    /// Which picture the wallpaper shows.
-    // shortcut: not kept across a restart, the design's config has no key
-    // for it; give it one when David says where it belongs.
-    pub wallpaper: Wallpaper,
+    /// The picture of the config could not be read.
+    pub(crate) picture_failed: bool,
+    /// Counts the times it was asked for by hand.
+    pub(crate) picture_round: u32,
     /// The wallpaper's slow parts, the same on every monitor.
     pub wall: Arrival<Tween>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
@@ -303,7 +303,8 @@ impl State {
             jotter: String::new(),
             draft: String::new(),
             typing: false,
-            wallpaper: Wallpaper::default(),
+            picture_failed: false,
+            picture_round: 0,
             wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
@@ -565,12 +566,6 @@ impl State {
         let action = self.open_quit_mut()?.action();
         self.close_quit();
         Some(action)
-    }
-
-    /// The other picture, arriving from the start.
-    pub fn switch_wallpaper(&mut self) {
-        self.wallpaper = self.wallpaper.other();
-        self.wall = Arrival::playing(self.now, self.config.motion.pace());
     }
 
     /// Open a side panel on a monitor, or turn a leaving one around. An
@@ -931,6 +926,7 @@ impl State {
                     self.weather_more = None;
                     self.weather_next = self.now;
                 }
+                self.set_wall(config.wallpaper.clone());
                 self.config = config;
                 self.config_error = None;
                 self.agenda.pomodoro.tune(&self.config.pomodoro);

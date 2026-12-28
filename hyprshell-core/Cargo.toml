@@ -21,6 +21,8 @@ png.workspace = true
 wayland-client.workspace = true
 wayland-protocols-misc.workspace = true
 xkbcommon.workspace = true
+image.workspace = true
+resvg.workspace = true
 
 [dev-dependencies]
 # A fake logind at the other end of a socket pair, for the test of `awake`.
