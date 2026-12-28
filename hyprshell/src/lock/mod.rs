@@ -205,6 +205,8 @@ pub fn run(preview: bool) -> iced_exwlshell::Result {
     let stills = stills();
     tracing::info!("lock: {} stills, asking the compositor", stills.len());
 
+    // Nothing typed here may ever reach the clipboard, and nothing is pasted.
+    iced_exwlshell::disable_clipboard();
     let (shell_broadcast, shell_events) = iced_exwlshell::shell::channel();
     let boot = move || {
         // Held until the process ends.
@@ -218,7 +220,6 @@ pub fn run(preview: bool) -> iced_exwlshell::Result {
             Message::Redraw => Scope::All,
             _ => Scope::None,
         })
-        // The clipboard is off: nothing typed here may ever reach it.
         .wl_settings(ExWlSettings {
             layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() },
             shell_broadcast,
@@ -319,6 +320,12 @@ struct App {
     minute: Duration,
     /// The look is being written; it changed again meanwhile.
     saving: (bool, bool),
+    /// Something moves from frame to frame, as of the last message. Decided
+    /// with the picture, at the same instant: decided a moment later, the
+    /// last frame of a motion would never be asked for.
+    moving: bool,
+    /// When the picture changes by itself the next time.
+    wake: Option<Duration>,
 }
 
 impl App {
@@ -351,6 +358,8 @@ impl App {
             shown: None,
             minute: Duration::ZERO,
             saving: (false, false),
+            moving: true,
+            wake: None,
         };
         // The lock is asked for with the first message; its surfaces follow.
         let ask = if preview { Task::none() } else { Task::done(Message::Lock) };
@@ -358,6 +367,11 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        // A redraw is the answer to a change, not a change: looking again
+        // would find the paint a moment further and ask for the next one.
+        if matches!(message, Message::Redraw) {
+            return Task::none();
+        }
         let now = self.epoch.elapsed();
         self.lock.advance(now);
         let task = match message {
@@ -543,6 +557,8 @@ impl App {
         if now >= self.minute {
             self.minute = now + ClockTime::now().until_next_minute() + TICK_MARGIN;
         }
+        self.moving = self.lock.running(now) || self.exit != Exit::No;
+        self.wake = [self.lock.wake(now), Some(self.minute)].into_iter().flatten().min();
         let view = self.lock.view(now);
         if !matches!(view.sheet, core::Sheet::Dots { .. }) || view.leaving {
             // The stills have done their part: they are freed here.
@@ -593,19 +609,16 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let now = self.epoch.elapsed();
-        let moving = self.lock.running(now) || matches!(self.exit, Exit::Opening { .. });
         // shortcut: the paint also runs while the monitors are off (Hyprland
         // sends no frames then, so nothing is drawn, but the timer wakes);
         // stop it when Hyprland says that dpms is off.
         let painted = self.config.swirl.mode != SwirlMode::Still && self.config.motion.decor_ms > 0 && !self.surfaces.is_empty();
-        let wake = [self.lock.wake(now), Some(self.minute)].into_iter().flatten().min();
         Subscription::batch([
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
             iced::event::listen_with(stroke),
-            match moving {
+            match self.moving {
                 true => iced::time::every(MOTION_FRAME).map(|_| Message::Frame),
                 false => Subscription::none(),
             },
@@ -613,7 +626,7 @@ impl App {
                 true => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(self.config.swirl.fps))).map(|_| Message::Frame),
                 false => Subscription::none(),
             },
-            match wake {
+            match self.wake {
                 Some(at) => Subscription::run_with((self.epoch, at), |&(epoch, at)| {
                     iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
                         tokio::time::sleep_until((epoch + at).into()).await;
