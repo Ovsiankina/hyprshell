@@ -41,7 +41,7 @@ use chrono::{DateTime, Local};
 
 pub use card::{CardParts, CardText, fit};
 pub use model::{DOTS, HISTORY, Limits, Notes, Popup};
-pub use server::{Event, Events, NotifyError, Server};
+pub use server::{Event, Events, NotifyError, Server, next_id};
 
 /// The key of the action a click on the note itself stands for.
 pub const DEFAULT_ACTION: &str = "default";

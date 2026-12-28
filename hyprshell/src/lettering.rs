@@ -37,12 +37,17 @@ pub fn icon<'a>(bytes: &'static [u8], side: f32, color: Color) -> iced::widget::
 
 /// How wide a line of text is.
 pub fn width_of(words: &str, font: &'static str, size: f32) -> f32 {
+    width_in(words, Font::with_name(font), size)
+}
+
+/// [`width_of`] in a weight of its own.
+pub fn width_in(words: &str, font: Font, size: f32) -> f32 {
     Paragraph::with_text(Text {
         content: words,
         bounds: Size::INFINITE,
         size: size.into(),
         line_height: LineHeight::default(),
-        font: Font::with_name(font),
+        font,
         align_x: Default::default(),
         align_y: iced::alignment::Vertical::Top,
         shaping: Shaping::Auto,

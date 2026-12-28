@@ -41,7 +41,7 @@ const ICON: f32 = 16.0;
 const NOTE: &[u8] = include_bytes!("../assets/icons/note.svg");
 const BELL: &[u8] = include_bytes!("../assets/icons/bell.svg");
 
-pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Message, on_stop: Message) -> Element<'a, Message> {
     let p = &v.palette;
     let plain = Font::with_name(type_::TEXT);
     let lettering = Font::with_name(type_::LETTERING);
@@ -86,6 +86,12 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
         .spacing(GAP),
     );
 
+    // A click on it ends the recording.
+    let recording = v.recording.clone().map(|time| {
+        let on = p.on_swirl_3;
+        let words = row![icon(crate::snip::CAMERA, on), line(time, bold(), type_::BAR, on)].spacing(GAP).align_y(Vertical::Center);
+        stack![mouse_area(cell(p.swirl[2], words)).on_press(on_stop), Hit]
+    });
     let updates = v.updates.map(|u| {
         let count = |n: Option<u32>, of: &'static str| {
             n.map(|n| row![line(n.to_string(), bold(), type_::BAR, p.ink), line(of, plain, type_::BAR, p.ink)].spacing(4.0))
@@ -125,6 +131,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
+        recording.filter(|_| cells),
         cells.then_some(clock),
         window(v, 1, [0.72, 0.6], 39.0),
         updates.filter(|_| cells),
@@ -292,7 +299,6 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
         container(stack![
             Quads { size: Size::new(width, DOT_BOX), shapes },
             iced::widget::Row::with_children(numbers),
-            // The only part of the bar that answers a click so far.
             Hit,
         ])
         .padding(Padding::ZERO.left(4.0).right(4.0))

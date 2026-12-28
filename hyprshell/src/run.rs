@@ -13,6 +13,7 @@ use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::run::Do;
+use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{CellView, MatchView, MatchesView, PreviewsView, RunView};
 use iced::alignment::Vertical;
@@ -73,6 +74,15 @@ pub fn view<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Messag
     let none = (!v.open).then(|| pin(hit(0.0, 0.0)));
     // What hangs under the bar passes behind it: the bar is drawn last.
     stack![held(previews), held(matches), pin(bar(v, on_input)).x(BAR_X).y(-v.top * BAR_H), none].width(Length::Fill).height(Length::Fill).into()
+}
+
+/// The parts in sight, for snip. In the coordinates of the surface.
+pub fn boxes(v: &RunView) -> impl Iterator<Item = (&'static str, Rect)> {
+    let under = (BAR_H - JOIN) as i32;
+    let list = v.matches.as_ref().map(|m| ("matches", Rect { x: BAR_X as i32, y: under, w: BAR_W as i32, h: list_height(m) as i32 }));
+    let row = v.previews.as_ref().filter(|_| list.is_none()).map(|_| ("workspaces", Rect { x: 0, y: under, w: W as i32, h: ROW_H as i32 }));
+    let bar = ("run", Rect { x: BAR_X as i32, y: 0, w: BAR_W as i32, h: BAR_H as i32 });
+    row.into_iter().chain(list).chain([bar])
 }
 
 /// The search bar: the field between two windows onto the paint.

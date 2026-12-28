@@ -683,9 +683,10 @@ recorded at normal speed and six times slower. Not run on David's own monitors.
   `nice` act at once, as in the reference. `send` was not pressed.
 - **`HYPRSHELL_DRY_RUN`** lets only commands that read run, logs every other and
   refuses a signal or nice value to anything not named `sleep`.
-- **The recorder has nobody to hand over to yet:** `Message::Capture(Kind,
-  Extent)` in `main.rs` closes the menu and logs. Snip answers it when it
-  lands; `RecorderView::running` is there for its `stop` and its counter.
+- **The recorder hands over to snip:** the menu leaves first, then the screen
+  is captured (`App::asked`). `screen` takes the monitor with the pointer at
+  once, `area` opens the picking. While a video runs, its word says `stop` and
+  the line below counts.
 - **Lettering sits 1px off the browser's,** up or down by its size: `raise` in
   `sheet.rs`, measured. The outline of lit words is copies of the word.
 - **Cost, release build,** H1 only, swirl in `panel` mode, 30 s per row, CPU as
@@ -791,6 +792,48 @@ reply in pieces stood in for it.
   drawn twice a second: that is the caret of iced's `text_input`.
 - **Cost with the panel open:** 52 ms of CPU per second against 43 closed, in
   `panel` mode, with a game running on the machine.
+
+## Step 7 of the slate plan, snip and record: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, and on a second
+headless output at scale 1.25, driven with `wlpointer` and `wtype`. Not run on
+David's own monitors.
+
+- **The layer** (`snip/` in the core, `snip.rs` and `freeze.rs` in the shell,
+  roles `Snip` and `Snipped`): `hyprshellctl snip` and `hyprshellctl record`
+  open it, turn it into the other kind, or close it; while a video runs both
+  end it. `snip::Snip` carries it from picking to the flash or the recording.
+- **The picture is exact.** A window's file had 0 pixels different from the same
+  window cropped out of a full `grim`, on H1 (1878 x 1006) and at 1.25
+  (1868 x 988). It is cut from the frozen frame, so no dim, line or tag can be
+  in it.
+- **`grim` puts the pointer in the picture** on a headless output, where
+  Hyprland draws the pointer itself. Not checked on a monitor with a hardware
+  pointer.
+- **Capture first:** `grim -t ppm`, 8 ms an output (png: 121 ms). Each frame is
+  uploaded once; an open snip that nobody touches draws no frame. The content
+  boxes arrive about 25 ms after the surfaces open.
+- **Esc unmaps the surface 12 ms after the key,** `wtype`'s own start included.
+- **`wf-recorder` needs `--no-damage`:** without it a still screen gave an empty
+  file and it did not hear SIGINT. **It needs `-p color_range=tv`:** without it
+  the file says full range and black plays as dark grey.
+- **`wf-recorder` is deaf to SIGINT in its first moments.** `interrupt` says it
+  every 200 ms until it has ended, and kills it after ten seconds.
+- **A recorder ends with the shell,** also after `kill -9`, through
+  `setpriv --pdeathsig INT`; the file still plays. The signal comes when the
+  thread that started it ends, so that thread waits for it.
+- **A recording has a surface of its own** (`Snipped`): the window below gets
+  the keyboard back only when the surface that had it is gone.
+- **Hyprland gives the keyboard to the window when snip goes, also when run or
+  another menu lies between.** `App::regrab` asks again for that menu, once
+  snip's surfaces are closed; asking before that did nothing.
+- **At 1.25 a shader's viewport and a snapped quad round differently.** The
+  paint goes one pixel under the lines, or a dark line shows between them.
+- **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
+  376 x 377: yuv420p has even sizes only.
+- **Never with sound:** the design has no place to ask for it. `Video::start`
+  can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
+  installed; it is not, so its arguments are not tried either.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

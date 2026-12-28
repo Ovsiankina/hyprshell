@@ -9,6 +9,7 @@ mod buttons;
 mod clock;
 mod control;
 mod face;
+mod freeze;
 mod lettering;
 mod mark;
 mod options;
@@ -23,21 +24,22 @@ mod hit;
 mod run;
 mod sheet;
 mod side;
+mod snip;
 mod subscriptions;
 mod swirl;
 mod system;
 mod toasts;
 
 use hyprshell_core::clock::ClockTime;
-use hyprshell_core::config::{self, Anchor as Position, Config, Look};
+use hyprshell_core::config::{self, Anchor as Position, Boxes, Config, Look};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
 use hyprshell_core::controls::Order;
 use hyprshell_core::ctl::Command;
-use hyprshell_core::game::{Around, Ask, Game, Kept, Spot};
+use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
 use hyprshell_core::hypr;
-use hyprshell_core::snip::Kind;
 use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
+use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
 use hyprshell_core::Side;
@@ -177,7 +179,7 @@ pub enum Message {
     /// The sound server's state, for the mixer.
     Audio(Option<Audio>),
     /// Take a picture or a video of an area or a screen. Snip answers it.
-    Capture(Kind, hyprshell_core::game::Extent),
+    Capture(Kind, Extent),
     /// The shell got the name: notifications come to it from here on.
     NotesServer(Arc<notify::Server>),
     /// A notification, and the monitor that has the focus.
@@ -187,6 +189,19 @@ pub enum Message {
     NoteClick(u32, toasts::Click),
     /// How far down the pointer is on the cards, `None` when it left them.
     NotePointer(Option<f32>),
+    /// The screens as they were when snip was asked for.
+    SnipAt(Option<Arc<Captured>>),
+    /// The content found in one of them.
+    SnipContent(Arc<freeze::Frozen>, String, Vec<Vec<shots::Rect>>),
+    SnipInput(window::Id, snip::Input),
+    /// The recorder runs.
+    SnipStarted(Video),
+    /// It has ended, by itself or because it was told to.
+    SnipOver(Video, Option<String>),
+    SnipStop,
+    /// A note of the shell's own, the monitor it belongs to, and what its
+    /// button does.
+    Tell(Note, String, Option<Own>),
     /// A hand on the control menu.
     Touch(control::Touch),
     /// The outputs that can be dimmed.
@@ -210,6 +225,27 @@ pub enum Message {
     Redraw(window::Id),
 }
 
+/// What a button on one of the shell's own notes opens.
+#[derive(Clone, Debug)]
+pub enum Own {
+    Edit(PathBuf),
+    Folder(PathBuf),
+}
+
+/// Three frames: what left the screen is off the next picture of it.
+const LEFT: Duration = Duration::from_millis(50);
+
+/// Every output, captured before snip is mapped.
+#[derive(Debug)]
+pub struct Captured {
+    kind: Kind,
+    /// Take the whole screen at once, nothing is picked.
+    whole: bool,
+    screens: Vec<Screen>,
+    frames: BTreeMap<String, Arc<freeze::Frozen>>,
+    pointer: (i32, i32),
+}
+
 /// What a surface shows. One surface per output per role.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Role {
@@ -221,6 +257,12 @@ enum Role {
     Quit,
     Game,
     Toasts,
+    /// The frozen screen, while something is picked.
+    Snip,
+    /// What stays of it: the flash, or the border of a recording. A surface
+    /// of its own, because the window below only gets the keyboard back when
+    /// the one that had it is gone.
+    Snipped,
 }
 
 /// Output name and role.
@@ -285,7 +327,11 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let toasts = vm.toasts.iter().map(|t| {
         ((t.output.clone(), Role::Toasts), Place::at(Position::TopRight, toasts::size(t.max), 0))
     });
-    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).collect()
+    let snips = vm.snips.iter().map(|(name, v)| {
+        let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
+        ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() })
+    });
+    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -298,6 +344,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
         Role::Toasts => a.toasts == b.toasts,
+        Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
 }
 
@@ -326,6 +373,14 @@ struct App {
     notes_server: Option<Arc<notify::Server>>,
     /// Counts the times it was asked for.
     notes_attempt: u32,
+    /// The pictures under snip, while something is picked.
+    frozen: BTreeMap<String, Arc<freeze::Frozen>>,
+    /// The shell's own notes that have a button.
+    own_notes: BTreeMap<u32, Own>,
+    /// What the game menu wants captured, once it is off the screen.
+    asked: Option<(Kind, Extent)>,
+    /// Surfaces of snip that are on their way out.
+    unfrozen: std::collections::BTreeSet<window::Id>,
     /// The machine does not go idle while this is there.
     awake: Option<Arc<Awake>>,
     /// The look the config file gets, while it is being written.
@@ -364,6 +419,10 @@ impl App {
             names: BTreeMap::new(),
             notes_server: None,
             notes_attempt: 0,
+            frozen: BTreeMap::new(),
+            own_notes: BTreeMap::new(),
+            asked: None,
+            unfrozen: Default::default(),
             awake: None,
             saving: None,
             epoch: Instant::now(),
@@ -424,7 +483,10 @@ impl App {
                     self.state.monitor_removed(&name);
                     self.vm = self.state.view_model();
                 }
-                Task::none()
+                match self.unfrozen.remove(&id) && self.unfrozen.is_empty() {
+                    true => self.regrab(),
+                    false => Task::none(),
+                }
             }
             Message::ConfigLoaded(mut result) => {
                 // The file may still have the look before the last click.
@@ -703,8 +765,11 @@ impl App {
                 None
             }),
             Message::Capture(kind, extent) => {
-                tracing::warn!("no snip yet: {kind:?} of the {extent:?}");
-                Task::none()
+                if self.state.snip.as_ref().is_some_and(|s| s.is_recording()) {
+                    return self.update(Message::SnipStop);
+                }
+                self.asked = Some((kind, extent));
+                self.reconcile()
             }
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
@@ -783,6 +848,92 @@ impl App {
             Message::NotePointer(y) => {
                 self.state.notes.point(y, self.state.now);
                 self.reconcile()
+            }
+            Message::Ctl(command @ (Command::Snip | Command::Record)) => {
+                let kind = if command == Command::Snip { Kind::Picture } else { Kind::Video };
+                match &self.state.snip {
+                    None => self.capture(kind, false, Duration::ZERO),
+                    Some(s) if s.is_recording() => self.update(Message::SnipStop),
+                    // During the flash of the last picture there is nothing
+                    // to turn, and nothing happens.
+                    Some(_) => self.snip_do(|s, now| s.again(kind, now)),
+                }
+            }
+            Message::SnipAt(captured) => {
+                let Some(c) = captured.filter(|_| self.state.snip.is_none()) else { return Task::none() };
+                self.state.open_snip(c.kind, c.screens.clone(), c.pointer);
+                self.frozen = c.frames.clone();
+                if c.whole {
+                    return self.snip_do(|s, now| s.key(shots::Key::Space, now));
+                }
+                let opened = self.reconcile();
+                let content = self.state.config.snip.boxes.contains(&Boxes::Content);
+                let looks = c.screens.iter().filter(|_| content).filter_map(|screen| {
+                    let (screen, frozen) = (screen.clone(), self.frozen.get(&screen.name)?.clone());
+                    Some(worker(move || {
+                        let found = screen.content(&frozen.frame);
+                        Some(Message::SnipContent(frozen, screen.name, found))
+                    }))
+                });
+                Task::batch(std::iter::once(opened).chain(looks).collect::<Vec<_>>())
+            }
+            Message::SnipContent(of, name, found) => {
+                // Not for one that was opened since.
+                if !self.frozen.get(&name).is_some_and(|now| Arc::ptr_eq(now, &of)) {
+                    return Task::none();
+                }
+                tracing::debug!("snip: {} content boxes on {name}", found.iter().flatten().count());
+                self.snip_do(|s, _| {
+                    s.add_content(&name, found);
+                    Act::None
+                })
+            }
+            Message::SnipInput(id, input) => {
+                let Some((name, Role::Snip)) = self.names.get(&id).cloned() else { return Task::none() };
+                self.snip_do(|s, now| match input {
+                    snip::Input::Moved(at) => {
+                        s.moved(&name, at);
+                        Act::None
+                    }
+                    snip::Input::Press { left } => {
+                        s.press(s.at(), if left { How::Copy } else { How::Edit });
+                        Act::None
+                    }
+                    snip::Input::Release => s.release(s.at()),
+                    snip::Input::Scroll { bigger } => {
+                        s.scroll(bigger);
+                        Act::None
+                    }
+                    snip::Input::Key(key) => s.key(key, now),
+                })
+            }
+            Message::SnipStarted(video) => {
+                tracing::info!("recording {}", video.path.display());
+                match self.state.snip_started(video) {
+                    Some(unwanted) => stop(unwanted, self.state.now),
+                    None => self.reconcile(),
+                }
+            }
+            Message::SnipStop => {
+                let told = self.state.snip_stop().map(|video| stop(video, self.state.now));
+                Task::batch([self.reconcile(), told.unwrap_or_else(Task::none)])
+            }
+            Message::SnipOver(video, failed) => {
+                self.state.snip_over(&video);
+                let note = match failed {
+                    None => own_note("recorder", format!("{} recorded", video.time(self.state.now)), &self.state.config.snip.videos, Some("open folder")),
+                    Some(e) => own_note("recorder", "no video".into(), &e, None),
+                };
+                let own = video.path.parent().map(|dir| Own::Folder(dir.to_path_buf()));
+                self.update(Message::Tell(note, video.output, own))
+            }
+            Message::Tell(note, output, own) => {
+                tracing::info!("{}: {}, {}", note.app, note.title, note.body);
+                if let Some(own) = own.filter(|_| note.button().is_some()) {
+                    self.own_notes.insert(note.id, own);
+                }
+                let signals = self.state.note_arrived(note, Some(output));
+                self.tell(&signals)
             }
             Message::Touch(touch) => {
                 use control::Touch;
@@ -877,6 +1028,33 @@ impl App {
             }
         }
         self.reconcile()
+    }
+
+    /// Capture every output, before anything of snip is mapped.
+    fn capture(&self, kind: Kind, whole: bool, after: Duration) -> Task<Message> {
+        let own: BTreeMap<_, _> = self.outputs.values().map(|name| (name.clone(), snip::panels(&self.vm, name))).collect();
+        let boxes = self.state.config.snip.boxes.clone();
+        worker(move || {
+            std::thread::sleep(after);
+            let captured = capture(kind, whole, &own, &boxes);
+            Some(Message::SnipAt(captured.map_err(|e| tracing::error!("snip: {e}")).ok().map(Arc::new)))
+        })
+    }
+
+    /// Input for the selection, and what comes of it.
+    fn snip_do(&mut self, input: impl FnOnce(&mut shots::Selection, Duration) -> Act) -> Task<Message> {
+        let done = match self.state.snip_do(input) {
+            Some(Job::Shot { screen, rect, how }) => match self.frozen.get(&screen.name).cloned() {
+                Some(frozen) => {
+                    let config = self.state.config.snip.clone();
+                    worker(move || Some(shoot(&screen, &frozen, rect, how, &config)))
+                }
+                None => Task::none(),
+            },
+            Some(Job::Record { screen, rect }) => record(screen, rect, &self.state.config.snip.videos, self.epoch),
+            None => Task::none(),
+        };
+        Task::batch([self.reconcile(), done])
     }
 
     /// What nothing reports by itself, read when the control menu opens.
@@ -978,6 +1156,7 @@ impl App {
             Some(left) => Task::perform(tokio::time::sleep(left), |()| Message::GameSure),
             None => Task::none(),
         };
+        let videos = self.state.config.snip.videos.clone();
         let then = match ask {
             None => Task::none(),
             Some(Ask::Filter) => iced::widget::operation::focus(game::FILTER),
@@ -992,9 +1171,9 @@ impl App {
             })
             .discard(),
             Some(Ask::Capture(kind, extent)) => Task::done(Message::Capture(kind, extent)),
-            Some(Ask::Recordings) => blocking(|| {
+            Some(Ask::Recordings) => blocking(move || {
                 let home = std::env::home_dir().unwrap_or_default();
-                let folder = hyprshell_core::snip::folder(hyprshell_core::snip::VIDEOS, &home);
+                let folder = shots::folder(&videos, &home);
                 if let Err(e) = runner().start(&["xdg-open", &folder.to_string_lossy()]) {
                     tracing::error!("recordings: {e}");
                 }
@@ -1030,6 +1209,27 @@ impl App {
 
     /// Tell the senders what became of their notifications.
     fn tell(&mut self, signals: &[Signal]) -> Task<Message> {
+        // The shell's own are nobody else's business.
+        for signal in signals {
+            match signal {
+                Signal::Action { id, .. } => match self.own_notes.remove(id) {
+                    Some(Own::Edit(path)) => {
+                        if let Err(e) = shots::edit(&shots::System, &path, &self.state.config.snip.editor) {
+                            tracing::error!("snip: {e}");
+                        }
+                    }
+                    Some(Own::Folder(dir)) => {
+                        if let Err(e) = spawn(&["xdg-open".into(), dir.display().to_string()]) {
+                            tracing::error!("snip: {e}");
+                        }
+                    }
+                    None => {}
+                },
+                Signal::Closed { id, .. } => {
+                    self.own_notes.remove(id);
+                }
+            }
+        }
         if !signals.is_empty() {
             tracing::debug!("notifications: {signals:?}");
         }
@@ -1039,9 +1239,25 @@ impl App {
         self.reconcile()
     }
 
+    /// Hyprland gives the keyboard to the window below when a surface that had
+    /// it goes, also when a menu that lies between still wants it. That one
+    /// asks again.
+    fn regrab(&self) -> Task<Message> {
+        let wants = |key: &Key| holds(&self.vm, key) == Some(true) && keyboard(key.1) == KeyboardInteractivity::Exclusive;
+        let Some((_, &id)) = self.windows.iter().rev().find(|(key, _)| wants(key)) else { return Task::none() };
+        [KeyboardInteractivity::None, KeyboardInteractivity::Exclusive]
+            .map(|keyboard_interactivity| Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }))
+            .into_iter()
+            .fold(Task::none(), Task::chain)
+    }
+
     /// Re-derive the view-model and turn the difference into surface actions:
     /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
+        // Their pictures are freed with them.
+        if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
+            self.frozen.clear();
+        }
         let mut new = self.state.view_model();
         if new.game == self.vm.game {
             new.game = self.vm.game.clone();
@@ -1056,6 +1272,9 @@ impl App {
                 self.windows.remove(&key);
                 self.names.remove(&id);
                 tasks.push(window::close(id));
+                if key.1 == Role::Snip {
+                    self.unfrozen.insert(id);
+                }
             }
         }
 
@@ -1076,15 +1295,16 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
-                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts => Layer::Overlay,
+                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
                             // exclusive zones (bars), never over them.
-                            // The wallpaper lies under the bar too: -1.
+                            // The wallpaper lies under the bar too, and snip
+                            // over it: -1.
                             exclusive_zone: match key.1 {
                                 Role::Bar => Some(bar::HEIGHT as i32),
-                                Role::Wall | Role::Game => Some(-1),
+                                Role::Wall | Role::Game | Role::Snip | Role::Snipped => Some(-1),
                                 _ => None,
                             },
                             margin: Some(place.margin),
@@ -1136,6 +1356,16 @@ impl App {
             tasks.push(blocking(move || drop(writer)).discard());
         }
         self.vm = new;
+        match &self.vm.game {
+            // It was opened again before it had left.
+            Some(g) if g.open => self.asked = None,
+            Some(g) if g.frame.is_some() => {}
+            _ => {
+                if let Some((kind, extent)) = self.asked.take() {
+                    tasks.push(self.capture(kind, extent == Extent::Screen, LEFT));
+                }
+            }
+        }
         Task::batch(tasks)
     }
 
@@ -1146,9 +1376,10 @@ impl App {
             }),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, Message::RunInput, Message::RunDo)),
-            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
+            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
         });
@@ -1195,6 +1426,10 @@ impl App {
                     iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Ignored => Some(Message::Pressed(id)),
                     _ => None,
                 }),
+                false => Subscription::none(),
+            },
+            match self.state.snip.as_ref().is_some_and(|s| s.is_picking()) {
+                true => iced::event::listen_with(|event, _, id| Some(Message::SnipInput(id, snip::input(&event)?))),
                 false => Subscription::none(),
             },
             match self.vm.game.as_ref().is_some_and(|g| g.open) {
@@ -1293,7 +1528,7 @@ fn fetch_defaults() -> Task<Message> {
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }
@@ -1350,6 +1585,113 @@ fn spawn(argv: &[String]) -> Result<(), hyprshell_core::apps::LaunchError> {
         true => Ok(tracing::warn!("dry run, not started: {argv:?}")),
         false => hyprshell_core::apps::spawn(argv),
     }
+}
+
+/// Blocking work off the loop, and what comes of it.
+fn worker(work: impl FnOnce() -> Option<Message> + Send + 'static) -> Task<Message> {
+    Task::future(async { tokio::task::spawn_blocking(work).await.ok().flatten() }).and_then(Task::done)
+}
+
+/// The windows and panels of every output, and its picture. Blocking.
+fn capture(kind: Kind, whole: bool, own: &BTreeMap<String, Vec<(String, shots::Rect)>>, boxes: &[Boxes]) -> Result<Captured, String> {
+    let ask = |e: hypr::HyprError| e.to_string();
+    let monitors: Vec<_> = hypr::monitors().map_err(ask)?.into_iter().filter(|m| own.contains_key(&m.name)).collect();
+    let clients = if boxes.contains(&Boxes::Windows) { hypr::clients().map_err(ask)? } else { Vec::new() };
+    let layers = if boxes.contains(&Boxes::Panels) { hypr::layers().map_err(ask)? } else { Vec::new() };
+    let pointer = shots::pointer().unwrap_or_default();
+    // Side by side: they should show the same moment.
+    let frames = std::thread::scope(|s| {
+        let all: Vec<_> = monitors.iter().map(|m| s.spawn(|| shots::capture(&shots::System, &m.name).map(freeze::Frozen::new))).collect();
+        all.into_iter().map(|t| t.join().map_err(|_| "a capture panicked".to_string())?.map_err(|e| e.to_string())).collect::<Result<Vec<_>, _>>()
+    })?;
+    let panels = |m: &hypr::Monitor| if boxes.contains(&Boxes::Panels) { own[&m.name].as_slice() } else { &[] };
+    Ok(Captured {
+        kind,
+        whole,
+        screens: monitors.iter().map(|m| Screen::new(m, &clients, &layers, std::process::id().into(), panels(m))).collect(),
+        frames: monitors.iter().map(|m| m.name.clone()).zip(frames.into_iter().map(Arc::new)).collect(),
+        pointer,
+    })
+}
+
+fn home() -> PathBuf {
+    std::env::home_dir().unwrap_or_default()
+}
+
+/// Cut the picture out, save it, and copy it or open it. Blocking.
+fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, config: &config::Snip) -> Message {
+    let picture = screen.picture(&frozen.frame, rect);
+    let time = chrono::Local::now().naive_local();
+    let (note, own) = match shots::save_shot(&shots::System, &picture, how, &shots::folder(&config.pictures, &home()), &config.editor, time) {
+        Ok(shot) => {
+            let edit = (how == How::Copy).then_some("edit");
+            (own_note("snip", shot.title, &config.pictures, edit), Some(Own::Edit(shot.path)))
+        }
+        Err(e) => (own_note("snip", if matches!(e, SnipError::Saved { .. }) { "only saved" } else { "not saved" }.into(), &e.to_string(), None), None),
+    };
+    Message::Tell(note, screen.name.clone(), own)
+}
+
+/// Run the recorder on a thread of its own: it ends with that thread.
+fn record(screen: Screen, rect: shots::Rect, videos: &str, epoch: Instant) -> Task<Message> {
+    let dir = shots::folder(videos, &home());
+    Task::stream(iced::stream::channel(2, async move |mut out| {
+        use iced::futures::{SinkExt, StreamExt, channel::mpsc, executor::block_on};
+        let (mut tx, mut rx) = mpsc::channel(2);
+        let started = std::thread::Builder::new().name("recorder".into()).spawn(move || {
+            let time = chrono::Local::now().naive_local();
+            // shortcut: never with sound, the design has no place to ask for
+            // it; the backend can (`sound`) once it has one.
+            match Video::start(&shots::System, &screen, rect, false, &dir, time, epoch.elapsed()) {
+                Ok(video) => {
+                    let _ = block_on(tx.send(Message::SnipStarted(video.clone())));
+                    let failed = video.wait().err().map(|e| e.to_string());
+                    let _ = block_on(tx.send(Message::SnipOver(video, failed)));
+                }
+                Err(e) => {
+                    let _ = block_on(tx.send(Message::SnipStop));
+                    let _ = block_on(tx.send(Message::Tell(own_note("recorder", "no video".into(), &e.to_string(), None), screen.name, None)));
+                }
+            }
+        });
+        if let Err(e) = started {
+            tracing::error!("recorder: {e}");
+        }
+        while let Some(message) = rx.next().await {
+            if out.send(message).await.is_err() {
+                return;
+            }
+        }
+    }))
+}
+
+/// Ask a recorder to finish its file. `Message::SnipOver` follows.
+fn stop(video: Video, now: Duration) -> Task<Message> {
+    worker(move || {
+        if let Err(e) = video.stop(now) {
+            tracing::error!("cannot stop the recorder: {e}");
+        }
+        None
+    })
+}
+
+/// A note of the shell's own, cut to the width of a card.
+fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note {
+    let mut note = Note {
+        id: notify::next_id(),
+        app: app.into(),
+        time: chrono::Local::now(),
+        title,
+        body: body.into(),
+        urgent: false,
+        actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
+        resident: false,
+        timeout: None,
+        icon: None,
+        card: notify::CardText::default(),
+    };
+    toasts::cut(&mut note);
+    note
 }
 
 /// Put the keyboard in run's field, its text selected.

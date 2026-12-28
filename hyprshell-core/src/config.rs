@@ -4,6 +4,7 @@
 //! are `Option<T>`; they are resolved in the view-model, never here.
 
 use crate::color::Rgba;
+use crate::snip;
 use crate::vitals::Vital;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -25,6 +26,7 @@ pub struct Config {
     pub notifications: Notifications,
     /// Who answers in the ask panel.
     pub ask: crate::ask::Ollama,
+    pub snip: Snip,
 }
 
 /// The game menu.
@@ -102,6 +104,40 @@ pub struct Notifications {
 impl Default for Notifications {
     fn default() -> Self {
         Self { life_ms: crate::theme::motion::NOTIFICATION_LIFE as u32, max: 3 }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Snip {
+    /// What gets a box of its own.
+    pub boxes: Vec<Boxes>,
+    /// How long each of the tag's two texts stays; 0 shows only its icon.
+    pub tip_ms: u32,
+    pub pictures: String,
+    pub videos: String,
+    /// The path of the picture is put after it.
+    pub editor: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Boxes {
+    Windows,
+    Panels,
+    /// What is found inside the other two.
+    Content,
+}
+
+impl Default for Snip {
+    fn default() -> Self {
+        Self {
+            boxes: vec![Boxes::Windows, Boxes::Panels, Boxes::Content],
+            tip_ms: snip::TIP_MS as u32,
+            pictures: snip::PICTURES.into(),
+            videos: snip::VIDEOS.into(),
+            editor: snip::EDITOR.into(),
+        }
     }
 }
 
@@ -388,6 +424,19 @@ impl Config {
         }
         if self.ask.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("ask.url must be an http:// address, got {}", self.ask.url));
+        }
+        let s = &self.snip;
+        if s.tip_ms > 60_000 {
+            p.push(format!("snip.tip_ms must be at most 60000, got {}", s.tip_ms));
+        }
+        for (name, path) in [("pictures", &s.pictures), ("videos", &s.videos)] {
+            // The shell has no working folder worth naming.
+            if !path.starts_with('/') && !path.starts_with("~/") {
+                p.push(format!("snip.{name} must start with / or ~/, got {path:?}"));
+            }
+        }
+        if let Err(e) = crate::apps::exec::argv(&s.editor) {
+            p.push(format!("snip.editor: {e}"));
         }
         if !(16..=4096).contains(&c.size) {
             p.push(format!("clock.size must be between 16 and 4096, got {}", c.size));
@@ -679,6 +728,16 @@ mod tests {
         let err = Config::parse("[motion]\ncontrols_ms = 9000\ndecor_ms = 95000\n").unwrap_err();
         let ParseError::Invalid(p) = err else { panic!("{err}") };
         assert_eq!(p.len(), 2, "{p:?}");
+    }
+
+    #[test]
+    fn the_snip_section_parses_and_is_checked() {
+        let c = Config::parse("[snip]\nboxes = [\"windows\"]\ntip_ms = 0\npictures = \"/data\"\neditor = \"satty -f\"\n").unwrap().snip;
+        assert_eq!((c.boxes, c.tip_ms), (vec![Boxes::Windows], 0));
+        assert_eq!((c.pictures.as_str(), c.videos.as_str(), c.editor.as_str()), ("/data", "~/Videos", "satty -f"));
+        for bad in ["boxes = [\"menus\"]", "tip_ms = 60001", "pictures = \"snips\"", "videos = \"\"", "editor = \"\""] {
+            assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
+        }
     }
 
     #[test]
