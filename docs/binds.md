@@ -43,7 +43,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 |---|---|---|
 | Super+P | `searchToggle`, and a second line with `fuzzel` | `hyprshellctl run` |
 | Super+V | `overviewClipboardToggle`, and a fallback line with `fuzzel` | `hyprshellctl clipboard`: run on the clipboard history. Enter copies, Shift+Delete deletes |
-| Super+E | `overviewEmojiToggle`, and a fallback line | `hyprshellctl emoji`: run on the emoji |
+| Super+E | `overviewEmojiToggle`; a fallback line is on Super+Period | `hyprshellctl emoji`: run on the emoji |
 | Super+A, Super+B, Super+O | `sidebarLeftToggle` | `hyprshellctl ask` |
 | Super+N | `sidebarRightToggle` | `hyprshellctl control` |
 | Super+G | `overlayToggle` | `hyprshellctl game` |
