@@ -15,9 +15,9 @@ hyprshell-core = { path = "hyprshell-core" }
 iced = { version = "0.14.0", features = ["tokio"] }
 # default features off: drops linux-theme-detection (mundy), which forces a
 # redraw of every surface whenever the desktop theme signal fires.
-iced_exwlshell = { version = "0.20.1", default-features = false, features = ["macros"] }
+iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
 tokio = { version = "1", features = ["time", "rt"] }
-iced_wayland_subscriber = "0.20.1"
+iced_wayland_subscriber = "0.21.4"
 bytemuck = { version = "1", features = ["derive"] }
 
 # Core

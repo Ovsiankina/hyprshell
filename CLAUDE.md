@@ -74,6 +74,10 @@ this file.
   wakeups from ~245/s to ~1/s on the NVIDIA driver; see the measurements. Not
   made a config option yet because it is a driver quirk, not a style choice.
   As of 2026-12-28 GL does not work on this machine at all; see step 0.
+- **`iced_exwlshell` and `iced_wayland_subscriber` are at 0.21.4** since 2026-12-28
+  (four edits in `main.rs`, listed in `docs/design/PORTING.md`). The test surface
+  was seen on both monitors after the bump. Where this file says 0.20.1, the
+  source references are to that version.
 - **Bad Hyprland events are dropped in the reader thread.** Only the events the
   shell reacts to cross into the iced loop; every other event would otherwise
   wake the loop and rebuild every surface's widget tree.

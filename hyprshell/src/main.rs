@@ -20,9 +20,9 @@ use iced::widget::shader;
 use iced::{Color, Element, Length, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
-    Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption,
+    Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
 };
-use iced_exwlshell::settings::{LayerShellSettings, Settings, StartMode};
+use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
 use iced_exwlshell::to_layer_message;
 use iced_wayland_subscriber::shell::{ShellEvent, ShellReceiver};
 use std::collections::BTreeMap;
@@ -54,7 +54,7 @@ fn main() -> iced_exwlshell::Result {
     .style(App::style)
     .subscription(App::subscription)
     .redraw_scope(App::redraw_scope)
-    .settings(Settings {
+    .wl_settings(ExWlSettings {
         layer_settings: LayerShellSettings {
             // No surface at boot; one is opened per output as outputs appear.
             start_mode: StartMode::Background,
@@ -462,12 +462,17 @@ fn layer_anchor(position: Position) -> Anchor {
     }
 }
 
-/// Margin only on the anchored edges, in protocol order (top, right, bottom, left).
-fn layer_margin(position: Position, margin: u32) -> (i32, i32, i32, i32) {
+/// Margin only on the anchored edges.
+fn layer_margin(position: Position, margin: u32) -> Margin {
     let anchor = layer_anchor(position);
     let m = margin as i32;
     let on = |edge: Anchor| if anchor.contains(edge) { m } else { 0 };
-    (on(Anchor::Top), on(Anchor::Right), on(Anchor::Bottom), on(Anchor::Left))
+    Margin {
+        top: on(Anchor::Top),
+        right: on(Anchor::Right),
+        bottom: on(Anchor::Bottom),
+        left: on(Anchor::Left),
+    }
 }
 
 #[allow(dead_code)]
