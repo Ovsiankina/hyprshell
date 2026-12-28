@@ -4,19 +4,25 @@
 //! Nothing here watches anything. The shell watches `application_dirs()` and
 //! calls `installed()` again when one of them changes.
 
+pub mod clip;
+pub mod emoji;
 pub mod entry;
 pub mod exec;
 pub mod icon;
 pub mod rank;
+pub mod slash;
 pub mod sum;
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
+pub use clip::Clip;
+pub use emoji::Emoji;
 pub use entry::App;
 pub use icon::icons;
 pub use exec::{ExecError, LaunchError, command_line, launch, run_command, spawn};
 pub use rank::{MAX_APPS, Match, rank};
+pub use slash::Slash;
 pub use sum::sum;
 
 /// Where desktop files live, most important first: `applications` under
@@ -101,8 +107,69 @@ pub enum Row {
     App(Match),
     /// The typed text, for `run_command`.
     Command(String),
+    /// A line of `slash::rows`; `slash::pick` says what it does.
+    Action(String),
     /// The typed text and the address that searches the web for it.
     Search { text: String, url: String },
+    /// Choosing it copies it. `note` says what else it is known as.
+    Emoji { emoji: Emoji, note: &'static str },
+    /// Choosing it copies all of it.
+    Clip(Clip),
+    /// Nothing to choose: the place that was looked in, and why there is
+    /// nothing, once something was asked for.
+    Nothing { place: &'static str, why: String },
+}
+
+/// The first character of what is typed can say to look in one place only.
+/// These are Quickshell's: `>` apps, `=` a sum, `$` a command, `?` the web.
+pub const CLIPS: char = ';';
+pub const EMOJI: char = ':';
+
+/// The clipboard history as `clip::list` told it.
+pub type Clips = Result<Vec<Clip>, String>;
+
+/// The list for text that starts with one of those characters, `None` for any
+/// other. It is empty only while the history is not there yet.
+pub fn only(query: &str, apps: &[App], clips: Option<&Clips>, search: &str) -> Option<Vec<Row>> {
+    let query = query.trim();
+    let place = query.chars().next()?;
+    let text = query[place.len_utf8()..].trim();
+    let asked = !text.is_empty();
+    let mut why = if asked { "nothing found" } else { "" };
+    let (place, mut rows): (_, Vec<Row>) = match place {
+        '>' => ("app", rank(text, apps).into_iter().map(Row::App).collect()),
+        '=' => ("sum", sum(text).map(|value| Row::Sum(value.to_string())).into_iter().collect()),
+        '$' => ("command", asked.then(|| Row::Command(text.to_string())).into_iter().collect()),
+        '?' => ("web", asked.then(|| web(text, search)).into_iter().collect()),
+        EMOJI => {
+            let row = |(emoji, by): (Emoji, Option<&'static str>)| {
+                let whole = Some(emoji.text).filter(|_| emoji.tile != emoji.text);
+                Row::Emoji { emoji, note: whole.or(by).unwrap_or(emoji.words) }
+            };
+            ("emoji", emoji::find(text).into_iter().map(row).collect())
+        }
+        CLIPS => {
+            why = "nothing found";
+            let Some(clips) = clips else { return Some(Vec::new()) };
+            let clips = match clips {
+                Ok(clips) => clip::find(text, clips).into_iter().map(Row::Clip).collect(),
+                Err(e) => {
+                    why = e;
+                    Vec::new()
+                }
+            };
+            ("clipboard", clips)
+        }
+        _ => return None,
+    };
+    if rows.is_empty() {
+        rows.push(Row::Nothing { place, why: why.to_string() });
+    }
+    Some(rows)
+}
+
+fn web(text: &str, search: &str) -> Row {
+    Row::Search { text: text.to_string(), url: search.replace(SEARCH_PLACEHOLDER, &percent_encode(text)) }
 }
 
 /// The list for what was typed: the sum if it is one, up to `MAX_APPS` apps,
@@ -118,13 +185,13 @@ pub fn results(query: &str, apps: &[App], search: &str) -> Vec<Row> {
     rows.extend(rank(text, apps).into_iter().map(Row::App));
     rows.push(Row::Command(text.to_string()));
     if !search.is_empty() {
-        rows.push(Row::Search { text: text.to_string(), url: search.replace(SEARCH_PLACEHOLDER, &percent_encode(text)) });
+        rows.push(web(text, search));
     }
     rows
 }
 
 /// RFC 3986: everything but the unreserved characters, byte by byte.
-fn percent_encode(text: &str) -> String {
+pub(crate) fn percent_encode(text: &str) -> String {
     let mut out = String::with_capacity(text.len());
     for byte in text.bytes() {
         match byte {
@@ -235,6 +302,50 @@ mod tests {
                 Row::Search { text: "ki".into(), url: "https://example.org/?q=ki".into() },
             ]
         );
+    }
+
+    #[test]
+    fn a_first_character_looks_in_one_place() {
+        let apps = [app("kitty"), app("vim")];
+        let only = |query: &str| super::only(query, &apps, None, SEARCH);
+        let nothing = |place, why: &str| Some(vec![Row::Nothing { place, why: why.into() }]);
+        assert_eq!(only(">ki"), Some(vec![Row::App(Match { app: app("kitty"), hits: vec![0, 1] })]));
+        assert_eq!(only("= 2+3"), Some(vec![Row::Sum("5".into())]));
+        assert_eq!(only("$ ls -l"), Some(vec![Row::Command("ls -l".into())]));
+        assert_eq!(only("?a b"), Some(vec![Row::Search { text: "a b".into(), url: "https://example.org/?q=a%20b".into() }]));
+        for (query, place) in [(">", "app"), ("=", "sum"), ("$", "command"), (" ? ", "web")] {
+            assert_eq!(only(query), nothing(place, ""), "{query}: nothing asked for yet");
+        }
+        assert_eq!(only(">zzz"), nothing("app", "nothing found"));
+        assert_eq!(only("=2+"), nothing("sum", "nothing found"));
+        assert_eq!(only(":no such emoji"), nothing("emoji", "nothing found"));
+        assert_eq!([only(""), only("kitty"), only("2+3"), only("/usr/bin/vim")], [None, None, None, None]);
+    }
+
+    #[test]
+    fn emoji_have_a_note_and_a_long_one_is_written_out() {
+        let rows = |query: &str| only(query, &[], None, SEARCH).unwrap();
+        let note = |query: &str, text: &str| rows(query).iter().find_map(|r| match r {
+            Row::Emoji { emoji, note } if emoji.text == text => Some(*note),
+            _ => None,
+        });
+        assert_eq!(note(":lol", "😂"), Some("lol"), "the keyword that found it");
+        assert!(note(":fire", "🔥").is_some_and(|words| words.contains("hot")), "else all of them");
+        assert_eq!(note(":shy", "👉👈"), Some("👉👈"));
+        assert!(rows(":").len() > 1900);
+    }
+
+    #[test]
+    fn the_history_is_listed_once_it_is_there() {
+        let clip = |id, text: &str| Clip { id, text: text.into(), image: false, hidden: false };
+        let known = Ok(vec![clip(2, "two words"), clip(1, "one")]);
+        let only = |query: &str, clips: Option<&Clips>| only(query, &[], clips, SEARCH);
+        assert_eq!(only(";", None), Some(Vec::new()));
+        assert_eq!(only(";", Some(&known)).unwrap().len(), 2);
+        assert_eq!(only("; WORDS", Some(&known)), Some(vec![Row::Clip(clip(2, "two words"))]));
+        let nothing = |why: &str| Some(vec![Row::Nothing { place: "clipboard", why: why.into() }]);
+        assert_eq!(only(";three", Some(&known)), nothing("nothing found"));
+        assert_eq!(only(";", Some(&Err("cliphist is not installed".into()))), nothing("cliphist is not installed"));
     }
 
     #[test]

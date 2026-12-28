@@ -25,9 +25,82 @@ pub struct Config {
     pub notifications: Notifications,
     /// Who answers in the ask panel.
     pub ask: crate::ask::Ollama,
+    pub control: Control,
+    pub pomodoro: Pomodoro,
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
+    pub run: Run,
+    pub song: Song,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Run {
+    /// Sites a web search leaves out.
+    pub excluded_sites: Vec<String>,
+}
+
+/// What `hyprshellctl song` does.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Song {
+    pub source: SongSource,
+    /// How long it listens before it asks, and before it asks again.
+    pub every_s: u32,
+    /// When it gives up.
+    pub timeout_s: u32,
+    /// Prints Shazam's answer for a sound file, whose path is put after it.
+    pub recognize: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SongSource {
+    /// What the speakers play.
+    #[default]
+    Monitor,
+    /// The microphone.
+    Input,
+}
+
+impl Default for Song {
+    fn default() -> Self {
+        Self { source: SongSource::Monitor, every_s: 4, timeout_s: 16, recognize: "songrec recognize --json".into() }
+    }
+}
+
+/// The control menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Control {
+    /// Keep awake is on when Hyprland starts. What the button said last holds
+    /// until Hyprland ends.
+    pub awake: bool,
+}
+
+impl Default for Control {
+    fn default() -> Self {
+        Self { awake: true }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Pomodoro {
+    pub focus_minutes: u32,
+    pub break_minutes: u32,
+    pub long_break_minutes: u32,
+    /// The break of the last round is the long one.
+    pub cycles: u32,
+    /// At the end of each part.
+    pub sound: bool,
+}
+
+impl Default for Pomodoro {
+    fn default() -> Self {
+        Self { focus_minutes: 25, break_minutes: 5, long_break_minutes: 15, cycles: 4, sound: false }
+    }
 }
 
 /// The game menu.
@@ -306,6 +379,15 @@ impl Config {
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
         }
+        let r = &self.pomodoro;
+        for (name, minutes) in [("focus", r.focus_minutes), ("break", r.break_minutes), ("long_break", r.long_break_minutes)] {
+            if !(1..=180).contains(&minutes) {
+                p.push(format!("pomodoro.{name}_minutes must be between 1 and 180, got {minutes}"));
+            }
+        }
+        if !(1..=12).contains(&r.cycles) {
+            p.push(format!("pomodoro.cycles must be between 1 and 12, got {}", r.cycles));
+        }
         let s = &self.snip;
         if s.tip_ms > 60_000 {
             p.push(format!("snip.tip_ms must be at most 60000, got {}", s.tip_ms));
@@ -318,6 +400,16 @@ impl Config {
         }
         if let Err(e) = crate::apps::exec::argv(&s.editor) {
             p.push(format!("snip.editor: {e}"));
+        }
+        if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
+            p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
+        }
+        let song = &self.song;
+        if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
+            p.push(format!("song.every_s must be at least 1 and song.timeout_s from there to 120, got {} and {}", song.every_s, song.timeout_s));
+        }
+        if let Err(e) = crate::apps::exec::argv(&song.recognize) {
+            p.push(format!("song.recognize: {e}"));
         }
         p
     }
@@ -521,6 +613,18 @@ mod tests {
     }
 
     #[test]
+    fn run_and_song_are_checked() {
+        let c = Config::parse("[run]\nexcluded_sites = [\"quora.com\"]\n[song]\nsource = \"input\"").unwrap();
+        assert_eq!((c.run.excluded_sites, c.song.source, c.song.every_s), (vec!["quora.com".to_string()], SongSource::Input, 4));
+        let Err(ParseError::Invalid(problems)) =
+            Config::parse("[run]\nexcluded_sites = [\"a b\"]\n[song]\nevery_s = 9\ntimeout_s = 8\nrecognize = \"\"")
+        else {
+            panic!("it was taken")
+        };
+        assert_eq!(problems.len(), 3, "{problems:?}");
+    }
+
+    #[test]
     fn partial_override_keeps_other_defaults() {
         let c = Config::parse("[swirl]\nfps = 12\n").unwrap();
         assert_eq!(c, Config { swirl: Swirl { fps: 12, ..Swirl::default() }, ..Config::default() });
@@ -649,6 +753,14 @@ mod tests {
     #[test]
     fn the_example_file_is_the_defaults() {
         assert_eq!(Config::parse(include_str!("../../hyprshell.toml")).unwrap(), Config::default());
+    }
+
+    #[test]
+    fn a_pomodoro_has_a_length_and_rounds() {
+        let ParseError::Invalid(problems) = Config::parse("[pomodoro]\nfocus_minutes = 0\nbreak_minutes = 181\ncycles = 0\n").unwrap_err() else {
+            panic!("it parses")
+        };
+        assert_eq!(problems.len(), 3, "{problems:?}");
     }
 
     #[test]

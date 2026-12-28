@@ -125,9 +125,9 @@ impl std::fmt::Debug for Call {
 }
 
 impl Call {
-    /// Set a boolean property.
-    pub(crate) fn set(service: &'static str, path: &str, interface: &'static str, name: &'static str, on: bool) -> Call {
-        let args = Some(Structure::from((interface, name, Value::from(on))));
+    /// Set a property.
+    pub(crate) fn set(service: &'static str, path: &str, interface: &'static str, name: &'static str, to: impl Into<Value<'static>>) -> Call {
+        let args = Some(Structure::from((interface, name, to.into())));
         Call { service, path: path.into(), interface: PROPERTIES, method: "Set", args }
     }
 }
@@ -149,6 +149,14 @@ impl SystemBus {
         Ok(Self(builder(Address::system()?)?.0.method_timeout(Duration::from_secs(90)).build()?))
     }
 
+    /// One call and its answer. A service that can be started is.
+    pub(crate) fn ask<R>(&self, service: &str, path: &str, interface: &str, method: &str, args: &(impl serde::Serialize + zbus::zvariant::DynamicType)) -> Result<R, BusError>
+    where
+        R: serde::de::DeserializeOwned + zbus::zvariant::Type,
+    {
+        Ok(self.0.call_method(Some(service), path, Some(interface), method, args)?.body().deserialize()?)
+    }
+
     /// Blocks until every call is answered; the first that fails is the last
     /// one made.
     pub fn run(&self, calls: &[Call]) -> Result<(), BusError> {
@@ -160,6 +168,13 @@ impl SystemBus {
             };
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+impl From<Connection> for SystemBus {
+    fn from(conn: Connection) -> Self {
+        Self(conn)
     }
 }
 

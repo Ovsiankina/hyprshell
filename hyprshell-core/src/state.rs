@@ -1,8 +1,8 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
-use crate::agenda::{Agenda, Month, Tab};
-use crate::apps::App;
+use crate::agenda::{Agenda, Month};
+use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
@@ -73,6 +73,10 @@ pub struct State {
     pub run_last: String,
     /// The installed apps, as of the last scan of the desktop files.
     pub apps: Vec<App>,
+    /// The user's own `/` actions, as of the last time run opened.
+    pub scripts: Vec<apps::slash::Script>,
+    /// The shell listens to find out what song is playing.
+    pub song: bool,
     /// The icon file of each `App::icon` the icon theme knows.
     pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
@@ -101,9 +105,11 @@ pub struct State {
     pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
     pub agenda: Agenda,
-    /// The page of the agenda on show, and the month on it.
-    pub tab: Tab,
     pub month: Month,
+    /// What the wheel has turned towards the next month.
+    pub(crate) month_scroll: f32,
+    /// The text of [`crate::jotter`], as last read or written.
+    pub jotter: String,
     /// What is typed in the field for a new task, and whether that has the
     /// keyboard.
     pub draft: String,
@@ -216,6 +222,8 @@ impl State {
             run: None,
             run_last: String::new(),
             apps: Vec::new(),
+            scripts: Vec::new(),
+            song: false,
             icons: HashMap::new(),
             sides: BTreeMap::new(),
             ask: Ask::default(),
@@ -230,8 +238,9 @@ impl State {
             controls: Controls::default(),
             color: None,
             agenda: Agenda::default(),
-            tab: Tab::default(),
             month: Month::default(),
+            month_scroll: 0.0,
+            jotter: String::new(),
             draft: String::new(),
             typing: false,
             wallpaper: Wallpaper::default(),
@@ -595,7 +604,7 @@ impl State {
         match &mut self.run {
             Some(run) if run.output == focused.name && !run.gone(self.now) => run.open(self.now),
             _ => {
-                self.run = Some(Run::opening(
+                let mut run = Run::opening(
                     &focused.name,
                     &self.run_last,
                     u32::try_from(focused.active_workspace.id).unwrap_or(0),
@@ -603,8 +612,34 @@ impl State {
                     |first| run::cells(first, monitors, clients),
                     self.now,
                     self.config.motion.pace(),
-                ));
+                );
+                run.scripts = self.scripts.clone();
+                run.engine = run::search(&self.config.run.excluded_sites);
+                self.run = Some(run);
             }
+        }
+    }
+
+    /// The same, on one place to look in: `apps::CLIPS` or `apps::EMOJI`.
+    pub fn open_run_in(&mut self, place: char, monitors: &[hypr::Monitor], clients: &[hypr::Client]) {
+        self.open_run(monitors, clients);
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.begin(place, &self.apps, self.now);
+        }
+    }
+
+    /// The place's own key while run is open: look there, or close when it
+    /// already does.
+    pub fn turn_run(&mut self, place: char) {
+        match self.run.as_mut().filter(|r| r.open) {
+            Some(run) if !run.looks_in(place) => run.look_in(place, &self.apps, self.now),
+            _ => self.close_run(),
+        }
+    }
+
+    pub fn run_clips(&mut self, clips: apps::Clips) {
+        if let Some(run) = &mut self.run {
+            run.clips_came(clips, &self.apps, self.now);
         }
     }
 
@@ -628,18 +663,40 @@ impl State {
     pub fn run_input(&mut self, text: &str) {
         if let Some(run) = self.run.as_mut().filter(|r| r.open) {
             run.input(text, &self.apps, self.now);
-            if !text.trim().is_empty() {
+            // Emoji and the clipboard have keys of their own, and enter on a
+            // last search must not copy something, nor do an action again.
+            let action = matches!(run.rows.first(), Some(apps::Row::Action(_)));
+            if !text.trim().is_empty() && !action && !run.looks_in(apps::CLIPS) && !run.looks_in(apps::EMOJI) {
                 self.run_last = text.trim().to_string();
             }
         }
     }
 
     /// A key or the pointer on run. What comes back is to be done; run is
-    /// already closing.
+    /// already closing, unless there is more to do in it.
     pub fn run_act(&mut self, what: run::Do) -> Option<run::Action> {
-        let action = self.run.as_mut().filter(|r| r.open)?.act(what, &self.apps, self.now)?;
-        self.close_run();
-        Some(action)
+        let action = self.run.as_mut().filter(|r| r.open)?.act(what, &self.apps, self.now);
+        self.run_after(action)
+    }
+
+    /// What qalc said. What comes back is to be done, as from `run_act`.
+    pub fn run_math(&mut self, question: &str, answer: Option<String>) -> Option<run::Action> {
+        let action = self.run.as_mut()?.math_came(question, answer);
+        self.run_after(action)
+    }
+
+    fn run_after(&mut self, action: Option<run::Action>) -> Option<run::Action> {
+        if action.as_ref().is_some_and(|a| !a.stays()) {
+            self.close_run();
+        }
+        action
+    }
+
+    /// Change the colors by something else than the color menu. The file has
+    /// to follow.
+    pub fn recolor(&mut self, change: impl FnOnce(&mut config::Colors)) {
+        change(&mut self.config.colors);
+        self.sync_colors();
     }
 
     /// Replace the fullscreen flags from a fresh Hyprland query.
@@ -654,6 +711,9 @@ impl State {
     /// flags come from the same ones.
     pub fn set_hypr(&mut self, monitors: Vec<hypr::Monitor>, workspaces: Vec<hypr::Workspace>, clients: &[hypr::Client]) {
         self.set_fullscreen_monitors(&hypr::fullscreen_monitors(&monitors, &workspaces, clients));
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.refresh(run::cells(run.first, &monitors, clients));
+        }
         self.hypr_monitors = monitors;
         self.workspaces = workspaces;
     }
@@ -758,6 +818,7 @@ impl State {
                 }
                 self.config = config;
                 self.config_error = None;
+                self.agenda.pomodoro.tune(&self.config.pomodoro);
                 self.sync_colors();
                 self.with_game(|_, _| ());
             }

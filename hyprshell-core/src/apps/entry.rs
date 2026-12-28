@@ -1,7 +1,7 @@
 //! One `.desktop` file: the few keys run shows or starts.
 //!
-//! Desktop Entry Specification 1.5. Only the `[Desktop Entry]` group is read,
-//! translated keys (`Name[fr]`) are ignored, and anything unknown is skipped.
+//! Desktop Entry Specification 1.5. Only the `[Desktop Entry]` group and
+//! the actions it names are read, translated keys (`Name[fr]`) are ignored, and anything unknown is skipped.
 
 /// An app the launcher may show.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
@@ -17,6 +17,9 @@ pub struct App {
     pub icon: Option<String>,
     /// Wants to run in a terminal.
     pub terminal: bool,
+    /// What else it can start with, such as a private window. Each is an app
+    /// of its own that says in `generic_name` whose it is.
+    pub actions: Vec<App>,
 }
 
 /// The app in `text`, or `None` when a launcher must not show it: not an
@@ -26,19 +29,34 @@ pub struct App {
 pub fn parse(id: &str, text: &str, desktop: &str) -> Option<App> {
     let mut app = App { id: id.to_string(), ..Default::default() };
     let mut kind = "";
-    let mut in_entry = false;
+    let mut group = "";
+    // The names under `Actions`, and the groups that have one.
+    let (mut named, mut actions) = (Vec::new(), Vec::new());
     let names_this_desktop = |value: &str| list(value).iter().any(|d| desktop.split(':').any(|c| c == d));
     for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            if in_entry {
-                break;
+        if let Some(name) = line.strip_prefix('[') {
+            group = name.trim_end_matches(']');
+            if let Some(action) = group.strip_prefix("Desktop Action ") {
+                actions.push((action, App::default()));
             }
-            in_entry = line == "[Desktop Entry]";
             continue;
         }
-        let Some((key, value)) = line.split_once('=').filter(|_| in_entry) else { continue };
-        let value = value.trim_start();
-        match key.trim_end() {
+        let Some((key, value)) = line.split_once('=') else { continue };
+        let (key, value) = (key.trim_end(), value.trim_start());
+        if group.starts_with("Desktop Action ") {
+            if let Some((_, action)) = actions.last_mut() {
+                match key {
+                    "Name" => action.name = unescape(value),
+                    "Exec" => action.exec = unescape(value),
+                    _ => {}
+                }
+            }
+            continue;
+        }
+        if group != "Desktop Entry" {
+            continue;
+        }
+        match key {
             "Type" => kind = value,
             "Name" => app.name = unescape(value),
             "GenericName" => app.generic_name = Some(unescape(value)).filter(|v| !v.is_empty()),
@@ -46,13 +64,26 @@ pub fn parse(id: &str, text: &str, desktop: &str) -> Option<App> {
             "Exec" => app.exec = unescape(value),
             "Icon" => app.icon = Some(unescape(value)).filter(|v| !v.is_empty()),
             "Terminal" => app.terminal = is_true(value),
+            "Actions" => named = list(value),
             "Hidden" | "NoDisplay" if is_true(value) => return None,
             "OnlyShowIn" if !names_this_desktop(value) => return None,
             "NotShowIn" if names_this_desktop(value) => return None,
             _ => {}
         }
     }
-    (kind == "Application" && !app.name.is_empty() && !app.exec.is_empty()).then_some(app)
+    let whole = |a: &App| !a.name.is_empty() && !a.exec.is_empty();
+    app.actions = actions
+        .into_iter()
+        .filter(|(name, action)| whole(action) && named.iter().any(|n| n == name))
+        .map(|(name, action)| App {
+            id: format!("{id}:{name}"),
+            generic_name: Some(app.name.clone()),
+            icon: app.icon.clone(),
+            terminal: app.terminal,
+            ..action
+        })
+        .collect();
+    (kind == "Application" && whole(&app)).then_some(app)
 }
 
 fn is_true(value: &str) -> bool {
@@ -128,6 +159,7 @@ mod tests {
                 exec: "kitty".into(),
                 icon: Some("kitty".into()),
                 terminal: false,
+                actions: vec![],
             })
         );
     }
@@ -179,6 +211,27 @@ mod tests {
         assert_eq!(entry("Name=a"), None);
         assert_eq!(entry("Exec=a"), None);
         assert_eq!(entry("Name=\nExec=a"), None);
+    }
+
+    #[test]
+    fn an_action_is_an_app_that_says_whose_it_is() {
+        let app = entry(
+            "Name=Zen\nExec=zen %u\nIcon=zen\nActions=private;gone;empty;\n\n\
+             [Desktop Action private]\nName=New Private Window\nName[fr]=x\nIcon=other\nExec=zen --private\n\
+             [Desktop Action unnamed]\nName=Not in the list\nExec=zen --x\n\
+             [Desktop Action empty]\nName=Starts nothing\n[Other]\nName=no\nExec=no",
+        )
+        .unwrap();
+        assert_eq!((app.name.as_str(), app.exec.as_str()), ("Zen", "zen %u"));
+        let private = App {
+            id: "x.desktop:private".into(),
+            name: "New Private Window".into(),
+            generic_name: Some("Zen".into()),
+            exec: "zen --private".into(),
+            icon: Some("zen".into()),
+            ..Default::default()
+        };
+        assert_eq!(app.actions, [private]);
     }
 
     #[test]

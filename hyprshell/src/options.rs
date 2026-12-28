@@ -20,7 +20,7 @@ const KNOB: (f32, f32) = (10.0, 18.0);
 const MARK: f32 = 6.0;
 const PITCH: f32 = 9.85;
 /// What a touchpad scrolls for one step, as much as a notch of a wheel.
-const NOTCH: f32 = 15.0;
+pub const NOTCH: f32 = 15.0;
 
 /// `light -----0---- 70%`, with the widths of the name's column and of the
 /// dashed line. `held` is the one the arrow keys move.

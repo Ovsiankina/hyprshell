@@ -37,12 +37,15 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::config::{self, Boxes, Config, Look};
-use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
-use hyprshell_core::agenda::Agenda;
-use hyprshell_core::controls::{Field, Order};
+use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
+use hyprshell_core::agenda::{self as paper, Agenda, Tab};
+use hyprshell_core::controls::{Field, Known, Order, Tile};
+use hyprshell_core::jotter;
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
-use hyprshell_core::hypr;
+use hyprshell_core::apps::Slash;
+use hyprshell_core::hypr::{self, WindowOrder};
+use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::tray;
@@ -119,7 +122,14 @@ pub enum Message {
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
     /// Asked once at start: how to write a dispatch, and what has the focus.
-    HyprStart(hypr::ConfigProvider, Option<hypr::Client>),
+    HyprStart(hypr::ConfigProvider, Option<hypr::Client>, hypr::Modes),
+    /// The last [`App::set_modes`] is done; how Hyprland is, if it refused.
+    ModesSet(Option<hypr::Modes>),
+    PowerRead(Option<Power>),
+    /// `hyprshellctl profile`, done.
+    Profile(Result<Power, String>),
+    /// The notes, when the control menu opened.
+    Jotter(Option<String>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
     /// The pointer on a cell of the vitals, on this monitor's bar.
     Vital(String, Vital, Touch),
@@ -143,10 +153,21 @@ pub enum Message {
     /// One frame of something moving, while anything moves.
     Motion,
     /// The monitors and the windows, asked for when run is to open.
-    RunAt(Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
+    /// With the one place to look in, when it opens on one.
+    RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>, Vec<apps::slash::Script>)>),
     RunInput(String),
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
+    /// The clipboard history, read when run is to list it.
+    RunClips(apps::Clips),
+    /// What qalc makes of a line in run.
+    RunMath(String, Option<String>),
+    /// A color was picked from the screen.
+    Accent(hyprshell_core::Rgba),
+    /// What came of listening for a song, for the note with this id.
+    SongOver(u32, Heard),
+    /// Shift and delete.
+    Delete(window::Id),
     /// A key or the pointer on run.
     RunDo(Do),
     /// The installed apps and their icons, at start and when they change.
@@ -252,6 +273,8 @@ pub enum Message {
 pub enum Own {
     Edit(PathBuf),
     Folder(PathBuf),
+    /// The page of a song, for its title, and a search for its video.
+    Song { page: Option<String>, video: String },
 }
 
 /// Three frames: what left the screen is off the next picture of it.
@@ -434,9 +457,16 @@ struct App {
     keeping: bool,
     /// The same for the agenda.
     agenda: Agenda,
+    jotter: String,
     agenda_keeping: bool,
+    /// What Hyprland was told to be last, and whether it is being told.
+    modes: hypr::Modes,
+    modes_telling: bool,
     /// While a little menu scans. Dropping it ends the scan.
     scan: Option<std::sync::mpsc::Sender<()>>,
+    /// While the shell listens for a song: the note that says so, and what
+    /// ends it when it is dropped.
+    song: Option<(u32, std::sync::mpsc::Sender<()>)>,
 }
 
 impl App {
@@ -451,7 +481,7 @@ impl App {
         let mut state = State::new(config, ClockTime::now(), hyprshell_core::clock::today());
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
-        state.agenda = Agenda::load(&hyprshell_core::agenda::path());
+        state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
         let vm = state.view_model();
         let app = Self {
@@ -479,10 +509,19 @@ impl App {
             kept,
             keeping: false,
             agenda,
+            jotter: String::new(),
             agenda_keeping: false,
+            modes: hypr::Modes::default(),
+            modes_telling: false,
             scan: None,
+            song: None,
         };
-        (app, hypr_start())
+        let mut app = app;
+        let awake = match awake::last().unwrap_or(app.state.config.control.awake) {
+            true => app.obey(Order::HoldAwake),
+            false => Task::none(),
+        };
+        (app, Task::batch([hypr_start(), awake]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -495,8 +534,14 @@ impl App {
         // So is the end of the countdown.
         if let Some(mut note) = self.state.ring() {
             toasts::cut(&mut note);
-            let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
-            return Task::batch([ring, self.keep_agenda(), self.update(message)]);
+            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
+        }
+        if let Some((mut note, sound)) = self.state.pomodoro_over() {
+            toasts::cut(&mut note);
+            if let Some(Err(e)) = sound.map(|argv| apps::spawn(&argv)) {
+                tracing::warn!("pomodoro: {e}");
+            }
+            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
         // Looked at with every message too: a bar may have come in sight.
         if let Some(asked) = self.state.weather_due() {
@@ -567,8 +612,7 @@ impl App {
                     Ok(_) => tracing::info!("config reloaded from {}", self.config_path.display()),
                     Err(e) => tracing::error!("{e}"),
                 }
-                self.state.set_config(result);
-                self.reconcile()
+                self.set_config(result)
             }
             Message::Hypr(event) => match event {
                 hypr::Event::Workspace { .. } => {
@@ -577,6 +621,12 @@ impl App {
                     Task::batch([self.reconcile(), query_hypr()])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
+                // What was set at run time went with it.
+                hypr::Event::ConfigReloaded if self.state.controls.modes.any() => {
+                    self.modes = hypr::Modes::default();
+                    self.set_modes()
+                }
+                hypr::Event::ConfigReloaded => Task::none(),
                 hypr::Event::ActiveWindow { class, title } => {
                     self.state.focused = FocusedWindow::new(&class, &title);
                     self.reconcile()
@@ -593,12 +643,66 @@ impl App {
                 self.reconcile()
             }
             Message::HyprState(None) => Task::none(),
-            Message::HyprStart(provider, window) => {
+            Message::HyprStart(provider, window, modes) => {
                 self.state.provider = provider;
+                // Hyprland's word at start. After the shell was hidden its own:
+                // a reload meanwhile went unheard.
+                self.modes = modes;
+                if !self.state.controls.modes.any() {
+                    self.state.controls.modes = modes;
+                }
+                let again = self.set_modes();
                 if let Some(window) = window {
                     self.state.focused = FocusedWindow::new(&window.class, &window.title);
                 }
+                Task::batch([self.reconcile(), again])
+            }
+            Message::ModesSet(refused) => {
+                self.modes_telling = false;
+                if let Some(is) = refused {
+                    self.modes = is;
+                    self.state.controls.modes = is;
+                }
+                // It may have been changed again meanwhile.
+                Task::batch([self.set_modes(), self.reconcile()])
+            }
+            Message::PowerRead(power) => {
+                self.state.controls.power = power.into();
                 self.reconcile()
+            }
+            Message::Profile(said) => {
+                let title = match said {
+                    Ok(power) => {
+                        let title = power.profile.replace('-', " ");
+                        self.state.controls.power = Known::Here(power);
+                        title
+                    }
+                    Err(e) => e,
+                };
+                // The next one takes its place, as the pomodoro's do.
+                say(Note { id: u32::MAX - 3, ..own_note("power", title, "", None) })
+            }
+            Message::Jotter(text) => {
+                // Not over what was typed and is not in the file yet.
+                if let Some(text) = text.filter(|_| !self.agenda_keeping && self.jotter == self.state.jotter) {
+                    self.jotter = text.clone();
+                    self.state.jotter = text;
+                }
+                self.reconcile()
+            }
+            Message::Ctl(Command::Profile(name)) => blocking(move || Power::turn(name)).map(Message::Profile),
+            Message::Ctl(command @ (Command::GameMode | Command::Flashbang)) => {
+                let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
+                self.obey(order)
+            }
+            Message::Ctl(command @ (Command::Pomodoro(_) | Command::Stopwatch(_) | Command::Lap)) => {
+                let mut note = match command {
+                    Command::Pomodoro(go) => self.state.pomodoro(go),
+                    Command::Stopwatch(go) => self.state.stopwatch(go),
+                    _ => self.state.lap(),
+                };
+                toasts::cut(&mut note);
+                Task::batch([self.reconcile(), self.keep_agenda(), say(note)])
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
@@ -643,14 +747,7 @@ impl App {
             }
             Message::Workspace(number) => {
                 self.state.readout = None;
-                let dispatch = hyprshell_core::workspaces::dispatch(number, self.state.provider);
-                Task::future(async move {
-                    let sent = tokio::task::spawn_blocking(move || hypr::request(&dispatch)).await;
-                    if let Ok(Err(e)) = sent {
-                        tracing::warn!("workspace {number}: {e}");
-                    }
-                })
-                .discard()
+                dispatch(hyprshell_core::workspaces::dispatch(number, self.state.provider), Duration::ZERO)
             }
             Message::Ctl(Command::Reload) => {
                 tracing::info!("hyprshellctl reload");
@@ -658,11 +755,10 @@ impl App {
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
-                self.state.set_config(result);
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
-                self.reconcile()
+                self.set_config(result)
             }
             Message::Ctl(Command::Toggle) => {
                 self.state.toggle();
@@ -678,27 +774,31 @@ impl App {
                     self.state.close_run();
                     self.reconcile()
                 } else {
-                    // The previews show the windows as they are right now.
-                    Task::perform(
-                        async {
-                            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?)))
-                                .await
-                                .ok()
-                                .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
-                        },
-                        Message::RunAt,
-                    )
+                    run_at(None)
                 }
             }
-            Message::RunAt(Some((monitors, clients))) => {
-                self.state.open_run(&monitors, &clients);
+            Message::Ctl(command @ (Command::Clipboard | Command::Emoji)) => {
+                let place = if command == Command::Clipboard { apps::CLIPS } else { apps::EMOJI };
+                if !self.state.run_open() {
+                    return run_at(Some(place));
+                }
+                self.state.turn_run(place);
+                let then = if self.state.run_open() { self.focus_run() } else { Task::none() };
+                Task::batch([self.reconcile(), then, self.read_clips()])
+            }
+            Message::RunAt(place, Some((monitors, clients, scripts))) => {
+                self.state.scripts = scripts;
+                match place {
+                    Some(place) => self.state.open_run_in(place, &monitors, &clients),
+                    None => self.state.open_run(&monitors, &clients),
+                }
                 // One that turns around on its way out is not opened again. A
                 // new one waits for `Opened`: selecting twice would let the
                 // second key replace the first.
                 let there = self.windows.keys().any(|(_, role)| *role == Role::Run);
-                Task::batch([self.reconcile(), if there { focus_run() } else { Task::none() }])
+                Task::batch([self.reconcile(), if there { self.focus_run() } else { Task::none() }, self.read_clips()])
             }
-            Message::RunAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunAt(_, None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
             Message::RunPicture(id, picture) => {
                 self.state.run_picture(&id);
                 self.pictures.insert(id, picture);
@@ -706,21 +806,28 @@ impl App {
             }
             Message::RunInput(text) => {
                 self.state.run_input(&text);
+                Task::batch([self.reconcile(), self.read_clips(), self.ask_qalc()])
+            }
+            Message::RunMath(question, answer) => {
+                let action = self.state.run_math(&question, answer);
+                let done = self.run_done(action);
+                Task::batch([self.reconcile(), done])
+            }
+            Message::Accent(color) => {
+                self.state.recolor(|c| c.accent = Some(color));
+                Task::batch([self.reconcile(), self.keep_look()])
+            }
+            Message::Ctl(Command::Song) => self.song(),
+            Message::SongOver(id, heard) => self.song_over(id, heard),
+            Message::RunClips(clips) => {
+                self.state.run_clips(clips);
                 self.reconcile()
             }
             Message::RunDo(what) => {
                 let action = self.state.run_act(what);
                 tracing::debug!("run: {what:?} -> {action:?}");
-                let done = match action {
-                    Some(action) => act(action),
-                    // Left and right moved the ring, and the field's caret
-                    // with it: the last search stays selected.
-                    None if self.state.run.as_ref().is_some_and(|r| !r.listing && !r.text.is_empty()) => {
-                        iced::widget::operation::select_all(run::ID)
-                    }
-                    None => Task::none(),
-                };
-                Task::batch([self.reconcile(), done])
+                let done = self.run_done(action);
+                Task::batch([self.reconcile(), done, self.ask_qalc()])
             }
             Message::Apps(apps, icons) => {
                 tracing::info!("{} apps, {} with an icon", apps.len(), icons.len());
@@ -742,6 +849,10 @@ impl App {
             }
             Message::Key(id, event) => {
                 let event = self.down.mark(event);
+                if let (Some((_, Role::Side(Side::Right))), Some(key)) = (self.names.get(&id), agenda_key(&event)) {
+                    let order = self.state.agenda_key(key);
+                    return self.obey(order);
+                }
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
@@ -799,6 +910,10 @@ impl App {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
                 Some((_, Role::Side(Side::Left))) => self.update(Message::Ask(ask::Touch::Send)),
+                _ => Task::none(),
+            },
+            Message::Delete(id) => match self.names.get(&id) {
+                Some((_, Role::Run)) => self.update(Message::RunDo(Do::Delete)),
                 _ => Task::none(),
             },
             Message::QuitPick(entry) => {
@@ -1131,7 +1246,7 @@ impl App {
             // Focus the field before the first key can arrive, with the last
             // search selected so that typing replaces it.
             Message::Opened(id) => match self.names.get(&id) {
-                Some((_, Role::Run)) => focus_run(),
+                Some((_, Role::Run)) => self.focus_run(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1144,6 +1259,154 @@ impl App {
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
         }
+    }
+
+    /// The clipboard history, when run lists it and has not got it.
+    fn read_clips(&mut self) -> Task<Message> {
+        match self.state.run.as_mut().is_some_and(|r| r.wants_clips()) {
+            true => blocking(|| apps::clip::list(shots::runner())).map(Message::RunClips),
+            false => Task::none(),
+        }
+    }
+
+    /// Put the keyboard in run's field. The last search is selected, so that
+    /// typing replaces it; what is typed after `:` or `;` goes on.
+    fn focus_run(&self) -> Task<Message> {
+        use iced::widget::operation::{focus, move_cursor_to_end, select_all};
+        let looks = self.state.run.as_ref().is_some_and(|r| r.looks_in(apps::CLIPS) || r.looks_in(apps::EMOJI));
+        focus(run::ID).chain(if looks { move_cursor_to_end(run::ID) } else { select_all(run::ID) })
+    }
+
+    /// Do what run asked for, or keep its field as it was.
+    fn run_done(&mut self, action: Option<Action>) -> Task<Message> {
+        match action {
+            Some(Action::Clip(id)) => {
+                let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
+                worker(move || {
+                    let e = apps::clip::copy(shots::runner(), id).err()?;
+                    Some(Message::Tell(own_note("clipboard", "not copied".into(), &e.to_string(), None), output, None))
+                })
+            }
+            // One that stays after all is listed again.
+            Some(Action::Forget(id)) => worker(move || {
+                let e = apps::clip::delete(shots::runner(), id).err()?;
+                tracing::warn!("cannot delete entry {id} of the clipboard history: {e}");
+                Some(Message::RunClips(apps::clip::list(shots::runner())))
+            }),
+            Some(Action::Window(address, order)) => {
+                // As for a workspace: see `act`.
+                let after = if order == WindowOrder::Focus { LET_GO } else { Duration::ZERO };
+                dispatch(order.dispatch(&address, self.state.provider), after)
+            }
+            Some(Action::Slash(slash)) => self.slash(slash),
+            Some(Action::Retype) => iced::widget::operation::move_cursor_to_end(run::ID),
+            Some(action) => act(action),
+            // Left and right moved the ring, and the field's caret
+            // with it: the last search stays selected.
+            None if self.state.run.as_ref().is_some_and(|r| !r.listing && !r.text.is_empty()) => {
+                iced::widget::operation::select_all(run::ID)
+            }
+            None => Task::none(),
+        }
+    }
+
+    /// What qalc makes of the line in run, when it is one for it.
+    fn ask_qalc(&mut self) -> Task<Message> {
+        let Some(question) = self.state.run.as_mut().and_then(|r| r.wants_math()) else { return Task::none() };
+        blocking(move || {
+            let answer = apps::sum::qalc(&*runner(), &question);
+            (question, answer)
+        })
+        .map(|(question, answer)| Message::RunMath(question, answer))
+    }
+
+    /// Do what a line that starts with `/` said. Run is closing.
+    fn slash(&mut self, slash: Slash) -> Task<Message> {
+        let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
+        let failed = move |app: &'static str, title: &str, e: String| Some(Message::Tell(own_note(app, title.into(), &e, None), output, None));
+        match slash {
+            Slash::Accent(Some(color)) => self.update(Message::Accent(color)),
+            Slash::Accent(None) => {
+                // It freezes the screen: run is off it by then.
+                let left = self.state.run.as_ref().map_or(Duration::ZERO, |r| r.gone_in(self.state.now)) + LEFT;
+                worker(move || {
+                    std::thread::sleep(left);
+                    match shots::runner().read(&["hyprpicker".into(), "--no-fancy".into()]) {
+                        // Nothing is said when it was left with esc.
+                        Ok(said) => hyprshell_core::Rgba::parse_hex(&String::from_utf8_lossy(&said)).ok().map(Message::Accent),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => failed("colors", "nothing picked", "hyprpicker is not installed".into()),
+                        Err(_) => None,
+                    }
+                })
+            }
+            Slash::Mode(mode) => {
+                self.state.recolor(|c| c.mode = mode);
+                self.keep_look()
+            }
+            Slash::Paste { count, images } => worker(move || {
+                // The window has the keyboard by then.
+                std::thread::sleep(LET_GO);
+                failed("clipboard", "not pasted", apps::clip::paste(shots::runner(), count, images).err()?)
+            }),
+            Slash::Todo(text) => {
+                self.state.agenda.add(&text);
+                self.keep_agenda()
+            }
+            Slash::Wallpaper => {
+                self.state.switch_wallpaper();
+                Task::none()
+            }
+            Slash::WipeClipboard => worker(move || failed("clipboard", "not wiped", apps::clip::wipe(shots::runner()).err()?.to_string())),
+            Slash::Script { path, args } => {
+                let argv: Vec<_> = std::iter::once(path.to_string_lossy().into_owned()).chain(args).collect();
+                worker(move || failed("run", "not started", apps::spawn(&argv).err()?.to_string()))
+            }
+        }
+    }
+
+    /// Listen for a song, or stop.
+    fn song(&mut self) -> Task<Message> {
+        if let Some((id, _)) = self.song.take() {
+            self.state.song = false;
+            let signals = self.state.notes.withdraw(id, self.state.now);
+            return self.tell(&signals);
+        }
+        let note = own_note("song", "listening".into(), "again to stop", None);
+        let (id, config) = (note.id, self.state.config.song.clone());
+        let (go_on, stop) = std::sync::mpsc::channel();
+        self.song = Some((id, go_on));
+        self.state.song = true;
+        let listen = blocking(move || {
+            // In memory and nobody else's, where there is such a folder.
+            let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
+            hyprshell_core::song::listen(shots::runner(), &config, &dir, &stop)
+        });
+        let said = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
+        Task::batch([self.reconcile(), said, listen.map(move |heard| Message::SongOver(id, heard))])
+    }
+
+    fn song_over(&mut self, id: u32, heard: Heard) -> Task<Message> {
+        // Stopped meanwhile, whatever it heard.
+        if self.song.take_if(|(now, _)| *now == id).is_none() {
+            return Task::none();
+        }
+        self.state.song = false;
+        let mut note = match heard {
+            Heard::Track(track) => {
+                let mut note = own_note("song", track.title.clone(), &track.artist, Some("youtube"));
+                if track.page.is_some() {
+                    note.actions.push(notify::Action { key: notify::DEFAULT_ACTION.into(), label: "shazam".into() });
+                }
+                self.own_notes.insert(id, Own::Song { video: track.video(), page: track.page });
+                note
+            }
+            Heard::Unknown => own_note("song", "not recognised".into(), "nobody knows this one", None),
+            Heard::Failed(e) => own_note("song", "not recognised".into(), &e, None),
+            Heard::Stopped => return self.reconcile(),
+        };
+        // In the place of the one that said it listens.
+        note.id = id;
+        focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
     }
 
     /// Enter or a click in the quit menu: it closes, and the session does
@@ -1191,7 +1454,41 @@ impl App {
         let light = light.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead));
         // It also starts hyprsunset when nobody has.
         let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
-        Task::batch(light.into_iter().chain([night]))
+        // Only for what has a place to show it.
+        let power = Tile::PowerProfile.placed().then(|| blocking(Power::read).map(Message::PowerRead));
+        let notes = Tab::ALL.contains(&Tab::Notes).then(|| blocking(|| jotter::load(&jotter::path())).map(Message::Jotter));
+        Task::batch(light.into_iter().chain([night]).chain(power).chain(notes))
+    }
+
+    fn set_config(&mut self, result: Result<Config, String>) -> Task<Message> {
+        let before = self.state.config.control.awake;
+        self.state.set_config(result);
+        let c = &self.state.controls;
+        // Only a change in the file moves the button.
+        let order = match self.state.config.control.awake {
+            on if on == before || on == c.awake => Order::Nothing,
+            _ => self.state.press_tile(Tile::Awake),
+        };
+        self.obey(order)
+    }
+
+    /// Tell Hyprland to be as the state says: one telling at a time, and the
+    /// last state always. It is told in a dry run too, like the dispatches of
+    /// the workspaces: it is the bench's own Hyprland.
+    fn set_modes(&mut self) -> Task<Message> {
+        let (was, to, provider) = (self.modes, self.state.controls.modes, self.state.provider);
+        if self.modes_telling || was == to {
+            return Task::none();
+        }
+        self.modes_telling = true;
+        self.modes = to;
+        tracing::info!("hyprland: {to:?}");
+        let tell = move || {
+            let e = to.apply(was, provider).err()?;
+            tracing::error!("{e}");
+            Some(hypr::Modes::read().unwrap_or_default())
+        };
+        blocking(tell).map(Message::ModesSet)
     }
 
     fn write(&mut self, write: Write) {
@@ -1277,19 +1574,33 @@ impl App {
                 return Task::batch([kept, self.reconcile().chain(iced::widget::operation::focus(id)).chain(all)]);
             }
             Order::Keep => self.keep_agenda(),
+            Order::Copy(text) => iced::clipboard::write(text),
+            Order::NextProfile if !bus_allowed() => {
+                tracing::warn!("dry run, the power profile stays");
+                Task::none()
+            }
+            Order::NextProfile => blocking(|| Power::turn(None).map_err(|e| tracing::warn!("power profile: {e}")).ok()).map(Message::PowerRead),
+            Order::Modes => self.set_modes(),
+            Order::Start(argv) => {
+                failed(apps::spawn(&argv).map_err(|e| e.to_string()));
+                Task::none()
+            }
             Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),
             Order::HoldAwake if !bus_allowed() => {
                 tracing::warn!("dry run, the machine is not kept awake");
                 self.state.controls.awake = true;
-                Task::none()
+                blocking(|| awake::remember(true)).discard()
             }
             Order::HoldAwake => {
-                let hold = || Awake::hold().map(Arc::new).inspect_err(|e| tracing::warn!("cannot keep awake: {e}")).ok();
+                let hold = || {
+                    awake::remember(true);
+                    Awake::hold().map(Arc::new).inspect_err(|e| tracing::warn!("cannot keep awake: {e}")).ok()
+                };
                 blocking(hold).map(Message::AwakeHeld)
             }
             Order::LetSleep => {
                 self.awake = None;
-                Task::none()
+                blocking(|| awake::remember(false)).discard()
             }
             Order::Save => self.keep_look(),
             Order::Menu(tile) => {
@@ -1391,13 +1702,21 @@ impl App {
     /// Write the agenda when it changed: one write at a time, and the last
     /// state always.
     fn keep_agenda(&mut self) -> Task<Message> {
-        if self.agenda_keeping || self.agenda == self.state.agenda {
+        if self.agenda_keeping || (self.agenda == self.state.agenda && self.jotter == self.state.jotter) {
             return Task::none();
         }
         self.agenda_keeping = true;
         self.agenda = self.state.agenda.clone();
         let agenda = self.agenda.clone();
+        let text = (self.jotter != self.state.jotter).then(|| self.state.jotter.clone());
+        self.jotter = self.state.jotter.clone();
         blocking(move || {
+            if let Some(text) = text {
+                let path = jotter::path();
+                if let Err(e) = jotter::save(&path, &text) {
+                    tracing::error!("{}: {e}", path.display());
+                }
+            }
             let path = hyprshell_core::agenda::path();
             if let Err(e) = agenda.save(&path) {
                 tracing::error!("{}: {e}", path.display());
@@ -1411,7 +1730,7 @@ impl App {
         // The shell's own are nobody else's business.
         for signal in signals {
             match signal {
-                Signal::Action { id, .. } => match self.own_notes.remove(id) {
+                Signal::Action { id, key } => match self.own_notes.remove(id) {
                     Some(Own::Edit(path)) => {
                         if let Err(e) = shots::edit(shots::runner(), &path, &self.state.config.snip.editor) {
                             tracing::error!("snip: {e}");
@@ -1420,6 +1739,12 @@ impl App {
                     Some(Own::Folder(dir)) => {
                         if let Err(e) = apps::spawn(&["xdg-open".into(), dir.display().to_string()]) {
                             tracing::error!("snip: {e}");
+                        }
+                    }
+                    Some(Own::Song { page, video }) => {
+                        let url = if key == notify::DEFAULT_ACTION { page.unwrap_or(video) } else { video };
+                        if let Err(e) = apps::spawn(&["xdg-open".into(), url]) {
+                            tracing::error!("song: {e}");
                         }
                     }
                     None => {}
@@ -1677,6 +2002,10 @@ impl App {
                 Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
                 None => Subscription::none(),
             },
+            match &self.vm.pomodoro {
+                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+                None => Subscription::none(),
+            },
             match self.vm.wake {
                 Some(at) => subscriptions::wake(self.epoch, at),
                 None => Subscription::none(),
@@ -1754,7 +2083,8 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
     let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
     match key.as_ref() {
-        Key::Named(Named::Escape | Named::Enter) if repeat => None,
+        Key::Named(Named::Escape | Named::Enter | Named::Delete) if repeat => None,
+        Key::Named(Named::Delete) if modifiers.shift() => Some(Message::Delete(id)),
         Key::Named(Named::Escape) => Some(Message::Escape(id)),
         Key::Named(Named::Enter) => Some(Message::Enter(id)),
         Key::Named(Named::ArrowDown) => Some(Message::Arrow(id, 1)),
@@ -1766,6 +2096,28 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
         _ => None,
     }
+}
+
+/// Keys of the agenda: Quickshell's.
+fn agenda_key(event: &iced::Event) -> Option<paper::Key> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
+    let turn = |by| Some(if modifiers.control() { paper::Key::Tab(by) } else { paper::Key::Page(by) });
+    match key.as_ref() {
+        Key::Named(Named::PageDown) => turn(1),
+        Key::Named(Named::PageUp) => turn(-1),
+        _ if *repeat || modifiers.control() || modifiers.alt() || modifiers.logo() => None,
+        Key::Named(Named::Space) | Key::Character("s") => Some(paper::Key::Run),
+        Key::Character("n") => Some(paper::Key::New),
+        Key::Character("r") => Some(paper::Key::Reset),
+        Key::Character("l") => Some(paper::Key::Lap),
+        _ => None,
+    }
+}
+
+/// A note of the shell's own, on the monitor that has the focus.
+fn say(note: Note) -> Task<Message> {
+    focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
 }
 
 /// Keys of the game menu. The filter takes the letters itself; the menu
@@ -1919,9 +2271,17 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
     note
 }
 
-/// Put the keyboard in run's field, its text selected.
-fn focus_run() -> Task<Message> {
-    iced::widget::operation::focus(run::ID).chain(iced::widget::operation::select_all(run::ID))
+/// The monitors, and the windows for the previews as they are right now.
+fn run_at(place: Option<char>) -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?, apps::slash::scripts(&apps::slash::folder()))))
+                .await
+                .ok()
+                .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
+        },
+        move |seen| Message::RunAt(place, seen),
+    )
 }
 
 fn focus_ask() -> Task<Message> {
@@ -1967,6 +2327,26 @@ fn started(action: &Action) -> String {
     }
 }
 
+/// Letting go of the keyboard makes Hyprland focus the last window, on
+/// whatever workspace that is. Sent before that, a switch is undone.
+// shortcut: a fixed wait, not an answer from the compositor, which sends
+// none; raise it if a loaded machine jumps back.
+const LET_GO: Duration = Duration::from_millis(30);
+
+/// Ask Hyprland to do something, after a while.
+fn dispatch(what: String, after: Duration) -> Task<Message> {
+    Task::future(async move {
+        tokio::time::sleep(after).await;
+        let sent = tokio::task::spawn_blocking(move || (hypr::request(&what), what)).await;
+        match sent {
+            Ok((Ok(said), _)) if said.trim() == "ok" => {}
+            Ok((said, what)) => tracing::warn!("{what}: {said:?}"),
+            Err(e) => tracing::warn!("{e}"),
+        }
+    })
+    .discard()
+}
+
 /// Do what run asked for as it closed. Whatever starts, starts detached.
 fn act(action: Action) -> Task<Message> {
     let what = started(&action);
@@ -1985,11 +2365,9 @@ fn act(action: Action) -> Task<Message> {
         Action::Command(line) => start(Box::new(move || apps::run_command(&line, TERMINAL))),
         Action::Open(url) => start(Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
-        // Letting go of the keyboard makes Hyprland focus the last window, on
-        // whatever workspace that is. Sent before that, the switch is undone.
-        // shortcut: a fixed wait, not an answer from the compositor, which
-        // sends none; raise it if a loaded machine jumps back.
-        Action::Workspace(number) => Task::perform(tokio::time::sleep(Duration::from_millis(30)), move |()| Message::Workspace(number)),
+        Action::Workspace(number) => Task::perform(tokio::time::sleep(LET_GO), move |()| Message::Workspace(number)),
+        // The shell does these itself: `App::run_done`.
+        Action::Clip(_) | Action::Forget(_) | Action::Window(..) | Action::Slash(_) | Action::Retype => Task::none(),
     }
 }
 
@@ -2008,11 +2386,11 @@ fn query_hypr() -> Task<Message> {
 fn hypr_start() -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten()))
+            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten(), hypr::Modes::read().unwrap_or_default()))
                 .await
                 .unwrap_or_default()
         },
-        |(provider, window)| Message::HyprStart(provider, window),
+        |(provider, window, modes)| Message::HyprStart(provider, window, modes),
     )
 }
 

@@ -598,10 +598,6 @@ real keyboard or from a real bind.
   a search goes to DuckDuckGo through `xdg-open`, as in Quickshell, and only
   into the log under `HYPRSHELL_DRY_RUN`. **No app, command or search was ever
   started from run on a screen.**
-- **Not carried over from Quickshell:** clipboard history, emoji, the `/`
-  commands, unit conversion, excluded sites in a search, dragging or closing a
-  window in a preview. The design's run has no place for them; the functions
-  are still wanted.
 - **Cost:** open and at rest it adds about 3 ms of CPU per second to the
   shell. Nothing of it runs while it is closed but the folder watch.
 
@@ -859,8 +855,8 @@ workspaces. Not run on David's own monitors.
   worked. A picture equal to the last is not sent. `run::wants` is empty while
   run is closed, leaving or listing matches, and that ends it.
 - **The picture is cut, not squeezed,** to the shape of its place in the row,
-  and shrunk to two pixels for each logical one. The row is measured when run
-  opens; a window that closes or changes size later keeps its old place.
+  and shrunk to two pixels for each logical one. The row follows the windows
+  while run is open.
 - **grim 1.5 crashes (SIGSEGV, a core dump) on a window that is changing
   size,** most of a second when its neighbour opens or closes. A window that
   gives no picture is tried again after 500 ms, three times, and keeps what it
@@ -1087,6 +1083,132 @@ hidden and none has the focus; one silent client blocks the ctl socket; a press
 and release in one batch can leave the game menu holding a slider; `screen`
 mode never frees the half-size textures of old window sizes; `/clear` does not
 stop a running answer; a flood of notifications queues without a limit.
+
+## The control menu's other functions: facts verified (2026-12-28)
+
+Power profile, game mode, anti-flash, keep awake at start, pomodoro, stopwatch,
+notes. Core, state, view-model, commands and keys; nothing new is drawn: David
+designs it. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
+
+- **What waits for its design is built and not listed.** `Tile::PowerProfile`,
+  `GameMode` and `Flashbang` work as every other button does; in `Tile::ROWS`
+  they show, and the power profile is then read when the panel opens.
+  `Tab::Pomodoro`, `Stopwatch` and `Notes` the same with `Tab::ALL`; their
+  `Page` has everything a widget needs, and `hyprshell/src/agenda.rs` has one
+  empty arm for the three. `little::Hand::Details` and `Portal`, and
+  `LittleView::portal`, have no button yet.
+- **`power-profiles-daemon` is not installed here** and its name cannot be
+  started; `upowerd` runs without it. `hyprshellctl profile` says so in a card.
+  Against a stand-in on a private bus, `next` and a name were set and read.
+- **Game mode and anti-flash** (`hypr/modes.rs`) set Quickshell's options with
+  `hl.config` at run time. A reload of Hyprland's config takes them all away,
+  so turning one off is a reload and then the other one again; after any
+  other reload (`configreloaded`) the shell sets what is still on. Seen with
+  `getoption`. `hl.config` sends no `configreloaded`, so this makes no loop.
+- **They are set in a dry run too,** like the dispatches of the workspaces: it
+  is the bench's own Hyprland. **On the bench a reload also takes H1's mode and
+  the `no_anim` rule,** which were set with `eval`: set both again, or `grim`
+  waits for ever on an output that changed under it.
+- **`grim` does not see a screen shader** (one that dims to 0.3 did not either),
+  so nobody has seen anti-flash on a screen. Its shader compiles, and rendered
+  off screen it gives the same pixels as Quickshell's for four colors.
+- **Keep awake** is on at start (`[control] awake`), once per session of
+  Hyprland: the button's last word is in `.hyprshell.awake` beside Hyprland's
+  sockets. A change of the key in the config moves the button too.
+- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks.
+  With the panel closed a pomodoro is one sleep until its end, a stopwatch is
+  nothing: 0 wakeups of the main thread in 10 s, hidden, with a pomodoro
+  running. A part that ended while the shell was off ends at start, and the
+  next one runs from then. The end is an ordinary card, not an urgent one.
+- **The three have one card each:** a new word replaces the last (ids from the
+  top of `u32`, as the timer's).
+- **The page of the agenda is kept** in `agenda.toml` (`tab`).
+- **Keys of the agenda** go to it only while nothing is typed and no little menu
+  or color menu lies over it. The panel has the keyboard once it was clicked.
+
+## Emoji and clipboard history in run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1, typed with `wtype`, clicked and scrolled with
+`wlpointer`, with a `cliphist` database of the bench's own. David's history was
+never read. Not run on his session.
+
+- **The first character picks one place to look in** (`apps::only`). The characters are
+  Quickshell's: `:` emoji, `;` clipboard history, `>` apps, `=` a sum, `$` a
+  command, `?` the web. Quickshell only moves that kind to the top; here the
+  others are left out. Its `/` commands do not exist here.
+- **`hyprshellctl emoji` and `clipboard`** open run with the character typed and
+  the list instead of the previews; while run is open they change the place and
+  keep what is typed; the place's own command again closes. Neither text is kept
+  as the last search: enter on that would copy something.
+- **A list longer than eight rows** (`run::PAGE`, what the surface has room for)
+  follows the selected row; the wheel moves it three rows a notch. The view-model
+  carries only the rows in sight, never all 1924 emoji.
+- **The emoji table** is `apps/emoji.tsv`, written by `tools/emoji.py` from the
+  one inside GTK 4, plus Quickshell's few that are not single emoji. Names have
+  only signs that Slate Grid has: `&`, brackets, `*`, `#` and accents leave a
+  hole or another font's glyph.
+- **Emoji show in color, 192 of 1924 do not.** cosmic-text falls back to DejaVu
+  Sans Bold first, which has the smileys and the old symbols in black and white;
+  the rest comes from Twemoji. Naming a font for the tile would change that:
+  David's call.
+- **A colored glyph ignores the text's alpha,** so a row's emoji waits until its
+  row is half in sight.
+- **`cliphist list` runs once per opening,** when `;` is typed, off the loop.
+  `decode <id>` takes the number as an argument; `delete` wants a line on stdin
+  and reads the number up to the tab. An image came back byte for byte.
+  A list with nothing stored ends with an error.
+- **The dry run never starts the real `cliphist`,** not even to read: only one
+  in `HYPRSHELL_FAKES`. A script there that sets `CLIPHIST_DB_PATH` and execs the
+  real program is enough.
+- **`Clip`'s `Debug` prints its number only:** what was copied stays out of the
+  log.
+- **`>` and `=` alone leave run's second rule under the last row,** with nothing
+  below it. The list was not changed: David's call.
+
+## The rest of Quickshell's launcher: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1, driven with `wtype` and `wlpointer`, against
+stand-ins for `cliphist`, `wl-copy`, `wtype`, `parec`, `songrec` and
+`hyprpicker`. Nobody was asked about a song, no sound was recorded. Nothing
+new is drawn: every row is one of run's, every note one of the shell's cards.
+
+- **`/` actions** are `apps/slash.rs`: the rows look like a command's
+  (`Row::Action`). One that lacks something, and `/wipeclipboard` when it was
+  not typed whole, is written into the field instead of done
+  (`Action::Retype`). None of them becomes the last search: enter on a fresh
+  run would do it again. A path such as `/usr/bin/vim` is a command as before.
+- **Scripts** are the executable files in `actions/` beside the config, read
+  each time run opens.
+- **`/accentcolor` alone** waits until run is off the screen: `hyprpicker`
+  freezes it. `/dark`, `/light` and it write the config like the color menu.
+- **qalc** is asked only for what `sum.rs` cannot do, about 25 ms a question,
+  and only for a line that starts like a number or with `=`. Enter pressed
+  before the answer waits for it. It gives a unicode minus, which is replaced.
+- **qalc runs programs and writes files:** `command(...)` and `export(...)` do it
+  as soon as the line parses, while it is still typed. Lines with such a name
+  are never sent (`REACH_OUT`).
+- **Exchange rates** are the ones qalc has. It does not fetch new ones by
+  itself with its default config; `qalc -e` does.
+- **Sub-actions** are apps in `App::actions`, with the icon of their app. They
+  rank after every app whose name or description matches and before scattered
+  letters, inside the same five places.
+- **A click on a window in the previews** goes to that window, the middle
+  button closes it and run stays. The row now follows `j/clients` while run is
+  open. grim crashed once more on the window that changed size, and the retry
+  covered it.
+- **Dragging** is in the core only: `Do::Grab`, `Carry`, `Drop`,
+  `PreviewsView::held`. No widget sends them.
+- **`song.rs`:** `parec` writes 16 kHz mono into `$XDG_RUNTIME_DIR`, a wav header is
+  put before it every `every_s`, and `songrec recognize --json` gets the file. The
+  real songrec made a fingerprint of such a file with the network cut off.
+  The recording is deleted when it ends.
+- **A dry run's `snip::runner().read`** now runs only `grim` and `pactl` for real;
+  every other program needs a stand-in.
+- **A child that inherits an ignored SIGINT** (a shell started with `&` from a
+  script) takes the ten seconds of `interrupt` to die. The real `parec` sets a
+  handler of its own.
+- **After run closes on an empty workspace** the focus can go to the monitor
+  under the pointer, and the next `hyprshellctl run` opens there.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

@@ -4,7 +4,7 @@
 use crate::apps::Row;
 use crate::ask::Exchange;
 use crate::mark::{Mark, MarkView};
-use crate::run::Mini;
+use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::SwirlMode;
@@ -74,6 +74,8 @@ pub struct ViewModel {
     /// The agenda's timer while it runs, and whether its face is on screen:
     /// that changes every second, else only the end matters.
     pub countdown: Option<(Timer, bool)>,
+    /// The same for the pomodoro.
+    pub pomodoro: Option<(Timer, bool)>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -352,6 +354,9 @@ pub struct RunView {
     /// The workspaces, until they have folded away under the matches.
     pub previews: Option<PreviewsView>,
     pub matches: Option<MatchesView>,
+    /// The shell listens for a song, for a button that waits for its design:
+    /// a press on it is `Command::Song`.
+    pub song: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -361,6 +366,9 @@ pub struct PreviewsView {
     /// Where the ring is, in cells, and how faint.
     pub ring: f32,
     pub ring_faint: f32,
+    /// The window that is being dragged, and the cell it is over. Nothing
+    /// draws it yet: it waits for its design.
+    pub held: Option<Held>,
     pub cells: Vec<CellView>,
 }
 
@@ -391,6 +399,7 @@ pub struct MiniView {
 pub struct MatchesView {
     /// How far above its place the list is, in its own heights.
     pub away: f32,
+    /// Among `rows`, which are the ones in sight.
     pub selected: usize,
     pub rows: Vec<MatchView>,
 }
@@ -662,6 +671,7 @@ impl ViewModel {
                 away: r.row_away(now),
                 ring: r.ring.value(now),
                 ring_faint: r.ring_faint(now),
+                held: r.held,
                 cells: r
                     .cells
                     .iter()
@@ -687,9 +697,9 @@ impl ViewModel {
             });
             let matches = r.listing.then(|| MatchesView {
                 away: r.body.value(now),
-                selected: r.selected,
+                selected: r.selected - r.top_row,
                 rows: r
-                    .rows
+                    .page()
                     .iter()
                     .enumerate()
                     .map(|(i, row)| MatchView {
@@ -715,6 +725,7 @@ impl ViewModel {
                 field: r.field.value(now),
                 previews,
                 matches,
+                song: state.song,
             })
         });
         let mut snips = BTreeMap::new();
@@ -786,9 +797,12 @@ impl ViewModel {
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
-        let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
+        let countdown = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Timer));
+        let timer = &state.agenda.pomodoro.timer;
+        let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
+        let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
-        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace, tray }
+        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray }
     }
 }
 
@@ -1170,6 +1184,27 @@ mod tests {
         s.open_run(&focus_on("DP-2", 1), &[]);
         let run = s.view_model().run.unwrap();
         assert_eq!((run.text.as_str(), run.open, run.top), ("k", true, 0.0));
+    }
+
+    #[test]
+    fn a_key_of_its_own_opens_turns_and_closes_the_emoji() {
+        use crate::apps::{CLIPS, EMOJI};
+        let mut s = state();
+        s.run_last = "kit".into();
+        s.open_run_in(EMOJI, &focus_on("DP-2", 1), &[]);
+        let run = s.view_model().run.unwrap();
+        assert_eq!((run.text.as_str(), run.previews), (":", None));
+        assert_eq!(run.matches.unwrap().rows.len(), crate::run::PAGE, "not all of them");
+        s.run_input(":fire");
+        s.turn_run(CLIPS);
+        assert!(s.run_open() && s.run.as_mut().unwrap().wants_clips());
+        let clip = |id| crate::apps::Clip { id, text: "fire".into(), image: false, hidden: false };
+        s.run_clips(Ok(vec![clip(2), clip(1)]));
+        assert_eq!(s.run_act(crate::run::Do::Delete), Some(crate::run::Action::Forget(2)));
+        assert!(s.run_open(), "deleting goes on");
+        s.turn_run(CLIPS);
+        assert!(!s.run_open());
+        assert_eq!(s.run_last, "kit", "neither is the last search");
     }
 
     #[test]

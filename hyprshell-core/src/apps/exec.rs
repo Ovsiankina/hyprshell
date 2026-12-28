@@ -214,7 +214,9 @@ mod tests {
         snip.launch(&touch("editor")).unwrap();
         snip.feed(&touch("clipboard"), b"").unwrap();
         let recorder = snip.start(&touch("recorder"));
-        assert_eq!(snip.read(&["echo".into(), "seen".into()]).unwrap(), b"seen\n", "reading is allowed");
+        assert!(crate::apps::clip::list(snip).is_err(), "the user's clipboard history is not read");
+        assert!(snip.read(&["pactl".into(), "--version".into()]).is_ok(), "reading is allowed");
+        assert!(snip.read(&["echo".into(), "seen".into()]).is_err(), "but only what is known to change nothing");
         std::thread::sleep(std::time::Duration::from_millis(300));
         assert!(recorder.is_err());
     }

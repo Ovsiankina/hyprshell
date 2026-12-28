@@ -51,6 +51,8 @@ pub enum Event {
     WindowClosed { address: String },
     /// `movewindowv2>>ADDRESS,WORKSPACE ID,WORKSPACE NAME`.
     WindowMoved { address: String, workspace_id: i64, workspace_name: String },
+    /// `configreloaded>>`: what was set at run time is gone.
+    ConfigReloaded,
     Other { name: String, data: String },
 }
 
@@ -120,6 +122,7 @@ impl Event {
                     title: parts.next()?.to_string(),
                 }
             }
+            "configreloaded" => Event::ConfigReloaded,
             "closewindow" => Event::WindowClosed { address: address(data)? },
             "movewindowv2" => {
                 let (addr, rest) = data.split_once(',')?;

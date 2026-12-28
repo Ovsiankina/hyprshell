@@ -20,6 +20,9 @@ const SWEEP: Duration = Duration::from_millis(1500);
 const SWEEP_STEPS: u32 = 39;
 /// Past the edge, as a panel's body.
 const OUT_X: f32 = 1.3;
+/// Any page will do, a network that wants a visit shows its own in the place
+/// of it. Quickshell's; the browser asks gnome.org when it is pressed.
+const PORTAL: &str = "https://nmcheck.gnome.org/";
 
 /// A password: it is never printed.
 #[derive(Clone, PartialEq, Eq, Default)]
@@ -45,6 +48,11 @@ pub enum Hand {
     /// The output or the input to use.
     Choose(Node),
     Scan,
+    /// Open [`Tile::details`], and close the panel.
+    Details,
+    /// Open the page of a network that wants a visit before it lets anybody
+    /// out, and close the panel.
+    Portal,
     /// Done, the cross, or a click outside.
     Back,
 }
@@ -150,6 +158,8 @@ pub struct LittleView {
     pub slider: Option<(Slider, Line)>,
     /// Lists of rows, some under a header.
     pub groups: Vec<(Option<&'static str>, Vec<RowView>)>,
+    /// The network in use is an open one: it may have a page to visit first.
+    pub portal: bool,
     /// Said in the place of the rows when there is none.
     pub quiet: Option<&'static str>,
 }
@@ -303,6 +313,7 @@ impl Controls {
             scan: (!self.scan_calls(menu.tile).0.is_empty()).then(|| menu.sweep(now)),
             slider: (menu.tile == Tile::NightLight).then(|| (Slider::Warmth, self.line(Slider::Warmth, output))),
             groups,
+            portal: menu.tile == Tile::Internet && self.net.as_ref().is_some_and(Net::open),
             quiet,
         })
     }
@@ -439,6 +450,17 @@ impl State {
                 if used { Order::Nothing } else { Order::Choose(node) }
             }
             Hand::Scan => c.scan(now),
+            Hand::Details | Hand::Portal => {
+                let argv: &[&str] = match hand {
+                    Hand::Portal => &["xdg-open", PORTAL],
+                    _ => tile.details().unwrap_or_default(),
+                };
+                if argv.is_empty() {
+                    return Order::Nothing;
+                }
+                self.close_side(crate::Side::Right);
+                Order::Start(argv.iter().map(|word| word.to_string()).collect())
+            }
             Hand::Back => {
                 self.back();
                 Order::Nothing
@@ -522,6 +544,25 @@ mod tests {
     fn act(s: &mut State, name: &str, what: &str) -> Order {
         let hand = row(s, name).actions.into_iter().find(|(label, _)| *label == what).unwrap().1;
         s.little(hand)
+    }
+
+    #[test]
+    fn details_and_the_portal_open_a_program_and_close_the_panel() {
+        let mut s = state();
+        s.controls.net = Some(net());
+        let _ = s.open_little(Tile::Internet);
+        assert!(!view(&s).portal, "it is on no network");
+        let mut on = net();
+        on.networks.iter_mut().find(|n| n.name == "cafe").unwrap().link = Link::Connected;
+        s.controls.net = Some(on);
+        assert!(view(&s).portal);
+        assert_eq!(s.little(Hand::Portal), Order::Start(vec!["xdg-open".into(), PORTAL.into()]));
+        assert!(!s.side_open(Side::Right));
+        s.open_side(Side::Right, "DP-2");
+        let _ = s.open_little(Tile::NightLight);
+        assert_eq!(s.little(Hand::Details), Order::Nothing, "it is all there");
+        let _ = s.open_little(Tile::Audio);
+        assert_eq!(s.little(Hand::Details), Order::Start(vec!["pavucontrol-qt".into()]));
     }
 
     fn methods(calls: &[Call]) -> Vec<&'static str> {

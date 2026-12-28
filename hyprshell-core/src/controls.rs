@@ -6,7 +6,8 @@
 
 use crate::bluetooth::Bluetooth;
 use crate::config::{Mode, SwirlMode};
-use crate::control::{Audio, Light, Night, Node, Write, night::KELVIN};
+use crate::control::{Audio, Light, Night, Node, Power, Write, night::KELVIN};
+use crate::hypr::Modes;
 use crate::little::Little;
 use crate::net::Net;
 use crate::side::Side;
@@ -77,9 +78,14 @@ pub enum Tile {
     Colors,
     Swirl,
     Wallpaper,
+    PowerProfile,
+    GameMode,
+    Flashbang,
 }
 
 impl Tile {
+    /// The last three of [`Tile`] are ready and wait for their design: put
+    /// here, they show, work, and are read when the menu opens.
     pub const ROWS: [&[Tile]; 4] = [
         &[Tile::Internet, Tile::Bluetooth],
         &[Tile::Audio, Tile::NightLight],
@@ -100,6 +106,23 @@ impl Tile {
             Tile::Colors => "colors",
             Tile::Swirl => "swirl",
             Tile::Wallpaper => "wallpaper",
+            Tile::PowerProfile => "power",
+            Tile::GameMode => "game mode",
+            Tile::Flashbang => "anti-flash",
+        }
+    }
+
+    pub fn placed(self) -> bool {
+        Tile::ROWS.iter().any(|row| row.contains(&self))
+    }
+
+    /// The program with everything its little menu leaves out.
+    pub fn details(self) -> Option<&'static [&'static str]> {
+        match self {
+            Tile::Internet => Some(&["kcmshell6", "kcm_networkmanagement"]),
+            Tile::Bluetooth => Some(&["kcmshell6", "kcm_bluetooth"]),
+            Tile::Audio => Some(&["pavucontrol-qt"]),
+            _ => None,
         }
     }
 
@@ -128,12 +151,20 @@ pub enum Order {
     Choose(Node),
     /// Put the keyboard in a field that is there now.
     Type(Field),
-    /// Write the agenda, see [`crate::agenda::Agenda::save`].
+    /// Write the agenda and the notes, see [`crate::agenda::Agenda::save`].
     Keep,
+    /// To the clipboard.
+    Copy(String),
     /// hyprsunset does not run: start it.
     StartNight,
     HoldAwake,
     LetSleep,
+    /// Turn to the next power profile, see [`Power::turn`].
+    NextProfile,
+    /// Make Hyprland follow [`Controls::modes`].
+    Modes,
+    /// Start a program and let go of it.
+    Start(Vec<String>),
     /// Write the look of the config, see [`crate::config::write_look`].
     Save,
     /// Open the little menu of this button.
@@ -195,6 +226,9 @@ pub struct Controls {
     pub(crate) net_later: Option<Net>,
     pub bluetooth: Option<Bluetooth>,
     pub awake: bool,
+    pub power: Known<Power>,
+    /// What is set in Hyprland, or is about to be.
+    pub modes: Modes,
     /// The slider the hand was last on: the arrow keys move it.
     pub focus: Option<Slider>,
     touched: Option<(Slider, Duration)>,
@@ -381,6 +415,15 @@ impl State {
                 Order::LetSleep
             }
             Tile::Awake => Order::HoldAwake,
+            Tile::PowerProfile => c.power.here().map_or(Order::Nothing, |_| Order::NextProfile),
+            Tile::GameMode => {
+                c.modes.game = !c.modes.game;
+                Order::Modes
+            }
+            Tile::Flashbang => {
+                c.modes.flash = !c.modes.flash;
+                Order::Modes
+            }
             Tile::Quiet => {
                 self.notes.set_quiet(!self.notes.quiet());
                 Order::Nothing
@@ -439,6 +482,13 @@ impl State {
             },
             Tile::NightMode => (self.config.colors.mode == Mode::Night, None),
             Tile::Awake => (c.awake, None),
+            Tile::PowerProfile => match &c.power {
+                Known::Waiting => (false, Some(String::new())),
+                Known::Missing => (false, Some("none".into())),
+                Known::Here(power) => (!power.balanced(), Some(power.profile.replace('-', " "))),
+            },
+            Tile::GameMode => (c.modes.game, None),
+            Tile::Flashbang => (c.modes.flash, None),
             Tile::Quiet => (self.notes.quiet(), None),
             Tile::Colors => (false, None),
             Tile::Swirl => {
@@ -656,6 +706,26 @@ mod tests {
         s.controls.awake = true;
         assert_eq!(s.press_tile(Tile::Awake), Order::LetSleep);
         assert!(!line(&s, Tile::Awake).0);
+    }
+
+    #[test]
+    fn the_buttons_that_wait_for_their_design_work() {
+        use crate::control::power::tests::power;
+        let mut s = state();
+        assert!(![Tile::PowerProfile, Tile::GameMode, Tile::Flashbang].iter().any(|t| t.placed()));
+        assert_eq!((s.press_tile(Tile::PowerProfile), line(&s, Tile::PowerProfile).1), (Order::Nothing, Some(String::new())));
+        s.controls.power = Known::Missing;
+        assert_eq!((s.press_tile(Tile::PowerProfile), line(&s, Tile::PowerProfile)), (Order::Nothing, (false, Some("none".into()))));
+        s.controls.power = Known::Here(power("balanced"));
+        assert_eq!(line(&s, Tile::PowerProfile), (false, Some("balanced".into())));
+        assert_eq!(s.press_tile(Tile::PowerProfile), Order::NextProfile);
+        s.controls.power = Known::Here(power("power-saver"));
+        assert_eq!(line(&s, Tile::PowerProfile), (true, Some("power saver".into())));
+        assert_eq!(s.press_tile(Tile::GameMode), Order::Modes);
+        assert_eq!(s.press_tile(Tile::Flashbang), Order::Modes);
+        assert_eq!(s.controls.modes, Modes { game: true, flash: true });
+        s.press_tile(Tile::GameMode);
+        assert_eq!((line(&s, Tile::GameMode), line(&s, Tile::Flashbang)), ((false, None), (true, None)));
     }
 
     #[test]
