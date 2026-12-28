@@ -8,6 +8,7 @@ use hyprshell_core::agenda::Timer;
 use crate::run::Want;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
+use hyprshell_core::battery::BatteryReader;
 use hyprshell_core::bluetooth::BluetoothReader;
 use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, light};
@@ -227,7 +228,8 @@ pub fn hyprland_events() -> Subscription<Message> {
             // Nothing reacts to these. They stay on the reader's thread:
             // crossing into the loop would rebuild every widget tree.
             let used = |event: &std::io::Result<hypr::Event>| {
-                !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
+                (hyprshell_core::layout::shown() || !matches!(event, Ok(hypr::Event::ActiveLayout)))
+                    && !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
             };
             Ok((missed.chain(events.filter(used)), stop))
         };
@@ -325,6 +327,19 @@ pub fn cover(url: String) -> Subscription<Message> {
     })
 }
 
+/// The battery in this file, whenever UPower says that it changed.
+pub fn battery(file: PathBuf) -> Subscription<Message> {
+    Subscription::run_with(file, |file| {
+        let file = file.clone();
+        let connect = move || {
+            let mut reader = BatteryReader::connect(file.clone()).map_err(|e| e.to_string())?;
+            let stop = reader.stop().ok_or("it has no end")?;
+            Ok((reader, stop))
+        };
+        reader("battery", connect, Message::Battery)
+    })
+}
+
 /// The icons of other programs and their menus. The host blocks on the
 /// session bus; it is one only while this subscription lives.
 pub fn tray() -> Subscription<Message> {
@@ -360,7 +375,7 @@ pub fn lights(outputs: BTreeSet<String>) -> Subscription<Message> {
 /// ends it before it starts: that goes when the subscription does.
 fn reader<R, T, E>(
     name: &'static str,
-    connect: fn() -> Result<(R, Stop), String>,
+    connect: impl Fn() -> Result<(R, Stop), String> + Send + 'static,
     message: fn(Option<T>) -> Message,
 ) -> impl iced::futures::Stream<Item = Message>
 where

@@ -7,6 +7,7 @@ mod agenda;
 mod ask;
 mod buttons;
 mod color;
+mod edge;
 mod control;
 mod face;
 mod freeze;
@@ -37,6 +38,9 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::config::{self, Boxes, Config, Look};
+use hyprshell_core::battery::{self, Watch};
+use hyprshell_core::edges;
+use hyprshell_core::osd::{Need, Press, Step};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
 use hyprshell_core::controls::{Field, Known, Order, Tile};
@@ -136,7 +140,7 @@ pub enum Message {
     /// The pointer on a cell of the vitals, on this monitor's bar.
     Vital(String, Vital, Touch),
     /// The temperature outside, for the place that was asked about.
-    Weather(config::Weather, Option<String>),
+    Weather(config::Weather, Option<String>, Option<hyprshell_core::weather::More>),
     /// One column of every heartbeat.
     Trace,
     Media(media::Playing),
@@ -252,6 +256,22 @@ pub enum Message {
     /// A note of the shell's own, the monitor it belongs to, and what its
     /// button does.
     Tell(Note, String, Option<Own>),
+    /// A volume or light key, for this monitor.
+    Press(Press, Option<String>),
+    /// What the first of them waited for.
+    SoundRead(Option<Audio>),
+    GammaRead(Option<Light>, Option<Night>),
+    /// The wheel over the left or the right of this monitor, upwards.
+    Wheel(String, bool, f32),
+    /// A click on the updates: everything, or only pacman's.
+    Upgrade(bool),
+    BarPointer(String, edges::Place, bool),
+    /// The pointer reached a corner.
+    Corner(Side, String),
+    /// The file of the machine's battery, if it has one.
+    BatteryFound(Option<PathBuf>),
+    Battery(Option<hyprshell_core::vitals::sysfs::Battery>),
+    Layout(Option<hyprshell_core::layout::Layout>),
     /// A hand on the control menu.
     Touch(control::Touch),
     /// The outputs that can be dimmed.
@@ -316,6 +336,9 @@ pub struct Captured {
 enum Role {
     Side(Side),
     Run,
+    /// The strip that brings a hidden bar back. It is there before the bar,
+    /// which comes up over it.
+    Edge,
     Bar,
     /// Above one cell of the bar. Another cell is another surface.
     Readout(Vital),
@@ -329,6 +352,9 @@ enum Role {
     /// of its own, because the window below only gets the keyboard back when
     /// the one that had it is gone.
     Snipped,
+    /// One pixel that opens and closes this panel. Another surface while the
+    /// panel is there: the last one mapped lies on top.
+    Corner(Side, bool),
 }
 
 /// Output name and role.
@@ -340,10 +366,15 @@ struct Place {
     size: LayerSize,
     anchor: Anchor,
     margin: Margin,
+    /// 0 sits inside other surfaces' exclusive zones (bars), never over them;
+    /// -1 lies under and over everything.
+    zone: i32,
 }
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
+    // A bar that hides by itself has no exclusive zone to stop at.
+    let lift = Margin { bottom: if vm.over { bar::HEIGHT as i32 } else { 0 }, ..Margin::default() };
     let sides = vm.sides.keys().map(|(name, side)| {
         let edge = match side {
             Side::Left => Anchor::Left,
@@ -351,11 +382,11 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         // No margin for the bar: with an exclusive zone of 0 the compositor
         // already ends the panel where the bar begins.
-        let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin: Margin::default() };
+        let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin: lift, zone: 0 };
         ((name.clone(), Role::Side(*side)), place)
     });
     let run = vm.run.iter().map(|r| {
-        let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default() };
+        let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
         ((r.output.clone(), Role::Run), place)
     });
     let bars = vm.bars.keys().map(|name| {
@@ -363,6 +394,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             size: LayerSize::fill_width(bar::HEIGHT),
             anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
             margin: Margin::default(),
+            zone: if vm.over { 0 } else { bar::HEIGHT as i32 },
         };
         ((name.clone(), Role::Bar), place)
     });
@@ -374,32 +406,49 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let place = Place {
             size: LayerSize::px((readout::WIDTH + 2.0 * readout::RIM) as u32, readout::height(r)),
             anchor: Anchor::Bottom | Anchor::Left,
-            margin: Margin { left, ..Margin::default() },
+            margin: Margin { left, ..lift },
+            zone: 0,
         };
         Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
     });
     let walls = vm.walls.keys().map(|name| {
-        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() };
+        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
         ((name.clone(), Role::Wall), place)
     });
     let quit = vm.quit.iter().map(|q| {
         let margin = Margin { top: quit::top(q.size.1), ..Margin::default() };
-        ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(quit::SIZE.0, quit::SIZE.1), anchor: Anchor::Top, margin })
+        ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(quit::SIZE.0, quit::SIZE.1), anchor: Anchor::Top, margin, zone: 0 })
     });
     let game = vm.game.iter().map(|g| {
-        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() };
+        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
         ((g.output.clone(), Role::Game), place)
     });
     let toasts = vm.toasts.iter().map(|t| {
         let (width, height) = toasts::size(t.max);
-        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default() };
+        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default(), zone: 0 };
         ((t.output.clone(), Role::Toasts), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
         let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
-        ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() })
+        ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    sides.chain(run).chain(bars).chain(readout).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    let edges = vm.edges.iter().map(|name| {
+        let place = Place {
+            size: LayerSize::fill_width(edge::STRIP),
+            anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
+            margin: Margin::default(),
+            zone: -1,
+        };
+        ((name.clone(), Role::Edge), place)
+    });
+    let corners = vm.corners.iter().flat_map(|name| {
+        [(Side::Left, Anchor::Left), (Side::Right, Anchor::Right)].map(|(side, edge)| {
+            let anchor = edge | if vm.bottom_corners { Anchor::Bottom } else { Anchor::Top };
+            let there = vm.sides.contains_key(&(name.clone(), side));
+            ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
+        })
+    });
+    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -412,6 +461,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
         Role::Toasts => a.toasts == b.toasts,
+        Role::Edge | Role::Corner(..) => true,
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
 }
@@ -478,6 +528,11 @@ struct App {
     /// Writes what the sliders say, one value at a time. Two threads, only
     /// while a menu with sliders is shown.
     writer: Option<Writer>,
+    /// When the corners last appeared.
+    corners_since: Duration,
+    /// The file of the machine's battery, and what was said about it.
+    battery: Option<PathBuf>,
+    watch: Watch,
     down: Down,
     selected: subscriptions::Selected,
     /// What the file of the game menu holds, and whether it is being written.
@@ -537,6 +592,9 @@ impl App {
             saving: None,
             epoch,
             writer: None,
+            corners_since: Duration::ZERO,
+            battery: None,
+            watch: Watch::default(),
             down: Down::default(),
             selected: subscriptions::Selected::default(),
             kept,
@@ -554,7 +612,7 @@ impl App {
             true => app.obey(Order::HoldAwake),
             false => Task::none(),
         };
-        (app, Task::batch([hypr_start(), awake]))
+        (app, Task::batch([hypr_start(), awake, blocking(battery::find).map(Message::BatteryFound)]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -580,9 +638,10 @@ impl App {
         if let Some(asked) = self.state.weather_due() {
             let ask = blocking(move || {
                 let answer = hyprshell_core::weather::ask(&asked);
-                (asked, answer)
+                let more = hyprshell_core::weather::more_shown().then(|| hyprshell_core::weather::ask_more(&asked)).flatten();
+                (asked, answer, more)
             });
-            return Task::batch([ask.map(|(asked, answer)| Message::Weather(asked, answer)), self.update(message)]);
+            return Task::batch([ask.map(|(asked, answer, more)| Message::Weather(asked, answer, more)), self.update(message)]);
         }
         match message {
             // An update is a new mode or scale: the size may have changed.
@@ -655,11 +714,12 @@ impl App {
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
                 // What was set at run time went with it.
+                hypr::Event::ActiveLayout => ask_layout(),
                 hypr::Event::ConfigReloaded if self.state.controls.modes.any() => {
                     self.modes = hypr::Modes::default();
-                    self.set_modes()
+                    Task::batch([self.set_modes(), ask_layout()])
                 }
-                hypr::Event::ConfigReloaded => Task::none(),
+                hypr::Event::ConfigReloaded => ask_layout(),
                 hypr::Event::ActiveWindow { class, title } => {
                     self.state.focused = FocusedWindow::new(&class, &title);
                     self.reconcile()
@@ -688,8 +748,50 @@ impl App {
                 if let Some(window) = window {
                     self.state.focused = FocusedWindow::new(&window.class, &window.title);
                 }
-                Task::batch([self.reconcile(), again])
+                Task::batch([self.reconcile(), again, ask_layout()])
             }
+            Message::Layout(layout) => {
+                self.state.layout = layout;
+                self.reconcile()
+            }
+            Message::Ctl(Command::Press(press)) => focused_monitor(move |name| Message::Press(press, name)),
+            Message::Press(press, Some(output)) => self.press(press, &output),
+            Message::Press(_, None) => Task::none(),
+            Message::SoundRead(audio) => {
+                let orders = self.state.sound_read(audio);
+                self.obey_all(orders)
+            }
+            Message::GammaRead(panel, night) => {
+                let orders = self.state.light_read(panel, night);
+                self.obey_all(orders)
+            }
+            Message::Wheel(output, left, up) => match self.state.wheel(left, up) {
+                Some((press, times)) => Task::batch((0..times).map(|_| self.press(press, &output)).collect::<Vec<_>>()),
+                None => Task::none(),
+            },
+            Message::Upgrade(everything) => {
+                if let Err(e) = apps::spawn(&hyprshell_core::updates::upgrade(everything)) {
+                    tracing::warn!("upgrade: {e}");
+                }
+                Task::none()
+            }
+            Message::BarPointer(output, place, inside) => {
+                self.state.bar_pointer(&output, place, inside);
+                self.reconcile()
+            }
+            Message::Corner(side, output) => match self.state.corner(side, &output, self.corners_since) {
+                true => self.update(Message::SideAt(side, Some(output))),
+                false => self.reconcile(),
+            },
+            Message::BatteryFound(file) => {
+                if let Some(file) = &file {
+                    tracing::info!("battery: {}", file.display());
+                }
+                self.battery = file;
+                Task::none()
+            }
+            Message::Battery(None) => Task::none(),
+            Message::Battery(Some(battery)) => self.battery_read(&battery),
             Message::ModesSet(refused) => {
                 self.modes_telling = false;
                 if let Some(is) = refused {
@@ -745,8 +847,8 @@ impl App {
                 self.state.touch_vital(&output, vital, touch);
                 self.reconcile()
             }
-            Message::Weather(asked, answer) => {
-                self.state.weather_came(&asked, answer);
+            Message::Weather(asked, answer, more) => {
+                self.state.weather_came(&asked, answer, more);
                 self.reconcile()
             }
             Message::Trace => {
@@ -1286,8 +1388,7 @@ impl App {
                 self.reconcile()
             }
             Message::Audio(audio) => {
-                self.state.controls.set_audio(audio.clone(), self.state.now);
-                self.state.audio = audio;
+                self.state.audio_came(audio);
                 self.reconcile()
             }
             Message::Net(net) => {
@@ -1635,6 +1736,55 @@ impl App {
         blocking(tell).map(Message::ModesSet)
     }
 
+    /// A volume or light key, or a notch of the wheel.
+    fn press(&mut self, press: Press, output: &str) -> Task<Message> {
+        let step = self.state.press(press, output);
+        tracing::debug!("{press:?} on {output}: {step:?}");
+        match step {
+            Step::Do(order) => self.obey(order),
+            Step::Wait => Task::none(),
+            Step::Read(Need::Sound) => {
+                let read = || Audio::read(&*runner()).map_err(|e| tracing::warn!("sound: {e}")).ok();
+                blocking(read).map(Message::SoundRead)
+            }
+            Step::Read(Need::Light(panel)) => {
+                let read = move || (panel.and_then(|l| l.read(&*runner())), Night::read(&*runner()));
+                blocking(read).map(|(panel, night)| Message::GammaRead(panel, night))
+            }
+        }
+    }
+
+    fn obey_all(&mut self, orders: Vec<Order>) -> Task<Message> {
+        Task::batch(orders.into_iter().map(|order| self.obey(order)).collect::<Vec<_>>())
+    }
+
+    /// Say what there is to say about it, and sleep before it is empty.
+    fn battery_read(&mut self, battery: &hyprshell_core::vitals::sysfs::Battery) -> Task<Message> {
+        let said = self.watch.read(battery, &self.state.config.battery, std::time::SystemTime::now());
+        if let Some(Err(e)) = said.sound.map(|argv| apps::spawn(&argv)) {
+            tracing::warn!("battery: {e}");
+        }
+        let gone = match said.withdraw {
+            true => {
+                let signals = self.state.notes.withdraw(battery::NOTE, self.state.now);
+                self.tell(&signals)
+            }
+            false => Task::none(),
+        };
+        let note = said.note.map_or_else(Task::none, |mut note| {
+            toasts::cut(&mut note);
+            say(note)
+        });
+        let sleep = match said.suspend {
+            true => {
+                tracing::warn!("battery: {}% left, the machine goes to sleep", battery.percent);
+                self.session(session::Action::Sleep)
+            }
+            false => Task::none(),
+        };
+        Task::batch([gone, note, sleep])
+    }
+
     fn write(&mut self, write: Write) {
         self.writer.get_or_insert_with(|| Writer::new(runner())).set(write);
     }
@@ -1927,6 +2077,7 @@ impl App {
             self.frozen.clear();
         }
         self.state.end_quit_warning();
+        self.state.settle_bars();
         let mut new = self.state.view_model();
         if new.run.is_none() {
             self.pictures.clear();
@@ -1960,24 +2111,19 @@ impl App {
                     tracing::debug!("opening {key:?} as {id}");
                     self.windows.insert(key.clone(), id);
                     self.names.insert(id, key.clone());
+                    if matches!(key.1, Role::Corner(..)) {
+                        self.corners_since = self.state.now;
+                    }
                     tasks.push(Task::done(Message::NewLayerShell {
                         settings: NewLayerShellSettings {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Bar | Role::Readout(_) => Layer::Top,
-                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped => Layer::Overlay,
+                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
+                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
-                            // Protocol default 0: sit inside other surfaces'
-                            // exclusive zones (bars), never over them.
-                            // The wallpaper lies under the bar too, and snip
-                            // over it: -1.
-                            exclusive_zone: match key.1 {
-                                Role::Bar => Some(bar::HEIGHT as i32),
-                                Role::Wall | Role::Game | Role::Snip | Role::Snipped => Some(-1),
-                                _ => None,
-                            },
+                            exclusive_zone: Some(place.zone),
                             margin: Some(place.margin),
                             keyboard_interactivity: keyboard(key.1),
                             output_option: OutputOption::GlobalName(global),
@@ -1992,7 +2138,8 @@ impl App {
                     }));
                 }
                 Some(&id) => {
-                    if same_view(&self.vm, &new, key) {
+                    let moved = before.get(key) != Some(place);
+                    if !moved && same_view(&self.vm, &new, key) {
                         continue;
                     }
                     // A leaving panel lets go of the keyboard and the pointer
@@ -2014,9 +2161,10 @@ impl App {
                             tasks.push(Task::done(Message::SetInputRegion { id, callback }));
                         }
                     }
-                    if before.get(key) != Some(place) {
+                    if moved {
                         tasks.push(Task::done(Message::LayoutChange { id, anchor: place.anchor, size: place.size }));
                         tasks.push(Task::done(Message::MarginChange { id, margin: place.margin }));
+                        tasks.push(Task::done(Message::ExclusiveZoneChange { id, zone_size: place.zone }));
                     }
                     tasks.push(Task::done(Message::Redraw(id)));
                 }
@@ -2024,7 +2172,7 @@ impl App {
         }
 
         // The volumes are set by then: dropping it waits for the last one.
-        if !new.audio && !new.control && let Some(writer) = self.writer.take() {
+        if !new.audio && !new.control && !self.state.writes() && let Some(writer) = self.writer.take() {
             tasks.push(blocking(move || drop(writer)).discard());
         }
         if !new.scanning {
@@ -2060,8 +2208,23 @@ impl App {
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
                 let on_media = |what| Message::MediaDo(None, what);
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control))
+                let on_wheel = {
+                    let name = name.clone();
+                    move |left, up| Message::Wheel(name.clone(), left, up)
+                };
+                let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_pointer)
             }),
+            Role::Edge => {
+                let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
+                Some(edge::view(at(true), Some(at(false)), None::<fn(f32) -> Message>))
+            }
+            Role::Corner(side, _) => {
+                let (name, left) = (name.clone(), *side == Side::Left);
+                let enter = Message::Corner(*side, name.clone());
+                let wheel = self.state.config.corners.scroll.then_some(move |up| Message::Wheel(name.clone(), left, up));
+                Some(edge::view(enter, None, wheel))
+            }
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
@@ -2139,6 +2302,10 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::notifications(self.notes_attempt),
+            match &self.battery {
+                Some(file) => subscriptions::battery(file.clone()),
+                None => Subscription::none(),
+            },
             match self.vm.tray {
                 true => subscriptions::tray(),
                 false => Subscription::none(),
@@ -2560,6 +2727,14 @@ fn act(action: Action) -> Task<Message> {
         Action::Workspace(number) => Task::perform(tokio::time::sleep(LET_GO), move |()| Message::Workspace(number)),
         // The shell does these itself: `App::run_done`.
         Action::Clip(_) | Action::Forget(_) | Action::Window(..) | Action::Slash(_) | Action::Retype => Task::none(),
+    }
+}
+
+/// Not while nothing shows it.
+fn ask_layout() -> Task<Message> {
+    match hyprshell_core::layout::shown() {
+        true => blocking(|| hypr::layout().map_err(|e| tracing::warn!("layout: {e}")).ok().flatten()).map(Message::Layout),
+        false => Task::none(),
     }
 }
 

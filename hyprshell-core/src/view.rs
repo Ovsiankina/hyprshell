@@ -90,6 +90,7 @@ pub struct ViewModel {
     /// corners open the panels.
     pub edges: BTreeSet<String>,
     pub corners: BTreeSet<String>,
+    pub bottom_corners: bool,
     /// The bars lie over the windows and keep no room for themselves.
     pub over: bool,
     /// What is behind the bar's temperature, and the keyboard's layout. `None`
@@ -855,7 +856,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
     }
 }
 
