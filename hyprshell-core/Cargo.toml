@@ -13,3 +13,7 @@ tracing.workspace = true
 chrono.workspace = true
 nvml-wrapper.workspace = true
 zbus.workspace = true
+
+[dev-dependencies]
+# A fake logind at the other end of a socket pair, for the test of `awake`.
+zbus = { workspace = true, features = ["p2p"] }
