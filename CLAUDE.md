@@ -1046,6 +1046,48 @@ No battery here: `bat` was only tested with written `uevent` files.
   **wttr.in itself was never asked,** only a stand-in on loopback.
 - **A count of one digit is 18 wide,** as in the design; it was 17.
 
+## The final review: what was fixed, what was left (2026-12-28)
+
+Ten findings, each fixed behind a test that failed first. "Bench" means it was
+also seen in the nested Hyprland.
+
+- **The look is not saved into a config the shell rejects** (`config::edit`):
+  an unknown key no longer costs the user their colors.
+- **A held key moves, it never acts.** exwlshellev 0.21 never sets `repeat` on
+  the presses a held key sends, so a check of that flag alone does nothing:
+  `Down` in `main.rs` knows a repeat by the missing release. Every key goes
+  through `Message::Key` for that. Bench: `t` held for 1.5 s left a `sleep`
+  alive, two presses ended it.
+- **Orders go only to a process the user picked,** not to a row the panel chose
+  by itself, and never to the shell, pid 1 or the compositor, whose pid is the
+  first line of `hyprland.lock` in its instance folder.
+- **A dry run starts nothing:** `apps::spawn` and `snip::runner()` look at
+  `HYPRSHELL_DRY_RUN` themselves. Readers still run, and so do workspace
+  switches and files in the folders the config names. Bench: a typed `touch`
+  left no file.
+- **Whatever takes the keyboard ends the typing in the control menu.** A task
+  keeps its draft, a password is dropped.
+- **A pointer at rest chooses nothing in run,** neither a match nor a
+  workspace. iced sends `on_enter` and `on_move` when a widget appears under a
+  resting pointer too, so anything that selects on hover compares places on
+  the surface, as in the quit menu. Bench.
+- **What is typed into run is in the log at debug only,** or as the argv of a
+  dry run.
+- **A linked config is watched where it leads,** and the shell's own writes
+  keep the link. Bench: an edit of the target reloads.
+- **The time after a suspend:** every message compares the minute
+  (`State::set_clock`), and the minute's and the countdown's sleeps are a
+  `timerfd` on the wall clock, which is over at once after a resume. Bench: the
+  minute and the end of a countdown came on time. No suspend was tried.
+- **A drag in the mixer stays with its app's streams** when the list changes,
+  and writes nothing once they are gone.
+
+Left as they are, all minor: the bar names the last window after the shell was
+hidden and none has the focus; one silent client blocks the ctl socket; a press
+and release in one batch can leave the game menu holding a slider; `screen`
+mode never frees the half-size textures of old window sizes; `/clear` does not
+stop a running answer; a flood of notifications queues without a limit.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is
@@ -1057,11 +1099,9 @@ No battery here: `bat` was only tested with written `uevent` files.
   result cannot feed it directly. Workaround: `reconcile()` emits a `Redraw(id)`
   message per changed surface and only that message maps to `Scope::Window`.
 - A shell action (`LayoutChange`, `close`) for a window id the runtime already
-  dropped is re-queued and retried on every loop pass forever
-  (`iced_exwlshell` `multi_window.rs:858-862`). Only reachable in the few
-  milliseconds between a compositor-side close and our `WindowClosed`; the shell
-  forgets the output on `WindowClosed` to keep that window as small as possible.
-  Upstream issue material.
+  dropped was retried forever in 0.20. Since 0.21.4 it waits only while that
+  window is still being opened; otherwise it is dropped with a warning
+  (`window.rs`, `handle_exwlshell_action`).
 - The published `iced_layershell`/`iced_exwlshell` crates ship no examples; the
   repo tag was cloned to read them. No `custom_shader` example exists for
   iced 0.14 either; the `Primitive`/`Pipeline` split was taken from the traits.
