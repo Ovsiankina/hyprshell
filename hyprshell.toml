@@ -23,6 +23,9 @@ swirl = true           # false leaves plain sheet between the cells
 workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
 updates_minutes = 60   # how often pending updates are counted; never at start
 
+[game]
+tools = ["crosshair", "recorder", "mixer", "system"]  # which tabs the game menu has, in this order
+
 [clock]
 size = 220             # side of the square surface, logical pixels
 position = "top-right" # top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right

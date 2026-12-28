@@ -20,18 +20,21 @@ pub enum Command {
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
+    /// Open the game menu on the focused monitor, or close it.
+    Game,
     /// Switch the wallpaper between its two pictures, slate and swirl.
     Wallpaper,
 }
 
 impl Command {
-    pub const ALL: [Command; 7] = [
+    pub const ALL: [Command; 8] = [
         Command::Reload,
         Command::Toggle,
         Command::Field,
         Command::Ask,
         Command::Control,
         Command::Quit,
+        Command::Game,
         Command::Wallpaper,
     ];
 
@@ -43,6 +46,7 @@ impl Command {
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
+            Command::Game => "game",
             Command::Wallpaper => "wallpaper",
         }
     }

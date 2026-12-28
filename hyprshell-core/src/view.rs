@@ -5,6 +5,7 @@
 use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
+use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
 use crate::quit::Parts;
 use crate::state::State;
@@ -34,6 +35,12 @@ pub struct ViewModel {
     pub walls: BTreeMap<String, WallView>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
+    /// The game menu, on one monitor, until it has left and nothing is pinned.
+    pub game: Option<GameView>,
+    /// The system card is on screen: sample the machine.
+    pub machine: bool,
+    /// The mixer is on screen: listen to the sound server.
+    pub audio: bool,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -124,6 +131,75 @@ pub struct QuitView {
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+}
+
+/// The game menu: each part where it is right now, 1 away and 0 home.
+#[derive(Clone, PartialEq, Debug)]
+pub struct GameView {
+    pub output: String,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed. It stands still while the menu is closed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// False while it leaves, and while only pinned tools are left: then it
+    /// has no keyboard, and the pointer only on the cards.
+    pub open: bool,
+    /// The scrim, the strip and the tabs. `None`: only what is pinned.
+    pub frame: Option<GameFrame>,
+    /// From the lowest to the one on top, and where each is.
+    pub cards: Vec<((f32, f32), CardView)>,
+    /// The crosshair in the middle of the screen.
+    pub aim: Option<(Shape, f32)>,
+    /// The control the arrows act on.
+    pub focus: Option<Spot>,
+    /// The pointer holds a card or a slider.
+    pub held: bool,
+    /// The filter has the keyboard.
+    pub typing: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct GameFrame {
+    pub scrim: f32,
+    pub wide: f32,
+    pub shut: f32,
+    /// How far the row of tabs is above the edge of the screen.
+    pub out: f32,
+    /// The tools and whether each is on, and how far its tab is above its
+    /// place.
+    pub tabs: Vec<(Tool, bool, f32)>,
+    pub title: f32,
+    pub time: String,
+}
+
+/// One card, wherever it is.
+#[derive(Clone, PartialEq, Debug)]
+pub struct CardView {
+    pub tool: Tool,
+    pub pinned: bool,
+    pub roll: f32,
+    pub swirl: f32,
+    pub title: f32,
+    pub fade: f32,
+    pub parts: Vec<f32>,
+    pub body: Body,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Body {
+    Crosshair { shape: Shape, size: f32 },
+    Recorder(RecorderView),
+    Mixer { inputs: bool, device: String, apps: Vec<(String, f32)> },
+    /// The switches tree, per core and reverse: 0 apart, 1 joined.
+    System(std::sync::Arc<SystemView>, [f32; 3]),
+}
+
+/// The recorder: what is running, and for how long.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct RecorderView {
+    pub running: Option<(Extent, String)>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -369,8 +445,10 @@ impl ViewModel {
                 open: q.open,
             })
         });
+        let game = state.game.as_ref().filter(|_| state.visible).and_then(|g| game_view(state, g, &palette, &time));
         let fps = state.config.swirl.fps;
         let painted = !sides.is_empty()
+            || game.as_ref().is_some_and(|g| g.frame.is_some())
             || quit.is_some()
             || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
@@ -395,12 +473,70 @@ impl ViewModel {
         let motion = (!bars.is_empty() && state.bar.running(now))
             || state.sides.values().any(|p| p.running(now))
             || (!walls.is_empty() && state.wall.running(now))
-            || state.quit.as_ref().is_some_and(|q| q.running(now));
+            || state.quit.as_ref().is_some_and(|q| q.running(now))
+            || state.game.as_ref().is_some_and(|g| g.running(now));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        Self { surfaces, tick, sides, paint, field, bars, walls, quit, motion, sample, trace }
+        let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
+        Self { surfaces, tick, sides, paint, field, bars, walls, quit, game, machine, audio, motion, sample, trace }
     }
+}
+
+fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str) -> Option<GameView> {
+    let (now, kept, tools) = (state.now, &state.kept, &state.config.game.tools);
+    if g.gone(tools, kept, now) {
+        return None;
+    }
+    let body = |tool| match tool {
+        Tool::Crosshair => Body::Crosshair { shape: kept.shape, size: kept.size },
+        Tool::Recorder => Body::Recorder(RecorderView::default()),
+        Tool::Mixer => {
+            let used = state.audio.as_ref().and_then(|a| if g.inputs { a.input() } else { a.output() });
+            let apps = g.apps(state.audio.as_ref()).iter();
+            Body::Mixer {
+                inputs: g.inputs,
+                device: used.map_or_else(|| "none".into(), |c| c.label.clone()),
+                apps: apps.map(|c| (c.label.clone(), g.volume(c, now))).collect(),
+            }
+        }
+        Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
+    };
+    let cards = g.cards.iter().filter(|c| !c.gone(now)).map(|c| {
+        let view = CardView {
+            tool: c.tool,
+            pinned: c.pinned,
+            roll: c.roll.value(now),
+            swirl: c.swirl.value(now),
+            title: c.title.value(now),
+            fade: c.fade.value(now),
+            parts: c.parts.iter().map(|p| p.value(now)).collect(),
+            body: body(c.tool),
+        };
+        (g.place(c.tool, kept), view)
+    });
+    Some(GameView {
+        output: g.output.clone(),
+        palette: palette.clone(),
+        swirl: state.config.swirl.mode,
+        phase: ((g.paint(state.paint).as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32,
+        size: state.monitors.get(&g.output)?.size,
+        open: g.open,
+        frame: g.framed(now).then(|| GameFrame {
+            scrim: g.scrim.value(now),
+            wide: g.wide.value(now),
+            shut: g.shut.value(now),
+            out: g.out.value(now),
+            tabs: tools.iter().zip(&g.tabs).map(|(t, drop)| (*t, kept.is_on(*t), drop.value(now))).collect(),
+            title: g.tabs.last().map_or(0.0, |t| t.value(now)),
+            time: time.to_string(),
+        }),
+        cards: cards.collect(),
+        aim: g.aims(tools, kept).then_some((kept.shape, kept.size)),
+        focus: g.focus,
+        held: g.holds(),
+        typing: g.panel.typing,
+    })
 }
 
 #[cfg(test)]
@@ -582,6 +718,51 @@ mod tests {
             let turns = k * 2.0 * PAINT_PERIOD / std::f64::consts::TAU;
             assert!((turns - turns.round()).abs() < 1e-9, "{turns}");
         }
+    }
+
+    #[test]
+    fn a_closed_game_menu_with_nothing_pinned_costs_nothing() {
+        let mut s = state();
+        s.now = Duration::from_secs(9);
+        s.config.bar.swirl = false;
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        let before = s.view_model();
+        assert_eq!(before.paint, None);
+        s.open_game("DP-3");
+        let vm = s.view_model();
+        let game = vm.game.as_ref().unwrap();
+        assert_eq!((game.output.as_str(), game.size, game.cards.len(), game.aim), ("DP-3", (3440, 1440), 4, Some((Shape::Cross, 0.4))));
+        assert!(vm.motion && vm.machine && vm.audio && vm.paint.is_some(), "a covered monitor still shows it");
+        s.now += Duration::from_secs(5);
+        assert!(!s.view_model().motion);
+        s.close_game();
+        assert!(!s.view_model().machine && !s.view_model().audio, "nothing is read for cards that leave");
+        s.now += Duration::from_secs(5);
+        assert_eq!(s.view_model(), before);
+    }
+
+    #[test]
+    fn a_pinned_tool_stays_with_no_timer_but_its_own() {
+        let mut s = state();
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        s.open_game("DP-3");
+        s.with_game(|g, a| g.press(Spot::Pin(Tool::Mixer), (0.0, 0.0), (0.0, 0.0), a));
+        s.close_game();
+        s.now += Duration::from_secs(5);
+        let vm = s.view_model();
+        let game = vm.game.as_ref().unwrap();
+        assert!(!game.open && game.frame.is_none() && game.aim.is_none());
+        assert_eq!(game.cards.iter().map(|(_, c)| c.tool).collect::<Vec<_>>(), [Tool::Mixer]);
+        assert!(vm.audio && !vm.machine && !vm.motion && vm.paint.is_none());
+        // Opened on the other monitor, it takes the pinned card along.
+        s.open_game("DP-2");
+        let game = s.view_model().game.unwrap();
+        assert!(game.output == "DP-2" && game.cards.iter().any(|(_, c)| c.pinned && c.tool == Tool::Mixer));
+        s.monitor_removed("DP-2");
+        assert_eq!(s.view_model().game, None);
+        s.open_game("DP-3");
+        s.toggle();
+        assert_eq!(s.view_model().game, None);
     }
 
     #[test]
