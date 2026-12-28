@@ -23,6 +23,12 @@ pub fn runner() -> Arc<dyn Runner> {
     if dry_run() { Arc::new(Dry::from_env()) } else { Arc::new(System) }
 }
 
+/// The program to start under this name: itself, or in a dry run its stand-in,
+/// if it has one.
+pub fn stand_in(program: &str) -> Option<String> {
+    if dry_run() { Dry::from_env().fake(&[program]) } else { Some(program.into()) }
+}
+
 pub struct Dry {
     pub fakes: Option<PathBuf>,
 }

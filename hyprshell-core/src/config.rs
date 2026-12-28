@@ -24,7 +24,7 @@ pub struct Config {
     pub game: Game,
     pub notifications: Notifications,
     /// Who answers in the ask panel.
-    pub ask: crate::ask::Ollama,
+    pub ask: crate::ask::Settings,
     pub control: Control,
     pub pomodoro: Pomodoro,
     /// The bar's temperature.
@@ -412,9 +412,7 @@ impl Config {
         if !(1..=6).contains(&n.max) {
             p.push(format!("notifications.max must be between 1 and 6, got {}", n.max));
         }
-        if self.ask.url.strip_prefix("http://").is_none_or(str::is_empty) {
-            p.push(format!("ask.url must be an http:// address, got {}", self.ask.url));
-        }
+        p.extend(self.ask.problems());
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
         }
@@ -493,7 +491,7 @@ impl ParseError {
 /// Makes `[colors]` in the file say `colors` and leaves every other byte alone:
 /// comments, order, spacing. A color that is `None` loses its key, not its
 /// comment. A missing file is created, one the shell rejects is left as it
-/// is. Blocking, and one call at a time.
+/// is. Blocking; one call waits for another.
 pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
@@ -522,6 +520,8 @@ pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
 }
 
 fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
+    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
     let text = match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         other => other.map_err(|source| ConfigError::Io { path: path.to_path_buf(), source })?,
@@ -614,23 +614,64 @@ fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
     if Config::parse(text).is_ok_and(|c| c.swirl.mode == mode) {
         return Ok(text.to_string());
     }
-    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let table = doc.entry("swirl").or_insert(toml_edit::table()).as_table_like_mut().ok_or("swirl is not a table")?;
-    let mut value = toml_edit::Value::from(match mode {
+    let mode = match mode {
         SwirlMode::Panel => "panel",
         SwirlMode::Screen => "screen",
         SwirlMode::Still => "still",
-    });
-    match table.get_mut("mode").and_then(toml_edit::Item::as_value_mut) {
+    };
+    put(text, "swirl", "mode", mode.into())
+}
+
+/// The text with this value in the place of the old one, or as a new key.
+fn put(text: &str, section: &str, key: &str, mut value: toml_edit::Value) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let table = doc.entry(section).or_insert(toml_edit::table()).as_table_like_mut().ok_or(format!("{section} is not a table"))?;
+    match table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
         Some(old) => {
             *value.decor_mut() = old.decor().clone();
             *old = value;
         }
         None => {
-            table.insert("mode", value.into());
+            table.insert(key, value.into());
         }
     }
     Ok(doc.to_string())
+}
+
+/// The text with `value` for `key`, as in `bar.workspaces`; what the shell
+/// would reject is an error. The value may be written as in the file, and a
+/// text without its quotes.
+pub fn changed(text: &str, key: &str, value: &str) -> Result<String, String> {
+    let (section, name) = key.split_once('.').filter(|(s, n)| !s.is_empty() && !n.is_empty()).ok_or("a key is a section and a name, as in bar.workspaces")?;
+    let spelled = value.trim().parse::<toml_edit::Value>().ok().map(|mut v| {
+        v.decor_mut().clear();
+        v
+    });
+    let mut problem = String::new();
+    for value in spelled.into_iter().chain([value.into()]) {
+        let new = put(text, section, name, value)?;
+        match Config::parse(&new) {
+            Ok(_) => return Ok(new),
+            // The first spelling is the one that was meant.
+            Err(e) if problem.is_empty() => problem = e.to_string(),
+            Err(_) => {}
+        }
+    }
+    Err(problem)
+}
+
+/// Puts [`changed`] in the file. Same rules as [`write_colors`].
+pub fn write_key(path: &Path, key: &str, value: &str) -> Result<(), ConfigError> {
+    edit(path, |text| changed(text, key, value))
+}
+
+/// Where the shell keeps what is neither a choice nor a cache. A dry run has
+/// one only when it says so itself: a test bench must not mix its notes with
+/// those of the user.
+pub fn state_dir() -> Option<PathBuf> {
+    let named = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let home = || std::env::home_dir().filter(|_| !crate::control::dry_run()).map(|h| h.join(".local/state"));
+    Some(named.or_else(home)?.join("hyprshell"))
 }
 
 /// The file itself when `path` is a symlink, as a stowed config is: a rename
@@ -797,6 +838,38 @@ mod tests {
         for bad in ["https://10.0.0.2", "10.0.0.2:11434", "http://"] {
             let Err(ParseError::Invalid(p)) = Config::parse(&format!("[ask]\nurl = \"{bad}\"")) else { panic!("{bad}") };
             assert_eq!(p, [format!("ask.url must be an http:// address, got {bad}")]);
+        }
+    }
+
+    #[test]
+    fn the_assistant_is_chosen_and_checked() {
+        use crate::ask::Who;
+        assert_eq!(Config::default().ask.backend, Who::Ollama);
+        let c = Config::parse("[ask]\nbackend = \"claude\"\nclaude_model = \"opus\"\ntemperature = 1\n").unwrap().ask;
+        assert_eq!((c.backend, c.chosen(), c.temperature), (Who::Claude, "opus", Some(1.0)));
+        assert!(Config::parse("[ask]\nbackend = \"gemini\"\n").is_err());
+        let Err(ParseError::Invalid(p)) = Config::parse("[ask]\nclaude_model = \"--dangerously-skip-permissions\"\ntemperature = 3\n") else { panic!() };
+        assert_eq!(p.len(), 2, "{p:?}");
+    }
+
+    #[test]
+    fn one_key_is_changed_and_the_rest_stays() {
+        let text = "# mine\n[bar]\nworkspaces = 8  # dots\n";
+        assert_eq!(changed(text, "bar.workspaces", "5").unwrap(), "# mine\n[bar]\nworkspaces = 5  # dots\n");
+        assert_eq!(changed(text, "bar.vitals", "[\"cpu\"]").unwrap(), format!("{text}vitals = [\"cpu\"]\n"));
+        // A text needs no quotes, and one that looks like a number stays one.
+        assert_eq!(changed("", "colors.mode", "night").unwrap(), "[colors]\nmode = \"night\"\n");
+        assert_eq!(changed("", "ask.model", "7").unwrap(), "[ask]\nmodel = \"7\"\n");
+        assert_eq!(changed("", "ask.model", "").unwrap(), "[ask]\nmodel = \"\"\n");
+        for (key, value, why) in [
+            ("bar.workspaces", "11", "between 1 and 10"),
+            ("bar.workspaces", "1\n[snip]\neditor = \"x\"", "invalid type"),
+            ("bar.nothing", "1", "unknown field"),
+            ("nothing.at_all", "1", "unknown field"),
+            ("workspaces", "1", "section"),
+        ] {
+            let e = changed(text, key, value).unwrap_err();
+            assert!(e.contains(why), "{key}: {e}");
         }
     }
 
