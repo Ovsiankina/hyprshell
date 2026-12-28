@@ -389,4 +389,35 @@ mod tests {
         let s: Status = serde_json::from_str("{}").unwrap();
         assert_eq!(s.config_provider, ConfigProvider::Legacy);
     }
+
+    /// `cargo test -p hyprshell-core -- --ignored live`. Five read-only
+    /// requests; prints shapes, never a title.
+    #[test]
+    #[ignore = "asks the running Hyprland"]
+    fn live_queries_parse() {
+        let monitors = monitors().unwrap();
+        let workspaces = workspaces().unwrap();
+        let clients = clients().unwrap();
+        let active = active_window().unwrap();
+        let status = status().unwrap();
+        assert!(clients.iter().all(|c| c.address.starts_with("0x") && c.size.0 > 0));
+        if let Some(w) = &active {
+            assert!(clients.iter().any(|c| c.address == w.address));
+        }
+        let rows = crate::workspaces::dots(&workspaces, &monitors, crate::workspaces::DEFAULT_COUNT);
+        assert_eq!(rows.len(), monitors.len());
+        println!(
+            "monitors {}, focused {:?}, workspaces {}, clients {}, active class {:?}, provider {:?}",
+            monitors.len(),
+            focused_monitor(&monitors),
+            workspaces.len(),
+            clients.len(),
+            active.map(|w| w.class),
+            status.config_provider,
+        );
+        for (name, row) in rows {
+            let row: Vec<String> = row.iter().map(|d| format!("{}{:?}{}", d.number, d.state, if d.joins_next { "+" } else { "" })).collect();
+            println!("{name}: {}", row.join(" "));
+        }
+    }
 }
