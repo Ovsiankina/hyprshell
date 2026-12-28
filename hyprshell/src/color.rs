@@ -1,5 +1,6 @@
 //! What hangs in the color menu: the three groups, the wheel with its dots
-//! and what sets the chosen one, night mode, and the two words that end it.
+//! and what sets the chosen one, night mode and the preset, and the three
+//! words that end it.
 //! `side.rs` draws the frame and slides these in under it.
 
 use crate::control::hung;
@@ -8,6 +9,7 @@ use crate::lettering::{chip, faded_rgba, field, icon, ink, outlined, words};
 use crate::options::{self, dash};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
+use crate::sheet::{self, fit};
 use hyprshell_core::Rgba;
 use hyprshell_core::color_menu::{ColorView, Hand};
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -37,7 +39,8 @@ const TABS: f32 = 50.0;
 /// inks and the harmony.
 const WHEEL: f32 = 472.0;
 const INKS: f32 = 42.0;
-const NIGHT: f32 = 48.0;
+/// Night mode and the preset.
+const NIGHT: f32 = 48.0 + options::ROW;
 /// What is above the wheel and below it, down to the ring of a chosen ink.
 const OVER: f32 = 6.0;
 const UNDER: f32 = 10.0 - 2.0 * RING;
@@ -97,7 +100,7 @@ pub fn plates<'a, Message: Clone + 'a>(
         .on_press((!v.typing).then(|| on(Hand::Type)));
     let hex = option("hex", p, None, hex.into()).hover(chip(SLOT + 15, p.plate_hi));
 
-    let value = |text: &'static str| words(text.into(), type_::TEXT, type_::OPTION, ink(p.ink));
+    let value = |text: &str| words(text.into(), type_::TEXT, type_::OPTION, ink(p.ink));
     let harmony = option("harmony", p, None, value(v.harmony.name()).into()).hover(chip(SLOT + 17, p.plate_hi)).on_press(Some(on(Hand::Harmony)));
 
     let note = text(v.note.clone())
@@ -128,33 +131,40 @@ pub fn plates<'a, Message: Clone + 'a>(
         .spacing(8.0)
         .align_y(Vertical::Center);
     let night = option("night mode", p, None, night.into()).hover(chip(SLOT + 18, p.plate_hi)).on_press(Some(on(Hand::Night)));
+    // A name from the file can be as long as the user likes.
+    let name = fit(&v.preset, (sheet::TEXT, type_::OPTION), VALUE);
+    let preset = option("preset", p, None, value(&name).into()).hover(chip(SLOT + 19, p.plate_hi)).on_press(Some(on(Hand::NextPreset)));
+    let night = column![night.drop(drop(2, 0)), preset.drop(drop(2, 1))];
 
     let word = |i: u32, name: &'static str, color: Rgba| {
         let word = container(words(name.into(), type_::LETTERING, type_::MENU_SM, ink(color))).padding([4.0, 8.0]);
         (Face::new(word).drop(drop(3, i as usize)), chip(SLOT + 20 + i, p.plate_hi))
     };
-    let revert: Element<'a, Message> = match v.can_revert {
+    // Dimmed when there is nothing to do.
+    let maybe = |i: u32, name: &'static str, can: bool, hand: Hand| match can {
         true => {
-            let (face, light) = word(0, "revert to default", p.accent);
-            face.hover(light).on_press(Some(on(Hand::Revert))).into()
+            let (face, light) = word(i, name, p.accent);
+            face.hover(light).on_press(Some(on(hand)))
         }
-        false => word(0, "revert to default", faded_rgba(p.accent, REVERT)).0.into(),
+        false => word(i, name, faded_rgba(p.accent, REVERT)).0,
     };
-    let (back, light) = word(1, "back", p.accent);
-    let foot = column![revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
+    let save = maybe(0, "save as preset", v.can_save, Hand::SavePreset);
+    let revert = maybe(1, "revert to default", v.can_revert, Hand::Revert);
+    let (back, light) = word(2, "back", p.accent);
+    let foot = column![save, revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
     let foot = container(foot).padding(Padding { top: 18.0, left: TEXT, ..Padding::ZERO }).width(width);
 
     let below = top + TABS + GAP;
     [
         (top, plate(0, TABS, tabs.into())),
         (below, plate(1, dots_h, dots.into())),
-        (below + dots_h + GAP, plate(2, NIGHT, night.drop(drop(2, 0)).into())),
+        (below + dots_h + GAP, plate(2, NIGHT, night.into())),
         (below + dots_h + GAP + NIGHT, Face::new(foot).into()),
     ]
 }
 
 /// Where the last word ends, at most.
-pub const HEIGHT: f32 = TABS + GAP + WHEEL + GAP + NIGHT + 18.0 + 38.0 + 8.0 + 38.0;
+pub const HEIGHT: f32 = TABS + GAP + WHEEL + GAP + NIGHT + 18.0 + 3.0 * 38.0 + 2.0 * 8.0;
 
 /// A row: what it is, and its value in a column of its own.
 fn option<'a, Message: Clone + 'a>(name: &'static str, p: &Palette, small: Option<Element<'a, Message>>, value: Element<'a, Message>) -> Face<'a, Message> {

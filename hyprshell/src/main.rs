@@ -48,6 +48,7 @@ use hyprshell_core::apps::Slash;
 use hyprshell_core::hypr::{self, WindowOrder};
 use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
+use hyprshell_core::media;
 use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
 use hyprshell_core::tray;
@@ -139,7 +140,11 @@ pub enum Message {
     Weather(config::Weather, Option<String>),
     /// One column of every heartbeat.
     Trace,
-    Media(Option<hyprshell_core::media::Media>),
+    Media(media::Playing),
+    /// Tell the player with this key, or the one the bar shows.
+    MediaDo(Option<String>, media::Do),
+    /// The file of a cover on the web, `None` when it did not come.
+    Cover(String, Option<PathBuf>),
     /// From the tray's host; `None` when it has ended.
     Tray(Option<tray::Update>),
     /// A hand on an icon of the tray or on a row of its menu.
@@ -521,6 +526,7 @@ impl App {
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
         let vm = state.view_model();
+        let epoch = state.epoch;
         let app = Self {
             state,
             vm,
@@ -547,7 +553,7 @@ impl App {
             unfrozen: Default::default(),
             awake: None,
             saving: None,
-            epoch: Instant::now(),
+            epoch,
             writer: None,
             down: Down::default(),
             selected: subscriptions::Selected::default(),
@@ -766,7 +772,31 @@ impl App {
                 self.reconcile()
             }
             Message::Media(media) => {
-                self.state.media = media;
+                self.state.set_media(media);
+                self.reconcile()
+            }
+            Message::Ctl(Command::Media(what)) => self.update(Message::MediaDo(None, what)),
+            Message::MediaDo(key, what) => {
+                let known = self.state.media.find(key.as_deref()).cloned();
+                // Hidden, the shell does not follow the players: look again.
+                let live = self.state.visible;
+                blocking(move || {
+                    let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
+                    match player {
+                        Ok(Some(player)) => {
+                            tracing::info!("media: {what:?} for {}", player.player);
+                            if let Err(e) = media::order::tell(&player, what) {
+                                tracing::warn!("media: {}: {e}", player.player);
+                            }
+                        }
+                        Ok(None) => tracing::info!("media: no player for {what:?}"),
+                        Err(e) => tracing::warn!("media: {e}"),
+                    }
+                })
+                .discard()
+            }
+            Message::Cover(url, file) => {
+                self.state.covers.insert(url, file);
                 self.reconcile()
             }
             Message::Tray(update) => {
@@ -1046,7 +1076,7 @@ impl App {
                 self.reconcile()
             }
             // `hyprshellctl` answers this one by itself.
-            Message::Ctl(Command::Tray) => Task::none(),
+            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
                 self.reconcile()
@@ -2102,7 +2132,8 @@ impl App {
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
-                bar::view(bar, Message::Workspace, on_vital, Message::SnipStop, Message::Ctl(Command::Control))
+                let on_media = |what| Message::MediaDo(None, what);
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control))
             }),
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
@@ -2185,6 +2216,7 @@ impl App {
                 true => subscriptions::tray(),
                 false => Subscription::none(),
             },
+            Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
             subscriptions::lights(self.outputs.values().cloned().collect()),
             // One reader each, for the bar and the control menu.
             match self.vm.links {

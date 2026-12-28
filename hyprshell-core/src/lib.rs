@@ -17,6 +17,7 @@ pub mod ctl;
 pub mod game;
 pub mod hypr;
 pub mod jotter;
+pub mod keys;
 pub mod little;
 pub mod mark;
 pub mod media;

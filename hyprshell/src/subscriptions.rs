@@ -13,7 +13,7 @@ use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, light};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
-use hyprshell_core::media::MediaReader;
+use hyprshell_core::media::{MediaReader, cover};
 use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
@@ -309,7 +309,19 @@ pub fn media() -> Subscription<Message> {
             let stop = reader.stop();
             Ok((reader, stop))
         };
-        reader("mpris", connect, |media| Message::Media(media.flatten()))
+        reader("mpris", connect, |media| Message::Media(media.unwrap_or_default()))
+    })
+}
+
+/// A cover on the web, fetched off the loop.
+pub fn cover(url: String) -> Subscription<Message> {
+    Subscription::run_with(url, |url| {
+        let url = url.clone();
+        stream::channel(1, async move |mut out| {
+            let from = url.clone();
+            let fetch = tokio::task::spawn_blocking(move || cover::fetch(&control::runner(), &from, &cover::folder()?));
+            let _ = out.send(Message::Cover(url, fetch.await.ok().flatten())).await;
+        })
     })
 }
 

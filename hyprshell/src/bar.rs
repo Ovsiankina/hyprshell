@@ -6,6 +6,7 @@ use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::media::Do;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{BarView, VitalView};
 use hyprshell_core::readout::Touch;
@@ -50,6 +51,7 @@ pub fn view<'a, Message: Clone + 'a>(
     v: &BarView,
     on_workspace: fn(u32) -> Message,
     on_vital: impl Fn(Vital, Touch) -> Message,
+    on_media: impl Fn(Do) -> Message,
     on_stop: Message,
     on_status: Message,
 ) -> Element<'a, Message> {
@@ -73,8 +75,10 @@ pub fn view<'a, Message: Clone + 'a>(
     .max_width(title_room(v))
     .clip(true);
 
+    // As in Quickshell. The left button waits for the popup; the back button,
+    // for the track before, reaches iced as a left one (`iced_exwlshell`).
     let media = v.media.clone().map(|playing| {
-        cell(
+        let shown = cell(
             p.ground,
             row![
                 icon(NOTE, p.ink),
@@ -84,7 +88,8 @@ pub fn view<'a, Message: Clone + 'a>(
             ]
             .spacing(GAP)
             .align_y(Vertical::Center),
-        )
+        );
+        stack![mouse_area(shown).on_middle_press(on_media(Do::PlayPause)).on_right_press(on_media(Do::Next)), Hit]
     });
 
     let clock = cell(

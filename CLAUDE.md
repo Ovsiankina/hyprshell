@@ -770,7 +770,7 @@ reply in pieces stood in for it.
   `how do i float a window?` goes to it.
 - **The conversation is in the state** (`State::ask`), not in the panel:
   closing cancels nothing. One thread per question, gone with its answer
-  (seen in `/proc/<pid>/task`). A restart forgets the conversation. `/clear`
+  (seen in `/proc/<pid>/task`). `/clear`
   starts over, as in Quickshell, and the antenna comes back.
 - **The first key:** three keys sent 10 ms after `hyprshellctl ask` all land.
   With no wait at all the first two went elsewhere.
@@ -942,6 +942,20 @@ times slower in a recording. Dragged, clicked, scrolled and typed at with
 - **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
   draws no line at an angle without its canvas.
 - **No cards pop up over it,** as over the control menu; the bell counts them.
+- **Color presets** are `[[colors.preset]]`: a `name` and the three groups. A
+  group that was the design's is left out, not written as its value: text and
+  accent are other colors at night. Two rows were added to the menu, 78px in
+  all; seen on H1 day and night, everything above them where it was.
+- **The preset row compares, it remembers nothing:** `Wheel::preset` is the
+  first of `default` and the presets whose three groups are the current ones,
+  else `free`. So a rename in the file shows at once, and a preset with the
+  colors of an earlier one is passed over.
+- **The writer only adds presets,** by name, and never changes or removes one:
+  a drag that ends while David edits the file cannot take his edit back. The
+  first goes to the end of the file, because toml_edit counts the comments
+  under `[colors]` to the next header and would put them below the preset.
+- **`save as preset` is written on the press, the preset row on the release,**
+  as `harmony` is. A core test holds each to one write.
 
 ## The whole shell: facts verified (2026-12-28)
 
@@ -1375,6 +1389,127 @@ has ever run for real, and nothing but a test's own `sleep` was ever sent a sign
   of the shell's own cards says them while the menu is open, and goes with it.
 - **A kitty on a private D-Bus starts a set of portals there;**
   `xdg-desktop-portal-kde` outlives that bus. End it by pid.
+
+## The keybinds as data: facts verified (2026-12-28)
+
+`hyprshell-core/src/keys.rs`, printed by `hyprshellctl keys [words]`, which asks
+Hyprland itself and needs no running shell. No surface draws it yet. Run on the
+bench with a fixture of 32 binds and with the 217 of David's own file.
+
+- **`j/binds` does not hold the commands under the Lua config.** `dispatcher` is
+  `HL.Dispatcher(exec_cmd)` or `function: 0x...`, `arg` a number: the place of the
+  bind's function in Lua's registry. `debug.getregistry()[arg]` is a C closure
+  whose upvalues are what the dispatcher was made with; a function of the config
+  has a file and a line. Under a `.conf` both fields are plain words.
+- **`repl <lua>`** on the request socket is `eval` that answers with the returned
+  value; `eval` only says `ok`. In a `[[BATCH]]` with `j/binds` both see the same
+  config. No `;` in the Lua: a batch is cut there. 300 kB came back whole.
+- **Both commands empty Hyprland's list of config errors** (from the source:
+  `CConfigManager::eval`), so `hyprctl configerrors` says nothing after one.
+- **`key` is as it was written,** empty with a keycode or `catchall`. A bare
+  `Super_L` has super's bit in `modmask` too. `submap_universal` is a string.
+  Not in the reply: `transparent`, `ignore_mods`, `click`, `drag`, devices, and
+  all but the last of several plain keys.
+- **`mouse_down` is the wheel turned down.** Quickshell's sheet had it reversed.
+- **`focus` with `+1` may be a workspace or a monitor:** nothing tells which, so
+  the text says `focus +1`.
+- **`hyprctl reload` on the bench drops H1's size and place and the `no_anim`
+  rule:** set them again before the lock goes.
+
+## Media without its popup: facts verified (2026-12-28)
+
+Every player, not only the one the bar shows. The popup waits for David's
+design. Tested against a stand-in player on a private session bus, in a test
+and on the bench; no player on David's own bus was ever told anything, and no
+real player was on the private one.
+
+- **Files:** `hyprshell-core/src/media/`. `mod.rs` is the reader and the model
+  (`Playing { players, current() }`), `order.rs` what a hand asks (`Do`),
+  `cover.rs` the picture, `view.rs` the data of the popup and how to wire it.
+- **The position is a model:** the last known place, the moment it was read,
+  the rate. The reader asks again when status, track or rate change, and takes
+  it from `Seeked`; counted in the test, a seek costs no question. It asks with
+  `GetAll`, because a player may change what it can do without a signal.
+- **A rate of 0 counts as 1:** Firefox reports 0 while paused (the fixture).
+- **`Seeked` needs a match rule of its own** (its argument is a number), and a
+  zbus iterator takes one rule. So the reader sends two `AddMatch` itself and
+  reads every message of its connection. The queue is 1024 then: the answers to
+  its own calls land in it too, and a full one holds up the next answer.
+- **Players that speak for another one are left out** as in Quickshell:
+  playerctld, a browser beside Plasma's extension, an mpd bridge.
+  `Playing::listed` also takes two players of one track as one. Quickshell's
+  rule for that hides players of other tracks (it subtracts without `abs`), so
+  here two lengths that differ by more than 2 s are two tracks, and the current
+  player always stands for its group.
+- **Clicks on the bar's cell:** middle plays or pauses, right is next; the cell
+  is in the input region. In stills before and after, the cell differs only
+  under the pointer. **The back and forward buttons reach iced as a left
+  click** (`iced_exwlshell` 0.21.4 `event.rs`, `from_u32_to_icedmouse`), so
+  Quickshell's back button for the previous track cannot be had without a
+  change there. Left does nothing: it is the popup's.
+- **`hyprshellctl media play-pause|next|previous`** act on the player the bar
+  shows. While the shell is hidden no reader runs: the order reads the players
+  once, and the one that was last current wins among equals. Seen: with two
+  paused players the right one was told, and the thread count stayed at 43.
+- **A dry run tells a player only on a bus outside `/run/`,** never on the
+  user's own (`control::dry::session_allowed`).
+- **`media::view::shown` is false,** so `vm.media` is `None`: no wake for a
+  position, no cover fetched. With it on (a build that was not committed): one
+  view per second with the position counting, a cover from a loopback server
+  fetched once and in the view 7 ms later, and nothing more once the shell was
+  hidden. `PlayerView::part` moves in whole seconds: with fractions every
+  message made another view, at 24 a second with the paint.
+- **Covers on the web** are fetched with `curl`, http and https only, 8 s and
+  10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
+  logout. The shell decodes png only: jpeg needs the `jpeg` feature of `image`.
+- **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
+  bench --skip session_bus`. For a shell on the bench:
+  `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  players_for_the_bench -- --ignored --nocapture`, two players for a minute
+  that print what they are told; `HYPRSHELL_TEST_COVER` is their cover.
+
+## The assistant's functions: facts verified (2026-12-28)
+
+Typed at on H1 with a stand-in `claude` and a loopback Ollama that calls tools.
+No real Ollama answered. The real `claude` 2.1.358 was asked once, by hand with
+the shell's flags: "reply with the single word ok" gave `ok` after 1.9 s, and
+its stream is the one in `ask/claude.rs`'s tests. A real `--resume` was never
+tried.
+
+- **Files:** `hyprshell-core/src/ask/`: `mod.rs` the conversation, the typed
+  commands and `work` (does a `Job` on its own thread), `ollama.rs`,
+  `claude.rs`, `tools.rs`, `chats.rs`, `start.rs` (a program and its `Stop`).
+  The widgets did not change: a command is a question, its answer a line.
+- **Claude** (`[ask] backend = "claude"`; Ollama is the default) runs once per
+  question in `/tmp/hyprshell-claude` (mode 700, refused when somebody else
+  owns it), with no tools, MCP servers, settings, hooks or CLAUDE.md. The
+  question goes through its input, so `ps` does not show it.
+- **What the program adds by itself,** read in its own transcript: the account's
+  email address, the folder, platform, shell, kernel version and date. No
+  documented switch turns that off. It keeps every conversation under
+  `~/.claude/projects/-tmp-hyprshell-claude`; `/clear` does not delete it.
+- **Thread and memory agree:** `Session` lists the exchanges Claude has seen.
+  The same list as the thread's: `--resume`. Any other (a failure, Ollama in
+  between, `/load`, two questions at once): a new conversation that is told the
+  earlier turns. The same when it no longer has the old one.
+- **Never told to Claude:** the questions the shell answers, typed commands,
+  and what a tool gave Ollama. Ollama's own words about it are earlier turns.
+- **`/clear` ends the process,** with its whole group: 1 before, 0 after 0.3 s.
+  `kill -9` on the shell ends it too (`setpriv --pdeathsig KILL`). Closing the
+  panel does not. An Ollama is hung up on at its next piece, not before.
+- **Tools only for an Ollama on loopback:** the config and the output of
+  commands would cross the network otherwise. Reading the config is answered at
+  once, four times per question at most. A change is tried against the config's
+  rules before it is shown. A command with invisible characters is refused.
+- **Nothing is done without `/approve`,** in a dry run not even then.
+- **`config::write_key`** changes one key and nothing else in the file.
+- **`chat.json`** beside `notifications.json` is written with every question and
+  every end; proposals are not in it. `/save` writes to `chats/`.
+- **iced's `markdown`** (0.14, measured outside the repo): `Content::push_str`
+  takes 1 us a piece, 6 at worst, at 8 kB; letter by letter, five by five and
+  in one go gave the same picture, half a code block is a code block. Layout
+  costs about what plain text does. Colored code needs the `highlighter`
+  feature. The widget is not in the shell.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
