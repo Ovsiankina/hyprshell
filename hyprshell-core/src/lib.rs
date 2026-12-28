@@ -10,6 +10,7 @@ pub mod hypr;
 pub mod motion;
 pub mod state;
 pub mod theme;
+pub mod updates;
 pub mod view;
 
 pub use color::Rgba;
