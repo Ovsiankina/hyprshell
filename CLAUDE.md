@@ -598,6 +598,65 @@ private D-Bus. Not yet run on David's session bus: Quickshell owns the name.
   `dbus-test-tool echo --name=org.freedesktop.Notifications` plays the other
   daemon.
 
+## The game menu and the system panel: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1, 1920 x 1080, day and night, beside
+`reference/screens/game-day.png`, clicked with `wlpointer`, typed with `wtype`,
+recorded at normal speed and six times slower. Not run on David's own monitors.
+
+- **The menu** (`game.rs`, role `Game`, `overlay`, all edges, zone -1):
+  `hyprshellctl game` opens it on the focused monitor and closes it. The state
+  is `hyprshell-core/src/game`, the panel's own is `game/panel.rs`, the machine
+  is read by `system`.
+- **One widget draws it all.** `sheet.rs` takes plates, swirls, graphs, marks
+  and labels as data and finds what the pointer hits. It is drawn again only
+  when `Arc<GameView>` is another one; the shell keeps the old `Arc` while the
+  view is equal. `graph.rs` draws a whole dot matrix in one call.
+- **`game.toml` beside the config** holds which tools are on, where the cards
+  were dragged, the crosshair's shape and size. The shell writes it, never while
+  something is held. The config has `[game] tools`: which tabs, in which order.
+- **Pinned and closed:** the surface stays, without a keyboard, and its input
+  region holds the pinned cards. The crosshair adds nothing to it: a click on it
+  reached the window below. Nothing pinned: unmapped, and the sampler, the
+  `pactl subscribe` child and the writer are gone. A click on the pin of a
+  closed menu's last card unmaps it.
+- **24 threads and 5 disks:** threads in four columns of `ceil(n / 4)` rows that
+  share the 112px of the design. Five disks lie 51px apart; more than five lose
+  their second line, and at most seven are shown.
+- **The user column is 16px wider than the design's,** taken from the program:
+  `ovsiankina` was cut.
+- **Watts of the cpu are missing:** RAPL is readable by root only. The line then
+  leaves them out.
+- **The first second has no load per process,** because a load needs two
+  samples: the list is by pid until then. The graphs start empty at every
+  opening; nothing is sampled while the panel is not on screen.
+- **Terminate and kill ask twice:** one press turned the button into `sure?`, the
+  process was alive 3 s later and the button calm again; two presses ended it.
+  Seen with keys and with the pointer, on a `sleep` started for it. `send` and
+  `nice` act at once, as in the reference. `send` was not pressed.
+- **`HYPRSHELL_DRY_RUN`** lets only `pactl -f json` queries run, logs every other
+  command, and refuses a signal or nice value to anything not named `sleep`.
+- **The recorder has nobody to hand over to yet:** `Message::Capture(Kind,
+  Extent)` in `main.rs` closes the menu and logs. Snip answers it when it
+  lands; `RecorderView::running` is there for its `stop` and its counter.
+- **Lettering sits 1px off the browser's,** up or down by its size: `raise` in
+  `sheet.rs`, measured. The outline of lit words is copies of the word.
+- **Cost, release build,** H1 only, swirl in `panel` mode, 30 s per row, CPU as
+  utime + stime of the whole shell, wallpaper and bar included:
+
+  | state | `panel` | `still` |
+  |---|---|---|
+  | menu closed | 37 ms/s | 14 ms/s |
+  | open, system card only | 50 ms/s | 21 ms/s |
+  | closed, system card pinned | 43 ms/s | - |
+  | closed again | 37 ms/s | - |
+
+  The open panel adds 13 ms/s, 1.3% of a core, under the design's 2%. The whole
+  shell is at 5% then, most of it the wallpaper and the bar.
+- **Not measured: a fullscreen game's frame rate** with and without a pinned
+  tool. No game can run in the nested compositor. A pinned tool is a mapped
+  `overlay` surface, so expect no direct scanout while it is there.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is
