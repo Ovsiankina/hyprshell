@@ -44,12 +44,16 @@ impl shader::Pipeline for DotsPipeline {
     }
 }
 
+/// A frame with the dots was built: the lock's time may run.
+pub static DRAWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 impl shader::Primitive for Dots {
     type Pipeline = DotsPipeline;
 
     fn prepare(&self, p: &mut DotsPipeline, _device: &wgpu::Device, queue: &wgpu::Queue, b: &Rectangle, viewport: &Viewport) {
         let s = viewport.scale_factor();
         tracing::debug!(target: "hyprshell::gpu", "dots {} ms", self.t_ms);
+        DRAWN.store(true, std::sync::atomic::Ordering::Relaxed);
         let uniforms = Uniforms {
             ground: self.ground.premultiplied(),
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],

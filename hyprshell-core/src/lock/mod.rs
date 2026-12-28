@@ -291,6 +291,20 @@ impl Lock {
         }
     }
 
+    /// The first frame is on its way: the arrival counts from now. The first
+    /// frame is built with the pipelines, which takes 100 ms and more, and the
+    /// design's times count from what is seen. What was typed stays.
+    pub fn begin(&mut self, now: Duration) {
+        if self.left.is_some() {
+            return;
+        }
+        let fresh = Lock::new(now, self.pace, self.seed);
+        self.began = fresh.began;
+        self.paint = fresh.paint;
+        self.parts = fresh.parts;
+        self.emblem = fresh.emblem;
+    }
+
     /// The compositor's `locked` event came. Before it nothing is checked.
     pub fn locked(&mut self) {
         self.locked = true;

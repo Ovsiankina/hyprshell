@@ -541,3 +541,19 @@ fn the_lock_sleeps_when_every_monitor_does() {
     assert!(asleep(&[monitor(false, false), monitor(true, true)]));
     assert!(!asleep(&[]) && !asleep(&[monitor(true, true)]));
 }
+
+#[test]
+fn the_arrival_counts_from_the_first_frame_and_keeps_what_was_typed() {
+    let mut lock = Lock::new(ms(0), Pace::DESIGN, 7);
+    lock.locked();
+    typed(&mut lock, "a", ms(10));
+    // The first frame took 150 ms to build.
+    lock.begin(ms(150));
+    let v = lock.view(ms(150));
+    assert_eq!(v.sheet, Sheet::Dots { t_ms: 0.0 });
+    assert_eq!(v.parts.column, 1.0);
+    assert_eq!(v.shapes.len(), 1);
+    assert!(lock.is_locked());
+    let late = lock.view(ms(150 + 320 + 420));
+    assert_eq!(late.parts.column, 0.0);
+}

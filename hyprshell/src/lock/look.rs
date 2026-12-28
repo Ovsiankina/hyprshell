@@ -197,7 +197,7 @@ fn plate<'a>(slot: u32, (w, h): (f32, f32), p: &Palette) -> iced::widget::Shader
 /// Lettering that is pressed, with the lighter plate under the pointer.
 fn word<'a>(text: &str, at: (f32, f32), pad: f32, slot: u32, press: Message, p: &Palette, (alpha, drop): (f32, f32)) -> Face<'a, Message> {
     let width = known_width(text, type_::LETTERING, at.0) + 2.0 * pad;
-    let face = container(words(text.into(), type_::LETTERING, at, faded(p.accent, alpha))).center_x(width).center_y(at.1).padding(Padding::ZERO.bottom(2.0 * RAISE));
+    let face = container(words(text.into(), type_::LETTERING, at, faded(p.accent, alpha))).center_x(width).center_y(at.1);
     Face::new(face).hover(chip(slot, p.plate_hi)).on_press(Some(press)).drop(drop)
 }
 
@@ -385,7 +385,7 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         plate(20, (password_w, PASSWORD.1), p),
         // Cut 6px into the field, so a row that was shifted ends there.
         pin(container(letters).width(666.0 - pl.shrink).height(64.0).clip(true)).x(38.0).y(16.0 - 14.0 * field_drop),
-        pin(container(unlock).width(password_w - 20.0).align_x(Horizontal::Right)).y(26.0),
+        pin(container(unlock).width(password_w - 20.0).align_x(Horizontal::Right)).y(26.0 - RAISE),
     ];
     let (mode_alpha, mode_drop) = content(4);
     let mode_word = row![

@@ -377,8 +377,7 @@ struct App {
     /// The player that counts, and its picture.
     media: Option<(Media, Option<iced::widget::image::Handle>)>,
     seeking: Seeking,
-    seed: u64,
-    /// The first surface is there: the lock's own time began with it.
+    /// The first frame was built: the arrival's time runs.
     begun: bool,
     /// Every monitor is off: nothing is measured, nothing moves.
     asleep: bool,
@@ -394,7 +393,7 @@ impl App {
         preview: bool,
     ) -> (Self, Task<Message>) {
         let epoch = Instant::now();
-        let seed: u64 = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ u64::from(std::process::id());
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ u64::from(std::process::id());
         let mut lock = Lock::new(Duration::ZERO, config.motion.pace(), seed);
         if preview {
             lock.locked();
@@ -420,7 +419,6 @@ impl App {
             widths: Mutex::default(),
             media: None,
             seeking: Seeking::default(),
-            seed,
             begun: false,
             asleep: false,
         };
@@ -437,13 +435,17 @@ impl App {
         }
         let now = self.epoch.elapsed();
         self.lock.advance(now);
+        if !self.begun && !self.surfaces.is_empty() {
+            // Without the dots nothing arrives, so there is nothing to wait for.
+            self.begun = dots::DRAWN.load(std::sync::atomic::Ordering::Relaxed) || self.config.motion.decor_ms == 0;
+            self.lock.begin(now);
+        }
         let task = match message {
             Message::Shell(event) => self.shell(event, now),
             Message::Opened(id) => {
                 if let Some(surface) = self.surfaces.get_mut(&id) {
                     surface.opened = Some(now);
                 }
-                self.begin(now);
                 self.shown = None;
                 Task::none()
             }
@@ -565,9 +567,6 @@ impl App {
                 Task::none()
             }
             ShellEvent::WindowOutputChanged { window, output } => {
-                if self.surfaces.contains_key(&window) {
-                    self.begin(now);
-                }
                 if let Some(surface) = self.surfaces.get_mut(&window) {
                     surface.output = output.and_then(|o| o.name.clone());
                     tracing::info!("lock: a surface on {:?}", surface.output);
@@ -585,19 +584,6 @@ impl App {
             // the compositor has taken the lock away.
             ShellEvent::LockedFinished if !matches!(self.exit, Exit::Playing | Exit::Gone) => refuse("the compositor ended the lock"),
             _ => Task::none(),
-        }
-    }
-
-    /// The dots start with the first surface, not with the process: the
-    /// design's times count from what is seen. No key can have come before.
-    fn begin(&mut self, now: Duration) {
-        if std::mem::replace(&mut self.begun, true) {
-            return;
-        }
-        let locked = self.lock.is_locked();
-        self.lock = Lock::new(now, self.config.motion.pace(), self.seed);
-        if locked {
-            self.lock.locked();
         }
     }
 
@@ -797,7 +783,11 @@ impl App {
                 false => Subscription::none(),
             },
             match painted {
-                true => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(self.config.swirl.fps))).map(|_| Message::Frame),
+                // Half the detail, half the frames: as the shell's own surfaces.
+                true => {
+                    let fps = if self.config.swirl.mode == SwirlMode::Screen { (self.config.swirl.fps / 2).max(1) } else { self.config.swirl.fps };
+                    iced::time::every(Duration::from_secs_f64(1.0 / f64::from(fps))).map(|_| Message::Frame)
+                }
                 false => Subscription::none(),
             },
             match self.wake {
