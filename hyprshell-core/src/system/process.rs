@@ -76,7 +76,7 @@ pub struct Process {
 
 /// What a row needs of `/proc/<pid>/stat`.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub(super) struct Stat<'a> {
+pub(crate) struct Stat<'a> {
     /// The program's name, cut by the kernel at 15 bytes.
     pub comm: &'a str,
     pub state: char,
@@ -92,7 +92,7 @@ pub(super) struct Stat<'a> {
     pub arg_start: u64,
 }
 
-pub(super) fn parse_stat(line: &str) -> Option<Stat<'_>> {
+pub(crate) fn parse_stat(line: &str) -> Option<Stat<'_>> {
     // The name may hold anything, brackets too: it ends at the last one.
     let (open, close) = (line.find('(')?, line.rfind(')')?);
     let comm = line.get(open + 1..close)?;

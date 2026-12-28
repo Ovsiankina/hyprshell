@@ -100,6 +100,7 @@ impl Call<'_> {
             },
             actions: actions.take(MAX_ACTIONS).collect(),
             resident: matches!(self.hints.get("resident"), Some(Value::Bool(true))),
+            transient: matches!(self.hints.get("transient"), Some(Value::Bool(true)) | Some(Value::U8(1..)) | Some(Value::I32(1..))),
             timeout: u64::try_from(self.timeout).ok().map(Duration::from_millis),
             icon: self.hint_str("image-path").and_then(clean::icon).or_else(|| clean::icon(self.icon)),
             card: CardText::default(),
@@ -264,7 +265,8 @@ mod tests {
         let entry = hints([("desktop-entry", Value::from("org.kde.dolphin")), ("resident", Value::from(true))]);
         let note = Call { app: "", title: "", ..call(entry) }.note(1, Local::now());
         assert_eq!((note.app.as_str(), note.title.as_str(), note.body.as_str()), ("org.kde.dolphin", "b", ""));
-        assert!(note.resident);
+        assert!(note.resident && !note.transient);
+        assert!(call(hints([("transient", Value::from(true))])).note(1, Local::now()).transient);
     }
 
     #[test]
