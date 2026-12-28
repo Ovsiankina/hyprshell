@@ -1804,6 +1804,43 @@ this machine were polkit's installed files and logind's session id.
   finger` as an info line, and the verdict follows), but none was tried.
   Identities other than users. A limit on tries.
 
+## The on-screen keyboard, without its keys, and the last sweep: facts verified (2026-12-28)
+
+Typed into a kitty on the bench through `examples/osk_bench.rs` and read what
+arrived, with David's layout (`OSK_LAYOUT=us_qwerty-fr OSK_OPTIONS=caps:escape`).
+Never on his session. No finger ever touched a key: nothing draws one.
+
+- **Files:** `hyprshell-core/src/osk/`. `mod.rs` is the state and `OskView`,
+  `board.rs` the keys, `door.rs` the virtual keyboard. `osk::shown()` is false,
+  so `hyprshellctl keyboard` says it waits for its design and opens nothing. With
+  it on (a build that was not committed) the command made and ended the virtual
+  keyboard and its thread, and so did `toggle`.
+- **Labels come from the keymap,** compiled from what `j/devices` says of the
+  main keyboard: `Key::labels` by shift, altgr and caps. `caps:escape` makes the
+  caps key an `esc`, and the key beside the left shift is there only when it
+  types what no other does. `input:kb_file` is not read.
+- **A modifier goes down just before its key and up just after.** Held for the
+  compositor meanwhile, Super would turn the next touch into `SUPER + mouse`.
+  `super f12` ran a bind of Hyprland.
+- **Hyprland 0.57.2 keeps the state of a virtual keyboard that dies:** the key
+  that was down goes on repeating in the window until the next one, the next
+  press of the same key is swallowed, and modifiers and caps stay. So the
+  thread lets go of all of it when the `Door` is dropped. After `kill -9` with a
+  finger on a key it would stay.
+- **3.7 ms** from the start to a keyboard that types.
+- **A dry run types only where an output is called `WAYLAND-*`,** and logs the
+  keys anywhere else.
+- **`wtype` cannot test a bind:** neither `Super_L` nor `SUPER + F12` ran with
+  it. `osk_bench super hold:1600 f12` does.
+- **`release = true` on `Super_L` with `transparent`** runs also when another
+  bind ran in between. `hyprshellctl peek on|off` is that pair.
+- **The bar takes clicks beside its cells** (ask, control), the wheel and the
+  right button over the workspaces, and the right button on the weather.
+- **A config that cannot be used is a card,** also at start, and it goes when
+  the file is good again.
+- **`ViewModel::answered` and `ClockCard`** wait for a design. The state of every
+  function of Quickshell is the first table of `docs/quickshell-inventory.md`.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

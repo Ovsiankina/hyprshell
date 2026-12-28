@@ -1,5 +1,69 @@
 <!-- Read from the Quickshell `ii` config by a subagent on 2026-12-28. Static reading only: nothing was run. David: strike what you do not want to keep. -->
 
+# The state of every active function, 2026-12-28
+
+Status A of the inventory below, looked up in the code. **works**; **core**: built,
+tested, and drawn by nothing until David designs it; **no**: not there.
+
+| Function in Quickshell | State | Where, or why not |
+|---|---|---|
+| bar: show and hide, hide by itself, Super held | works | `edges.rs`, `hyprshellctl toggle` (the whole shell), `peek` |
+| bar: load or temperature stay in sight while it is hidden | no | needs sampling while nobody looks. The battery has cards |
+| bar: window name, vitals, workspaces, clock, updates, unread count | works | `bar.rs` |
+| bar: an app's icon on its workspace | no | the design has numbers and dots |
+| bar: clicks and wheel (panels, light, volume, workspaces, overview, upgrade) | works | `bar.rs`; not the back button (special workspace, previous track): iced gets it as a left click |
+| bar: popup of cpu, gpu, temperature | works | the readout |
+| bar: popup of battery | core | what the kernel says is read (`vitals/sysfs.rs`); time left and health are not |
+| bar: popup of the clock (date, uptime, five tasks) | core | `clock::ClockCard` |
+| bar: weather, ask again; its popup | works; core | `weather.rs`, `weather::More` |
+| bar: sign of an answer | core | `ViewModel::answered` |
+| bar: muted speaker and mic | no | the values are in `State::controls` while `pactl` is listened to; a sign needs a place and that listener |
+| bar: network and bluetooth | works | connected or not; strength is in `net.rs`, not drawn |
+| bar: keyboard layout | core | `layout.rs`; David has one layout |
+| bar: tray | core | `tray/` |
+| run: apps, sub-actions, sums, units, commands, web, clipboard, emoji, `/` actions, scripts | works | `run.rs`, `apps/` |
+| run: preview of a clipboard image, hidden on public networks | core; no | the picture is listed by its size; the hiding belongs to the preview |
+| run: `/konachanwallpaper`, seasonal osu! pictures | no | a script in `~/.config/hyprshell/actions/` can do it |
+| run: buttons for image search and music | core | `hyprshellctl snip search`, `song` |
+| overview: previews, click, close; drag to another workspace | works; core | `run.rs` (`Do::Grab`) |
+| notifications: server, cards, actions, history over a restart, clear, quiet | works | `notify/` |
+| notifications: groups, swipe, copy | core | `view::note_groups`, `Notes::grab`, `Note::copy` |
+| notifications: pictures and links in the text | no | the design's card has none |
+| control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
+| control: power profile, game mode, anti-flashbang buttons | core | the commands work |
+| control: captive portal, details | core | `little::Hand::Portal`, `Details` |
+| control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
+| control: reorder and resize the buttons | no | the design's order is fixed |
+| calendar, tasks, timer | works | `agenda.rs` |
+| pomodoro, stopwatch | works; pages core | `hyprshellctl pomodoro`, `stopwatch` |
+| notes | core | `jotter.rs` |
+| colors for GTK, Qt, terminals, VS Code | works, off | `[colors] apply`, `docs/colors.md` |
+| settings app, welcome app | no | by decision. 12-hour time and other languages have no other home |
+| ask: chat, models, prompts, saved chats, tools with approval | works | `ask/` |
+| ask: markdown, code to copy or save, LaTeX, edit, again, delete | no | wait for a design |
+| ask: wider, in a window of its own | no | a design |
+| snip: region, window, copy, annotate, Pinta, search, OCR, translate | works | `snip/` |
+| snip: boxes around pictures inside a window (`find_regions.py`) | no | needs OpenCV |
+| snip: card with the translation | core | the English is copied and a card says so |
+| record: region, screen, sound | works | `snip/video.rs` |
+| game menu: crosshair, recorder, mixer, graphs | works | `game/`; the crosshair has shapes of its own, not Valorant codes |
+| game menu: floating picture, notes, resize, click through | no; notes core | a design |
+| wallpaper: pictures, random; picker | works; core | `picker.rs` |
+| wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
+| desktop: clock to drag, weather | no | the design has its own clock; `weather::More` has the data |
+| lock screen | in work | `lock/`, designed by David |
+| session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
+| popup of volume and light | core | `osd.rs`; the keys work |
+| on-screen keyboard | core | `osk/` |
+| cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
+| media popup | core | `media/view.rs`; no sound waves (`cava`) |
+| polkit dialog | core | `polkit/` |
+| corners | works | `[corners]`, one pixel |
+| battery warnings, suspend, sounds | works | `battery.rs`; never seen with a real battery |
+| offer to kill other daemons | no | the log says who has the name of the notifications |
+| errors in the config | works | a card |
+| click outside closes a panel | no | the spec does not have it; Esc, the cross and the command close |
+
 # What happens to each Quickshell function
 
 Written 2026-12-28 after the inventory below. David wants to keep the
@@ -34,7 +98,7 @@ Most used first, as far as the keybinds tell.
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
 | colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | the design recolors the shell only |
-| keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the config is one TOML file by decision |
+| keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the first two are built without their look; the config is one TOML file by decision |
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |
 | power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |

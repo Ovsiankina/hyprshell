@@ -71,6 +71,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 | volume, mute and mic keys | `wpctl`, which keeps working in steps of 5% up to 150% | `hyprshellctl volume up`, `volume down`, `volume mute`, `mic mute`: in Quickshell's steps of 2% (1% below 10%), up to 100%. Point a key at one of the two, not at both |
 | brightness keys | same | `hyprshellctl light up`, `light down`: 5% on the monitor that has the focus, also an external one (`ddcutil`). Darker than its darkest it goes on in gamma, on every monitor, and comes back through it |
 | none (Super+/ stays with Quickshell's sheet for now) | `cheatsheetToggle`, which shows the old `.conf` files | `hyprshellctl keys`: prints the binds Hyprland really has, in groups. `hyprshellctl keys volume` prints those with that word, `keys super+v` those on these keys |
+| hold Super | `workspaceNumber`: numbers on the workspaces, and the hidden bar | `hyprshellctl peek on` when it goes down, `peek off` when it goes up: after 240 ms every hidden bar is there. Needed only with `[bar] autohide`; hyprshell's workspaces always have their numbers |
+| Super+K stays with Quickshell for now | `oskToggle` | `hyprshellctl keyboard`: says that it waits for its design, and opens nothing |
 | none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
 
 ```lua
@@ -103,6 +105,9 @@ hl.bind("SUPER + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch start"), { descrip
 hl.bind("SUPER + CTRL + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch lap"), { description = "Lap" })
 hl.bind("SUPER + SHIFT + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch stop"), { description = "Stop the stopwatch" })
 hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description = "What song is this" })
+-- only with [bar] autohide = true; both lines, in the place of the workspaceNumber lines, and the same two for Super_R:
+-- hl.bind("Super_L", hl.dsp.exec_cmd("hyprshellctl peek on"), { ignore_mods = true, transparent = true })
+-- hl.bind("Super_L", hl.dsp.exec_cmd("hyprshellctl peek off"), { ignore_mods = true, transparent = true, release = true })
 -- only in the place of the playerctl lines on the same keys:
 -- hl.bind("XF86AudioPlay", hl.dsp.exec_cmd("hyprshellctl media play-pause"), { locked = true })
 -- hl.bind("XF86AudioNext", hl.dsp.exec_cmd("hyprshellctl media next"), { locked = true })
@@ -130,7 +135,10 @@ In the control menu, once it was clicked: page up and page down turn the month
 
 On the bar: the wheel over its left side is the light of that monitor, over its
 right side the volume. A click on the updates opens `yay -Syu` in kitty, the
-right button `sudo pacman -Syu`.
+right button `sudo pacman -Syu`. A click on the window's name or the swirl beside
+it opens ask, one on the clock, the weather or the other swirl the control menu.
+Over the workspaces the wheel turns to the next one and the right button opens
+run. The right button on the weather asks for it again.
 
 Binds that call a program and not Quickshell keep working without a change:
 volume and mic keys, `playerctl`, `Print`, `hyprpicker`, windows and
@@ -144,7 +152,7 @@ replacement:
 | Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
 | Super+Alt+A | ask in a window of its own |
 | Ctrl+Super+P | panel family |
-| hold Super, and the `searchToggleReleaseInterrupt` lines | workspace numbers and Quickshell's hidden bar; useless once its bar is gone |
+| the `searchToggleReleaseInterrupt` lines | useless once Quickshell's bar is gone |
 
 Ctrl+Super+R restarts Quickshell. For hyprshell:
 `pkill -x hyprshell; hyprshell`.
@@ -226,7 +234,11 @@ Quickshell goes.
 | wallpaper picker | **Built, waiting for its design** (`hyprshell-core/src/picker.rs`) |
 | colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. Colors of the shell itself out of a picture: **NO REPLACEMENT** |
 | cheatsheet | built, waiting for its design; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
-| on-screen keyboard, settings and welcome apps | **NO REPLACEMENT.** The settings are `hyprshell.toml` |
+| on-screen keyboard | **Built, waiting for its design** (`hyprshell-core/src/osk`): the keys of your own layout with what each types, modifiers that wait for the next key, and a virtual keyboard that types into the focused window. Nothing draws the keys |
+| settings and welcome apps | not built, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
+| ask in a window of its own, wider, pinned | **NO REPLACEMENT.** A window and a wider panel are a design. Pinned it is already: nothing but Esc, the cross and the command closes it |
+| a sign on the bar that an answer came | **Built, waiting for its design** (`ViewModel::answered`) |
+| a config that cannot be used | works: a card says what is wrong with it |
 | unit conversion, functions | works in run, through `qalc`: `10 cm to inch`, `=sqrt(2)`. Without `=` a line has to start like a number |
 | the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the next kind), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
 | sub-actions of apps | work: rows of run, found by their own name or the app's |
@@ -238,7 +250,7 @@ Quickshell goes.
 | pomodoro, stopwatch with laps | work, by command; what they say comes as cards. Their pages are built and wait for their design |
 | notes | built (a text file, `notes.txt` beside the config), waiting for its design: nothing shows it yet |
 | captive portal, "details" of internet, bluetooth and audio | built, waiting for a place in the little menus |
-| bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super does not show it: **NO REPLACEMENT** |
+| bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
 | bar: keyboard layout | **Built, waiting for its design** (`layout.rs`); only for a keyboard with more than one layout, and yours has one |
 | bar: hover popups | the vitals have theirs; the others wait for their design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
