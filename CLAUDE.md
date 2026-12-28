@@ -716,8 +716,8 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
   into an `Order`; `main.rs` `obey()` carries it out. `control.rs` places the
   plates, `options.rs` is the slider row, `buttons.rs` the rows of buttons,
   `face.rs` plates under a content (one always there, one under the pointer),
-  `lettering.rs` text and icons. The little menus and the color menu hook in at
-  `Order::Menu(tile)` in `obey()`, which only logs today.
+  `lettering.rs` text and icons. The color menu hooks in at
+  `Message::Colors` in `main.rs`, which only logs today.
 - **Readers run only while the panel is open** (`vm.control`): `pactl
   subscribe` (the game menu's mixer shares it, and the two writer threads),
   NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
@@ -749,6 +749,44 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
   on the machine). After closing, the frames per second are those from before.
 - **Not built:** the datamosh of the emblem (it fades in), and keeping the
   wallpaper choice in the config.
+
+## The little menus and the agenda: facts verified (2026-12-28)
+
+The bench again, on H1, beside `control-bluetooth-day.png` and
+`control-day.png`, in day and night, in stills and six times slower in a
+recording. NetworkManager, BlueZ and `pactl` were stand-ins with 25 networks,
+5 devices, 3 outputs: no real network, adapter or sound card was ever told
+anything.
+
+- **Files:** `little.rs` and `agenda.rs` in both crates: what a press does in
+  the core, the widgets in the shell. A press is a `Hand`, its answer an
+  `Order`.
+- **A scan is a sender.** `App.scan` holds it while the view-model says
+  `scanning`; dropping it ends the task on the blocking pool, which stops the
+  discovery on the bus connection that began it. BlueZ keeps a discovery only
+  as long as its connection. Seen: stopped 6.00 s after its start, and at once
+  when the panel closed.
+- **NetworkManager says later how it went.** The call to connect answers at
+  once, so `did not connect` comes from the state that leaves `connecting`. A
+  wrong password leaves a saved profile behind: `forget` it to be asked again.
+- **While a password is typed the list of networks stands still:** what comes
+  waits in `net_later`. A row that moves takes its field's place in the widget
+  tree, and the keyboard with it.
+- **A widget that comes and goes before a `text_input` in a `stack!` costs it
+  the keyboard:** the tree is compared by place. The quiet words are an empty
+  text instead of none.
+- **The panel's keyboard is exclusive while one of its fields is typed in,**
+  on demand otherwise. Esc goes back one step: the little menu, or the field
+  of the to do list, then the panel.
+- **The night light menu has the warmth alone.** hyprsunset has no schedule,
+  so the design's `when` is left out.
+- **The chosen tab has an outline of 4px:** iced has no text stroke, so it is
+  45 copies of the word under itself (`lettering::outlined`).
+- **`agenda.toml` is next to the config.** A running countdown is the moment
+  it ends, so it goes on over a restart. Its end is an urgent note of the
+  shell itself, looked at with every message. `vm.countdown` is `None` unless
+  it runs: with the panel closed that is one sleep until the end, with its
+  face on screen one per second.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

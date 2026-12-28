@@ -976,7 +976,8 @@ impl App {
                     Field::Password => little::FIELD,
                     Field::Task => agenda::FIELD,
                 };
-                return self.reconcile().chain(iced::widget::operation::focus(id));
+                let kept = self.keep_agenda();
+                return Task::batch([kept, self.reconcile().chain(iced::widget::operation::focus(id))]);
             }
             Order::Keep => self.keep_agenda(),
             Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),

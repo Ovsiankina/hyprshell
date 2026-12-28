@@ -128,7 +128,7 @@ pub enum Order {
     Choose(Node),
     /// Put the keyboard in a field that is there now.
     Type(Field),
-    /// Write the agenda, see [`agenda::Agenda::save`].
+    /// Write the agenda, see [`crate::agenda::Agenda::save`].
     Keep,
     /// hyprsunset does not run: start it.
     StartNight,

@@ -341,7 +341,8 @@ impl State {
             return Order::Nothing;
         }
         let (agenda, now) = (&mut self.agenda, self.unix);
-        let stays = matches!(hand, Hand::Type | Hand::Draft(_) | Hand::Add | Hand::Tick(_) | Hand::Remove(_));
+        // A press on anything else takes the keyboard from the field.
+        let stays = matches!(hand, Hand::Type | Hand::Draft(_) | Hand::Add);
         self.typing &= stays;
         match hand {
             Hand::Turn(tab) => {
@@ -357,9 +358,9 @@ impl State {
                 return Order::Type(Field::Task);
             }
             Hand::Add => {
-                if agenda.add(&std::mem::take(&mut self.draft)) {
-                    return Order::Keep;
-                }
+                agenda.add(&std::mem::take(&mut self.draft));
+                self.typing = true;
+                return Order::Type(Field::Task);
             }
             Hand::Tick(task) => {
                 agenda.tick(task);
@@ -557,16 +558,18 @@ mod tests {
         assert_eq!(s.agenda(Hand::Type), Order::Type(Field::Task));
         assert!(s.view_model().sides.values().all(|v| v.typing));
         assert_eq!(s.agenda(Hand::Draft("  ".into())), Order::Nothing);
-        assert_eq!(s.agenda(Hand::Add), Order::Nothing, "nothing but space");
+        assert_eq!(s.agenda(Hand::Add), Order::Type(Field::Task), "nothing but space");
+        assert!(s.agenda.tasks.is_empty());
         s.agenda(Hand::Draft("call the dentist".into()));
-        assert_eq!(s.agenda(Hand::Add), Order::Keep);
+        assert_eq!(s.agenda(Hand::Add), Order::Type(Field::Task), "the next one can be typed at once");
         let Page::ToDo { tasks, draft, typing: true } = s.page() else { panic!("the field keeps the keyboard") };
         assert_eq!((tasks.len(), draft.as_str()), (1, ""));
+        assert!(s.back() && !s.typing, "esc leaves the field first");
+        s.agenda(Hand::Type);
         assert_eq!(s.agenda(Hand::Tick(0)), Order::Keep);
-        assert!(s.agenda.tasks[0].done);
+        assert!(s.agenda.tasks[0].done && !s.typing, "a press elsewhere takes the keyboard from it");
         assert_eq!(s.agenda(Hand::Remove(0)), Order::Keep);
         assert!(s.agenda.tasks.is_empty());
-        assert!(s.back() && !s.typing, "esc leaves the field first");
         s.agenda(Hand::Type);
         s.close_side(Side::Right);
         assert!(!s.typing);
