@@ -47,46 +47,32 @@ const READER_RETRY: Duration = Duration::from_secs(3);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
 const MACHINE_FIRST: Duration = Duration::from_millis(200);
 
-/// Re-read the config whenever its file changes. Watches the parent directory
-/// so atomic-replace saves (a new inode under the same name) are seen.
+/// Re-read the config whenever its file changes.
 pub fn config_file(path: PathBuf) -> Subscription<Message> {
     Subscription::run_with(path, |path| {
         let path = path.clone();
         stream::channel(4, async move |mut out| {
-            let Some(dir) = path.parent().map(Path::to_path_buf) else {
-                tracing::error!("config path {} has no parent directory", path.display());
-                return;
-            };
-            let file_name = path.file_name().map(|n| n.to_os_string());
-            let (mut tx, mut rx) = mpsc::channel::<()>(8);
-            let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
-                Ok(ev) => {
-                    use notify::EventKind::*;
-                    let relevant = matches!(ev.kind, Create(_) | Modify(_) | Remove(_))
-                        && ev.paths.iter().any(|p| p.file_name() == file_name.as_deref());
-                    if relevant {
-                        // A full channel already holds a pending reload.
-                        let _ = tx.try_send(());
-                    }
-                }
-                Err(e) => tracing::warn!("config watcher: {e}"),
-            });
-            let mut watcher = match watcher {
+            let (tx, mut rx) = mpsc::channel::<()>(8);
+            let target = |path: &Path| std::fs::canonicalize(path).ok();
+            let mut to = target(&path);
+            let mut watcher = match watch_config(&path, to.as_deref(), tx.clone()) {
                 Ok(w) => w,
-                Err(e) => {
-                    tracing::error!("cannot create config watcher: {e}");
-                    return;
-                }
+                Err(e) => return tracing::error!("cannot watch {}: {e}; live reload is off", path.display()),
             };
-            if let Err(e) = notify::Watcher::watch(&mut watcher, &dir, notify::RecursiveMode::NonRecursive) {
-                tracing::error!("cannot watch {}: {e}; live reload is off", dir.display());
-                return;
-            }
             tracing::info!("watching {} for changes", path.display());
 
             while rx.next().await.is_some() {
                 // Coalesce the burst: wait until nothing arrives for a while.
                 while tokio::time::timeout(CONFIG_QUIET, rx.next()).await.is_ok_and(|e| e.is_some()) {}
+                // The link leads somewhere else now. Watched before it is
+                // read, so that no change falls in between.
+                let now = target(&path);
+                if now != to {
+                    match watch_config(&path, now.as_deref(), tx.clone()) {
+                        Ok(w) => (watcher, to) = (w, now),
+                        Err(e) => tracing::warn!("cannot watch {}: {e}", path.display()),
+                    }
+                }
                 let result = load(&path);
                 if out.send(Message::ConfigLoaded(result)).await.is_err() {
                     break;
@@ -95,6 +81,28 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
             drop(watcher);
         })
     })
+}
+
+/// Tells `tx` of every change of the file, and of the file it links to: a
+/// stowed config is a link, and its folder sees nothing of an edit. Watches the
+/// folders, so that a save that puts a new file under the same name is seen.
+fn watch_config(path: &Path, target: Option<&Path>, mut tx: mpsc::Sender<()>) -> notify::Result<notify::RecommendedWatcher> {
+    let files: Vec<PathBuf> = std::iter::once(path).chain(target).map(Path::to_path_buf).collect();
+    let dirs: Vec<PathBuf> = files.iter().filter_map(|f| f.parent()).map(Path::to_path_buf).collect();
+    let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
+        Ok(ev) => {
+            use notify::EventKind::*;
+            if matches!(ev.kind, Create(_) | Modify(_) | Remove(_)) && ev.paths.iter().any(|p| files.contains(p)) {
+                // A full channel already holds a pending reload.
+                let _ = tx.try_send(());
+            }
+        }
+        Err(e) => tracing::warn!("config watcher: {e}"),
+    })?;
+    for dir in &dirs {
+        notify::Watcher::watch(&mut watcher, dir, notify::RecursiveMode::NonRecursive)?;
+    }
+    Ok(watcher)
 }
 
 /// The installed apps and their icons: once at start, and again whenever a
@@ -595,4 +603,36 @@ pub fn ticks() -> Subscription<Message> {
             }
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_edit_behind_a_linked_config_is_seen() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-watch-{}", std::process::id()));
+        let (link, real) = (dir.join("config/hyprshell.toml"), dir.join("dots/hyprshell.toml"));
+        for file in [&link, &real] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        }
+        std::fs::write(&real, "").unwrap();
+        std::os::unix::fs::symlink("../dots/hyprshell.toml", &link).unwrap();
+        let (tx, mut rx) = mpsc::channel(8);
+        let _watcher = watch_config(&link, std::fs::canonicalize(&link).ok().as_deref(), tx).unwrap();
+        let mut seen = || {
+            std::thread::sleep(Duration::from_millis(100));
+            std::iter::from_fn(|| rx.try_recv().ok()).count() > 0
+        };
+        std::fs::write(dir.join("dots/other.toml"), "x").unwrap();
+        let other = seen();
+        std::fs::write(&real, "[swirl]\n").unwrap();
+        let edited = seen();
+        std::fs::rename(dir.join("dots/other.toml"), &real).unwrap();
+        let replaced = seen();
+        std::fs::remove_file(&link).unwrap();
+        let unlinked = seen();
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((other, edited, replaced, unlinked), (false, true, true, true));
+    }
 }

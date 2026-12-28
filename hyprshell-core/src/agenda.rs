@@ -17,7 +17,7 @@
 //!   does not run there is nothing to wait for.
 //! - The calendar needs one redraw at midnight while it is on screen.
 
-use crate::config::{Config, write_atomic};
+use crate::config::{Config, real, write_atomic};
 use crate::controls::{Field, Order};
 use crate::notify::{CardText, Note};
 use crate::side::Side;
@@ -165,7 +165,8 @@ impl Agenda {
     /// `agenda.toml.broken` first: somebody's tasks may be in it. Blocking.
     pub fn save(&self, path: &Path) -> std::io::Result<()> {
         if Self::read(path).is_err() {
-            std::fs::rename(path, path.with_extension("toml.broken"))?;
+            let path = real(path);
+            std::fs::rename(&path, path.with_extension("toml.broken"))?;
         }
         write_atomic(path, &toml::to_string(self).map_err(std::io::Error::other)?)
     }
@@ -643,6 +644,25 @@ mod tests {
             Agenda::default().save(&file).unwrap();
             assert_eq!(std::fs::read(&aside).unwrap(), broken);
             assert_eq!(Agenda::load(&file), Agenda::default());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_linked_file_stays_a_link_whatever_is_in_it() {
+        let dir = folder("link");
+        let (link, real) = (dir.join("agenda.toml"), dir.join("real.toml"));
+        std::os::unix::fs::symlink("real.toml", &link).unwrap();
+        let mut a = Agenda::default();
+        a.add("a task");
+        for before in [None, Some("tasks = 3"), Some("")] {
+            let _ = std::fs::remove_file(&real);
+            if let Some(text) = before {
+                std::fs::write(&real, text).unwrap();
+            }
+            a.save(&link).unwrap();
+            assert!(link.is_symlink(), "{before:?}");
+            assert_eq!(Agenda::load(&real), a);
         }
         std::fs::remove_dir_all(&dir).unwrap();
     }

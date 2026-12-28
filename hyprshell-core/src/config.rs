@@ -463,12 +463,19 @@ fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
     Ok(doc.to_string())
 }
 
+/// The file itself when `path` is a symlink, as a stowed config is: a rename
+/// onto the link would put a file in its place. Also when nothing is there yet.
+pub(crate) fn real(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path)
+        .or_else(|_| std::fs::read_link(path).map(|to| path.parent().unwrap_or(path).join(to)))
+        .unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// Replaces a file in one step: a reader sees the old text or the new one,
-/// never half. Follows a symlink, because a stowed config is one, and creates
-/// the folder. Blocking; two calls for one path must not overlap.
+/// never half. A symlink stays one, see [`real`]. Creates the folder. Blocking; two calls for one path must not overlap.
 pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
-    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    let path = real(path);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
