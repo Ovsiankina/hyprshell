@@ -58,6 +58,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+F7, Super+Shift+F7 | same | `hyprshellctl pomodoro start`, `pomodoro stop`; `pomodoro reset` starts over |
 | Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
+| none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question: think twice before you put one on a key |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
 
 ```lua
@@ -199,5 +200,7 @@ Quickshell goes.
 | the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | **NO REPLACEMENT** |
-| notifications: grouped by app, swipe, copy, a history that survives a restart | **NO REPLACEMENT** |
-| warnings in the session menu (package manager running, download in progress), hibernate, reboot to firmware | **NO REPLACEMENT** |
+| notifications: a history that survives a restart | works |
+| notifications: grouped by app, swipe, copy | built, waiting for their design |
+| warnings in the session menu (package manager running, download in progress) | work: a card while the quit menu is open. A line in the menu itself waits for its design |
+| hibernate, reboot to firmware | work, by command: `hyprshellctl session hibernate`, `session firmware`. Hibernating needs swap, and this machine has none. Entries in the quit menu wait for their design |

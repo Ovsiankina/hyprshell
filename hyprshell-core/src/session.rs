@@ -244,6 +244,16 @@ mod tests {
     }
 
     #[test]
+    fn a_real_program_ends_when_it_is_told() {
+        let mut child = std::process::Command::new("sleep").arg("60").spawn().unwrap();
+        let pid = child.id() as i32;
+        let reaper = std::thread::spawn(move || child.wait().unwrap());
+        let kill = |argv: &[String]| std::process::Command::new(&argv[0]).args(&argv[1..]).status().map(|_| ());
+        assert!(end(&[pid], Path::new("/proc"), Duration::from_secs(5), kill).unwrap());
+        assert!(!reaper.join().unwrap().success());
+    }
+
+    #[test]
     fn warnings_come_from_names_the_lock_and_half_files() {
         let dir = folder("warn");
         let look = || warnings_in(&dir.join("proc"), &dir.join("db.lck"), &dir.join("down"));

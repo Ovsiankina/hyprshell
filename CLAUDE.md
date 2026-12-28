@@ -530,8 +530,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   in; the shell passes `apps::spawn`. **None of them was ever run.** On the
   bench the runner was a line in the log, and enter on `log out` wrote
   `would run ["hyprctl", "dispatch", "hl.dsp.exit()"]`.
-- **Quickshell killed every window before logging out or powering off.**
-  This does not: Hyprland's exit and systemd's shutdown end them.
+- **Quickshell ended every window's program before logging out or powering
+  off,** and since the section on what outlives a restart this shell does too.
 - **A menu that opens under the pointer must not follow it.** The middle of
   the screen is `log out`, and iced reports the pointer as soon as the
   surface is mapped. Only a pointer that has moved selects
@@ -1209,6 +1209,48 @@ new is drawn: every row is one of run's, every note one of the shell's cards.
   handler of its own.
 - **After run closes on an empty workspace** the focus can go to the monitor
   under the pointer, and the next `hyprshellctl run` opens there.
+
+## What outlives a restart, and the session: facts verified (2026-12-28)
+
+The bench, on H1, on a private D-Bus, under the dry run. No session command
+has ever run for real, and nothing but a test's own `sleep` was ever sent a signal.
+
+- **The list of notifications** is in
+  `$XDG_STATE_HOME/hyprshell/notifications.json` (`~/.local/state` without the
+  variable), `notify/history.rs`: 100 at most, app, time, title, text, urgent.
+  No actions, no pictures, nothing with the `transient` hint. The folder is
+  0700. Seen: six notes in a burst were one write, five seconds after the first;
+  no second write; after `kill -9` the control menu had five of them, without
+  the transient one. The last five seconds before a crash are lost.
+- **A dry run keeps no list unless `XDG_STATE_HOME` is set,** so that a bench
+  never mixes with David's.
+- **It is read after the first surface opened:** iced loads the fonts with the
+  compositor, and a card's text is measured with them. Until then nothing is
+  written.
+- **Restored notes have ids from 2^31,** which the server never gives out: a
+  program that still holds an id from before cannot replace somebody else's.
+- **In the core, without a widget:** `view::note_groups`, `Notes::fold`,
+  `Notes::dismiss_app`, `Note::copy` (gives `Order::Copy`), and pulling a note
+  aside: `Notes::grab`, `pull`, `let_go`, with `pulled` in `ToastView` and
+  `NoteView`. Further than 70px dismisses, less turns around in 110 ms.
+- **`hyprshellctl session lock|sleep|hibernate|logout|restart|firmware|shutdown`**
+  acts at once and asks nothing. The quit menu goes the same way
+  (`App::session`).
+- **The programs of all windows get SIGTERM before the session ends,** and up to
+  five seconds. Hyprland and the programs are in one `session-N.scope`, so
+  systemd signals them together, and an exit of Hyprland takes the display
+  from them. The processes above the shell are spared: started from a
+  terminal, it would die before it could say `poweroff`.
+- **If systemd or logind refuses then, the windows are gone and the machine is
+  on.** Quickshell had the same.
+- **Hibernate does nothing on this machine today:** logind says `na`, there is no
+  swap. Firmware: `yes`.
+- **Warnings** (`session::warnings`: program names in `/proc`, `db.lck`,
+  `*.part` and `*.crdownload` in `~/Downloads`) are looked for when the quit
+  menu opens. They are in `QuitView::warnings`, which the menu does not draw; one
+  of the shell's own cards says them while the menu is open, and goes with it.
+- **A kitty on a private D-Bus starts a set of portals there;**
+  `xdg-desktop-portal-kde` outlives that bus. End it by pid.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
