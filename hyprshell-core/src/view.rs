@@ -20,6 +20,25 @@ pub struct ViewModel {
     pub paint: Option<u32>,
     /// The test field of step 1, on one monitor, while it is open.
     pub field: Option<FieldView>,
+    /// The bar, by monitor name. Empty while hidden.
+    pub bars: BTreeMap<String, BarView>,
+}
+
+/// The bottom bar of one monitor.
+#[derive(Clone, PartialEq, Debug)]
+pub struct BarView {
+    pub palette: Palette,
+    /// `None` leaves plain sheet between the cells.
+    pub swirl: Option<SwirlMode>,
+    /// Paint time times speed plus what the surges added. It stands still
+    /// while a fullscreen window covers the monitor. Each window adds its seed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub output: (u32, u32),
+    /// `11:39`.
+    pub time: String,
+    /// `mon 28 dec`.
+    pub date: String,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -171,15 +190,33 @@ impl ViewModel {
                 );
             }
         }
+        let mut bars = BTreeMap::new();
+        if state.visible {
+            let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
+            for (name, monitor) in &state.monitors {
+                bars.insert(
+                    name.clone(),
+                    BarView {
+                        palette: palette.clone(),
+                        swirl: state.config.bar.swirl.then_some(state.config.swirl.mode),
+                        phase: if monitor.fullscreen { 0.0 } else { surged },
+                        output: monitor.size,
+                        time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
+                        date: state.date.format("%a %-d %b").to_string().to_lowercase(),
+                    },
+                );
+            }
+        }
         let fps = state.config.swirl.fps;
+        let painted = !sheets.is_empty() || bars.values().zip(state.monitors.values()).any(|(b, m)| b.swirl.is_some() && !m.fullscreen);
         let paint = match state.config.swirl.mode {
-            _ if sheets.is_empty() => None,
+            _ if !painted => None,
             SwirlMode::Panel => Some(fps),
             SwirlMode::Screen => Some((fps / 2).max(1)),
             SwirlMode::Still => None,
         };
 
-        let tick = if surfaces.is_empty() {
+        let tick = if surfaces.is_empty() && bars.is_empty() {
             TickRate::Off
         } else if any_seconds {
             TickRate::Second
@@ -191,7 +228,7 @@ impl ViewModel {
             palette: palette.clone(),
             text: f.text.clone(),
         });
-        Self { surfaces, tick, sheets, paint, field }
+        Self { surfaces, tick, sheets, paint, field, bars }
     }
 }
 
@@ -208,7 +245,8 @@ mod tests {
             border_size: Some(1),
             rounding: Some(18),
         };
-        let mut s = State::new(Config::default(), hypr, ClockTime::hms(10, 9, 30));
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let mut s = State::new(Config::default(), hypr, ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
@@ -409,5 +447,69 @@ mod tests {
         assert_eq!(s.view_model().field, None);
         s.toggle();
         assert_eq!(s.view_model().field, None, "it does not come back by itself");
+    }
+
+    #[test]
+    fn every_monitor_gets_a_bar_with_the_time_and_the_date() {
+        let mut s = state();
+        let vm = s.view_model();
+        assert_eq!(vm.bars.keys().collect::<Vec<_>>(), vec!["DP-2", "DP-3"]);
+        let bar = &vm.bars["DP-3"];
+        assert_eq!((bar.time.as_str(), bar.date.as_str()), ("10:09", "mon 28 dec"));
+        assert_eq!(bar.palette, theme::DAY);
+        assert_eq!(bar.swirl, Some(SwirlMode::Panel));
+        assert_eq!(bar.output, (3440, 1440));
+
+        s.config.bar.swirl = false;
+        assert_eq!(s.view_model().bars["DP-3"].swirl, None, "plain sheet between the cells");
+        s.tick(ClockTime::hms(9, 5, 0));
+        assert_eq!(s.view_model().bars["DP-3"].time, "09:05");
+        s.toggle();
+        assert!(s.view_model().bars.is_empty());
+    }
+
+    #[test]
+    fn the_bar_does_not_change_within_a_minute() {
+        let mut s = state();
+        s.config.swirl.mode = SwirlMode::Still;
+        let before = s.view_model().bars;
+        s.tick(ClockTime::hms(10, 9, 59));
+        assert_eq!(before, s.view_model().bars);
+        s.tick(ClockTime::hms(10, 10, 0));
+        assert_ne!(before, s.view_model().bars);
+        s.config.clock.show_seconds = false;
+        assert_eq!(s.view_model().tick, TickRate::Minute, "the bar needs the minute");
+    }
+
+    #[test]
+    fn a_surge_speeds_the_paint_up_and_dies_away() {
+        let mut s = state();
+        let bar = |s: &State| s.view_model().bars["DP-2"].phase;
+        s.paint_tick(Duration::from_millis(100));
+        let calm = bar(&s);
+        assert!((calm - 0.032).abs() < 1e-5, "{calm}");
+        s.surge();
+        s.paint_tick(Duration::from_millis(200));
+        let surged = bar(&s) - calm;
+        assert!(surged > 0.032 * 10.0, "fifteen times the speed at first: {surged}");
+        // The sheet is not part of the surge.
+        assert!((s.view_model().sheets["DP-2"].phase - 0.064).abs() < 1e-5);
+        for ms in (300..6000).step_by(100) {
+            s.paint_tick(Duration::from_millis(ms));
+        }
+        let before = bar(&s);
+        s.paint_tick(Duration::from_millis(6000));
+        assert!((bar(&s) - before - 0.032).abs() < 1e-3, "settled after a few seconds");
+    }
+
+    #[test]
+    fn a_covered_bar_is_not_painted() {
+        let mut s = state();
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        let before = s.view_model();
+        s.paint_tick(Duration::from_secs(1));
+        let after = s.view_model();
+        assert_eq!(before.bars["DP-2"], after.bars["DP-2"]);
+        assert_ne!(before.bars["DP-3"], after.bars["DP-3"]);
     }
 }

@@ -39,10 +39,10 @@ pub fn view<'a, Message: 'a>(v: &SheetView) -> Element<'a, Message> {
     // away from the corner; read the position from the compositor when a
     // real panel needs it.
     let (offset, eye) = if screen { (MARGIN as f32, [out_w / 2.0, out_h / 2.0]) } else { (0.0, [w * 0.7, h * 0.4]) };
-    let swirl = |slot, x: f32, y: f32, radii| Swirl {
+    let swirl = |slot, radii| Swirl {
         slot,
         phase: v.phase + SEED,
-        origin: [x + offset, y + offset],
+        origin: [offset; 2],
         eye,
         diagonal: out_w.hypot(out_h),
         units: 30.0,
@@ -60,8 +60,8 @@ pub fn view<'a, Message: 'a>(v: &SheetView) -> Element<'a, Message> {
 
     stack![
         shader(plate(0, p.ground, [big; 4], [[0.0; 2]; 2])).width(Length::Fill).height(Length::Fill),
-        pin(shader(swirl(0, FRAME, FRAME, [big, big, none, big])).width(w - 2.0 * FRAME).height(STRIP)).x(FRAME).y(FRAME),
-        pin(shader(swirl(1, column_x, BELOW, [big, none, big, none])).width(size::COLUMN_WIDTH).height(below_h))
+        pin(shader(swirl(0, [big, big, none, big])).width(w - 2.0 * FRAME).height(STRIP)).x(FRAME).y(FRAME),
+        pin(shader(swirl(1, [big, none, big, none])).width(size::COLUMN_WIDTH).height(below_h))
             .x(column_x)
             .y(BELOW),
         pin(stack![

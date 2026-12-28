@@ -17,8 +17,11 @@ pub struct Swirl {
     pub slot: u32,
     /// Phase: seconds of running time * speed (0.32) + seed.
     pub phase: f32,
-    /// Origin of this window and the eye, logical px. Relative to the panel in
-    /// `panel` mode, to the output in `screen` mode.
+    /// Where the surface's corner and the eye lie in the pattern, logical px.
+    /// `panel` mode: the corner is zero and the eye is inside the surface.
+    /// `screen` mode: the corner is the surface's place on the output and the
+    /// eye is the output's centre. The window's own place inside the surface
+    /// is added when it is drawn.
     pub origin: [f32; 2],
     pub eye: [f32; 2],
     /// Diagonal of the output in logical px.
@@ -63,7 +66,7 @@ impl Uniforms {
     fn new(s: &Swirl, b: &Rectangle, scale: f32) -> Self {
         Self {
             rect: [b.x * scale, b.y * scale, b.width * scale, b.height * scale],
-            place: [s.origin[0], s.origin[1], s.eye[0], s.eye[1]],
+            place: [s.origin[0] + b.x, s.origin[1] + b.y, s.eye[0], s.eye[1]],
             time: [s.phase, s.diagonal / s.units, s.diagonal, scale],
             shape: [3.3, 0.42, 6.0, 302.2],
             radii_x: s.radii.map(|r| r[0]),

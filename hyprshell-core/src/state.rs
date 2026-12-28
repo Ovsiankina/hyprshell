@@ -4,7 +4,7 @@
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::hypr;
-use crate::view::ViewModel;
+use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -26,6 +26,13 @@ pub struct State {
     pub ease: f32,
     /// Incremented by every tick; frames from an older burst are ignored.
     pub ease_generation: u64,
+    /// Today, as of the last tick.
+    pub date: chrono::NaiveDate,
+    /// How many times faster than usual the bar's paint runs right now. A
+    /// change of workspace sets it and it dies away.
+    pub surge: f32,
+    /// Phase the surges have added to the bar's paint so far.
+    pub surge_phase: f64,
     /// Time since the shell started, as of the last paint tick. It stands
     /// still while nothing is painted and catches up on the next tick.
     pub paint: Duration,
@@ -44,6 +51,11 @@ pub struct Field {
     pub text: String,
 }
 
+/// The prototype's `surge(14)`: fifteen times the speed at first.
+const SURGE: f32 = 14.0;
+/// Per second; the surge is down to a quarter after half a second.
+const SURGE_DECAY: f64 = 2.6;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct MonitorState {
     /// Logical size of the output.
@@ -54,7 +66,7 @@ pub struct MonitorState {
 }
 
 impl State {
-    pub fn new(config: Config, hypr: hypr::Defaults, time: ClockTime) -> Self {
+    pub fn new(config: Config, hypr: hypr::Defaults, time: ClockTime, date: chrono::NaiveDate) -> Self {
         Self {
             config,
             config_error: None,
@@ -64,6 +76,9 @@ impl State {
             prev_time: time,
             ease: 1.0,
             ease_generation: 0,
+            date,
+            surge: 0.0,
+            surge_phase: 0.0,
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
             field: None,
@@ -144,6 +159,23 @@ impl State {
         if generation == self.ease_generation {
             self.ease = progress.clamp(0.0, 1.0);
         }
+    }
+
+    /// One frame of the paint, `elapsed` after the shell started.
+    pub fn paint_tick(&mut self, elapsed: Duration) {
+        // A long gap means the timer was off, not that a frame took that long.
+        let dt = elapsed.saturating_sub(self.paint).as_secs_f64().min(0.1);
+        self.surge_phase = (self.surge_phase + dt * PAINT_SPEED * f64::from(self.surge)) % PAINT_PERIOD;
+        self.surge *= (-dt * SURGE_DECAY).exp() as f32;
+        if self.surge < 0.01 {
+            self.surge = 0.0;
+        }
+        self.paint = elapsed;
+    }
+
+    /// Send a surge through the bar's paint.
+    pub fn surge(&mut self) {
+        self.surge = SURGE;
     }
 
     pub fn toggle(&mut self) {

@@ -18,6 +18,20 @@ pub struct Config {
     pub clock: Clock,
     pub colors: Colors,
     pub swirl: Swirl,
+    pub bar: Bar,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Bar {
+    /// `false` leaves plain sheet between the cells.
+    pub swirl: bool,
+}
+
+impl Default for Bar {
+    fn default() -> Self {
+        Self { swirl: true }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]

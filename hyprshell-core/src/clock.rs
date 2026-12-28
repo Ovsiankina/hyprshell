@@ -58,6 +58,11 @@ impl From<chrono::NaiveTime> for ClockTime {
     }
 }
 
+/// Today's date in local time.
+pub fn today() -> chrono::NaiveDate {
+    chrono::Local::now().date_naive()
+}
+
 /// Hand angles in radians, clockwise from 12 o'clock.
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Angles {

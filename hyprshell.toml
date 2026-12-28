@@ -9,6 +9,9 @@ mode = "day"           # day | night
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
 fps = 24               # 1 to 240; screen mode uses half
 
+[bar]
+swirl = true           # false leaves plain sheet between the cells
+
 [clock]
 size = 220             # side of the square surface, logical pixels
 position = "top-right" # top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right

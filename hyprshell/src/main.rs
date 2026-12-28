@@ -6,6 +6,7 @@
 
 mod clock;
 mod plate;
+mod bar;
 mod field;
 mod sheet;
 mod subscriptions;
@@ -106,6 +107,7 @@ enum Role {
     Clock,
     Sheet,
     Field,
+    Bar,
 }
 
 /// Output name and role.
@@ -114,23 +116,38 @@ type Key = (String, Role);
 /// Where a surface sits on its output. A change is a new layout request.
 #[derive(Clone, Copy, PartialEq, Debug)]
 struct Place {
-    size: (u32, u32),
-    anchor: Position,
-    margin: u32,
+    size: LayerSize,
+    anchor: Anchor,
+    margin: Margin,
+}
+
+impl Place {
+    /// A fixed size at a position, `margin` away from the anchored edges.
+    fn at(position: Position, size: (u32, u32), margin: u32) -> Self {
+        Self { size: LayerSize::px(size.0, size.1), anchor: layer_anchor(position), margin: layer_margin(position, margin) }
+    }
 }
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let clocks = vm.surfaces.iter().map(|(name, v)| {
-        ((name.clone(), Role::Clock), Place { size: (v.size, v.size), anchor: v.anchor, margin: v.margin })
+        ((name.clone(), Role::Clock), Place::at(v.anchor, (v.size, v.size), v.margin))
     });
     let sheets = vm.sheets.keys().map(|name| {
-        ((name.clone(), Role::Sheet), Place { size: sheet::SIZE, anchor: Position::TopLeft, margin: sheet::MARGIN })
+        ((name.clone(), Role::Sheet), Place::at(Position::TopLeft, sheet::SIZE, sheet::MARGIN))
     });
     let field = vm.field.iter().map(|f| {
-        ((f.output.clone(), Role::Field), Place { size: field::SIZE, anchor: Position::Top, margin: field::MARGIN })
+        ((f.output.clone(), Role::Field), Place::at(Position::Top, field::SIZE, field::MARGIN))
     });
-    clocks.chain(sheets).chain(field).collect()
+    let bars = vm.bars.keys().map(|name| {
+        let place = Place {
+            size: LayerSize::fill_width(bar::HEIGHT),
+            anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
+            margin: Margin::default(),
+        };
+        ((name.clone(), Role::Bar), place)
+    });
+    clocks.chain(sheets).chain(field).chain(bars).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -138,6 +155,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
         Role::Sheet => a.sheets.get(name) == b.sheets.get(name),
         Role::Field => a.field == b.field,
+        Role::Bar => a.bars.get(name) == b.bars.get(name),
     }
 }
 
@@ -164,7 +182,7 @@ impl App {
                 Config::default()
             }
         };
-        let state = State::new(config, hypr::Defaults::default(), ClockTime::now());
+        let state = State::new(config, hypr::Defaults::default(), ClockTime::now(), hyprshell_core::clock::today());
         let vm = state.view_model();
         let app = Self {
             state,
@@ -283,6 +301,7 @@ impl App {
             }
             Message::Tick => {
                 self.state.tick(ClockTime::now());
+                self.state.date = hyprshell_core::clock::today();
                 let burst = if self.state.easing() {
                     ease_burst(self.state.ease_generation)
                 } else {
@@ -322,7 +341,7 @@ impl App {
                 _ => Task::none(),
             },
             Message::Paint => {
-                self.state.paint = self.epoch.elapsed();
+                self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
             Message::Redraw(_) => Task::none(),
@@ -360,16 +379,17 @@ impl App {
                     self.names.insert(id, key.clone());
                     tasks.push(Task::done(Message::NewLayerShell {
                         settings: NewLayerShellSettings {
-                            size: LayerSize::px(place.size.0, place.size.1),
+                            size: place.size,
                             layer: match key.1 {
                                 Role::Clock => Layer::Bottom,
+                                Role::Bar => Layer::Top,
                                 Role::Sheet | Role::Field => Layer::Overlay,
                             },
-                            anchor: layer_anchor(place.anchor),
+                            anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
                             // exclusive zones (bars), never over them.
-                            exclusive_zone: None,
-                            margin: Some(layer_margin(place.anchor, place.margin)),
+                            exclusive_zone: (key.1 == Role::Bar).then_some(bar::HEIGHT as i32),
+                            margin: Some(place.margin),
                             keyboard_interactivity: match key.1 {
                                 Role::Field => KeyboardInteractivity::Exclusive,
                                 _ => KeyboardInteractivity::None,
@@ -389,15 +409,8 @@ impl App {
                         continue;
                     }
                     if before.get(key) != Some(place) {
-                        tasks.push(Task::done(Message::LayoutChange {
-                            id,
-                            anchor: layer_anchor(place.anchor),
-                            size: LayerSize::px(place.size.0, place.size.1),
-                        }));
-                        tasks.push(Task::done(Message::MarginChange {
-                            id,
-                            margin: layer_margin(place.anchor, place.margin),
-                        }));
+                        tasks.push(Task::done(Message::LayoutChange { id, anchor: place.anchor, size: place.size }));
+                        tasks.push(Task::done(Message::MarginChange { id, margin: place.margin }));
                     }
                     tasks.push(Task::done(Message::Redraw(id)));
                 }
@@ -415,6 +428,7 @@ impl App {
             }),
             Role::Sheet => self.vm.sheets.get(name).map(sheet::view),
             Role::Field => self.vm.field.as_ref().map(|f| field::view(f, Message::FieldInput)),
+            Role::Bar => self.vm.bars.get(name).map(bar::view),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
