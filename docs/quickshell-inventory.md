@@ -1,5 +1,53 @@
 <!-- Read from the Quickshell `ii` config by a subagent on 2026-12-28. Static reading only: nothing was run. David: strike what you do not want to keep. -->
 
+# What happens to each Quickshell function
+
+Written 2026-12-28 after the inventory below. David wants to keep the
+functions, not the look. The slate design covers part of them; the rest need
+his word, one line each: keep (and it gets a place in slate's language), leave
+to another program, or drop.
+
+## The slate design already has a place for these
+
+| Step of `docs/design/PLAN.md` | Functions |
+|---|---|
+| 2, the bar (built) | window name, what is playing, cpu / gpu / temp / battery, workspaces with a click, clock and date, pending updates |
+| 4, run | apps, shell commands, sums, web search |
+| 5, notifications | the notification server, popups, history, actions, clear all, quiet |
+| 6, control and color | light, volume, gamma; internet, bluetooth, audio and night light with their little menus; night mode, awake, quiet, mic; colors, swirl, wallpaper; calendar, to do, timer |
+| 7, snip and record | region and window shots, copy, open in an editor, record a region or a screen, the recording cell in the bar |
+| 8, the rest | wallpaper, quit menu (lock, sleep, log out, restart, shut down), game menu (crosshair, recorder, mixer, system with a process list), ask, window previews in run |
+
+## Not in the design: David decides
+
+Most used first, as far as the keybinds tell.
+
+| Function in Quickshell | Nearest place in slate | Note |
+|---|---|---|
+| lock screen (PAM, fingerprint), called by hypridle | quit menu's `lock` | the design only names the word. A session lock is security code: `hyprlock` is already installed and is the safe default |
+| polkit agent (`pkexec` prompts) | none | without one, programs that ask for root silently fail. A stock agent can run beside the shell |
+| clipboard history (Super+V), emoji (Super+E) | run, as two more kinds of result | capture stays with `wl-paste` and `cliphist` |
+| OCR, OCR and translate, image search (Super+Shift+T, U, A) | snip, as more actions on a box | image search uploads the picture to a public host |
+| volume and brightness popup (OSD), brightness keys | none | the keys would call `hyprshellctl` |
+| system tray | the bar's status cell | no tray in the design at all |
+| weather | the bar has the cell, no source | Quickshell asks `wttr.in` for Lausanne every 30 min |
+| media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
+| wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
+| colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | the design recolors the shell only |
+| keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the config is one TOML file by decision |
+| unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
+| low battery warnings, suspend at 5%, plug sounds | notifications | |
+| power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |
+| pomodoro with sound, stopwatch with laps, notes | control's timer; game menu | the design has one timer |
+| bar: hide by itself, scroll for brightness and volume, hover popups, keyboard layout, click on updates to upgrade | bar | |
+| hot corners that open the panels | none | |
+| the assistant's tools: read and change the shell config, run commands after approval | ask | which assistant is still open |
+
+Broken or dead in Quickshell today, so nothing to keep: the wallpaper key
+(needs `kdialog`), video wallpaper, the FPS limiter, WARP, EasyEffects, the
+zoom calls, `overviewToggle`, the `waffle` panel family, the dock, the anime
+tab, the translator tab.
+
 # Inventory of the Quickshell `ii` shell
 
 **Base path** for all relative paths below: `/home/ovsiankina/dotfiles/dots/.config/quickshell/ii/` (`~/.config/quickshell/ii` is the live path).
