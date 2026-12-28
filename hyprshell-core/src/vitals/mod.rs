@@ -7,6 +7,7 @@
 
 pub mod cpu;
 pub mod sysfs;
+pub mod trace;
 
 use serde::Deserialize;
 
