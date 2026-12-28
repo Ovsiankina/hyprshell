@@ -59,6 +59,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
+| none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
 
 ```lua
 -- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua
@@ -176,7 +177,7 @@ Quickshell goes.
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | **NO REPLACEMENT** |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
-| system tray | **NO REPLACEMENT** |
+| system tray | **Built, waiting for its design.** The shell can read the icons and their menus and act on them (`hyprshell-core/src/tray`), and draws none of it. It is no host until it does, so the icons stay Quickshell's. `hyprshellctl tray` prints what a tray would show |
 | weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
 | weather on the desktop, and its popup | **NO REPLACEMENT** |
 | media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |

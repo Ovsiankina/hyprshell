@@ -11,6 +11,19 @@ fn main() -> ExitCode {
         Ok(c) => c,
         Err(e) => return usage(&e),
     };
+    if command == Command::Tray {
+        // Read here: the shell hosts no tray until something shows one.
+        return match hyprshell_core::tray::snapshot() {
+            Ok(text) => {
+                print!("{text}");
+                ExitCode::SUCCESS
+            }
+            Err(e) => {
+                eprintln!("hyprshellctl: {e}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
         Ok(reply) => {

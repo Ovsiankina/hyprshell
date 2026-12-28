@@ -48,6 +48,7 @@ use hyprshell_core::hypr::{self, WindowOrder};
 use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
+use hyprshell_core::tray;
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
@@ -137,6 +138,11 @@ pub enum Message {
     /// One column of every heartbeat.
     Trace,
     Media(Option<hyprshell_core::media::Media>),
+    /// From the tray's host; `None` when it has ended.
+    Tray(Option<tray::Update>),
+    /// A hand on an icon of the tray or on a row of its menu.
+    #[allow(dead_code)] // No widget sends it: the tray waits for its design.
+    TrayOrder(tray::Order),
     Updates(hyprshell_core::updates::Updates),
     /// A click on a numbered dot of the bar.
     Workspace(u32),
@@ -423,6 +429,8 @@ struct App {
     notes_server: Option<Arc<notify::Server>>,
     /// Counts the times it was asked for.
     notes_attempt: u32,
+    /// The way to the tray's host, while it runs.
+    tray: Option<tray::Orders>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -486,6 +494,7 @@ impl App {
             names: BTreeMap::new(),
             notes_server: None,
             notes_attempt: 0,
+            tray: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             own_notes: BTreeMap::new(),
@@ -714,6 +723,23 @@ impl App {
             Message::Media(media) => {
                 self.state.media = media;
                 self.reconcile()
+            }
+            Message::Tray(update) => {
+                match update {
+                    Some(tray::Update::Ready(orders)) => self.tray = Some(orders),
+                    Some(tray::Update::Now(tray)) => {
+                        tracing::debug!("tray: {} items, menu {}", tray.items.len(), tray.menu.is_some());
+                        self.state.tray = tray;
+                    }
+                    None => (self.tray, self.state.tray) = (None, tray::Tray::default()),
+                }
+                self.reconcile()
+            }
+            Message::TrayOrder(order) => {
+                if let Some(orders) = &self.tray {
+                    orders.send(order);
+                }
+                Task::none()
             }
             Message::Updates(updates) => {
                 self.state.updates = updates;
@@ -959,6 +985,8 @@ impl App {
                 self.asked = Some((kind, extent));
                 self.reconcile()
             }
+            // `hyprshellctl` answers this one by itself.
+            Message::Ctl(Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
                 self.reconcile()
@@ -1982,6 +2010,10 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::notifications(self.notes_attempt),
+            match self.vm.tray {
+                true => subscriptions::tray(),
+                false => Subscription::none(),
+            },
             subscriptions::lights(self.outputs.values().cloned().collect()),
             // One reader each, for the bar and the control menu.
             match self.vm.links {

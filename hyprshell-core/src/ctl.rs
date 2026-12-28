@@ -55,6 +55,9 @@ pub enum Command {
     Lap,
     /// Find out what song is playing, or stop listening.
     Song,
+    /// Print what a tray would show. `hyprshellctl` reads it from the session
+    /// bus itself and prints it; the shell is not asked.
+    Tray,
 }
 
 impl Command {
@@ -90,6 +93,7 @@ impl Command {
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
         Command::Song,
+        Command::Tray,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -125,6 +129,7 @@ impl Command {
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
             Command::Song => "song",
+            Command::Tray => "tray",
         }
     }
 

@@ -30,7 +30,7 @@
 //!   list and its actions still work there.
 
 pub mod card;
-mod clean;
+pub(crate) mod clean;
 mod model;
 mod server;
 
