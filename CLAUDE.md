@@ -36,6 +36,9 @@ this file.
 
 ### Decisions made while building the POC (2026-09-25)
 
+The analog clock was removed on 2026-12-28, with `[clock]`, `animation` and the
+`getoption` defaults: what is said about them here is history.
+
 - **Versions:** `iced 0.14.0` with `iced_exwlshell 0.20.1` (+ `iced_wayland_subscriber
   0.20.1`, `wgpu 27` to match `iced_wgpu 0.14`). `iced_layershell` was renamed to
   `iced_exwlshell` in 0.20.0 (2026-08-29); 0.19.1 is the last release under the
@@ -86,6 +89,8 @@ this file.
   compositor announces it again, instead of reopening on a possibly dead global.
 
 ## The POC (build this first, nothing else)
+
+The clock was removed on 2026-12-28; everything about it below is history.
 
 A single layer-shell surface per monitor showing an analog clock drawn by a
 custom shader, driven by Hyprland IPC, styled from a TOML file.
@@ -505,13 +510,13 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   (480 submissions in 10 s at 24), half that in `screen`, none in `still`,
   and none at all on a monitor whose workspace holds a real fullscreen
   window. A maximized window (`fullscreen: 1`) does not count: the bar is in
-  sight. With the wallpaper, the bar and the old clock on one 1920 x 1080
-  output: 19 ms of CPU per second in `panel`, 8 in `still`.
+  sight. With the wallpaper, the bar and the POC's clock (since removed) on
+  one 1920 x 1080 output: 19 ms of CPU per second in `panel`, 8 in `still`.
 - **Quickshell's wallpaper is on `bottom`,** above this one. While both
   shells run on the real session, this wallpaper is painted and not seen;
   `[swirl] mode = "still"` stops the cost until Quickshell goes.
-- **The old clock** (role `Clock`) is no longer mapped; its code is still
-  there, see the section on the whole shell.
+- **The POC's clock is gone** (2026-12-28), code and config: a `[clock]` section
+  left in a config file is an unknown key, so that file is rejected.
 - **The quit menu** (`quit.rs` in both crates, role `Quit`, `overlay`,
   612 x 306, anchored to the top with a margin that puts the card 20 above
   the middle: 370 at 1080, as in the reference; exclusive keyboard):
@@ -972,8 +977,8 @@ stand-ins, D-Bus was private. Not run on David's real monitors.
   Open every connection through `builder`.
 - **The bar's bell is a button:** it opens the control menu. A click on the
   bar's recording cell ended a video.
-- **The proof-of-concept clock's second hand no longer sets the tick.** The
-  clock is not mapped, but its config still asked for a tick per second.
+- **The time ticks once per minute** (`ViewModel::tick`), for the bar and the
+  wallpaper, and not at all while the shell is hidden.
 - **A covered monitor:** with a real fullscreen window on H1 the paint lines in
   the log fell from 255 to 127 per second, those of the other output. The
   control menu opens over the fullscreen window.

@@ -1,7 +1,7 @@
 // Paint swirl: polar twist around an eye, five rounds of sine feedback,
 // distance bands in four hard inks. Same method as the Balatro background,
-// written from scratch for hyprshell. Same conventions as clock.wgsl: one
-// full-screen triangle, no vertex buffer, premultiplied output.
+// written from scratch for hyprshell. One full-screen triangle, no vertex
+// buffer, premultiplied output.
 //
 // Per panel:  fs_main, one pass at full resolution. Eye inside the panel.
 // Per screen: fs_field into a half-size R16Float target, then fs_ink to the

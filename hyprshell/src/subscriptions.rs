@@ -20,7 +20,6 @@ use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
 use hyprshell_core::updates::Updates;
-use hyprshell_core::view::TickRate;
 use hyprshell_core::vitals::{Sampler, Vital};
 use iced::advanced::image::Handle;
 use iced::futures::channel::mpsc;
@@ -582,25 +581,14 @@ fn bind() -> std::io::Result<UnixListener> {
     }
 }
 
-/// One message per wall-clock second or minute, on the boundary. Changing the
-/// rate replaces the subscription, so a stale sleep never fires.
-pub fn ticks(rate: TickRate) -> Subscription<Message> {
-    if rate == TickRate::Off {
-        return Subscription::none();
-    }
-    Subscription::run_with(rate, |rate| {
-        let rate = *rate;
+/// One message per wall-clock minute, on the boundary.
+pub fn ticks() -> Subscription<Message> {
+    Subscription::run(|| {
         stream::channel(1, async move |mut out| {
             loop {
-                let now = ClockTime::now();
-                let wait = match rate {
-                    TickRate::Second => now.until_next_second(),
-                    TickRate::Minute => now.until_next_minute(),
-                    TickRate::Off => return,
-                };
                 // A hair past the boundary so a timer that wakes exactly on
-                // time never reads the old second.
-                tokio::time::sleep(wait + TICK_MARGIN).await;
+                // time never reads the old minute.
+                tokio::time::sleep(ClockTime::now().until_next_minute() + TICK_MARGIN).await;
                 if out.send(Message::Tick).await.is_err() {
                     return;
                 }

@@ -8,7 +8,6 @@
 
 pub mod event;
 
-use crate::color::Rgba;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -60,7 +59,7 @@ pub fn event_socket() -> Result<PathBuf, HyprError> {
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// One request, raw reply. `cmd` is what you would pass to `hyprctl`, e.g.
-/// `"j/monitors"` or `"j/getoption general:border_size"`. Blocking.
+/// `"j/monitors"`. Blocking.
 pub fn request(cmd: &str) -> Result<String, HyprError> {
     let path = request_socket()?;
     let io = |source| HyprError::Io { path: path.clone(), source };
@@ -76,76 +75,6 @@ pub fn request(cmd: &str) -> Result<String, HyprError> {
 fn request_json<T: serde::de::DeserializeOwned>(cmd: &str) -> Result<T, HyprError> {
     let reply = request(cmd)?;
     serde_json::from_str(&reply).map_err(|source| HyprError::Json { request: cmd.to_string(), source })
-}
-
-/// `hyprctl -j getoption <name>`. Exactly one of the value fields is set,
-/// depending on the option's type.
-#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
-#[serde(default)]
-pub struct OptionValue {
-    pub option: String,
-    pub int: Option<i64>,
-    pub float: Option<f64>,
-    pub str: Option<String>,
-    /// Complex types print as a string. The legacy `.conf` config manager
-    /// reports gradients under `custom`, the Lua manager under `gradient`.
-    pub custom: Option<String>,
-    pub gradient: Option<String>,
-    pub set: bool,
-}
-
-impl OptionValue {
-    /// The gradient string whichever key Hyprland used.
-    pub fn gradient_str(&self) -> Option<&str> {
-        self.gradient.as_deref().or(self.custom.as_deref())
-    }
-}
-
-pub fn get_option(name: &str) -> Result<OptionValue, HyprError> {
-    request_json(&format!("j/getoption {name}"))
-}
-
-/// The Hyprland options the shell uses as defaults. `None` when the option
-/// could not be read or parsed; the config's own default applies then.
-#[derive(Clone, Copy, PartialEq, Debug, Default)]
-pub struct Defaults {
-    /// First stop of `general:col.active_border`.
-    pub active_border: Option<Rgba>,
-    /// `general:border_size`.
-    pub border_size: Option<u32>,
-    /// `decoration:rounding`.
-    pub rounding: Option<u32>,
-}
-
-impl Defaults {
-    /// Three requests; each failure is logged and leaves that field `None`.
-    pub fn fetch() -> Self {
-        let int = |name: &str| match get_option(name) {
-            Ok(v) => v.int.and_then(|i| u32::try_from(i).ok()),
-            Err(e) => {
-                tracing::warn!("getoption {name}: {e}");
-                None
-            }
-        };
-        let active_border = match get_option("general:col.active_border") {
-            Ok(v) => v.gradient_str().and_then(|s| match Rgba::parse_hyprland_gradient(s) {
-                Ok(c) => Some(c),
-                Err(e) => {
-                    tracing::warn!("cannot parse col.active_border {s:?}: {e}");
-                    None
-                }
-            }),
-            Err(e) => {
-                tracing::warn!("getoption general:col.active_border: {e}");
-                None
-            }
-        };
-        Self {
-            active_border,
-            border_size: int("general:border_size"),
-            rounding: int("decoration:rounding"),
-        }
-    }
 }
 
 /// One entry of `hyprctl -j monitors`.
@@ -355,25 +284,6 @@ pub fn fullscreen_monitors(monitors: &[Monitor], workspaces: &[Workspace], clien
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn getoption_shapes() {
-        let v: OptionValue =
-            serde_json::from_str(r#"{"option": "general:col.active_border", "custom": "77919191 0deg", "set": true }"#)
-                .unwrap();
-        assert_eq!(v.gradient_str(), Some("77919191 0deg"));
-        assert!(v.set);
-        let v: OptionValue =
-            serde_json::from_str(r#"{"option": "general:col.active_border", "gradient": "ff00ff00 -45deg", "set": true }"#)
-                .unwrap();
-        assert_eq!(v.gradient_str(), Some("ff00ff00 -45deg"));
-        let v: OptionValue = serde_json::from_str(r#"{"option": "general:border_size", "int": 1, "set": true }"#).unwrap();
-        assert_eq!(v.int, Some(1));
-        // Unknown fields and a new type must not break us.
-        let v: OptionValue = serde_json::from_str(r#"{"option": "x", "vec2": [1,2], "future": {}}"#).unwrap();
-        assert_eq!(v.int, None);
-        assert!(!v.set);
-    }
 
     #[test]
     fn monitors_and_workspaces_tolerate_unknown_fields() {

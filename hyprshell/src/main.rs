@@ -6,7 +6,6 @@
 mod agenda;
 mod ask;
 mod buttons;
-mod clock;
 mod color;
 mod control;
 mod face;
@@ -35,7 +34,7 @@ mod toasts;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
-use hyprshell_core::config::{self, Anchor as Position, Boxes, Config, Look};
+use hyprshell_core::config::{self, Boxes, Config, Look};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::Agenda;
 use hyprshell_core::controls::{Field, Order};
@@ -46,12 +45,11 @@ use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
-use hyprshell_core::view::{ClockView, TickRate, ViewModel};
+use hyprshell_core::view::ViewModel;
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
 use hyprshell_core::vitals::trace;
-use iced::widget::shader;
-use iced::{Color, Element, Length, Subscription, Task, window};
+use iced::{Color, Element, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
     Anchor, KeyboardInteractivity, Layer, LayerSize, Margin, NewLayerShellSettings, OutputOption,
@@ -113,7 +111,6 @@ pub enum Message {
     ConfigLoaded(Result<Config, String>),
     Hypr(hypr::Event),
     HyprDisconnected,
-    HyprDefaults(hypr::Defaults),
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
@@ -128,9 +125,6 @@ pub enum Message {
     Workspace(u32),
     Ctl(Command),
     Tick,
-    /// One frame of the eased hand movement after a tick, progress `0..=1`,
-    /// tagged with the tick generation that started the burst.
-    Ease { generation: u64, progress: f32 },
     /// One frame of the paint, from its own timer.
     Paint,
     /// One frame of something moving, while anything moves.
@@ -262,7 +256,6 @@ pub struct Captured {
 /// What a surface shows. One surface per output per role.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Role {
-    Clock,
     Side(Side),
     Run,
     Bar,
@@ -289,20 +282,8 @@ struct Place {
     margin: Margin,
 }
 
-impl Place {
-    /// A fixed size at a position, `margin` away from the anchored edges.
-    fn at(position: Position, size: (u32, u32), margin: u32) -> Self {
-        Self { size: LayerSize::px(size.0, size.1), anchor: layer_anchor(position), margin: layer_margin(position, margin) }
-    }
-}
-
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
-    // The proof-of-concept clock is no longer mapped (David, 2026-12-28). Its
-    // code goes once the work in progress on this file has landed.
-    let clocks = vm.surfaces.iter().take(0).map(|(name, v)| {
-        ((name.clone(), Role::Clock), Place::at(v.anchor, (v.size, v.size), v.margin))
-    });
     let sides = vm.sides.keys().map(|(name, side)| {
         let edge = match side {
             Side::Left => Anchor::Left,
@@ -338,18 +319,19 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((g.output.clone(), Role::Game), place)
     });
     let toasts = vm.toasts.iter().map(|t| {
-        ((t.output.clone(), Role::Toasts), Place::at(Position::TopRight, toasts::size(t.max), 0))
+        let (width, height) = toasts::size(t.max);
+        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default() };
+        ((t.output.clone(), Role::Toasts), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
         let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
         ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() })
     });
-    clocks.chain(sides).chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    sides.chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
-        Role::Clock => a.surfaces.get(name) == b.surfaces.get(name),
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Run => a.run == b.run,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
@@ -433,7 +415,7 @@ impl App {
                 Config::default()
             }
         };
-        let mut state = State::new(config, hypr::Defaults::default(), ClockTime::now(), hyprshell_core::clock::today());
+        let mut state = State::new(config, ClockTime::now(), hyprshell_core::clock::today());
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
         state.agenda = Agenda::load(&hyprshell_core::agenda::path());
@@ -465,7 +447,7 @@ impl App {
             agenda_keeping: false,
             scan: None,
         };
-        (app, Task::batch([fetch_defaults(), hypr_start()]))
+        (app, hypr_start())
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -543,7 +525,6 @@ impl App {
                 self.reconcile()
             }
             Message::Hypr(event) => match event {
-                hypr::Event::ConfigReloaded => fetch_defaults(),
                 hypr::Event::Workspace { .. } => {
                     // Changing workspace sends a surge through the bar's paint.
                     self.state.surge();
@@ -560,11 +541,6 @@ impl App {
             Message::HyprDisconnected => {
                 tracing::error!("hyprland event socket closed; fullscreen and reload events are gone");
                 Task::none()
-            }
-            Message::HyprDefaults(defaults) => {
-                tracing::info!("hyprland defaults: {defaults:?}");
-                self.state.hypr = defaults;
-                self.reconcile()
             }
             Message::HyprState(Some((monitors, workspaces, clients))) => {
                 self.state.set_hypr(monitors, workspaces, &clients);
@@ -614,7 +590,7 @@ impl App {
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
-                Task::batch([fetch_defaults(), self.reconcile()])
+                self.reconcile()
             }
             Message::Ctl(Command::Toggle) => {
                 self.state.toggle();
@@ -622,23 +598,14 @@ impl App {
                 if !self.state.visible {
                     return self.reconcile();
                 }
-                self.state.snap(ClockTime::now());
+                self.state.tick(ClockTime::now());
                 // Neither a tick nor Hyprland's events came while hidden.
                 self.state.date = hyprshell_core::clock::today();
-                Task::batch([self.reconcile(), fetch_defaults(), hypr_start()])
+                Task::batch([self.reconcile(), hypr_start()])
             }
             Message::Tick => {
                 self.state.tick(ClockTime::now());
                 self.state.date = hyprshell_core::clock::today();
-                let burst = if self.state.easing() {
-                    ease_burst(self.state.ease_generation)
-                } else {
-                    Task::none()
-                };
-                Task::batch([self.reconcile(), burst])
-            }
-            Message::Ease { generation, progress } => {
-                self.state.set_ease(generation, progress);
                 self.reconcile()
             }
             Message::Ctl(Command::Run) => {
@@ -1448,7 +1415,6 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
                                 Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped => Layer::Overlay,
                             },
@@ -1534,9 +1500,6 @@ impl App {
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
-            Role::Clock => self.vm.surfaces.get(name).map(|view| {
-                shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
-            }),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop, Message::Ctl(Command::Control))),
@@ -1619,12 +1582,10 @@ impl App {
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::ctl_server(),
-            // Only the proof-of-concept clock had a second hand, and it is no
-            // longer mapped: the bar and the wallpaper change every minute.
-            subscriptions::ticks(match self.vm.tick {
-                TickRate::Second => TickRate::Minute,
-                rate => rate,
-            }),
+            match self.vm.tick {
+                true => subscriptions::ticks(),
+                false => Subscription::none(),
+            },
             match &self.vm.sample {
                 Some(shown) => subscriptions::vitals(shown.clone()),
                 None => Subscription::none(),
@@ -1682,30 +1643,6 @@ impl App {
 // shortcut: a fixed 120 per second, not the output's refresh rate; the
 // compositor's frame callback still limits what is presented.
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
-
-/// The eased movement: a fixed number of frames on a timer, never a frame loop.
-const EASE_FRAMES: u32 = 8;
-const EASE_FRAME_TIME: std::time::Duration = std::time::Duration::from_millis(25);
-
-fn ease_burst(generation: u64) -> Task<Message> {
-    Task::stream(iced::stream::channel(EASE_FRAMES as usize, async move |mut out| {
-        use iced::futures::SinkExt;
-        for frame in 1..=EASE_FRAMES {
-            tokio::time::sleep(EASE_FRAME_TIME).await;
-            let progress = frame as f32 / EASE_FRAMES as f32;
-            if out.send(Message::Ease { generation, progress }).await.is_err() {
-                return;
-            }
-        }
-    }))
-}
-
-fn fetch_defaults() -> Task<Message> {
-    Task::perform(
-        async { tokio::task::spawn_blocking(hypr::Defaults::fetch).await.unwrap_or_default() },
-        Message::HyprDefaults,
-    )
-}
 
 /// Hyprland's events say that something changed, not what it is now: ask.
 fn keyboard(role: Role) -> KeyboardInteractivity {
@@ -1971,36 +1908,4 @@ fn focused_monitor(then: impl Fn(Option<String>) -> Message + Send + 'static) ->
         },
         then,
     )
-}
-
-fn layer_anchor(position: Position) -> Anchor {
-    match position {
-        Position::TopLeft => Anchor::Top | Anchor::Left,
-        Position::Top => Anchor::Top,
-        Position::TopRight => Anchor::Top | Anchor::Right,
-        Position::Left => Anchor::Left,
-        Position::Center => Anchor::empty(),
-        Position::Right => Anchor::Right,
-        Position::BottomLeft => Anchor::Bottom | Anchor::Left,
-        Position::Bottom => Anchor::Bottom,
-        Position::BottomRight => Anchor::Bottom | Anchor::Right,
-    }
-}
-
-/// Margin only on the anchored edges.
-fn layer_margin(position: Position, margin: u32) -> Margin {
-    let anchor = layer_anchor(position);
-    let m = margin as i32;
-    let on = |edge: Anchor| if anchor.contains(edge) { m } else { 0 };
-    Margin {
-        top: on(Anchor::Top),
-        right: on(Anchor::Right),
-        bottom: on(Anchor::Bottom),
-        left: on(Anchor::Left),
-    }
-}
-
-#[allow(dead_code)]
-fn _assert_view_is_plain_data(v: &ClockView) -> &ClockView {
-    v
 }

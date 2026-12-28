@@ -36,18 +36,10 @@ pub struct State {
     /// The last config load error, shown in logs; the last good config stays
     /// in `config` so a typo never blanks the screen.
     pub config_error: Option<String>,
-    pub hypr: hypr::Defaults,
     /// `hyprshellctl toggle` flips this.
     pub visible: bool,
-    /// Wall-clock time as of the last tick, truncated to the tick granularity.
+    /// Wall-clock time as of the last tick, truncated to the second.
     pub time: ClockTime,
-    /// Time as of the tick before, where an eased hand movement starts.
-    pub prev_time: ClockTime,
-    /// Easing progress from `prev_time` to `time`, `0.0..=1.0`. Jumps straight
-    /// to `1.0` when `clock.animation` is off.
-    pub ease: f32,
-    /// Incremented by every tick; frames from an older burst are ignored.
-    pub ease_generation: u64,
     /// Time since the shell started, as of the last message. Motion is
     /// measured against it.
     pub now: Duration,
@@ -181,25 +173,21 @@ const SURGE_DECAY: f64 = 2.6;
 pub struct MonitorState {
     /// Logical size of the output.
     pub size: (u32, u32),
-    /// The monitor's active workspace holds a fullscreen window: the clock is
-    /// covered, so its second hand stops.
+    /// The monitor's active workspace holds a fullscreen window: nobody sees
+    /// the bar and the wallpaper.
     pub fullscreen: bool,
 }
 
 impl State {
-    pub fn new(config: Config, hypr: hypr::Defaults, time: ClockTime, date: chrono::NaiveDate) -> Self {
+    pub fn new(config: Config, time: ClockTime, date: chrono::NaiveDate) -> Self {
         let pace = config.motion.pace();
         let mut notes = Notes::default();
         notes.limits = Limits::of(&config);
         Self {
             config,
             config_error: None,
-            hypr,
             visible: true,
             time,
-            prev_time: time,
-            ease: 1.0,
-            ease_generation: 0,
             now: Duration::ZERO,
             unix: SystemTime::UNIX_EPOCH,
             bar: BarMotion::opening(Duration::ZERO, pace),
@@ -683,32 +671,7 @@ impl State {
     }
 
     pub fn tick(&mut self, now: ClockTime) {
-        self.prev_time = self.time;
         self.time = ClockTime { nanos: 0, ..now };
-        self.ease = if self.config.clock.animation { 0.0 } else { 1.0 };
-        self.ease_generation += 1;
-    }
-
-    /// Jump straight to `now` with no easing: used when the surfaces reappear,
-    /// where sweeping from the time they were hidden would be wrong.
-    pub fn snap(&mut self, now: ClockTime) {
-        self.time = ClockTime { nanos: 0, ..now };
-        self.prev_time = self.time;
-        self.ease = 1.0;
-        self.ease_generation += 1;
-    }
-
-    /// Whether the last tick started an eased movement that needs frames.
-    pub fn easing(&self) -> bool {
-        self.ease < 1.0
-    }
-
-    /// Apply one frame of a burst. A frame from an earlier burst (older
-    /// generation) is dropped so two bursts can never fight.
-    pub fn set_ease(&mut self, generation: u64, progress: f32) {
-        if generation == self.ease_generation {
-            self.ease = progress.clamp(0.0, 1.0);
-        }
     }
 
     /// One frame of the paint, `elapsed` after the shell started.

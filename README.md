@@ -45,7 +45,7 @@ Done is ticked. The rest is still wanted.
 - [x] shader support
 - [ ] Ascii prerender
 - [ ] Inherits Hyprland's styling (borders, rounding, gaps, colors) when applicable
-    (read, but the slate design has its own)
+    (not read: the slate design has its own)
 - [x] `hyprshellctl` CLI, so Hyprland binds can drive the shell
     (`hl.bind("SUPER + P", hl.dsp.exec_cmd("hyprshellctl run"))`)
 - [x] notifications, snip and record, wallpaper, quit menu, game menu
@@ -71,8 +71,6 @@ Customizability, type safety, fast data structures are important.
     - `ascii`: glyph atlas + WGSL shaders, renderer-agnostic
     - `layershell`: Wayland layer-shell <-> renderer bridge
     - `ui`: the frontend
-- Hyprland styling is read at runtime through IPC (`getoption`), not by parsing
-    its config files: always the final values, whatever the config language.
 - Rule: `proto`, `api`, `config`, `style` never depend on a renderer, so the
     frontend choice stays reversible.
 - Frontend candidate: Bevy (ECS, shaders, `bevy_reflect` for the config GUI) on

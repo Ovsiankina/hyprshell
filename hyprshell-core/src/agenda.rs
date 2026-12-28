@@ -544,7 +544,7 @@ mod tests {
     }
 
     fn state() -> State {
-        let mut s = State::new(Config::default(), Default::default(), crate::clock::ClockTime::hms(10, 9, 30), day(2026, 12, 28));
+        let mut s = State::new(Config::default(), crate::clock::ClockTime::hms(10, 9, 30), day(2026, 12, 28));
         s.monitor_added("DP-2", (1920, 1080));
         s.open_side(Side::Right, "DP-2");
         s.unix = at(0);

@@ -21,8 +21,6 @@ use std::os::unix::net::UnixStream;
 /// An address reads `0x…`, as `j/clients` prints it.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Event {
-    /// Hyprland re-read its config; our option defaults may have changed.
-    ConfigReloaded,
     /// A window's fullscreen state changed (`1` entered, `0` left). Hyprland
     /// does not say which monitor, so the caller re-queries.
     Fullscreen(bool),
@@ -79,7 +77,6 @@ impl Event {
             Some((id, parts.next()?.to_string(), parts.next().unwrap_or("").to_string()))
         };
         Some(match name {
-            "configreloaded" => Event::ConfigReloaded,
             "fullscreen" => Event::Fullscreen(data.trim() == "1"),
             "workspacev2" => {
                 let (id, name) = id_name()?;
@@ -223,7 +220,6 @@ mod tests {
 
     #[test]
     fn parses_the_events_we_use() {
-        assert_eq!(Event::parse("configreloaded>>"), Some(Event::ConfigReloaded));
         assert_eq!(Event::parse("fullscreen>>1"), Some(Event::Fullscreen(true)));
         assert_eq!(Event::parse("fullscreen>>0"), Some(Event::Fullscreen(false)));
         assert_eq!(
