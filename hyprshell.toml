@@ -30,6 +30,10 @@ tools = ["crosshair", "recorder", "mixer", "system"]  # which tabs the game menu
 life_ms = 6000         # how long a card stays, 500 to 600000; urgent ones stay until you deal with them
 max = 3                # cards at once, 1 to 6; the next ones wait
 
+[ask]
+url = "http://127.0.0.1:11434"  # the Ollama that answers; questions and answers go there and nowhere else
+model = ""             # empty: the first one installed
+
 [snip]
 boxes = ["windows", "panels", "content"]  # what gets a box of its own; content is what is found inside the other two
 tip_ms = 1400          # how long each of the tag's two texts stays, at most 60000; 0 shows only its icon

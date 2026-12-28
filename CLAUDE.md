@@ -748,8 +748,50 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
 - **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
   closed (bench, two outputs, `panel` mode, release build, with a game running
   on the machine). After closing, the frames per second are those from before.
-- **Not built:** the datamosh of the emblem (it fades in), and keeping the
-  wallpaper choice in the config.
+- **Not built:** keeping the wallpaper choice in the config.
+
+## The ask panel and the marks: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 beside `reference/screens/ask-day.png`, in
+day and night, and on a headless output at scale 1.25; typed at with `wtype`,
+clicked and scrolled with `wlpointer`, recorded at 60 fps. The caption, the
+ring and the questions are where the reference has them to the pixel. **No
+real Ollama ever answered:** none runs here. A loopback server that streams a
+reply in pieces stood in for it.
+
+- **The assistant is a local Ollama:** `[ask] url` and `model` (empty: the
+  first one installed). `tokens/slate.toml` had no key for it. When nobody
+  listens the thread says `no assistant answers at http://127.0.0.1:11434`.
+- **Two of the three questions are answered by the shell,** picked or typed:
+  `why is the fan loud?` measures cpu, temperature and the busiest process for
+  0.7 s, `summarise my notifications` lists app and title. Those exchanges are
+  `private`: they are left out of what the assistant is told later. Only
+  `how do i float a window?` goes to it.
+- **The conversation is in the state** (`State::ask`), not in the panel:
+  closing cancels nothing. One thread per question, gone with its answer
+  (seen in `/proc/<pid>/task`). A restart forgets the conversation. `/clear`
+  starts over, as in Quickshell, and the antenna comes back.
+- **The first key:** three keys sent 10 ms after `hyprshellctl ask` all land.
+  With no wait at all the first two went elsewhere.
+- **The field keeps the keyboard:** a click that no widget took focuses it
+  again (`Message::Pressed`). Up and down scroll the thread. It is held to its
+  end, so a piece that arrives is in sight; iced counts `scroll_by` from there.
+- **A mark** is a list of beats in `hyprshell-core/src/mark.rs`, 34 ms apart to
+  arrive (30 of them) and 25 to leave (4). What a beat does is a function of
+  the seed and its number. `hyprshell/src/mark.rs` draws the SVG once into a
+  mask (`resvg`, the one iced has already) and applies each beat once to a
+  picture of its own, in `mark.wgsl`. Leaving halfway and coming back go on
+  from the torn picture: seen frame by frame.
+- **To hang another mark:** `Panel::mark`, or a `Mark` of your own that gets
+  `advance` and `leave`, its `next_deadline` in `ViewModel::wake`, and
+  `mark::view` at `MARGIN` up and left of its place. The brain is there and
+  hangs nowhere yet: it belongs to the color menu.
+- **The emblem of the control menu** arrives the same way. What flies off its
+  left side is cut by the edge of the surface, 20px away.
+- **A mark that stands asks for no frame.** With `still` the open panel is
+  drawn twice a second: that is the caret of iced's `text_input`.
+- **Cost with the panel open:** 52 ms of CPU per second against 43 closed, in
+  `panel` mode, with a game running on the machine.
 
 ## Step 7 of the slate plan, snip and record: facts verified (2026-12-28)
 

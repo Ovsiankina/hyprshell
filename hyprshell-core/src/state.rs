@@ -2,6 +2,8 @@
 //! view-model is derived from it. No I/O here.
 
 use crate::apps::App;
+use crate::ask::{self, Ask, Reply};
+use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
@@ -71,6 +73,8 @@ pub struct State {
     pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
+    /// The conversation. It goes on while the panel is closed.
+    pub ask: Ask,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
     /// Snip or record, from the first frame to the last.
@@ -138,6 +142,9 @@ impl BarMotion {
     }
 }
 
+/// A mark comes once its panel stands.
+const MARK_WAIT_MS: u64 = 200;
+
 /// The prototype's `surge(14)`: fifteen times the speed at first.
 const SURGE: f32 = 14.0;
 /// Per second; the surge is down to a quarter after half a second.
@@ -178,6 +185,7 @@ impl State {
             apps: Vec::new(),
             icons: HashMap::new(),
             sides: BTreeMap::new(),
+            ask: Ask::default(),
             quit: None,
             snip: None,
             snip_tips: 0,
@@ -204,6 +212,9 @@ impl State {
     pub fn advance(&mut self, now: Duration) {
         self.now = now;
         self.notes.advance(now);
+        for mark in self.sides.values_mut().filter_map(|p| p.mark.as_mut()) {
+            mark.advance(now);
+        }
         let pace = self.config.motion.pace();
         if let Some(snip) = &mut self.snip {
             snip.settle(now, pace);
@@ -398,7 +409,43 @@ impl State {
                 self.sides.insert(side, Panel::opening(output, &rows, self.now, pace));
             }
         }
+        match side {
+            Side::Left => self.mark_ask(),
+            Side::Right => {
+                if let Some(panel) = self.sides.get_mut(&side) {
+                    panel.mark.get_or_insert_with(|| Mark::new(Which::Emblem)).arrive(self.now, MARK_WAIT_MS, pace);
+                }
+            }
+        }
         self.hush_notes();
+    }
+
+    /// The antenna stands in the thread until there is a message.
+    fn mark_ask(&mut self) {
+        let pace = self.config.motion.pace();
+        let Some(panel) = self.sides.get_mut(&Side::Left).filter(|p| p.open) else { return };
+        if self.ask.thread().is_empty() {
+            panel.mark.get_or_insert_with(|| Mark::new(Which::Antenna)).arrive(self.now, MARK_WAIT_MS, pace);
+        } else if let Some(mark) = &mut panel.mark {
+            mark.leave(self.now, pace);
+        }
+    }
+
+    /// Ask a question, or what stands in the field. What comes back is to be
+    /// run; its replies go to `ask_reply`.
+    #[must_use = "nothing answers unless it runs"]
+    pub fn ask(&mut self, question: Option<&str>) -> Option<ask::Job> {
+        let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
+        let job = match question {
+            Some(question) => self.ask.put(question, &notes),
+            None => self.ask.send(&notes),
+        };
+        self.mark_ask();
+        job
+    }
+
+    pub fn ask_reply(&mut self, reply: Reply) {
+        self.ask.apply(reply);
     }
 
     pub fn close_side(&mut self, side: Side) {
