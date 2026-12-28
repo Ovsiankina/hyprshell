@@ -499,7 +499,7 @@ impl App {
             let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
             return Task::batch([ring, self.keep_agenda(), self.update(message)]);
         }
-        // Here for the same reason, and because a bar may have come in sight.
+        // Looked at with every message too: a bar may have come in sight.
         if let Some(asked) = self.state.weather_due() {
             let ask = blocking(move || {
                 let answer = hyprshell_core::weather::ask(&asked);

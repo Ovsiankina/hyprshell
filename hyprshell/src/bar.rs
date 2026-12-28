@@ -122,7 +122,10 @@ pub fn view<'a, Message: Clone + 'a>(
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
         let fill = ink(fill);
         let number = text(n.to_string()).font(bold()).size(13.0).line_height(LineHeight::Absolute(13.0.into())).color(ink(on));
-        container(number).padding([0.0, 5.0]).center_y(16.0).style(move |_| container::Style {
+        let count = container(number).padding([0.0, 5.0]).center_y(16.0);
+        // At least 18 wide, which one digit does not fill.
+        let count = if n < 10 { count.center_x(18.0) } else { count };
+        count.style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             border: Border { radius: 3.0.into(), ..Default::default() },
             ..Default::default()
@@ -131,8 +134,9 @@ pub fn view<'a, Message: Clone + 'a>(
     let weather = v.weather.clone().map(|degrees| {
         cell(p.ground, row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center))
     });
-    // What is off or not connected is as faint as an unlit dot.
-    let link = |bytes, on| icon(bytes, if on { p.ink } else { p.slit });
+    // What is off or not connected is as faint as the rule between two counts.
+    let off = Rgba { a: 0.5, ..p.ink_2 };
+    let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
     let bell = row![icon(BELL, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
     let status = stack![mouse_area(cell(p.ground, bell)).on_press(on_status), Hit];

@@ -153,7 +153,8 @@ Quickshell goes.
 | OCR, OCR and translate, image search | **NO REPLACEMENT** |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
 | system tray | **NO REPLACEMENT** |
-| weather, in the bar and on the desktop | **NO REPLACEMENT** |
+| weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
+| weather on the desktop, and its popup | **NO REPLACEMENT** |
 | media popup, clicks on the media cell | **NO REPLACEMENT.** The bar shows the title only |
 | wallpaper picker, random wallpaper, pictures as wallpaper | **NO REPLACEMENT** |
 | colors for GTK, Qt, kitty, VS Code | **NO REPLACEMENT.** The color menu colors the shell only |

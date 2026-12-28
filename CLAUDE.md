@@ -412,8 +412,8 @@ inside the nested compositor without moving David's pointer.
 - **Media** is a blocking MPRIS reader on its own thread (zbus 5, blocking
   API). **Updates** run `checkupdates` and `yay -Qua` every
   `bar.updates_minutes`, never at start, so the cell is absent until then.
-- **No weather cell:** the design names no source. Quickshell asks `wttr.in`
-  for Lausanne. David decides.
+- **The weather cell is off** until `[weather] place` names a place; see
+  "The bar's readout, status and weather".
 - **With `swirl = still`** the bar on H1 submitted 161 frames in 10 s: 15 per
   second for the traces and one per second when a number changes. The whole
   bar is one surface, so each of those frames redraws its swirl windows too
@@ -995,12 +995,51 @@ stand-ins, D-Bus was private. Not run on David's real monitors.
   138 of a hidden shell are the NVIDIA driver's (`[vkps] Update`). `still` is
   the heartbeats, 15 frames per second on each bar. The clipboard's thread wakes
   with every Wayland event: 100 per second in `still`, 375 in `panel`.
-- **Not built, though the specs have it:** the readout above a vital
-  (`specs/vitals.md`), and the network and bluetooth icons in the bar's status
-  cell. No source is chosen for the weather cell.
 - **`docs/binds.md`** has the binds to paste, the order in which Quickshell's
   parts can go, and what has no replacement. Above all: without Quickshell
   `hypridle` locks nothing until its `lock_cmd` is changed.
+
+## The bar's readout, status and weather: facts verified (2026-12-28)
+
+Seen on the bench's 1920 x 1080 output, day and night, pointed at and clicked
+with `wlpointer`. The status cell lies on `desktop-day.png` to the pixel. The
+reference has no picture of a readout: the prototype's source was run in a
+headless Chromium with the values of `tokens.json`, and that was compared.
+No battery here: `bat` was only tested with written `uevent` files.
+
+- **The readout** (`readout.rs` in both crates, role `Readout(Vital)`, `top`,
+  276 wide with its rim of 6, as tall as its lines): one at a time, above its
+  cell, on the bar that was pointed at. It takes no input. Its place is
+  computed from the bar's own (`bar::vital_left`), so the row of vitals must
+  keep ending where the workspaces begin.
+- **A click pins it; the same cell, another cell, a workspace, a side panel
+  or hiding takes it away.** Not Esc, which the spec asks for: the bar has no
+  keyboard, and an exclusive one would take the keys from the window for as
+  long as the readout is pinned.
+- **No motion.** The prototype's CSS slides it up in 110 ms, but `motion.json`
+  has no entry for it and controls are not animated unless David asks.
+- **Its numbers are the system panel's:** `vm.machine` is on for both, so there
+  is one sampler. A fact the machine cannot give has no line (no swap here:
+  five lines for the cpu). `busy` is a thread at 50% or more. Busy threads and
+  the busiest process come with the second sample, 0.2 s after the first.
+- **Cost of an open readout,** both outputs, `still`, 10 s: CPU 33 ms per second
+  against 16, main thread 143 wakeups against 119, and 16 frames per second of
+  its own surface. The bars stay at 16 each. Closed, all of it is as before.
+- **NetworkManager and BlueZ are followed while a bar is mapped** (`vm.links`),
+  by the one reader each that the control menu uses too. In 10 s at rest their
+  threads woke once. Hidden, the threads are gone. A service that does not run
+  is waited for on the bus; without a system bus the readers try every 3 s.
+- **The two icons:** `ink` when connected or on, half of `ink-2` when not, no
+  bluetooth icon without an adapter. Wifi has no icon of its own in the design:
+  the wired one means any way out. Bluetooth off was not seen on a screen.
+- **The weather** (`weather.rs` in the core): `<url>/<place>?format=%25t`, `%25`
+  being a `%`. Plain http, which is how wttr.in's own manual asks, so minreq
+  needs no TLS and the place can be read on its way. Redirects are not
+  followed. `State::weather_due` sets the next time when it asks, not when it is
+  answered: a failure, hiding or a fullscreen window never makes it ask sooner,
+  and a machine that starts without a network has no cell for half an hour.
+  **wttr.in itself was never asked,** only a stand-in on loopback.
+- **A count of one digit is 18 wide,** as in the design; it was 17.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
