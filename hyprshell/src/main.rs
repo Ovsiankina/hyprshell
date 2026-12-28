@@ -148,6 +148,8 @@ pub enum Message {
     AskReply(hyprshell_core::ask::Reply),
     /// A click that no widget of this surface took.
     Pressed(window::Id),
+    /// A key went down or up on a surface, or the keyboard came or left.
+    Key(window::Id, iced::Event),
     /// The focused monitor, asked for when the quit menu is to open.
     QuitAt(Option<String>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
@@ -396,6 +398,7 @@ struct App {
     /// Writes what the sliders say, one value at a time. Two threads, only
     /// while a menu with sliders is shown.
     writer: Option<Writer>,
+    down: Down,
     selected: subscriptions::Selected,
     /// What the file of the game menu holds, and whether it is being written.
     kept: Kept,
@@ -441,6 +444,7 @@ impl App {
             saving: None,
             epoch: Instant::now(),
             writer: None,
+            down: Down::default(),
             selected: subscriptions::Selected::default(),
             kept,
             keeping: false,
@@ -671,6 +675,16 @@ impl App {
             Message::QuitAt(Some(name)) => {
                 self.state.open_quit(&name);
                 self.reconcile()
+            }
+            Message::Key(id, event) => {
+                let event = self.down.mark(event);
+                let message = match self.names.get(&id) {
+                    Some((_, Role::Game)) => game_key(event, id),
+                    Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
+                    Some(_) => menu_key(event, id),
+                    None => None,
+                };
+                message.map_or_else(Task::none, |message| self.update(message))
             }
             Message::Arrow(id, by) if self.in_colors(id) => {
                 self.update(Message::Touch(control::Touch::Colors(Hand::Key(if by > 0 { Arrow::Down } else { Arrow::Up }))))
@@ -1521,14 +1535,14 @@ impl App {
             self.shell_events.listen().map(Message::Shell),
             window::close_events().map(Message::WindowClosed),
             window::open_events().map(Message::Opened),
-            // Esc closes whatever holds the keyboard. `keyboard::listen` only
-            // reports keys no widget took, and a text input takes Esc.
-            // The quit menu takes the arrows (or ctrl j and k) and enter too,
-            // and run tab, left and right.
-            match self.vm.run.is_some() || !self.vm.sides.is_empty() || self.vm.quit.is_some() {
-                true => iced::event::listen_with(menu_key),
-                false => Subscription::none(),
-            },
+            // `keyboard::listen` only reports keys no widget took, and a text
+            // input takes Esc. Always on, to know which keys are down; a key
+            // only comes while one of the surfaces has the keyboard.
+            iced::event::listen_with(|event, _, id| {
+                use iced::{Event, keyboard::Event as K, window::Event as W};
+                matches!(event, Event::Keyboard(K::KeyPressed { .. } | K::KeyReleased { .. }) | Event::Window(W::Focused | W::Unfocused))
+                    .then_some(Message::Key(id, event))
+            }),
             match self.state.side_open(Side::Left) {
                 true => iced::event::listen_with(|event, status, id| match event {
                     iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Ignored => Some(Message::Pressed(id)),
@@ -1545,11 +1559,10 @@ impl App {
                 false => Subscription::none(),
             },
             match self.state.snip.as_ref().is_some_and(|s| s.is_picking()) {
-                true => iced::event::listen_with(|event, _, id| Some(Message::SnipInput(id, snip::input(&event)?))),
-                false => Subscription::none(),
-            },
-            match self.vm.game.as_ref().is_some_and(|g| g.open) {
-                true => iced::event::listen_with(game_key),
+                true => iced::event::listen_with(|event, _, id| match event {
+                    iced::Event::Mouse(_) => Some(Message::SnipInput(id, snip::input(&event)?)),
+                    _ => None,
+                }),
                 false => Subscription::none(),
             },
             match self.vm.machine {
@@ -1636,10 +1649,30 @@ fn keyboard(role: Role) -> KeyboardInteractivity {
     }
 }
 
+/// The keys that are down on the surface that has the keyboard. exwlshellev
+/// 0.21 sends the presses a held key repeats as if they were new ones.
+#[derive(Default)]
+struct Down(std::collections::BTreeSet<iced::keyboard::key::Physical>);
+
+impl Down {
+    /// The same event, and a press of a key that was not let go is a repeat.
+    fn mark(&mut self, mut event: iced::Event) -> iced::Event {
+        use iced::{Event, keyboard::Event as K};
+        match &mut event {
+            Event::Keyboard(K::KeyPressed { physical_key, repeat, .. }) => *repeat |= !self.0.insert(*physical_key),
+            Event::Keyboard(K::KeyReleased { physical_key, .. }) => drop(self.0.remove(physical_key)),
+            // Its keys are let go somewhere else.
+            Event::Window(_) => self.0.clear(),
+            _ => {}
+        }
+        event
+    }
+}
+
 /// Keys of run, the quit menu and the side panels. Held down, a key may go on
 /// moving, but only a new press acts or closes; the same in `game_key` and
 /// `snip::input`.
-fn menu_key(event: iced::Event, _status: iced::event::Status, id: window::Id) -> Option<Message> {
+fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
     let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
     match key.as_ref() {
@@ -1659,7 +1692,7 @@ fn menu_key(event: iced::Event, _status: iced::event::Status, id: window::Id) ->
 
 /// Keys of the game menu. The filter takes the letters itself; the menu
 /// knows when it has the keyboard.
-fn game_key(event: iced::Event, _status: iced::event::Status, id: window::Id) -> Option<Message> {
+fn game_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use hyprshell_core::game::Key as Game;
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
     let iced::Event::Keyboard(KeyPressed { modified_key, modifiers, repeat, .. }) = event else { return None };
@@ -1940,9 +1973,8 @@ mod tests {
     fn a_held_key_moves_but_never_acts() {
         use key::Named::*;
         let id = window::Id::unique();
-        let status = iced::event::Status::Ignored;
-        let game = |k: Key, repeat| game_key(key(k, repeat), status, id).is_some();
-        let menu = |k: Key, repeat| menu_key(key(k, repeat), status, id).is_some();
+        let game = |k: Key, repeat| game_key(key(k, repeat), id).is_some();
+        let menu = |k: Key, repeat| menu_key(key(k, repeat), id).is_some();
         let snip = |k: Key, repeat| snip::input(&key(k, repeat)).is_some();
         let letter = |c: &str| Key::Character(c.into());
 
@@ -1961,6 +1993,28 @@ mod tests {
         for k in ["h", "j", "k", "l"].map(letter) {
             assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
+    }
+
+    #[test]
+    fn a_press_without_a_release_before_it_is_a_repeat() {
+        use iced::{Event, keyboard::Event::KeyReleased, window::Event::Unfocused};
+        let code = |n| key::Physical::Unidentified(key::NativeCode::Xkb(n));
+        let press = |n| {
+            let Event::Keyboard(KeyPressed { key, modified_key, location, modifiers, text, .. }) = key(Key::Character("t".into()), false) else { panic!() };
+            Event::Keyboard(KeyPressed { key, modified_key, location, modifiers, text, physical_key: code(n), repeat: false })
+        };
+        let release = |n| {
+            let (key, modified_key) = (Key::Unidentified, Key::Unidentified);
+            Event::Keyboard(KeyReleased { key, modified_key, physical_key: code(n), location: Location::Standard, modifiers: Modifiers::empty() })
+        };
+        let mut down = Down::default();
+        let mut repeats = |event| matches!(down.mark(event), Event::Keyboard(KeyPressed { repeat: true, .. }));
+        assert_eq!([press(1), press(1), press(1)].map(&mut repeats), [false, true, true]);
+        // Another key, shift for one, does not make the held one new.
+        assert_eq!([press(2), press(1), release(2), press(1)].map(&mut repeats), [false, true, false, true]);
+        assert_eq!([release(1), press(1)].map(&mut repeats), [false, false]);
+        // Its release went to another window.
+        assert_eq!([Event::Window(Unfocused), press(1)].map(&mut repeats), [false, false]);
     }
 
     #[test]
