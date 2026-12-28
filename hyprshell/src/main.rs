@@ -1027,7 +1027,7 @@ impl App {
                 self.reconcile()
             }
             // `hyprshellctl` answers this one by itself.
-            Message::Ctl(Command::Tray) => Task::none(),
+            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
                 self.reconcile()

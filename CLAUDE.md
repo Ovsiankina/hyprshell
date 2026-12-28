@@ -1376,6 +1376,32 @@ has ever run for real, and nothing but a test's own `sleep` was ever sent a sign
 - **A kitty on a private D-Bus starts a set of portals there;**
   `xdg-desktop-portal-kde` outlives that bus. End it by pid.
 
+## The keybinds as data: facts verified (2026-12-28)
+
+`hyprshell-core/src/keys.rs`, printed by `hyprshellctl keys [words]`, which asks
+Hyprland itself and needs no running shell. No surface draws it yet. Run on the
+bench with a fixture of 32 binds and with the 217 of David's own file.
+
+- **`j/binds` does not hold the commands under the Lua config.** `dispatcher` is
+  `HL.Dispatcher(exec_cmd)` or `function: 0x...`, `arg` a number: the place of the
+  bind's function in Lua's registry. `debug.getregistry()[arg]` is a C closure
+  whose upvalues are what the dispatcher was made with; a function of the config
+  has a file and a line. Under a `.conf` both fields are plain words.
+- **`repl <lua>`** on the request socket is `eval` that answers with the returned
+  value; `eval` only says `ok`. In a `[[BATCH]]` with `j/binds` both see the same
+  config. No `;` in the Lua: a batch is cut there. 300 kB came back whole.
+- **Both commands empty Hyprland's list of config errors** (from the source:
+  `CConfigManager::eval`), so `hyprctl configerrors` says nothing after one.
+- **`key` is as it was written,** empty with a keycode or `catchall`. A bare
+  `Super_L` has super's bit in `modmask` too. `submap_universal` is a string.
+  Not in the reply: `transparent`, `ignore_mods`, `click`, `drag`, devices, and
+  all but the last of several plain keys.
+- **`mouse_down` is the wheel turned down.** Quickshell's sheet had it reversed.
+- **`focus` with `+1` may be a workspace or a monitor:** nothing tells which, so
+  the text says `focus +1`.
+- **`hyprctl reload` on the bench drops H1's size and place and the `no_anim`
+  rule:** set them again before the lock goes.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

@@ -58,6 +58,9 @@ pub enum Command {
     Lap,
     /// Find out what song is playing, or stop listening.
     Song,
+    /// Print the keybinds Hyprland has, all or those with the words behind it.
+    /// `hyprshellctl` asks Hyprland itself; the shell is not asked.
+    Keys,
     /// Print what a tray would show. `hyprshellctl` reads it from the session
     /// bus itself and prints it; the shell is not asked.
     Tray,
@@ -103,6 +106,7 @@ impl Command {
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
         Command::Song,
+        Command::Keys,
         Command::Tray,
     ];
 
@@ -146,6 +150,7 @@ impl Command {
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
             Command::Song => "song",
+            Command::Keys => "keys",
             Command::Tray => "tray",
         }
     }
