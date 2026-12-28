@@ -5,8 +5,8 @@ were that day. Nothing there was changed, and none of the lines below has run
 on the real session: the commands and the layer rule were tried in the nested
 test compositor, the edits to Quickshell were not tried at all.
 
-**Do not remove Quickshell yet.** It still draws the lock screen and asks for the
-password of programs that want root. The last
+**Do not remove Quickshell yet.** It still asks for the password of programs
+that want root, and it draws the lock screen until section 5 is done and tried. The last
 table lists everything that would be gone.
 
 ## 1. Install and start
@@ -65,6 +65,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question: think twice before you put one on a key |
 | media keys, or none | `playerctl`, which keeps working | `hyprshellctl media play-pause`, `media next`, `media previous`: for the player the bar shows, also while the shell is hidden. Point a key at one of the two, not at both |
+| Super+Alt+L | Quickshell's lock, directly | `hyprshellctl lock`, or `hyprshell lock`: the same. Only after section 5 |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
 | volume, mute and mic keys | `wpctl`, which keeps working in steps of 5% up to 150% | `hyprshellctl volume up`, `volume down`, `volume mute`, `mic mute`: in Quickshell's steps of 2% (1% below 10%), up to 100%. Point a key at one of the two, not at both |
 | brightness keys | same | `hyprshellctl light up`, `light down`: 5% on the monitor that has the focus, also an external one (`ddcutil`). Darker than its darkest it goes on in gamma, on every monitor, and comes back through it |
@@ -136,7 +137,6 @@ replacement:
 
 | Keys | Function |
 |---|---|
-| Super+Alt+L | lock |
 | Super+D | media popup |
 | Super+K, Super+/ | on-screen keyboard, cheatsheet |
 | Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
@@ -188,9 +188,7 @@ Quickshell reads its files again when they are saved.
 - **The lock.** `lock` in the quit menu and closing the lid both end in
   `loginctl lock-session`, which `hypridle` turns into Quickshell's lock. Without
   Quickshell **the screen does not lock and nothing says so**, also before
-  suspend. First change `$lock_cmd` in `hypridle.conf` to the line that is
-  already there as a remark, `pidof hyprlock || hyprlock`, and remove
-  `after_sleep_cmd`. Then try it: `loginctl lock-session`.
+  suspend. Do section 5 first, and try `loginctl lock-session` after it.
 - **A polkit agent** must be started in its place, or programs that ask for root
   fail without a word.
 - **The clipboard watchers** in `hyprland/execs.lua` call `qs ... ipc` after
@@ -203,7 +201,7 @@ Quickshell goes.
 
 | Function | State |
 |---|---|
-| lock screen | **NO REPLACEMENT.** `hyprlock` is installed; see above |
+| lock screen | `hyprshell lock`, section 5. It locks and unlocks; its look and motion are not finished, and **its password check has never run**: `docs/review.md` says how to try it. `hyprlock` is installed as the way back |
 | polkit agent | **NO REPLACEMENT** |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
@@ -241,3 +239,67 @@ Quickshell goes.
 | notifications: grouped by app, swipe, copy | built, waiting for their design |
 | warnings in the session menu (package manager running, download in progress) | work: a card while the quit menu is open. A line in the menu itself waits for its design |
 | hibernate, reboot to firmware | work, by command: `hyprshellctl session hibernate`, `session firmware`. Hibernating needs swap, and this machine has none. Entries in the quit menu wait for their design |
+
+## 5. The lock
+
+`hyprshell lock` is the lock screen: the same program as the shell, started as
+a process of its own, so it locks whether the shell runs or not. A second one
+does nothing while the first runs. It asks PAM's service `hyprlock`
+(`/etc/pam.d/hyprlock`, which the `hyprlock` package installed; `[lock] pam`
+names another).
+
+**None of this has run on the real session, and the password check has never
+run anywhere.** Try the lock by hand first, in the order of `docs/review.md`,
+"The lock: try it yourself". Only then change `hypridle.conf`.
+
+`~/.config/hypr/hypridle.conf`, the top of the file. Today:
+
+```
+$lock_cmd = hyprctl dispatch 'hl.dsp.global("quickshell:lock")'
+
+general {
+    lock_cmd = $lock_cmd
+    before_sleep_cmd = loginctl lock-session
+    after_sleep_cmd = hyprctl dispatch 'hl.dsp.global("quickshell:lockFocus")'
+    inhibit_sleep = 3
+}
+```
+
+After:
+
+```
+$lock_cmd = hyprshell lock
+
+general {
+    lock_cmd = $lock_cmd
+    before_sleep_cmd = loginctl lock-session
+    inhibit_sleep = 3
+}
+```
+
+- `after_sleep_cmd` goes: it told Quickshell's lock to take the keyboard.
+  Hyprland gives the keyboard to a lock surface by itself.
+- `inhibit_sleep = 3` stays: hypridle holds the suspend until the session is
+  locked.
+- There is no `unlock_cmd`, and `loginctl unlock-session` does nothing to this
+  lock. Nothing but the password opens it.
+- `~/.cargo/bin` must be in hypridle's PATH. It is when Hyprland starts it.
+
+Then, in this order:
+
+1. hypridle reads its file at start: `pkill -x hypridle`, then start `hypridle`
+   again from a terminal (`hyprland/execs.lua` starts it at login).
+2. `loginctl lock-session`. The lock must come. Unlock.
+3. `lock` in the quit menu (`hyprshellctl quit`).
+4. Point Super+Alt+L at `hyprshellctl lock` and comment out the old line in
+   `hyprland/keybinds.lua`:
+   `hl.bind("SUPER + ALT + L", hl.dsp.exec_cmd("hyprshellctl lock"), { description = "Lock" })`
+5. `systemctl suspend`, and wake the machine: it must be locked.
+6. Only now comment out `Lock {}` in Quickshell's panel family.
+
+The way back at any point: put the old `$lock_cmd` line back, or the remark
+that is already in the file, `pidof hyprlock || hyprlock`, and restart hypridle.
+
+If the lock's process ever dies while locked, the session **stays locked** and
+Hyprland says so on a dark screen. From a TTY (Ctrl+Alt+F3, log in):
+`hyprctl --instance 0 eval 'hl.clear_crashed_lockscreen()'`.

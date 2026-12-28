@@ -22,6 +22,7 @@ pub mod jotter;
 pub mod keys;
 pub mod layout;
 pub mod little;
+pub mod lock;
 pub mod mark;
 pub mod media;
 pub mod motion;

@@ -19,3 +19,10 @@ tokio.workspace = true
 chrono.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
+nonstick.workspace = true
+
+[features]
+# NEVER for a build anybody uses. `hyprshell lock` then takes one fixed word in
+# place of the password and asks PAM nothing, so that a test bench can lock
+# and unlock a nested compositor. Such a build refuses to start anywhere else.
+lock-stand-in-that-protects-nothing = []

@@ -19,6 +19,16 @@ fn main() -> ExitCode {
         // Read here: the shell hosts no tray until something shows one.
         return print(hyprshell_core::tray::snapshot());
     }
+    // The lock is a process of its own and does not need the shell: start
+    // it from here, in place of this one, so that whoever waits for
+    // `hyprshellctl lock` (hypridle) waits for the lock.
+    if command == Command::Lock {
+        use std::os::unix::process::CommandExt;
+        let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("hyprshell"))).filter(|p| p.is_file());
+        let error = std::process::Command::new(beside.unwrap_or_else(|| "hyprshell".into())).arg("lock").exec();
+        eprintln!("hyprshellctl: cannot start hyprshell lock: {error}");
+        return ExitCode::FAILURE;
+    }
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
         Ok(reply) => {

@@ -1468,6 +1468,117 @@ real player was on the private one.
   players_for_the_bench -- --ignored --nocapture`, two players for a minute
   that print what they are told; `HYPRSHELL_TEST_COVER` is their cover.
 
+## The lock screen: facts verified (2026-12-28)
+
+The locking core, with the plainest drawing; the look and the motion in full
+come after. Seen in the nested Hyprland 0.57.2 on H1 (1920 x 1080), on a
+hotplugged output at scale 1.25, in stills and in a 60 fps recording, typed
+at with `wtype`, clicked with `wlpointer`. **Only ever with the stand-in
+build. PAM was never asked, not once: the real check is David's to try**
+(`docs/review.md`, "The lock: try it yourself").
+
+- **`hyprshell lock` is the lock: the same executable, another process**
+  (`hyprshell/src/lock/`, the state in `hyprshell-core/src/lock/`). It shares
+  the palette, fonts, plates, paint and marks without moving any of them into
+  a library, and shares no state with a running shell: either can die without
+  the other. Its process name is `hyprshell-lock` (`/proc/self/comm`), so
+  `pkill -x hyprshell` does not end it. `hyprshellctl lock` replaces itself
+  with it (`exec`), without the socket: it works while the shell does not run.
+- **A second start does nothing:** a `flock` on `.hyprshell-lock.lock` in the
+  instance folder; the second one logs `one is running already` and exits 0.
+- **`iced::exit()` unlocks a locked session.** exwlshellev 0.21.4 answers
+  `Request::Exit` with `unlock_and_destroy` when its lock is held. So the lock
+  calls it in one place (`App::after`), behind `Lock::gone`, which needs
+  `Verdict::Right` for a check that was asked. Every refusal is
+  `std::process::exit(1)`; a panic aborts (the hook is set before anything of
+  Wayland). `Drop for ExWlEventLoop` destroys the lock manager, not the lock.
+- **A dead lock leaves the session locked.** SIGTERM and `kill -9`:
+  `hyprctl locked` stayed `true`, Hyprland drew its own screen ("the lockscreen
+  app died"), and keys typed at it did nothing. Back in, two ways, both seen:
+  `hyprctl eval 'hl.clear_crashed_lockscreen()'` (what that screen says; from a
+  TTY with `--instance 0`), or `hyprctl eval 'hl.config({ misc = {
+  allow_session_lock_restore = true } })'`, `hyprshell lock`, the password.
+  Without that option a new lock is refused (`finished`): the process says
+  `the compositor refused` and exits 1.
+- **`hyprctl locked`** answers `true` from the lock request on, before the
+  client hears `locked`.
+- **`locked` comes when every output has shown a lock frame, or after 5 s.**
+  On the bench it always took 5.00 s: WAYLAND-1 is a window on a workspace
+  nobody sees, gets no frame callback, and never presents (2 buffers attached
+  in 5 s; H1 presented its first frame 176 ms after the request). **Not seen
+  with every output presenting.** Letters typed before `locked` are kept,
+  enter does nothing until then.
+- **`grim` and `wf-recorder` capture a locked session:** the lock surfaces,
+  not the windows. So the bench needs no preview. There is one anyway,
+  `hyprshell lock-preview`, in the stand-in build only: the same view on
+  `overlay` layer surfaces with an exclusive keyboard and nothing locked, for
+  work on the look without locking the bench the other agents share. It
+  differs in that: no `locked` to wait for, other layers and windows stay
+  reachable by the pointer where the surface has no control, and the exit
+  plays on the same surfaces.
+- **One lock surface per output, the same state on all.** exwlshellev makes
+  them, also for an output that comes later: `hyprctl output create headless`
+  while locked gave a surface and a picture within 1.5 s (with the countdown
+  that ran on H1), removing it left the session locked and the process alive.
+- **PAM** (`lock/pam.rs`, `nonstick` 0.1: no bindgen, MIT): one transaction
+  per enter, on the blocking pool, `pam_authenticate` only. Service
+  `[lock] pam`, `hyprlock` by default; the lock refuses to start when
+  `/etc/pam.d/<service>` is missing (PAM would use `other`, which lets nobody
+  in). The user is the process's uid in `/etc/passwd`, never `$USER`.
+  The password goes once, to the first hidden prompt; a module that asks for
+  anything else gets `PAM_CONV_ERR`, and the caption is `could not check the
+  password`. What modules say (pam_faillock, a fingerprint reader) goes to the
+  log at debug. So a fingerprint module in the stack is waited for by PAM
+  itself after enter, and nothing on screen says so.
+- **Tries left come from faillock's own record.** PAM answers `PAM_AUTH_ERR`
+  for a wrong password and for a locked account alike. `/run/faillock/<user>`
+  is the user's to read; `lock/faillock.rs` counts it as pam_faillock does,
+  with `deny`, `fail_interval` and `unlock_time` from
+  `/etc/security/faillock.conf` (all remarks here: 3, 900 s, 600 s). No
+  record: `wrong password`, without a number. Options given in the PAM file
+  itself are not read.
+- **The password** lives in `lock::auth::Password` (512 bytes, never grows,
+  zeroed on drop and after each check); a key's letter crosses the app as a
+  `Secret` and is zeroed. `lock::Message` prints as `lock::Message`. The view
+  has shape names, picked at random. The clipboard is off
+  (`iced_exwlshell::disable_clipboard()`): no clipboard thread, ctrl+c and
+  ctrl+x left `wl-paste` empty. A normal build takes `WAYLAND_DEBUG` out of
+  its environment before it connects: libwayland would print every key code
+  (not run: a normal build never locked anything here).
+- **The stand-in** is the feature `lock-stand-in-that-protects-nothing` of
+  `hyprshell`. Such a build has no PAM in it (`ldd` shows no libpam), takes
+  `slate`, and whatever it is asked to do it refuses to start unless
+  `HYPRSHELL_LOCK_BENCH` equals `HYPRLAND_INSTANCE_SIGNATURE`; it says on
+  stderr and in the log that it protects nothing. Build it into its own
+  folder: `--target-dir target/lock-bench`.
+- **A normal build does not lock in a dry run:** `HYPRSHELL_DRY_RUN` set,
+  `hyprshell lock` says so and exits 1 before PAM or Wayland. A bench can
+  never reach real PAM.
+- **The still:** `grim -o <output> -t ppm -` for each output just before the
+  lock, at most 400 ms, in memory, freed when the ground is flat. A grim whose
+  output draws no frame never answers: it is killed at the 400 ms. On the
+  bench that is WAYLAND-1, so every start there costs the whole 400 ms.
+- **The exit:** on `Right`, an `overlay` layer surface per output (no input,
+  no keyboard, namespace `hyprshell`) with the same picture; 20 ms after it
+  opened, or 150 ms at the latest, `unlock_and_destroy`; the exit plays on the
+  overlays; then the process ends. Right to unlock: 74 ms; gone 500 ms later.
+  The exit drawn now is a placeholder.
+- **Redraw only on change, and never from a redraw.** `Message::Redraw` must
+  not look at the time again: the paint is a moment further each time, and
+  the lock drew 60 frames a second for ever.
+- **Whether something moves is decided with the picture,** in `App::after`,
+  not in `subscription()`: a moment later the motion is over, the timer is
+  dropped, and the frame that would have ended the process never comes (seen
+  in `still` mode, where no paint timer hides it).
+- **Cost at rest,** one output drawing: 24 frames and 24 ms of CPU per second
+  in `panel` mode; in `still` 0 frames and 1 tick in 5 s. RSS 320 MB.
+- **Day and night** from the lock writes `[colors] mode` to the config file,
+  also in a dry run: a running shell follows through its file watch.
+- **Not there yet:** the readings and their heartbeats, the player and its
+  controls, the torn look of shapes, the icon and slits of the plates, the
+  emblem at 232 px, sizes for an output narrower than 1920 (the password plate
+  runs over the right edge at 1536).
+
 ## The assistant's functions: facts verified (2026-12-28)
 
 Typed at on H1 with a stand-in `claude` and a loopback Ollama that calls tools.

@@ -13,6 +13,7 @@ mod face;
 mod freeze;
 mod lettering;
 mod little;
+mod lock;
 mod mark;
 mod options;
 mod plate;
@@ -86,6 +87,21 @@ fn main() -> iced_exwlshell::Result {
                 .unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info")),
         )
         .init();
+
+    // A build with the stand-in for PAM starts only on its bench.
+    if lock::guard() {
+        tracing::warn!("TEST BUILD: its lock takes a fixed word in place of the password and protects nothing");
+    }
+    // `hyprshell lock` is the lock screen: this executable, another process.
+    match std::env::args().nth(1).as_deref() {
+        Some("lock") => return lock::run(false),
+        Some("lock-preview") => return lock::run(true),
+        Some(other) => {
+            eprintln!("hyprshell: unknown argument {other:?}; `hyprshell` is the shell, `hyprshell lock` the lock screen");
+            std::process::exit(2);
+        }
+        None => {}
+    }
 
     // The clipboard is on: run's field takes a paste and gives a sum's
     // value. It costs one worker thread that sleeps on the display.
@@ -995,6 +1011,17 @@ impl App {
                 Task::batch([self.reconcile(), self.keep_look()])
             }
             Message::Ctl(Command::Song) => self.song(),
+            Message::Ctl(Command::Lock) => {
+                // Its own process: it outlives the shell. Not in a dry run.
+                let lock = std::env::current_exe().map(|exe| vec![exe.to_string_lossy().into_owned(), "lock".to_string()]);
+                match lock.map_err(|e| e.to_string()).and_then(|argv| apps::spawn(&argv).map_err(|e| e.to_string())) {
+                    Ok(()) => Task::none(),
+                    Err(e) => {
+                        tracing::error!("lock: {e}");
+                        Task::none()
+                    }
+                }
+            }
             Message::SongOver(id, heard) => self.song_over(id, heard),
             Message::RunClips(clips) => {
                 self.state.run_clips(clips);
