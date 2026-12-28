@@ -1254,8 +1254,13 @@ David's own bus; one property of Quickshell's watcher was read there.
   orders; the host takes them in turn and blocks in between. Several signals
   of one item are one `GetAll`, read when the queue is empty.
 - **Items of libappindicator** (David's session has one item today, and it is
-  of this kind) have no `Activate`, no `ItemIsMenu` and no `ToolTip`. A plain
-  press that fails with a method error opens the menu instead.
+  of this kind) have no `Activate` and no `ItemIsMenu`. A plain press that
+  fails with a method error opens the menu instead. Seen with a real one:
+  a Python program with `AyatanaAppIndicator3` on the private bus, its window
+  system the bench's. Its id, title, named icon and menu were read (three
+  levels, a check, two radios, a row that is off, a hidden one left out,
+  `_Open window` as `Open window`), the press opened the menu, and a click on
+  a row printed in the program.
 - **Icons:** a name is looked up in the item's `IconThemePath` first (flat or
   laid out as a theme, at most 2000 files looked at), then as run finds the
   icons of apps; a name that is found wins over the pixmap. Of several
@@ -1271,7 +1276,9 @@ David's own bus; one property of Quickshell's watcher was read there.
   read and for each submenu. A click sends `Event(id, "clicked", 0, 0)` and
   closes the menu.
 - **The wheel** is sent as 120 a notch, negative for down: what Qt counts and
-  Plasma sends.
+  Plasma sends. libayatana reads the sign the other way round: one notch down
+  arrived in the Python program as `scroll 120` with direction up. The
+  protocol names no sign; the one in `host.rs` is Qt's.
 - **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
   context menu of its own, scroll, a click on a row) are only logged. Reading
   items and menus, and `AboutToShow`, still happen.
@@ -1284,7 +1291,9 @@ David's own bus; one property of Quickshell's watcher was read there.
   bench: `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
   a_stand_in_for_the_bench -- --ignored` keeps the stand-in on that bus for a
   minute; `HYPRSHELL_TEST_WATCH=1` gives it a host of its own, for
-  `hyprshellctl tray` without a shell.
+  `hyprshellctl tray` without a shell. `a_host_for_the_bench` is a host that
+  acts for real on the item named in `HYPRSHELL_TEST_ITEM`. A GTK program on
+  a private bus wants `NO_AT_BRIDGE=1`, or it starts the accessibility bus.
 - **Not built:** which icons are shown and which wait behind a button
   (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
   is what a list in the config would name.

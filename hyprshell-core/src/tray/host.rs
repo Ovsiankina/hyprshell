@@ -963,6 +963,33 @@ mod tests {
         assert_eq!(queued, [host.name.clone()]);
     }
 
+    /// Not a test: a host that acts for real, for a real program on the
+    /// bench's own bus. `HYPRSHELL_TEST_BUS=<address> HYPRSHELL_TEST_ITEM=<id>`
+    /// presses that item, prints it and its menu, turns the wheel one notch
+    /// and picks the row labelled `HYPRSHELL_TEST_PICK`.
+    #[test]
+    #[ignore = "acts on the tray item named in HYPRSHELL_TEST_ITEM, on the bus named in HYPRSHELL_TEST_BUS"]
+    fn a_host_for_the_bench() {
+        let (Ok(address), Ok(id)) = (std::env::var("HYPRSHELL_TEST_BUS"), std::env::var("HYPRSHELL_TEST_ITEM")) else { return };
+        let host = host_at(&address, false);
+        let item = host.until(|tray| tray.items.iter().any(|i| i.id == id)).items.into_iter().find(|i| i.id == id).unwrap();
+        println!("{item:?}");
+        host.orders.send(item.press(Button::Left, 0, 0));
+        let menu = host.until(|tray| tray.menu.is_some()).menu.unwrap();
+        let mut text = String::new();
+        menu::describe(&menu.rows, 0, &mut text);
+        println!("{text}");
+        host.orders.send(Order::Scroll { key: item.key.clone(), delta: 1, horizontal: false });
+        fn all(rows: &[Row]) -> Vec<&Row> {
+            rows.iter().flat_map(|row| [vec![row], all(&row.rows)].concat()).collect()
+        }
+        if let Some(row) = std::env::var("HYPRSHELL_TEST_PICK").ok().and_then(|pick| all(&menu.rows).into_iter().find(|r| r.label == pick)) {
+            host.orders.send(Order::Click(row.id));
+            host.until(|tray| tray.menu.is_none());
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
     /// Not a test: the stand-in for a shell on the bench.
     /// `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core a_stand_in_for_the_bench -- --ignored`
     /// keeps it for `HYPRSHELL_TEST_SECONDS` (60), registering with whatever watcher comes.
