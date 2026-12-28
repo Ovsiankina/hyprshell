@@ -2,7 +2,7 @@
 //! before anything touches the GPU.
 
 use crate::apps::Row;
-use crate::ask::Exchange;
+use crate::ask::{Exchange, Proposal, Who};
 use crate::mark::{Mark, MarkView};
 use crate::media::{self, MediaView};
 use crate::run::{Held, Mini};
@@ -477,6 +477,17 @@ pub struct AskView {
     /// There is something to send.
     pub send: bool,
     pub thread: Vec<Exchange>,
+    // From here on nothing shows it yet: it waits for its design.
+    pub backend: Who,
+    /// The model that was chosen; empty: none was.
+    pub model: String,
+    /// Ollama's models and the kept conversations, as last listed.
+    pub models: Vec<String>,
+    pub chats: Vec<String>,
+    /// What waits for an approval.
+    pub proposals: Vec<Proposal>,
+    /// The commands that fit what is typed, with what each does.
+    pub commands: Vec<(&'static str, &'static str)>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -575,6 +586,12 @@ impl ViewModel {
                         field: state.ask.field.clone(),
                         send: state.ask.can_send(),
                         thread: state.ask.thread().to_vec(),
+                        backend: state.config.ask.backend,
+                        model: state.config.ask.chosen().into(),
+                        models: state.ask.models().to_vec(),
+                        chats: state.ask.chats().to_vec(),
+                        proposals: state.ask.proposals().to_vec(),
+                        commands: state.ask.commands(),
                     }),
                     mark: panel.page.mark.as_ref().and_then(Mark::view),
                     control: (*side == Side::Right && fade < 1.0).then(|| control(state, &panel.output)),
@@ -1455,8 +1472,8 @@ mod tests {
         s.close_side(Side::Left);
         s.advance(Duration::from_secs(4));
         assert!(s.view_model().sides.is_empty());
-        s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) });
-        s.ask_reply(Reply { id: request.id, event: Event::Done });
+        assert!(s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) }).is_none());
+        assert!(s.ask_reply(Reply { id: request.id, event: Event::Done }).is_none());
         s.open_side(Side::Left, "DP-2");
         let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
         assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));

@@ -107,6 +107,9 @@ hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description 
 Turning `gamemode` or `flashbang` off reloads Hyprland's config, as Quickshell
 does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
 
+In the ask panel: tab writes a `/command` out, page up and page down scroll by
+half a page, ctrl+shift+o starts over like `/clear`.
+
 In the control menu, once it was clicked: page up and page down turn the month
 (so does the wheel over it), with ctrl the tab; `n` writes a new task; space or
 `s` starts and pauses the timer, `r` resets it.
@@ -213,7 +216,9 @@ Quickshell goes.
 | captive portal, "details" of internet, bluetooth and audio | built, waiting for a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, hover popups, keyboard layout, click on updates | **NO REPLACEMENT** |
 | hot corners | **NO REPLACEMENT** |
-| the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |
+| the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |
+| the assistant's markdown, and buttons to copy, ask again, edit and delete | **NO REPLACEMENT.** They wait for their design |
+| the assistant's attachments, online models by key | left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
 | notifications: a history that survives a restart | works |

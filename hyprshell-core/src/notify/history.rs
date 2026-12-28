@@ -12,7 +12,7 @@ use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
 use super::{CardText, HISTORY, Note};
-use crate::config::write_atomic;
+use crate::config::{state_dir, write_atomic};
 
 /// The server counts its ids up from 1 and takes a `replaces_id` only from
 /// those it gave out. These are never given out, so no program can mean one.
@@ -30,12 +30,9 @@ struct Kept {
     urgent: bool,
 }
 
-/// `None` when there is no place for it. A dry run has one only when it says
-/// so itself: a test bench must not mix its notes with those of the user.
+/// `None` when there is no place for it.
 pub fn path() -> Option<PathBuf> {
-    let named = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
-    let home = || std::env::home_dir().filter(|_| !crate::control::dry_run()).map(|h| h.join(".local/state"));
-    Some(named.or_else(home)?.join("hyprshell/notifications.json"))
+    Some(state_dir()?.join("notifications.json"))
 }
 
 /// Newest first; nothing when the file is missing or broken. The texts still

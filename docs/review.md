@@ -124,7 +124,6 @@ Deleting one is done in the file only.
 - One silent client blocks the `hyprshellctl` socket.
 - A press and release in one batch can leave the game menu holding a slider.
 - `screen` mode never frees the half-size textures of old window sizes.
-- `/clear` does not stop a running answer.
 - A flood of notifications queues without a limit.
 - A title is cut wrongly when a file name starts with the app's name (`kitty.conf - Nvim`).
 - Two overlapping Hyprland queries can land out of order.
