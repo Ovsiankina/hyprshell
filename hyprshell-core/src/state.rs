@@ -4,6 +4,7 @@
 use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
+use crate::layout::Layout;
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
 use crate::color_menu::ColorMenu;
@@ -12,6 +13,7 @@ use crate::clock::ClockTime;
 use crate::config::{self, Config};
 use crate::control::Audio;
 use crate::controls::Controls;
+use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
@@ -19,6 +21,7 @@ use crate::polkit::Polkit;
 use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
+use crate::osd::{Osd, Press};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
 use crate::session::{self, Action, Warning};
@@ -31,7 +34,7 @@ use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use crate::wall::{Arrival, Wallpaper};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
@@ -55,6 +58,10 @@ pub struct State {
     /// The minute of `time` and `date`, in unix time.
     minute: u64,
     pub bar: BarMotion,
+    /// Each bar by itself, while they hide by themselves.
+    pub(crate) peeks: BTreeMap<String, Peek>,
+    /// Where the pointer is, on the bars and on the edges below them.
+    pub(crate) bar_under: BTreeSet<(String, Place)>,
     /// Today, as of the last tick.
     pub date: chrono::NaiveDate,
     /// How many times faster than usual the bar's paint runs right now. A
@@ -102,6 +109,15 @@ pub struct State {
     pub notes_output: Option<String>,
     /// What the control menu shows of the machine.
     pub controls: Controls,
+    /// What a volume or light key did last, for as long as a popup would say
+    /// it. See [`crate::osd`].
+    pub osd: Option<Osd>,
+    /// The presses that wait for what they change to be read.
+    pub(crate) presses: Vec<(Press, String)>,
+    pub(crate) press_until: Duration,
+    /// Over which half the wheel turned last, and what it has turned towards
+    /// the next notch.
+    pub(crate) wheeled: (bool, f32),
     /// The color menu as it was last opened.
     pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
@@ -145,6 +161,10 @@ pub struct State {
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
     pub weather: Option<String>,
+    /// The rest of the answer. Only asked for when something shows it.
+    pub weather_more: Option<weather::More>,
+    /// The layout of the keyboard. Only asked for when something shows it.
+    pub layout: Option<Layout>,
     /// When to ask for it again, in shell time.
     weather_next: Duration,
     /// Pending updates, as of the last count. Unknown before the first one.
@@ -168,12 +188,27 @@ pub struct BarMotion {
 }
 
 impl BarMotion {
-    /// The sheet rises in 0.4 s, then the windows open outward over 0.9 s.
-    fn opening(now: Duration, pace: Pace) -> Self {
+    pub(crate) fn opening(now: Duration, pace: Pace) -> Self {
         let mut bar = Self { rise: Tween::still(1.0), wide: Tween::still(1.0), drop: Tween::still(0.0) };
-        bar.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
-        bar.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
+        bar.come(now, pace);
         bar
+    }
+
+    /// The sheet rises in 0.4 s, then the windows open outward over 0.9 s.
+    pub(crate) fn come(&mut self, now: Duration, pace: Pace) {
+        // Shown again before it was gone, the windows stay as they are.
+        if !self.rise.running(now) {
+            self.wide = Tween::still(1.0);
+        }
+        self.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
+        self.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
+        self.drop.retarget(0.0, now, 0, 60, LINEAR);
+    }
+
+    /// The fastest motion in the shell.
+    pub(crate) fn leave(&mut self, now: Duration) {
+        self.rise.retarget(1.0, now, 0, 60, LINEAR);
+        self.drop.retarget(1.0, now, 0, 60, LINEAR);
     }
 
     pub fn running(&self, now: Duration) -> bool {
@@ -223,6 +258,8 @@ impl State {
             unix: SystemTime::UNIX_EPOCH,
             minute: 0,
             bar: BarMotion::opening(Duration::ZERO, pace),
+            peeks: BTreeMap::new(),
+            bar_under: BTreeSet::new(),
             date,
             surge: 0.0,
             surge_phase: 0.0,
@@ -245,6 +282,10 @@ impl State {
             notes,
             notes_output: None,
             controls: Controls::default(),
+            osd: None,
+            presses: Vec::new(),
+            press_until: Duration::ZERO,
+            wheeled: (false, 0.0),
             color: None,
             agenda: Agenda::default(),
             month: Month::default(),
@@ -265,6 +306,8 @@ impl State {
             polkit: Polkit::default(),
             readout: None,
             weather: None,
+            weather_more: None,
+            layout: None,
             weather_next: Duration::ZERO,
             updates: Updates::default(),
             vitals: Vec::new(),
@@ -278,6 +321,7 @@ impl State {
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
         self.controls.catch_up();
+        self.osd.take_if(|o| now >= o.until);
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
             mark.advance(now);
         }
@@ -397,6 +441,7 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
+        self.bar_under.retain(|(n, _)| n != name);
         self.readout.take_if(|r| r.output == name);
         if self.run.as_ref().is_some_and(|r| r.output == name) {
             self.run = None;
@@ -813,7 +858,7 @@ impl State {
 
     /// Somebody can see a bar.
     pub fn bar_seen(&self) -> bool {
-        self.visible && self.monitors.values().any(|m| !m.fullscreen)
+        self.visible && self.monitors.iter().any(|(name, m)| !m.fullscreen && self.bar_on(name).is_some())
     }
 
     /// When the weather is to be asked for, if ever.
@@ -830,9 +875,10 @@ impl State {
     }
 
     /// The answer to a question, unless the config asks another one by now.
-    pub fn weather_came(&mut self, asked: &config::Weather, answer: Option<String>) {
+    pub fn weather_came(&mut self, asked: &config::Weather, answer: Option<String>, more: Option<weather::More>) {
         if *asked == self.config.weather {
             self.weather = answer;
+            self.weather_more = more;
         }
     }
 
@@ -860,6 +906,7 @@ impl State {
                 self.notes.limits = Limits::of(&config);
                 if config.weather != self.config.weather {
                     self.weather = None;
+                    self.weather_more = None;
                     self.weather_next = self.now;
                 }
                 self.config = config;
@@ -909,20 +956,14 @@ impl State {
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
-        let (now, bar, pace) = (self.now, &mut self.bar, self.config.motion.pace());
+        let (now, pace) = (self.now, self.config.motion.pace());
         if self.visible {
-            // Shown again before it was gone, the windows stay as they are.
-            if !bar.rise.running(now) {
-                bar.wide = Tween::still(1.0);
-            }
-            bar.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
-            bar.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
-            bar.drop.retarget(0.0, now, 0, 60, LINEAR);
+            self.bar.come(now, pace);
             self.wall = Arrival::playing(now, pace);
         } else {
-            // The fastest motion in the shell.
-            bar.rise.retarget(1.0, now, 0, 60, LINEAR);
-            bar.drop.retarget(1.0, now, 0, 60, LINEAR);
+            self.bar.leave(now);
+            // Their surfaces go without a word about the pointer.
+            self.bar_under.clear();
         }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.run = None;

@@ -57,6 +57,13 @@ fn run(program: &str, args: &[&str]) -> Option<(Option<i32>, String, String)> {
     }
 }
 
+/// What a click on the bar's cell opens, as in Quickshell: everything, or
+/// with the other button what pacman has.
+pub fn upgrade(everything: bool) -> Vec<String> {
+    let line = if everything { "yay -Syu" } else { "sudo pacman -Syu" };
+    ["kitty", "-1", "zsh", "-lc", line].map(String::from).to_vec()
+}
+
 impl Updates {
     /// Runs `checkupdates`, then `yay -Qua`, and waits for both: seconds, and
     /// network. Blocking; call it from a worker thread.

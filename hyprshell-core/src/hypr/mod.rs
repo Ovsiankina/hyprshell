@@ -87,6 +87,18 @@ fn request_json<T: serde::de::DeserializeOwned>(cmd: &str) -> Result<T, HyprErro
     serde_json::from_str(&reply).map_err(|source| HyprError::Json { request: cmd.to_string(), source })
 }
 
+/// Whether caps lock is on, on any keyboard: `capsLock` in `j/devices`.
+/// `None` when the reply is not what it should be.
+pub fn caps_lock_of(devices: &str) -> Option<bool> {
+    let reply: serde_json::Value = serde_json::from_str(devices).ok()?;
+    Some(reply.get("keyboards")?.as_array()?.iter().any(|k| k.get("capsLock").and_then(|c| c.as_bool()) == Some(true)))
+}
+
+/// Asked, not tracked: a key event does not say what the lock is now.
+pub fn caps_lock() -> Option<bool> {
+    caps_lock_of(&request("j/devices").ok()?)
+}
+
 /// One entry of `hyprctl -j monitors`.
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
 #[serde(default)]
@@ -299,6 +311,11 @@ pub fn monitors() -> Result<Vec<Monitor>, HyprError> {
     request_json("j/monitors")
 }
 
+/// `None` when the main keyboard has one layout only.
+pub fn layout() -> Result<Option<crate::layout::Layout>, HyprError> {
+    Ok(crate::layout::Layout::of(&request_json("j/devices")?))
+}
+
 pub fn workspaces() -> Result<Vec<Workspace>, HyprError> {
     request_json("j/workspaces")
 }
@@ -321,6 +338,15 @@ pub fn fullscreen_monitors(monitors: &[Monitor], workspaces: &[Workspace], clien
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn caps_lock_is_read_from_the_devices() {
+        let reply = |a: bool, b: bool| format!(r#"{{"mice": [], "keyboards": [{{"name": "a", "capsLock": {a}, "main": false}}, {{"name": "b", "capsLock": {b}}}]}}"#);
+        assert_eq!(super::caps_lock_of(&reply(false, false)), Some(false));
+        assert_eq!(super::caps_lock_of(&reply(false, true)), Some(true));
+        assert_eq!(super::caps_lock_of(r#"{"keyboards": [{"name": "old"}]}"#), Some(false));
+        assert_eq!(super::caps_lock_of("unknown request"), None);
+    }
+
     use super::*;
 
     #[test]

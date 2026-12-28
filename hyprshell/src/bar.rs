@@ -1,6 +1,7 @@
 //! The bottom bar: a strip of the sheet with small square cells that never
 //! move, and two low windows onto the paint between them.
 
+use crate::edge::notches;
 use crate::hit::Hit;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
@@ -54,6 +55,11 @@ pub fn view<'a, Message: Clone + 'a>(
     on_media: impl Fn(Do) -> Message,
     on_stop: Message,
     on_status: Message,
+    on_upgrade: impl Fn(bool) -> Message,
+    // Over the left half or the right one, in notches upwards.
+    on_wheel: impl Fn(bool, f32) -> Message + Clone + 'a,
+    // Whether the pointer is on the bar, for one that hides by itself.
+    on_pointer: Option<impl Fn(bool) -> Message>,
 ) -> Element<'a, Message> {
     let p = &v.palette;
     let plain = Font::with_name(type_::TEXT);
@@ -116,12 +122,13 @@ pub fn view<'a, Message: Clone + 'a>(
             size: Size::new(1.0, 12.0),
             shapes: vec![(Rectangle::with_size(Size::new(1.0, 12.0)), 0.0, ink(Rgba { a: 0.5, ..p.ink_2 }))],
         };
-        cell(
+        let shown = cell(
             p.ground,
             row![count(u.pacman, "pacman"), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, "aur")]
                 .spacing(GAP)
                 .align_y(Vertical::Center),
-        )
+        );
+        stack![mouse_area(shown).on_press(on_upgrade(true)).on_right_press(on_upgrade(false)), Hit]
     });
     let count = v.notes.map(|(n, urgent)| {
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
@@ -178,16 +185,26 @@ pub fn view<'a, Message: Clone + 'a>(
         .height(Length::Fill)
         .style(move |_| container::Style { background: Some(Background::Color(plate)), ..Default::default() });
 
-    stack![
+    // The wheel works over a whole side, and a leaving bar takes no pointer.
+    let side = |is_left: bool, cells_of: Element<'a, Message>| -> Element<'a, Message> {
+        let on_wheel = on_wheel.clone();
+        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(is_left, notches(delta)));
+        stack![area, cells.then_some(Hit)].width(Length::FillPortion(1)).height(Length::Fill).into()
+    };
+    let bar = stack![
         container(sheet).padding(Padding::ZERO.top(v.rise * size::BAR_HEIGHT)),
         row![
-            left.width(Length::FillPortion(1)).height(Length::Fill).clip(true),
+            side(true, left.width(Length::Fill).height(Length::Fill).clip(true).into()),
             centre,
-            right.width(Length::FillPortion(1)).height(Length::Fill).clip(true),
+            side(false, right.width(Length::Fill).height(Length::Fill).clip(true).into()),
         ]
         .spacing(size::SPACE_2),
-    ]
-    .into()
+    ];
+    match on_pointer {
+        // Also between its cells, or the pointer would leave it there.
+        Some(on) => stack![mouse_area(bar).on_enter(on(true)).on_exit(on(false)), Hit].into(),
+        None => bar.into(),
+    }
 }
 
 fn centre_width(v: &BarView) -> f32 {

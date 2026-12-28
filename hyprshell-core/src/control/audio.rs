@@ -191,6 +191,10 @@ impl Audio {
         self.outputs.iter_mut().find(|c| matches!(&c.node, Node::Output(name) if *name == self.default_output))
     }
 
+    pub fn input_mut(&mut self) -> Option<&mut Channel> {
+        self.inputs.iter_mut().find(|c| matches!(&c.node, Node::Input(name) if *name == self.default_input))
+    }
+
     /// The input in use, `None` without a microphone.
     pub fn input(&self) -> Option<&Channel> {
         self.inputs.iter().find(|c| matches!(&c.node, Node::Input(name) if *name == self.default_input))

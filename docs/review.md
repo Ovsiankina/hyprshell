@@ -25,7 +25,8 @@ review: what to try, what was decided for him, and what nobody has seen yet.
 ## Look at these first: they act on the real machine and were never run for real
 
 - **Quit menu:** lock, sleep, log out, restart, shut down were only ever logged.
-  Lock and sleep end in Quickshell's lock through hypridle.
+  Lock and sleep end in hypridle's `lock_cmd`: Quickshell's lock until
+  `docs/binds.md` section 5 is done.
 - **Run:** no app, command or web search was ever started for real.
 - **Game menu, system panel:** terminate, kill, send and nice were only tried on
   a `sleep` started for the test. Send and nice act at once, without asking.
@@ -33,6 +34,61 @@ review: what to try, what was decided for him, and what nobody has seen yet.
   only written to stand-in programs. A wrong wifi password leaves a saved
   profile behind; press `forget` to be asked again.
 - **Ask:** no real Ollama has answered. None runs on this machine.
+- **The lock:** `hyprshell lock` has never asked PAM for anything, and has
+  never locked the real session. Read the next section before the first try.
+
+## The lock: try it yourself, in this order
+
+Everything below was seen in the nested compositor with a test build that
+takes the word `slate` in place of the password. The real check (PAM) is yours
+alone to run: three wrong passwords lock the account for ten minutes
+(pam_faillock), for `sudo` and the login too. `faillock --user $USER` shows
+the count, `faillock --user $USER --reset` clears it.
+
+**The way back, before anything.** If the lock does not take the password, or
+its process dies, the session stays locked. Pick one:
+
+- In a terminal, before you lock:
+  `sleep 60; pkill -x hyprshell-lock; sleep 1; hyprctl eval 'hl.clear_crashed_lockscreen()'`.
+  After a minute the lock is ended and the session opened, whatever happened.
+- Or a second TTY where you are logged in already (Ctrl+Alt+F3):
+  `pkill -x hyprshell-lock; hyprctl --instance 0 eval 'hl.clear_crashed_lockscreen()'`,
+  then Ctrl+Alt+F1 (or the number Hyprland's dark screen names).
+
+Then:
+
+1. `cargo install --path hyprshell && cargo install --path hyprshellctl`.
+   `ls /etc/pam.d/hyprlock` must show a file; `faillock --user $USER` must
+   show no failures.
+2. Start the timer of the way back in one terminal, and in another:
+   `hyprshell lock 2>&1 | tee /tmp/lock.log`. Both monitors must be covered.
+3. Type the right password once, with care, and enter. It must open.
+   **If it says `wrong password` for the right one, stop:** do not try again,
+   wait for the timer, and look at `/tmp/lock.log`. `could not check the
+   password` means PAM itself failed (the log names PAM's error); whether
+   that counted as a miss, `faillock --user $USER` says.
+4. In the log: `the compositor says locked, N ms after the start`. It was
+   always 5000 on the bench, because one of its outputs draws no frame. With
+   both monitors on it should be well under a second. Enter does nothing
+   before that line; letters are kept.
+5. Lock again, type one wrong password, on purpose and only one. The caption
+   must say `wrong password, 2 tries left`. Then the right one: it opens, and
+   `faillock --user $USER` is empty again.
+6. While locked: caps lock (a caption says it is on), Escape (clears the
+   field), a click on `night mode` and back (the shell follows when you are
+   back in), a click on `unlock`.
+7. `hyprshell lock` twice, the second from the timer's terminal with
+   `sleep 3; hyprshell lock`: the second one must do nothing.
+8. Turn a monitor off and on while locked, or pull its cable: the lock must
+   be on it when it is back, and nothing of the desktop may show meanwhile.
+9. `hyprshellctl lock`: the same lock.
+10. Now `docs/binds.md`, section 5: hypridle, `loginctl lock-session`, the quit
+    menu, suspend.
+
+Do not try three wrong passwords unless you want the ten minutes: the caption
+then counts them down (`too many tries. again in 9:59`), read from faillock's
+own record. If a fingerprint reader is in the PAM stack: nothing on screen
+asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ## Open decisions for David
 
@@ -408,6 +464,38 @@ Written by the agent that built each surface, unedited.
 - Reverting a color removes its whole line, so a remark behind the value on that line goes too; remarks on lines above stay
 - A drag redraws every surface on every monitor in the new color. It worked on the bench, but a fast mouse on both real monitors is untested
 - If the config file has a syntax error when a color is released, the write fails with only a log line; the color then lasts until the next successful reload or restart
+
+### The lock screen: the locking core
+
+**Decided**
+
+- The lock is `hyprshell lock`: the same executable, a process of its own, named `hyprshell-lock`. A second binary would have needed the plates, the paint, the fonts and the marks moved into a library first. Cost if wrong: a new `[[bin]]` and that move; the code is already apart in `hyprshell/src/lock/`
+- Every output shows the whole lock with the same state: what is typed on one shows on all. Cost if wrong: one condition in `App::view`
+- A normal build refuses to lock while `HYPRSHELL_DRY_RUN` is set, so that no bench can reach PAM. Cost if wrong: a session that exports it never locks, and `hyprshell lock` says why
+- No environment variable, config key, signal or command opens the lock; `loginctl unlock-session` does nothing to it. Only `[lock] pam` is configurable, and a missing service file refuses to lock rather than lock with something nobody can open
+- One check at a time: enter during a check is ignored (the prototype starts a second one). Enter before the compositor says `locked` is ignored, letters are kept
+- The password goes to the first hidden prompt only. Anything else a PAM module asks for ends the check as `could not check the password`, never as a success
+- DESIGN: the texts the design does not have: `wrong password, N tries left`, `too many tries. again in m:ss`, `too many tries` (when faillock gives no time), `could not check the password`, `caps lock is on`, and `wait` in the field during the countdown
+- DESIGN: the exit drawn now is a stand-in: the ground closes in to the column and both go up. The plumbing behind it is the design's (an overlay that takes over the picture, then the unlock)
+- DESIGN: no player plate and no readings until they are built; the password plate and the day and night plate hang where the design has them
+- The still under the dots is given up after 400 ms: a lock that comes late is worse than dots over nothing
+
+**Not done or not seen**
+
+- PAM was never asked. The mapping of its answers is tested through a stand-in and unit tests of `lock::auth::verdict` and `lock::faillock`
+- Never run on the real session, on real monitors, from hypridle, before a suspend, or with a real keyboard
+- `locked` with every output presenting was not seen: the bench's first output never presents, so it always took the compositor's 5 s
+- The look: readings and heartbeats, the player and its controls, the torn look of shapes that land, shiver and break, the icon and the slits of the plates, the emblem at its size, any output narrower than 1920
+- `lock` sent to the shell's socket (the shell then starts the lock itself) was not tried; `hyprshellctl lock` does not use the socket
+- A monitor that is off (dpms) while the lock starts
+
+**Risks**
+
+- The password passes through `nonstick` and libpam as a copy that neither overwrites when it frees it, and each letter through iced's key event. The lock's own copies are zeroed
+- An account that is not in `/etc/passwd` (LDAP, systemd-homed) cannot lock: the lock refuses to start and says so
+- `deny` or `unlock_time` given as options in the PAM file, not in `faillock.conf`, are not read: the count on screen would be wrong, the check itself not
+- The paint's timer runs while the monitors are off: no frame is drawn, but the process wakes 24 times a second. `[swirl] mode = "still"` costs nothing
+- If hypridle's `lock_cmd` names a `hyprshell` that is not in its PATH, nothing locks and nothing says so; step 2 of `docs/binds.md` section 5 shows it
 
 ### The whole shell together
 

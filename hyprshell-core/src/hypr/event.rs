@@ -51,6 +51,9 @@ pub enum Event {
     WindowClosed { address: String },
     /// `movewindowv2>>ADDRESS,WORKSPACE ID,WORKSPACE NAME`.
     WindowMoved { address: String, workspace_id: i64, workspace_name: String },
+    /// `activelayout>>KEYBOARD,LAYOUT NAME`: a keyboard, not always the main
+    /// one, so the caller asks again.
+    ActiveLayout,
     /// `configreloaded>>`: what was set at run time is gone.
     ConfigReloaded,
     Other { name: String, data: String },
@@ -122,6 +125,7 @@ impl Event {
                     title: parts.next()?.to_string(),
                 }
             }
+            "activelayout" => Event::ActiveLayout,
             "configreloaded" => Event::ConfigReloaded,
             "closewindow" => Event::WindowClosed { address: address(data)? },
             "movewindowv2" => {

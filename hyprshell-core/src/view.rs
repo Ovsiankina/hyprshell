@@ -15,6 +15,7 @@ use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
 use crate::polkit::PolkitView;
+use crate::osd::Osd;
 use crate::quit::Parts;
 use crate::readout::Fact;
 use crate::snip::Sight;
@@ -24,10 +25,12 @@ use std::sync::Arc;
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
+use crate::weather;
+use crate::layout::{self, Layout};
 use crate::wall::{Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -84,6 +87,19 @@ pub struct ViewModel {
     pub sample: Option<Vec<Vital>>,
     /// A heartbeat is being written: one column every `trace::STEP_MS`.
     pub trace: bool,
+    /// The monitors whose bottom edge brings the bar back, and those whose
+    /// corners open the panels.
+    pub edges: BTreeSet<String>,
+    pub corners: BTreeSet<String>,
+    pub bottom_corners: bool,
+    /// The bars lie over the windows and keep no room for themselves.
+    pub over: bool,
+    /// What is behind the bar's temperature, and the keyboard's layout. `None`
+    /// until something can show them.
+    pub weather: Option<weather::More>,
+    pub layout: Option<Layout>,
+    /// What a key did last. `None` until something can show it.
+    pub osd: Option<Osd>,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
     /// The players, while something shows them: see [`crate::media::view`].
@@ -605,7 +621,7 @@ impl ViewModel {
         let recording = state.snip.as_ref().and_then(|s| s.video()).map(|v| v.time(now));
         let mut bars = BTreeMap::new();
         // A hidden bar stays mapped for the 60 ms it takes to leave.
-        if state.visible || state.bar.rise.running(state.now) {
+        if state.monitors.keys().any(|name| state.bar_on(name).is_some()) {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
             let mut dots = workspaces::dots(&state.workspaces, &state.hypr_monitors, state.config.bar.workspaces);
             let vitals: Vec<VitalView> = state
@@ -619,6 +635,7 @@ impl ViewModel {
             let bluetooth = state.controls.bluetooth.as_ref().and_then(|b| Some(b.adapter.as_ref()?.powered));
             let internet = state.controls.net.as_ref().is_some_and(|n| n.online);
             for (name, monitor) in &state.monitors {
+                let Some((cells, bar)) = state.bar_on(name) else { continue };
                 let mut vitals = vitals.clone();
                 if let Some(readout) = state.readout.as_ref().filter(|r| r.output == *name) {
                     vitals.iter_mut().for_each(|v| v.open = v.vital == readout.vital);
@@ -643,10 +660,10 @@ impl ViewModel {
                         weather: state.weather.clone(),
                         internet,
                         bluetooth,
-                        cells: state.visible,
-                        rise: state.bar.rise.value(state.now),
-                        wide: state.bar.wide.value(state.now),
-                        drop: state.bar.drop.value(state.now),
+                        cells,
+                        rise: bar.rise.value(state.now),
+                        wide: bar.wide.value(state.now),
+                        drop: bar.drop.value(state.now),
                     },
                 );
             }
@@ -821,7 +838,7 @@ impl ViewModel {
         };
 
         let tick = !bars.is_empty() || !walls.is_empty();
-        let motion = (!bars.is_empty() && state.bar.running(now))
+        let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
             || (!walls.is_empty() && state.wall.running(now))
@@ -864,7 +881,15 @@ impl ViewModel {
         let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
-        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth }
+        let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
+        // Once more when the threads that wrote a value can go.
+        let writes = state.writes().then_some(state.press_until);
+        let wake = wake.into_iter().chain(osd.as_ref().map(|o| o.until)).chain(writes).min();
+        let edges = state.edges().cloned().collect();
+        let corners = state.corners().cloned().collect();
+        let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
+        let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth }
     }
 }
 
@@ -1842,13 +1867,13 @@ mod tests {
         let asked = s.weather_due().unwrap();
         assert_eq!(asked.place, "bern");
         assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half)));
-        s.weather_came(&asked, Some("5 °C".into()));
+        s.weather_came(&asked, Some("5 °C".into()), None);
         assert_eq!(s.view_model().bars["DP-2"].weather.as_deref(), Some("5 °C"));
         s.now = ms(499) + half;
         assert_eq!(s.weather_due(), None);
         s.now = ms(500) + half;
         assert!(s.weather_due().is_some());
-        s.weather_came(&asked, None);
+        s.weather_came(&asked, None, None);
         assert_eq!(s.view_model().bars["DP-2"].weather, None, "no answer, no cell");
         assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half * 2)), "no hurry after a failure");
     }
@@ -1875,13 +1900,13 @@ mod tests {
         let mut s = state();
         s.set_config(weather("bern"));
         let bern = s.weather_due().unwrap();
-        s.weather_came(&bern, Some("5 °C".into()));
+        s.weather_came(&bern, Some("5 °C".into()), None);
         s.set_config(weather("bern"));
         assert_eq!(s.weather_due(), None, "saving the file asks nothing");
         s.set_config(weather("oslo"));
         assert_eq!(s.view_model().bars["DP-2"].weather, None);
         assert_eq!(s.weather_due().unwrap().place, "oslo");
-        s.weather_came(&bern, Some("5 °C".into()));
+        s.weather_came(&bern, Some("5 °C".into()), None);
         assert_eq!(s.view_model().bars["DP-2"].weather, None, "too late");
     }
 

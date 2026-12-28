@@ -21,6 +21,8 @@ pub struct Config {
     pub swirl: Swirl,
     pub motion: Motion,
     pub bar: Bar,
+    pub corners: Corners,
+    pub battery: crate::battery::Warn,
     pub game: Game,
     pub notifications: Notifications,
     /// Who answers in the ask panel.
@@ -33,6 +35,21 @@ pub struct Config {
     pub ocr: Ocr,
     pub run: Run,
     pub song: Song,
+    pub lock: Lock,
+}
+
+/// The lock screen, `hyprshell lock`.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lock {
+    /// The PAM service that checks the password: a file under /etc/pam.d.
+    pub pam: String,
+}
+
+impl Default for Lock {
+    fn default() -> Self {
+        Self { pam: "hyprlock".into() }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -153,6 +170,9 @@ pub struct Bar {
     pub workspaces: u32,
     /// How often pending updates are counted. Never at start.
     pub updates_minutes: u32,
+    /// The bar is only there while the pointer is at the bottom edge or a
+    /// menu is open, and then lies over the windows.
+    pub autohide: bool,
 }
 
 impl Default for Bar {
@@ -162,7 +182,26 @@ impl Default for Bar {
             swirl: true,
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
+            autohide: false,
         }
+    }
+}
+
+/// The pointer in a corner of the screen: the left one opens and closes ask,
+/// the right one the control menu.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Corners {
+    pub enabled: bool,
+    /// The bottom corners and not the top ones.
+    pub bottom: bool,
+    /// The wheel in the left one is light, in the right one volume.
+    pub scroll: bool,
+}
+
+impl Default for Corners {
+    fn default() -> Self {
+        Self { enabled: false, bottom: false, scroll: true }
     }
 }
 
@@ -458,6 +497,12 @@ impl Config {
         if b.updates_minutes == 0 {
             p.push("bar.updates_minutes must be at least 1".to_string());
         }
+        let w = &self.battery;
+        for (name, percent) in [("low", w.low), ("critical", w.critical), ("suspend", w.suspend), ("full", w.full)] {
+            if percent > 100 {
+                p.push(format!("battery.{name} must be at most 100, got {percent}"));
+            }
+        }
         let n = &self.notifications;
         if !(500..=600_000).contains(&n.life_ms) {
             p.push(format!("notifications.life_ms must be between 500 and 600000, got {}", n.life_ms));
@@ -513,6 +558,11 @@ impl Config {
         }
         if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
             p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
+        }
+        // A name, never a path: PAM would read whatever file it points at.
+        let pam = &self.lock.pam;
+        if pam.is_empty() || !pam.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || pam.starts_with('.') {
+            p.push(format!("lock.pam must be the name of a file under /etc/pam.d, got {pam:?}"));
         }
         let song = &self.song;
         if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
@@ -985,6 +1035,24 @@ mod tests {
             let Err(ParseError::Invalid(p)) = Config::parse(&format!("[weather]\nurl = \"{bad}\"")) else { panic!("{bad}") };
             assert_eq!(p, [format!("weather.url must be an http:// address, got {bad}")]);
         }
+    }
+
+    #[test]
+    fn the_battery_is_in_percent_and_0_is_never() {
+        assert!(Config::parse("[battery]\nlow = 0\nfull = 100").is_ok());
+        let e = Config::parse("[battery]\nlow = 101\nfull = 200").unwrap_err().to_string();
+        assert!(e.contains("battery.low") && e.contains("battery.full"), "{e}");
+        assert!(Config::parse("[bar]\nautohide = true\n[corners]\nenabled = true\nbottom = true\nscroll = false").is_ok());
+    }
+
+    #[test]
+    fn the_pam_service_is_a_name_and_never_a_path() {
+        for bad in ["", "../shadow", "/etc/pam.d/login", ".hidden", "a b"] {
+            let problems = Config::parse(&format!("[lock]\npam = {bad:?}\n")).unwrap_err().to_string();
+            assert!(problems.contains("lock.pam"), "{bad:?}: {problems}");
+        }
+        assert_eq!(Config::parse("[lock]\npam = \"system-local-login\"\n").unwrap().lock.pam, "system-local-login");
+        assert_eq!(Config::default().lock.pam, "hyprlock");
     }
 
     #[test]

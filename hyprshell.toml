@@ -28,6 +28,19 @@ vitals = ["cpu", "gpu", "bat"]  # cpu | gpu | temp | bat, in this order; without
 swirl = true           # false leaves plain sheet between the cells
 workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
 updates_minutes = 60   # how often pending updates are counted; never at start
+autohide = false       # true: the bar is there only while the pointer is at the bottom edge or a menu is open, over the windows
+
+[corners]
+enabled = false        # true: the pointer in the left corner opens and closes ask, in the right one the control menu
+bottom = false         # the bottom corners instead of the top ones
+scroll = true          # the wheel in the left corner is light, in the right one volume
+
+[battery]
+low = 25               # a card when it is down to this many percent; 0 is never, here and below. Nothing of it on a machine without a battery
+critical = 15          # another one
+suspend = 5            # the machine goes to sleep
+full = 85              # a card when it is charged to this
+sound = true           # with each of them and at the plug (needs ffplay)
 
 [game]
 tools = ["crosshair", "recorder", "mixer", "system"]  # which tabs the game menu has, in this order
@@ -84,3 +97,6 @@ source = "monitor"     # what hyprshellctl song listens to; monitor: what the sp
 every_s = 4            # listens this long before it asks, and before it asks again
 timeout_s = 16         # gives up then, at most 120
 recognize = "songrec recognize --json"  # gets the path of a wav file; songrec sends a fingerprint of the sound to Shazam, only when you ask
+
+[lock]
+pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d
