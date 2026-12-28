@@ -1511,6 +1511,57 @@ tried.
   costs about what plain text does. Colored code needs the `highlighter`
   feature. The widget is not in the shell.
 
+## The keys, the bar's behaviour and the battery: facts verified (2026-12-28)
+
+On the bench's H1, with stand-ins for `pactl`, `ddcutil` and `hyprctl
+hyprsunset` that keep a state, written `uevent` files and a private D-Bus. No
+real volume, monitor, gamma or battery was ever told anything.
+
+- **`osd.rs`** has the steps of `hyprshellctl volume|mic|light` and of the
+  wheel. The first press reads, off the loop; the ones that come meanwhile are
+  counted when the answer is there; for one second after a press the last
+  value asked for counts. While the control menu or the mixer listens to
+  `pactl` nothing is read. Seen: five `volume up` in a burst, one read, two
+  writes, the last one right. Eight `light down` at 33 ms: two writes to a
+  `ddcutil` that takes 250 ms, the rest in gamma.
+- **A monitor is not read before a step,** it takes 250 ms: the shell counts
+  from what it knew. Its own buttons are noticed when the control menu opens.
+  A built-in panel is read.
+- **The writer's two threads stay two seconds after a press**
+  (`State::writes`), or a held key would start a `ddcutil` beside the last.
+- **The popup** is `State::osd`; `osd::shown` is false, so `vm.osd` is `None`
+  and no timer runs for it. The same switch for `layout::shown` (the event is
+  dropped in the reader thread, `j/devices` is not asked) and
+  `weather::more_shown` (`?format=j1` is not asked for).
+- **`edges.rs`** has the bar that hides and the corners; `edge.rs` in the shell
+  is the surface that only feels the pointer: a `mouse_area` around nothing,
+  with a `Hit`. **A hidden bar is unmapped.** The strip that brings it back
+  (`Role::Edge`, 2 high, `top`) is mapped before it and lies under it. Away:
+  0 wakeups of the main thread and 0 frames in 5 s with `still`, against 465
+  and 160 with the bar there.
+- **A bar that hides keeps no exclusive zone, also while it is there:**
+  otherwise every window would move at each touch of the edge. The side panels
+  and the readout stop at it by a margin instead (`lift` in `places`).
+- **`ExclusiveZoneChange` works** on a mapped surface: `reserved` went from 32
+  to 0 and back as the file was saved.
+- **A corner is mapped anew when its panel comes or goes** (`Role::Corner(side,
+  there)`), because the last one mapped lies on top; otherwise the panel would
+  cover the pixel that closes it. Hyprland tells a surface that maps under a
+  resting pointer that the pointer came, so for 400 ms after they appear the
+  corners count nothing. Seen both ways, also with the panel opened by key.
+- **The bar takes the pointer over both its sides now,** for the wheel, so
+  motion over it reaches the shell. In a still of the whole
+  output before and after, without vitals and media, no pixel differs.
+- **The battery** (`battery.rs`): UPower's signal says when, the kernel's
+  `uevent` says what. No reader without a battery. A machine that starts below
+  the last threshold is warned and not put to sleep. Seen: the card at 25 and
+  15%, `systemctl suspend` at 5% in the log, not run, the card gone at the plug. For a bench:
+  `$HYPRSHELL_FAKES/power_supply/BAT0/uevent`, then `dbus-send
+  --bus=$DBUS_SYSTEM_BUS_ADDRESS --type=signal
+  /org/freedesktop/UPower/devices/DisplayDevice
+  org.freedesktop.DBus.Properties.PropertiesChanged
+  string:org.freedesktop.UPower.Device`.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

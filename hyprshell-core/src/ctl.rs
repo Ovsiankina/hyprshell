@@ -226,6 +226,8 @@ mod tests {
         assert_eq!("record  sound".parse::<Command>().unwrap(), Command::RecordSound);
         assert_eq!("ocr".parse::<Command>().unwrap(), Command::Ocr);
         assert_eq!("media next".parse::<Command>().unwrap(), Command::Media(Do::Next));
+        assert_eq!("light up".parse::<Command>().unwrap(), Command::Press(Press::Light(Turn::Up)));
+        assert_eq!("mic mute".parse::<Command>().unwrap(), Command::Press(Press::MicMute));
         assert!("media".parse::<Command>().is_err());
         assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());

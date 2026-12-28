@@ -1018,6 +1018,14 @@ mod tests {
     }
 
     #[test]
+    fn the_battery_is_in_percent_and_0_is_never() {
+        assert!(Config::parse("[battery]\nlow = 0\nfull = 100").is_ok());
+        let e = Config::parse("[battery]\nlow = 101\nfull = 200").unwrap_err().to_string();
+        assert!(e.contains("battery.low") && e.contains("battery.full"), "{e}");
+        assert!(Config::parse("[bar]\nautohide = true\n[corners]\nenabled = true\nbottom = true\nscroll = false").is_ok());
+    }
+
+    #[test]
     fn the_example_file_is_the_defaults() {
         assert_eq!(Config::parse(include_str!("../../hyprshell.toml")).unwrap(), Config::default());
     }
