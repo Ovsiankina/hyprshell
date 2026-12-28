@@ -27,6 +27,7 @@ pub mod mark;
 pub mod media;
 pub mod motion;
 pub mod osd;
+pub mod osk;
 pub mod polkit;
 pub mod pomodoro;
 pub mod readout;

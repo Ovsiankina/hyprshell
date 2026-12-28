@@ -59,6 +59,11 @@ rustix = { version = "1.1", features = ["fs", "param", "process", "time"] }
 nonstick = "0.1"
 # Writes snips. The version iced's svg renderer already pulls in.
 png = "0.17"
+# The on-screen keyboard: its protocol, and the keymap that says what a key
+# types. The versions smithay-client-toolkit already pulls in.
+wayland-client = "0.31"
+wayland-protocols-misc = { version = "0.3", features = ["client"] }
+xkbcommon = { version = "0.8", default-features = false }
 
 [profile.release]
 opt-level = 2

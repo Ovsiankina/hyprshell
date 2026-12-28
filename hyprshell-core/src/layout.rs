@@ -31,6 +31,10 @@ pub(crate) struct Devices {
 #[derive(Deserialize, Default)]
 #[serde(default)]
 struct Keyboard {
+    name: String,
+    rules: String,
+    model: String,
+    options: String,
     /// `us,ch`.
     layout: String,
     /// `,fr`: one for each layout, which may be empty.
@@ -38,6 +42,30 @@ struct Keyboard {
     active_layout_index: usize,
     active_keymap: String,
     main: bool,
+}
+
+/// What xkb makes a keymap from: the layout in use, not the others.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Rules {
+    pub rules: String,
+    pub model: String,
+    pub layout: String,
+    pub variant: String,
+    pub options: String,
+}
+
+impl Rules {
+    /// Of the main keyboard. A virtual one (`hl-virtual-keyboard…`) becomes
+    /// the main one when it types and has the layout of the config, so any
+    /// keyboard of the machine is asked before it.
+    // shortcut: `input:kb_file` is in no answer of Hyprland's `devices`; read
+    // that file here when somebody uses one.
+    pub(crate) fn of(devices: &Devices) -> Option<Rules> {
+        let real = || devices.keyboards.iter().filter(|k| !k.name.starts_with("hl-virtual-keyboard"));
+        let k = real().find(|k| k.main).or_else(|| real().next()).or(devices.keyboards.first())?;
+        let nth = |list: &str| list.split(',').nth(k.active_layout_index).unwrap_or_default().trim().to_string();
+        Some(Rules { rules: k.rules.clone(), model: k.model.clone(), layout: nth(&k.layout), variant: nth(&k.variant), options: k.options.clone() })
+    }
 }
 
 impl Layout {
@@ -69,6 +97,16 @@ mod tests {
     fn the_main_keyboard_says_which_layout_is_in_use() {
         let l = Layout::of(&devices("us,ch", ",fr", 1, "Swiss (French)")).unwrap();
         assert_eq!((l.name.as_str(), l.short.as_str(), l.index, l.count), ("Swiss (French)", "ch", 1, 2));
+    }
+
+    #[test]
+    fn the_rules_are_those_of_the_layout_in_use() {
+        let r = Rules::of(&devices("us,ch", ",fr", 1, "Swiss (French)")).unwrap();
+        assert_eq!((r.layout.as_str(), r.variant.as_str(), r.options.as_str()), ("ch", "fr", "caps:escape"));
+        let mut typed = devices("us", "", 0, "English (US)");
+        typed.keyboards[1].name = "hl-virtual-keyboard-1".into();
+        assert_eq!(Rules::of(&typed).unwrap().layout, "fr", "a virtual keyboard is asked last");
+        assert_eq!(Rules::of(&Devices::default()), None);
     }
 
     #[test]

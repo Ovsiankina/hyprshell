@@ -14,6 +14,7 @@ use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
+use crate::osk::OskView;
 use crate::polkit::PolkitView;
 use crate::osd::Osd;
 use crate::quit::Parts;
@@ -109,6 +110,9 @@ pub struct ViewModel {
     /// The request polkit waits for an answer to, for its card. `None`
     /// while nothing asks.
     pub auth: Option<PolkitView>,
+    /// The on-screen keyboard, on one monitor. `None` until something draws
+    /// it: see [`crate::osk::shown`].
+    pub osk: Option<OskView>,
 }
 
 /// Whether the shell registers as the polkit agent of its session. An agent
@@ -879,6 +883,7 @@ impl ViewModel {
         let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
         let (polkit, auth) = (answers_polkit(), state.polkit.view());
+        let osk = state.osk.as_ref().map(|k| k.view());
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
         let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
@@ -889,7 +894,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk }
     }
 }
 

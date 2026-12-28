@@ -15,6 +15,9 @@ fn main() -> ExitCode {
         Ok(c) => c,
         Err(e) => return usage(&e),
     };
+    if command == Command::Keyboard && !hyprshell_core::osk::shown() {
+        return print(Err::<String, _>("the on-screen keyboard waits for its design: nothing draws its keys yet"));
+    }
     if command == Command::Tray {
         // Read here: the shell hosts no tray until something shows one.
         return print(hyprshell_core::tray::snapshot());

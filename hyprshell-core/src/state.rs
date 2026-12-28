@@ -17,6 +17,7 @@ use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
+use crate::osk::Osk;
 use crate::polkit::Polkit;
 use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
@@ -157,6 +158,8 @@ pub struct State {
     /// The requests polkit waits for an answer to. Empty while the shell is
     /// no agent: see [`crate::polkit`].
     pub polkit: Polkit,
+    /// The on-screen keyboard, while it is open: see [`crate::osk`].
+    pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
@@ -304,6 +307,7 @@ impl State {
             epoch: Instant::now(),
             tray: Tray::default(),
             polkit: Polkit::default(),
+            osk: None,
             readout: None,
             weather: None,
             weather_more: None,
@@ -448,6 +452,7 @@ impl State {
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
+        self.osk.take_if(|k| k.output == name);
         // The frames no longer fit the outputs. A recorder ends by itself.
         self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.game.take_if(|g| g.output == name);
@@ -966,6 +971,7 @@ impl State {
             self.bar_under.clear();
         }
         // Whatever held the keyboard lets go and does not come back by itself.
+        self.osk = None;
         self.run = None;
         self.readout = None;
         self.sides.clear();

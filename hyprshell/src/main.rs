@@ -56,6 +56,7 @@ use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::media;
 use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
+use hyprshell_core::osk;
 use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
@@ -304,6 +305,11 @@ pub enum Message {
     BatteryFound(Option<PathBuf>),
     Battery(Option<hyprshell_core::vitals::sysfs::Battery>),
     Layout(Option<hyprshell_core::layout::Layout>),
+    /// The keys of the on-screen keyboard and the way to the window, for the
+    /// monitor that has the focus.
+    OskAt(Option<String>, Result<(osk::Board, osk::Door), String>),
+    #[allow(dead_code)] // No widget sends it: the keys wait for their design.
+    Osk(osk::Hand),
     /// A hand on the control menu.
     Touch(control::Touch),
     /// The outputs that can be dimmed.
@@ -551,6 +557,8 @@ struct App {
     polkit: Option<polkit::Door>,
     /// Counts the tries to become it.
     polkit_attempt: u32,
+    /// The way of the on-screen keyboard to the window, while it is open.
+    osk: Option<osk::Door>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -631,6 +639,7 @@ impl App {
             tray: None,
             polkit: None,
             polkit_attempt: 0,
+            osk: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             own_notes: BTreeMap::new(),
@@ -1219,6 +1228,36 @@ impl App {
                     return self.update(Message::SnipStop);
                 }
                 self.asked = Some((kind, extent));
+                self.reconcile()
+            }
+            Message::Ctl(Command::Keyboard) => {
+                if self.state.osk.is_some() {
+                    return self.update(Message::Osk(osk::Hand::Close));
+                }
+                match osk::shown() {
+                    true => blocking(|| Message::OskAt(hypr::ask_focused_monitor(), open_osk())),
+                    false => Task::none(),
+                }
+            }
+            Message::OskAt(output, opened) => {
+                match (output, opened) {
+                    (Some(output), Ok((board, door))) => {
+                        self.state.osk = Some(osk::Osk::new(output, board));
+                        self.osk = Some(door);
+                    }
+                    (_, Err(e)) => tracing::warn!("on-screen keyboard: {e}"),
+                    (None, _) => {}
+                }
+                self.reconcile()
+            }
+            Message::Osk(hand) => {
+                let now = self.state.now;
+                let strokes = self.state.osk.as_mut().map(|k| k.hand(hand, now)).unwrap_or_default();
+                // The compositor may have ended it.
+                let heard = self.osk.as_ref().is_some_and(|door| door.send(strokes));
+                if hand == osk::Hand::Close || !heard {
+                    self.state.osk = None;
+                }
                 self.reconcile()
             }
             // `hyprshellctl` answers this one by itself.
@@ -2219,6 +2258,10 @@ impl App {
             self.state.polkit.lost();
             new.auth = None;
         }
+        // What was down goes up with it.
+        if new.osk.is_none() {
+            self.osk = None;
+        }
         if new.run.is_none() {
             self.pictures.clear();
         }
@@ -2867,6 +2910,14 @@ fn act(action: Action) -> Task<Message> {
         // The shell does these itself: `App::run_done`.
         Action::Clip(_) | Action::Forget(_) | Action::Window(..) | Action::Slash(_) | Action::Retype => Task::none(),
     }
+}
+
+/// Blocks. The keys are those of the main keyboard as it is now.
+fn open_osk() -> Result<(osk::Board, osk::Door), String> {
+    let rules = hypr::keyboard().map_err(|e| e.to_string())?.ok_or("Hyprland has no keyboard")?;
+    let board = osk::Board::of(&rules)?;
+    let door = osk::Door::open(board.keymap.clone())?;
+    Ok((board, door))
 }
 
 /// Not while nothing shows it.
