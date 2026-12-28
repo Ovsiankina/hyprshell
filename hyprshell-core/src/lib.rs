@@ -18,6 +18,7 @@ pub mod game;
 pub mod hypr;
 pub mod jotter;
 pub mod little;
+pub mod lock;
 pub mod mark;
 pub mod media;
 pub mod motion;
