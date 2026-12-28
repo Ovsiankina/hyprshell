@@ -11,6 +11,7 @@ pub mod ctl;
 pub mod hypr;
 pub mod media;
 pub mod motion;
+pub mod net;
 pub mod side;
 pub mod state;
 pub mod sysbus;

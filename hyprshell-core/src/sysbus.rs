@@ -230,7 +230,7 @@ impl Follower {
         R: serde::de::DeserializeOwned + zbus::zvariant::Type,
     {
         let reply = self.conn.call_method(self.owner.as_deref(), path, Some(interface), method, &())?;
-        Ok(reply.body().deserialize().map_err(zbus::Error::from)?)
+        Ok(reply.body().deserialize()?)
     }
 
     /// Wait for the next signal of the service and take it in. `None` when
