@@ -11,15 +11,22 @@ mod quit;
 mod wall;
 mod bar;
 mod field;
+mod game;
+mod graph;
 mod hit;
+mod sheet;
 mod side;
 mod subscriptions;
 mod swirl;
+mod system;
 
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{Anchor as Position, Config};
 use hyprshell_core::ctl::Command;
+use hyprshell_core::control::{DryRun, Runner, System, Write, Writer};
+use hyprshell_core::game::{Around, Ask, Game, Kept, Spot};
 use hyprshell_core::hypr;
+use hyprshell_core::snip::Kind;
 use hyprshell_core::state::State;
 use hyprshell_core::view::{ClockView, ViewModel};
 use hyprshell_core::Side;
@@ -125,6 +132,26 @@ pub enum Message {
     QuitPointer(usize, (i32, i32)),
     /// A click on an entry of the quit menu.
     QuitPick(usize),
+    /// The focused monitor, asked for when the game menu is to open.
+    GameAt(Option<String>),
+    /// The pointer on the game menu.
+    GamePointer(sheet::Pointer<Spot>),
+    /// A key on a surface that may be the game menu.
+    GameKey(window::Id, hyprshell_core::game::Key),
+    /// Typing in the filter of the process list.
+    GameFilter(String),
+    /// A button may stop asking whether the hand is sure.
+    GameSure,
+    /// What became of a signal or a nice value.
+    Ordered(hyprshell_core::system::Order, Result<(), String>),
+    /// The file of the game menu is written.
+    GameKept,
+    /// The machine, for the system panel.
+    Machine(std::sync::Arc<hyprshell_core::system::Sample>),
+    /// The sound server's state, for the mixer.
+    Audio(hyprshell_core::control::Audio),
+    /// Take a picture or a video of an area or a screen. Snip answers it.
+    Capture(Kind, hyprshell_core::game::Extent),
     /// Esc on a surface that holds the keyboard.
     Escape(window::Id),
     FieldInput(String),
@@ -145,6 +172,7 @@ enum Role {
     Bar,
     Wall,
     Quit,
+    Game,
 }
 
 /// Output name and role.
@@ -199,7 +227,11 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let margin = Margin { top: quit::top(q.size.1), ..Margin::default() };
         ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(quit::SIZE.0, quit::SIZE.1), anchor: Anchor::Top, margin })
     });
-    clocks.chain(sides).chain(field).chain(bars).chain(walls).chain(quit).collect()
+    let game = vm.game.iter().map(|g| {
+        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() };
+        ((g.output.clone(), Role::Game), place)
+    });
+    clocks.chain(sides).chain(field).chain(bars).chain(walls).chain(quit).chain(game).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -210,6 +242,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
+        Role::Game => a.game == b.game,
     }
 }
 
@@ -218,6 +251,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<bool> {
     match role {
         Role::Side(side) => vm.sides.get(&(name.clone(), *side)).map(|v| v.open),
         Role::Quit => vm.quit.as_ref().map(|q| q.open),
+        Role::Game => vm.game.as_ref().map(|g| g.open),
         _ => None,
     }
 }
@@ -234,6 +268,12 @@ struct App {
     names: BTreeMap<window::Id, Key>,
     /// Where paint time starts.
     epoch: Instant,
+    /// Sets the volumes of the mixer. Two threads, only while it is shown.
+    writer: Option<Writer>,
+    selected: subscriptions::Selected,
+    /// What the file of the game menu holds, and whether it is being written.
+    kept: Kept,
+    keeping: bool,
 }
 
 impl App {
@@ -245,7 +285,9 @@ impl App {
                 Config::default()
             }
         };
-        let state = State::new(config, hypr::Defaults::default(), ClockTime::now(), hyprshell_core::clock::today());
+        let mut state = State::new(config, hypr::Defaults::default(), ClockTime::now(), hyprshell_core::clock::today());
+        let kept = Kept::load(&hyprshell_core::game::path());
+        state.kept = kept.clone();
         let vm = state.view_model();
         let app = Self {
             state,
@@ -256,6 +298,10 @@ impl App {
             windows: BTreeMap::new(),
             names: BTreeMap::new(),
             epoch: Instant::now(),
+            writer: None,
+            selected: subscriptions::Selected::default(),
+            kept,
+            keeping: false,
         };
         (app, Task::batch([fetch_defaults(), hypr_start()]))
     }
@@ -426,7 +472,7 @@ impl App {
                 self.state.open_field(&name);
                 self.reconcile()
             }
-            Message::FieldAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) => Task::none(),
+            Message::FieldAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
             Message::Ctl(Command::Quit) => {
                 if self.state.quit_open() {
                     self.state.close_quit();
@@ -460,6 +506,69 @@ impl App {
                     quit.select(entry);
                 }
                 self.quit_pick()
+            }
+            Message::Ctl(Command::Game) => {
+                if self.state.game_open() {
+                    self.state.close_game();
+                    self.reconcile()
+                } else {
+                    focused_monitor(Message::GameAt)
+                }
+            }
+            Message::GameAt(Some(name)) => {
+                self.state.open_game(&name);
+                self.reconcile()
+            }
+            Message::GamePointer(what) => {
+                use sheet::Pointer::*;
+                self.game(|g, a| match what {
+                    Press(spot, on, at) => g.press(spot, on, at, a),
+                    Drag(at) => g.drag(at, a),
+                    Release => {
+                        g.release();
+                        None
+                    }
+                    Wheel(spot, up) => g.scroll(spot, up, a),
+                    Over(spot) => {
+                        g.over = spot;
+                        None
+                    }
+                })
+            }
+            Message::GameKey(id, key) => match self.names.get(&id) {
+                Some((_, Role::Game)) => self.game(|g, a| g.key(key, a)),
+                _ => Task::none(),
+            },
+            Message::GameFilter(text) => self.game(|g, a| {
+                g.filter(text, a.now);
+                None
+            }),
+            Message::GameSure => self.game(|g, a| {
+                g.panel.refresh(a.now);
+                None
+            }),
+            Message::Ordered(order, result) => self.game(|g, a| {
+                g.panel.done(order, result);
+                g.panel.refresh(a.now);
+                None
+            }),
+            Message::GameKept => {
+                self.keeping = false;
+                self.keep()
+            }
+            Message::Machine(sample) => self.game(|g, a| {
+                g.panel.apply(std::sync::Arc::unwrap_or_clone(sample), a.now);
+                None
+            }),
+            Message::Audio(audio) => {
+                self.state.audio = Some(audio);
+                self.reconcile()
+            }
+            // shortcut: snip is not in the shell yet. Its command starts here:
+            // `kind` is snip or record, `extent` what is offered first.
+            Message::Capture(kind, extent) => {
+                tracing::warn!("no snip yet: {kind:?} of the {extent:?}");
+                Task::none()
             }
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
@@ -521,17 +630,77 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            // The test benches set this: a bench must never lock, suspend or
-            // power off the machine it runs on.
-            let run = |argv: &[String]| match std::env::var_os("HYPRSHELL_DRY_RUN") {
-                Some(_) => Ok(tracing::warn!("dry run, not started: {argv:?}")),
-                None => hyprshell_core::apps::spawn(argv),
+            let run = |argv: &[String]| match dry_run() {
+                true => Ok(tracing::warn!("dry run, not started: {argv:?}")),
+                false => hyprshell_core::apps::spawn(argv),
             };
             if let Err(e) = action.run(self.state.provider, run) {
                 tracing::error!("{}: {e}", action.name());
             }
         }
         self.reconcile()
+    }
+
+    /// Something happens to the game menu, and the shell does what follows.
+    fn game(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> Option<Ask>) -> Task<Message> {
+        let ask = self.state.with_game(f).flatten();
+        let table = self.state.game.as_ref().map(|g| &g.panel.system.table);
+        let pid = table.and_then(|t| t.selected()).map_or(0, |p| p.pid);
+        self.selected.0.store(pid, std::sync::atomic::Ordering::Relaxed);
+        // A button that asks stops asking by itself.
+        let sure = table.and_then(|t| t.sure_until()).filter(|until| *until > self.state.now).map(|until| until - self.state.now);
+        let sure = match sure {
+            Some(left) => Task::perform(tokio::time::sleep(left), |()| Message::GameSure),
+            None => Task::none(),
+        };
+        let then = match ask {
+            None => Task::none(),
+            Some(Ask::Filter) => iced::widget::operation::focus(game::FILTER),
+            Some(Ask::Volume(node, volume)) => {
+                self.writer.get_or_insert_with(|| Writer::new(runner())).set(Write::Volume(node, volume));
+                Task::none()
+            }
+            Some(Ask::Choose(node)) => blocking(move || {
+                if let Err(e) = node.choose(&*runner()) {
+                    tracing::error!("sound: {e}");
+                }
+            })
+            .discard(),
+            Some(Ask::Capture(kind, extent)) => Task::done(Message::Capture(kind, extent)),
+            Some(Ask::Recordings) => blocking(|| {
+                let home = std::env::home_dir().unwrap_or_default();
+                let folder = hyprshell_core::snip::folder(hyprshell_core::snip::VIDEOS, &home);
+                if let Err(e) = runner().start(&["xdg-open", &folder.to_string_lossy()]) {
+                    tracing::error!("recordings: {e}");
+                }
+            })
+            .discard(),
+            Some(Ask::Order(order)) => {
+                tracing::info!("process {}: {:?}", order.pid, order.act);
+                blocking(move || order_carried_out(order)).map(move |result| Message::Ordered(order, result))
+            }
+        };
+        // The view is new before the filter is given the keyboard.
+        Task::batch([self.reconcile(), self.keep(), sure]).chain(then)
+    }
+
+    /// Write what the game menu remembers, when it changed and nothing is
+    /// held: one write at a time, and the last state always.
+    fn keep(&mut self) -> Task<Message> {
+        let held = self.state.game.as_ref().is_some_and(Game::holds);
+        if self.keeping || held || self.kept == self.state.kept {
+            return Task::none();
+        }
+        self.keeping = true;
+        self.kept = self.state.kept.clone();
+        let kept = self.kept.clone();
+        blocking(move || {
+            let path = hyprshell_core::game::path();
+            if let Err(e) = kept.save(&path) {
+                tracing::error!("{}: {e}", path.display());
+            }
+        })
+        .map(|()| Message::GameKept)
     }
 
     /// Re-derive the view-model and turn the difference into surface actions:
@@ -568,7 +737,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Clock => Layer::Bottom,
                                 Role::Bar => Layer::Top,
-                                Role::Side(_) | Role::Field | Role::Quit => Layer::Overlay,
+                                Role::Side(_) | Role::Field | Role::Quit | Role::Game => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             // Protocol default 0: sit inside other surfaces'
@@ -576,7 +745,7 @@ impl App {
                             // The wallpaper lies under the bar too: -1.
                             exclusive_zone: match key.1 {
                                 Role::Bar => Some(bar::HEIGHT as i32),
-                                Role::Wall => Some(-1),
+                                Role::Wall | Role::Game => Some(-1),
                                 _ => None,
                             },
                             margin: Some(place.margin),
@@ -602,6 +771,11 @@ impl App {
                     {
                         let keyboard_interactivity = if is { keyboard(key.1) } else { KeyboardInteractivity::None };
                         tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }));
+                        // The game menu tells its own region: the pinned cards.
+                        if key.1 == Role::Game {
+                            tasks.push(Task::done(Message::Redraw(id)));
+                            continue;
+                        }
                         let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
                             if is {
                                 let _ = region.add(0, 0, i32::MAX, i32::MAX);
@@ -618,6 +792,10 @@ impl App {
             }
         }
 
+        // The volumes are set by then: dropping it waits for the last one.
+        if !new.audio && let Some(writer) = self.writer.take() {
+            tasks.push(blocking(move || drop(writer)).discard());
+        }
         self.vm = new;
         Task::batch(tasks)
     }
@@ -632,6 +810,7 @@ impl App {
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
@@ -665,6 +844,18 @@ impl App {
                         _ => None,
                     }
                 }),
+                false => Subscription::none(),
+            },
+            match self.vm.game.as_ref().is_some_and(|g| g.open) {
+                true => iced::event::listen_with(game_key),
+                false => Subscription::none(),
+            },
+            match self.vm.machine {
+                true => subscriptions::machine(self.selected.clone()),
+                false => Subscription::none(),
+            },
+            match self.vm.audio {
+                true => subscriptions::audio(),
                 false => Subscription::none(),
             },
             subscriptions::config_file(self.config_path.clone()),
@@ -740,10 +931,63 @@ fn fetch_defaults() -> Task<Message> {
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Ask is for typing. Control takes keys only once it is clicked.
-        Role::Field | Role::Side(Side::Left) | Role::Quit => KeyboardInteractivity::Exclusive,
+        Role::Field | Role::Side(Side::Left) | Role::Quit | Role::Game => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }
+}
+
+/// Keys of the game menu. The filter takes the letters itself; the menu
+/// knows when it has the keyboard.
+fn game_key(event: iced::Event, _status: iced::event::Status, id: window::Id) -> Option<Message> {
+    use hyprshell_core::game::Key as Game;
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { modified_key, modifiers, .. }) = event else { return None };
+    let key = match modified_key.as_ref() {
+        Key::Named(Named::Escape) => Game::Escape,
+        Key::Named(Named::Enter) => Game::Enter,
+        Key::Named(Named::Tab) => Game::Tab(if modifiers.shift() { -1 } else { 1 }),
+        Key::Named(Named::ArrowUp) => Game::Up,
+        Key::Named(Named::ArrowDown) => Game::Down,
+        Key::Named(Named::ArrowLeft) => Game::Left,
+        Key::Named(Named::ArrowRight) => Game::Right,
+        Key::Character(c) if !modifiers.control() && !modifiers.alt() && !modifiers.logo() => Game::Char(c.chars().next()?),
+        _ => return None,
+    };
+    Some(Message::GameKey(id, key))
+}
+
+/// The test benches set this: a bench must never change the machine it runs
+/// on.
+fn dry_run() -> bool {
+    std::env::var_os("HYPRSHELL_DRY_RUN").is_some()
+}
+
+fn runner() -> std::sync::Arc<dyn Runner> {
+    if dry_run() { std::sync::Arc::new(DryRun) } else { std::sync::Arc::new(System) }
+}
+
+/// On a bench only a `sleep` can be hit: the one its tester started.
+fn order_carried_out(order: hyprshell_core::system::Order) -> Result<(), String> {
+    let name = std::fs::read_to_string(format!("/proc/{}/comm", order.pid)).unwrap_or_default();
+    if dry_run() && name.trim() != "sleep" {
+        return Err("dry run, nothing was sent".into());
+    }
+    order.carry_out().map_err(|e| match e.kind() {
+        std::io::ErrorKind::PermissionDenied => "not allowed".into(),
+        std::io::ErrorKind::NotFound => "it is gone".into(),
+        _ => e.to_string().to_lowercase(),
+    })
+}
+
+fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    Task::future(tokio::task::spawn_blocking(work)).then(|done| match done {
+        Ok(value) => Task::done(value),
+        Err(e) => {
+            tracing::error!("{e}");
+            Task::none()
+        }
+    })
 }
 
 fn query_hypr() -> Task<Message> {

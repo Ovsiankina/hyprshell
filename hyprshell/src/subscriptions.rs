@@ -6,18 +6,23 @@
 use crate::Message;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::Config;
+use hyprshell_core::control::{AudioReader, System};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
 use hyprshell_core::media::MediaReader;
+use hyprshell_core::system as machine;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::view::TickRate;
 use hyprshell_core::vitals::{Sampler, Vital};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::{Subscription, stream};
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::Duration;
 
 /// Editors write in bursts (truncate, write, close; or write-temp, rename).
@@ -28,6 +33,8 @@ const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 const EVENT_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
+const MACHINE_FIRST: Duration = Duration::from_millis(200);
+const AUDIO_RETRY: Duration = Duration::from_secs(5);
 
 /// Re-read the config whenever its file changes. Watches the parent directory
 /// so atomic-replace saves (a new inode under the same name) are seen.
@@ -187,6 +194,97 @@ pub fn vitals(shown: Vec<Vital>) -> Subscription<Message> {
             }
         })
     })
+}
+
+/// Which process the system panel wants to know more about: 0 for none. The
+/// sampler reads it with every sample, so a new choice needs no new one.
+#[derive(Clone, Debug, Default)]
+pub struct Selected(pub Arc<AtomicI32>);
+
+impl Hash for Selected {
+    /// One subscription, whatever is selected.
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+/// Everything the system panel shows, once a second while it is on screen.
+/// Dropping this drops the sampler: closed, the panel has no thread.
+pub fn machine(selected: Selected) -> Subscription<Message> {
+    Subscription::run_with(selected, |selected| {
+        let selected = selected.0.clone();
+        stream::channel(1, async move |mut out| {
+            // Loads and rates need two samples: the second one comes early.
+            let mut wait = MACHINE_FIRST;
+            let Ok(mut sampler) = tokio::task::spawn_blocking(machine::Sampler::new).await else { return };
+            loop {
+                let pid = Some(selected.load(Ordering::Relaxed)).filter(|p| *p != 0);
+                let Ok((back, sample)) = tokio::task::spawn_blocking(move || {
+                    let sample = sampler.sample(pid);
+                    (sampler, sample)
+                })
+                .await
+                else {
+                    return;
+                };
+                sampler = back;
+                if out.send(Message::Machine(sample.into())).await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(std::mem::replace(&mut wait, VITALS_EVERY)).await;
+            }
+        })
+    })
+}
+
+/// The sound server, while something shows it. The reader blocks on `pactl
+/// subscribe`; when this is dropped, that is stopped and the thread ends.
+pub fn audio() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(4, async move |mut out| {
+            loop {
+                let (mut tx, mut rx) = mpsc::channel(4);
+                // The thread gets the reader only once its stop is in hand.
+                match AudioReader::connect(Box::new(System)) {
+                    Err(e) => tracing::warn!("sound: {e}"),
+                    Ok(reader) => {
+                        let _stop = StopAudio(reader.stop());
+                        let spawned = std::thread::Builder::new().name("audio".into()).spawn(move || {
+                            for item in reader {
+                                match item {
+                                    Ok(audio) => {
+                                        if iced::futures::executor::block_on(tx.send(audio)).is_err() {
+                                            return;
+                                        }
+                                    }
+                                    Err(e) => tracing::warn!("sound: {e}"),
+                                }
+                            }
+                        });
+                        if let Err(e) = spawned {
+                            tracing::error!("sound: {e}");
+                            return;
+                        }
+                        while let Some(audio) = rx.next().await {
+                            if out.send(Message::Audio(audio)).await.is_err() {
+                                return;
+                            }
+                        }
+                    }
+                }
+                // The sound server is gone: it comes back, or it does not.
+                tokio::time::sleep(AUDIO_RETRY).await;
+            }
+        })
+    })
+}
+
+struct StopAudio(Option<hyprshell_core::control::AudioStop>);
+
+impl Drop for StopAudio {
+    fn drop(&mut self) {
+        if let Some(stop) = &self.0 {
+            stop.stop();
+        }
+    }
 }
 
 /// What is playing, from MPRIS. The reader blocks on the session bus.

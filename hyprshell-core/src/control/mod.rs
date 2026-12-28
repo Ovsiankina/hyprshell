@@ -46,7 +46,7 @@ pub mod night;
 #[cfg(test)]
 mod tests;
 
-pub use audio::{Audio, AudioReader, Channel, Node};
+pub use audio::{Audio, AudioReader, AudioStop, Channel, Node};
 pub use awake::Awake;
 pub use light::Light;
 pub use night::Night;
@@ -102,6 +102,26 @@ impl Runner for System {
     fn start(&self, argv: &[&str]) -> Result<(), RunError> {
         let owned: Vec<String> = argv.iter().map(|s| s.to_string()).collect();
         crate::apps::spawn(&owned).map_err(|e| RunError { command: argv.join(" "), why: e.to_string() })
+    }
+}
+
+/// The real machine to look at, and nothing changes: for a test bench. What
+/// `pactl -f json` and the like only read is run, anything else is logged.
+#[derive(Clone, Copy, Debug)]
+pub struct DryRun;
+
+impl Runner for DryRun {
+    fn run(&self, argv: &[&str]) -> Result<String, RunError> {
+        if argv.starts_with(&["pactl", "-f", "json"]) {
+            return System.run(argv);
+        }
+        tracing::warn!("dry run, not done: {argv:?}");
+        Ok(String::new())
+    }
+
+    fn start(&self, argv: &[&str]) -> Result<(), RunError> {
+        tracing::warn!("dry run, not started: {argv:?}");
+        Ok(())
     }
 }
 

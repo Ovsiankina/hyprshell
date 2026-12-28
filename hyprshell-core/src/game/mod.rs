@@ -12,7 +12,7 @@ mod kept;
 mod panel;
 
 pub use kept::{Kept, Shape, path};
-pub use panel::{BarRow, Column1, DetailView, Panel, ROWS, RowView, SystemView, ThreadView};
+pub use panel::{BarRow, CPU_DOTS, DOWN_DOTS, DetailView, Dots, GPU_DOTS, MEMORY_DOTS, Panel, ROWS, RowView, SystemView, ThreadView, UP_DOTS};
 
 use crate::control::{Audio, Channel, Node};
 use crate::motion::{EASE, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
@@ -258,6 +258,8 @@ pub struct Game {
     held: Option<Held>,
     /// The control the arrows act on. `None`: the process list.
     pub focus: Option<Spot>,
+    /// What the pointer is over.
+    pub over: Option<Spot>,
     /// The mixer shows the inputs.
     pub inputs: bool,
     /// A slider of the mixer that was just moved: which app, its value, and
@@ -298,6 +300,7 @@ impl Game {
             cards: Tool::ALL.map(Card::new).into(),
             held: None,
             focus: None,
+            over: None,
             inputs: false,
             moved: None,
             panel: Panel::default(),

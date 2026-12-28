@@ -154,6 +154,8 @@ pub struct GameView {
     pub aim: Option<(Shape, f32)>,
     /// The control the arrows act on.
     pub focus: Option<Spot>,
+    /// What the pointer is over.
+    pub over: Option<Spot>,
     /// The pointer holds a card or a slider.
     pub held: bool,
     /// The filter has the keyboard.
@@ -534,6 +536,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
         cards: cards.collect(),
         aim: g.aims(tools, kept).then_some((kept.shape, kept.size)),
         focus: g.focus,
+        over: g.over,
         held: g.holds(),
         typing: g.panel.typing,
     })

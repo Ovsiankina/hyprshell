@@ -29,14 +29,15 @@ pub struct Panel {
     pub view: Arc<SystemView>,
 }
 
-/// One column of a graph: how many dots are lit, and whether they are red.
-pub type Column1 = (u8, bool);
+/// One column of a graph, or a meter: how many dots are lit, and whether they
+/// are red.
+pub type Dots = (u8, bool);
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct ThreadView {
     pub id: String,
     /// Of ten dots.
-    pub meter: Column1,
+    pub meter: Dots,
     pub load: String,
     pub temperature: String,
 }
@@ -46,7 +47,7 @@ pub struct ThreadView {
 pub struct BarRow {
     pub name: String,
     pub value: String,
-    pub meter: Column1,
+    pub meter: Dots,
     /// A second line under the meter.
     pub line: String,
 }
@@ -77,23 +78,23 @@ pub struct DetailView {
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct SystemView {
-    pub cpu: Vec<Column1>,
+    pub cpu: Vec<Dots>,
     /// `3.3 GHz, 59 °C, 61 W`.
     pub cpu_sub: String,
     /// `load`, `1.35 1.01 0.82`, `up`, ...
     pub cpu_facts: Vec<(&'static str, String)>,
     pub cpu_load: String,
     pub threads: Vec<ThreadView>,
-    pub gpu: Vec<Column1>,
+    pub gpu: Vec<Dots>,
     pub gpu_sub: String,
     pub gpu_load: String,
     pub gpu_facts: Vec<(&'static str, String)>,
-    pub memory: Vec<Column1>,
+    pub memory: Vec<Dots>,
     pub memory_total: String,
     pub memory_rows: Vec<BarRow>,
     pub disks: Vec<BarRow>,
-    pub down: Vec<Column1>,
-    pub up: Vec<Column1>,
+    pub down: Vec<Dots>,
+    pub up: Vec<Dots>,
     pub net_sub: String,
     pub net_facts: Vec<(&'static str, String)>,
     /// `20 of 20`.
@@ -116,11 +117,11 @@ pub const DOWN_DOTS: usize = 7;
 pub const UP_DOTS: usize = 5;
 
 /// Red from 90%.
-fn column(value: f32, dots: usize) -> Column1 {
+fn column(value: f32, dots: usize) -> Dots {
     (lit(value, dots) as u8, value >= 0.9)
 }
 
-fn graph(history: &History, dots: usize, can_be_red: bool) -> Vec<Column1> {
+fn graph(history: &History, dots: usize, can_be_red: bool) -> Vec<Dots> {
     history.columns().map(|v| column(v.unwrap_or(0.0), dots)).map(|(n, red)| (n, red && can_be_red)).collect()
 }
 
