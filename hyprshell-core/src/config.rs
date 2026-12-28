@@ -28,6 +28,7 @@ pub struct Config {
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
+    pub ocr: Ocr,
     pub run: Run,
     pub song: Song,
 }
@@ -155,8 +156,42 @@ pub struct Snip {
     pub tip_ms: u32,
     pub pictures: String,
     pub videos: String,
-    /// The path of the picture is put after it.
+    /// Whether a plain `record` has the sound of the default output.
+    pub sound: bool,
+    /// The path of the picture is put after it, and after `other_editor`.
     pub editor: String,
+    /// For `hyprshellctl snip edit`.
+    pub other_editor: String,
+    /// Where `snip search` uploads the picture; empty turns it off.
+    pub search_host: String,
+    /// The address of the uploaded picture is put after it.
+    pub search_page: String,
+}
+
+/// Reading text off the screen. Languages are named as tesseract names them.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Ocr {
+    /// Empty: all that are installed.
+    pub languages: Vec<String>,
+    /// What `ocr translate` reads.
+    pub foreign: Vec<String>,
+    /// A command that reads for `ocr translate` in place of tesseract. It gets
+    /// the path of the picture and prints the text.
+    pub reader: String,
+    /// The text is put after it.
+    pub translate: String,
+}
+
+impl Default for Ocr {
+    fn default() -> Self {
+        Self {
+            languages: Vec::new(),
+            foreign: vec!["deu".into()],
+            reader: String::new(),
+            translate: "trans -brief -no-bidi -no-ansi de:en".into(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
@@ -175,7 +210,11 @@ impl Default for Snip {
             tip_ms: snip::TIP_MS as u32,
             pictures: snip::PICTURES.into(),
             videos: snip::VIDEOS.into(),
+            sound: false,
             editor: snip::EDITOR.into(),
+            other_editor: "pinta".into(),
+            search_host: String::new(),
+            search_page: "https://lens.google.com/uploadbyurl?url=".into(),
         }
     }
 }
@@ -354,8 +393,27 @@ impl Config {
                 p.push(format!("snip.{name} must start with / or ~/, got {path:?}"));
             }
         }
-        if let Err(e) = crate::apps::exec::argv(&s.editor) {
-            p.push(format!("snip.editor: {e}"));
+        for (name, line) in [("snip.editor", &s.editor), ("snip.other_editor", &s.other_editor), ("ocr.translate", &self.ocr.translate)] {
+            if let Err(e) = crate::apps::exec::argv(line) {
+                p.push(format!("{name}: {e}"));
+            }
+        }
+        // A picture of the screen goes there: never in the clear, except to
+        // this machine.
+        let here = ["127.0.0.1", "localhost"];
+        let local = s.search_host.strip_prefix("http://").and_then(|h| h.split([':', '/']).next()).is_some_and(|h| here.contains(&h));
+        if !(s.search_host.is_empty() || s.search_host.starts_with("https://") || local) {
+            p.push(format!("snip.search_host must be an https:// address or empty, got {:?}", s.search_host));
+        }
+        if !s.search_page.starts_with("https://") {
+            p.push(format!("snip.search_page must be an https:// address, got {:?}", s.search_page));
+        }
+        let o = &self.ocr;
+        if let Some(l) = o.languages.iter().chain(&o.foreign).find(|l| l.is_empty() || l.contains(char::is_whitespace)) {
+            p.push(format!("ocr.languages and ocr.foreign must be names such as deu, got {l:?}"));
+        }
+        if let Some(e) = Some(&o.reader).filter(|r| !r.is_empty()).and_then(|r| crate::apps::exec::argv(r).err()) {
+            p.push(format!("ocr.reader: {e}"));
         }
         if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
             p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
@@ -656,6 +714,23 @@ mod tests {
         assert_eq!((c.pictures.as_str(), c.videos.as_str(), c.editor.as_str()), ("/data", "~/Videos", "satty -f"));
         for bad in ["boxes = [\"menus\"]", "tip_ms = 60001", "pictures = \"snips\"", "videos = \"\"", "editor = \"\""] {
             assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
+        }
+        let c = Config::default().snip;
+        assert_eq!((c.sound, c.other_editor.as_str(), c.search_host.as_str()), (false, "pinta", ""), "no host: nothing is ever uploaded");
+        for good in ["https://a.b/upload", "http://127.0.0.1:8000/", "http://localhost:8000/", ""] {
+            assert!(Config::parse(&format!("[snip]\nsearch_host = \"{good}\"\n")).is_ok(), "{good}");
+        }
+        for bad in ["search_host = \"http://a.b/\"", "search_host = \"http://127.0.0.1.a.b/\"", "search_host = \"-o x\"", "search_page = \"a.b\"", "other_editor = \"\""] {
+            assert!(Config::parse(&format!("[snip]\n{bad}\n")).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_ocr_section_parses_and_is_checked() {
+        let c = Config::parse("[ocr]\nlanguages = [\"eng\"]\nforeign = [\"fra\"]\nreader = \"rapid\"\ntranslate = \"trans fr:en\"\n").unwrap().ocr;
+        assert_eq!((c.languages, c.foreign, c.reader, c.translate), (vec!["eng".into()], vec!["fra".into()], "rapid".into(), "trans fr:en".into()));
+        for bad in ["languages = [\"\"]", "foreign = [\"deu eng\"]", "reader = \"'\"", "translate = \"\""] {
+            assert!(Config::parse(&format!("[ocr]\n{bad}\n")).is_err(), "{bad}");
         }
     }
 

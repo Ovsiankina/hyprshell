@@ -134,7 +134,7 @@ impl Runner for Dry {
     fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
         // Only what is known to look and change nothing. What the user has
         // copied is not for a bench to see, and no service is asked.
-        let looks = ["grim", "pactl"].contains(&argv[0].as_str());
+        let looks = ["grim", "pactl", "tesseract"].contains(&argv[0].as_str());
         if looks && crate::control::Dry::from_env().fake(&[&argv[0]]).is_none() {
             return System.read(argv);
         }
@@ -249,7 +249,8 @@ pub struct Shot {
     pub title: String,
 }
 
-/// Saves the picture into `dir`, then copies it or opens it in `editor`.
+/// Saves the picture into `dir`, then copies it, or for any other `how` opens
+/// it in `editor`.
 /// A picture that cannot be saved is still copied.
 pub fn save_shot(runner: &dyn Runner, picture: &Frame, how: How, dir: &Path, editor: &str, time: NaiveDateTime) -> Result<Shot, SnipError> {
     let path = free_path(dir, &time.format("screenshot-%Y-%m-%d_%H.%M.%S").to_string(), "png");
@@ -265,8 +266,8 @@ pub fn save_shot(runner: &dyn Runner, picture: &Frame, how: How, dir: &Path, edi
             (ran(&argv, runner.feed(&argv, &bytes)), "copied")
         }
         // Without a file there is nothing to open; `saved` says so below.
-        How::Edit if saved.is_err() => (Ok(()), ""),
-        How::Edit => (edit(runner, &path, editor), "in the editor"),
+        _ if saved.is_err() => (Ok(()), ""),
+        _ => (edit(runner, &path, editor), "in the editor"),
     };
     saved?;
     match then {

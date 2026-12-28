@@ -30,14 +30,24 @@ pub enum Command {
     Wallpaper,
     /// Pick a part of the screen as a picture, or leave. Ends a recording.
     Snip,
+    /// The same, and the picture opens in the other editor.
+    SnipEdit,
+    /// Pick a part of the screen and search the web for what is in it.
+    SnipSearch,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
     Record,
+    /// The same with sound.
+    RecordSound,
+    /// Pick a part of the screen and copy the text in it.
+    Ocr,
+    /// The same, and copy what the text means.
+    OcrTranslate,
     /// Find out what song is playing, or stop listening.
     Song,
 }
 
 impl Command {
-    pub const ALL: [Command; 13] = [
+    pub const ALL: [Command; 18] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
@@ -49,7 +59,12 @@ impl Command {
         Command::Game,
         Command::Wallpaper,
         Command::Snip,
+        Command::SnipEdit,
+        Command::SnipSearch,
         Command::Record,
+        Command::RecordSound,
+        Command::Ocr,
+        Command::OcrTranslate,
         Command::Song,
     ];
 
@@ -66,7 +81,12 @@ impl Command {
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
+            Command::SnipEdit => "snip edit",
+            Command::SnipSearch => "snip search",
             Command::Record => "record",
+            Command::RecordSound => "record sound",
+            Command::Ocr => "ocr",
+            Command::OcrTranslate => "ocr translate",
             Command::Song => "song",
         }
     }
@@ -81,7 +101,7 @@ impl FromStr for Command {
     type Err = String;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let word = s.trim();
+        let word = s.split_whitespace().collect::<Vec<_>>().join(" ");
         Command::ALL
             .into_iter()
             .find(|c| c.as_str() == word)
@@ -114,6 +134,9 @@ mod tests {
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
+        assert_eq!("record  sound".parse::<Command>().unwrap(), Command::RecordSound);
+        assert_eq!("ocr".parse::<Command>().unwrap(), Command::Ocr);
+        assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());
     }
 }

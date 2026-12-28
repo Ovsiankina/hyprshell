@@ -949,16 +949,13 @@ impl App {
                 self.state.notes.point(y, self.state.now);
                 self.reconcile()
             }
-            Message::Ctl(command @ (Command::Snip | Command::Record)) => {
-                let kind = if command == Command::Snip { Kind::Picture } else { Kind::Video };
-                match &self.state.snip {
-                    None => self.capture(kind, false, Duration::ZERO),
-                    Some(s) if s.is_recording() => self.update(Message::SnipStop),
-                    // During the flash of the last picture there is nothing
-                    // to turn, and nothing happens.
-                    Some(_) => self.snip_do(|s, now| s.again(kind, now)),
-                }
-            }
+            Message::Ctl(Command::Snip) => self.snip(Kind::Picture),
+            Message::Ctl(Command::SnipEdit) => self.snip(Kind::Editor),
+            Message::Ctl(Command::SnipSearch) => self.snip(Kind::Search),
+            Message::Ctl(Command::Record) => self.snip(Kind::Video),
+            Message::Ctl(Command::RecordSound) => self.snip(Kind::Sound),
+            Message::Ctl(Command::Ocr) => self.snip(Kind::Text),
+            Message::Ctl(Command::OcrTranslate) => self.snip(Kind::Translation),
             Message::SnipAt(captured) => {
                 let Some(c) = captured.filter(|_| self.state.snip.is_none()) else { return Task::none() };
                 self.state.open_snip(c.kind, c.screens.clone(), c.pointer);
@@ -1261,9 +1258,7 @@ impl App {
         self.song = Some((id, go_on));
         self.state.song = true;
         let listen = blocking(move || {
-            // In memory and nobody else's, where there is such a folder.
-            let dir = std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from);
-            hyprshell_core::song::listen(shots::runner(), &config, &dir, &stop)
+            hyprshell_core::song::listen(shots::runner(), &config, &private_dir(), &stop)
         });
         let said = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
         Task::batch([self.reconcile(), said, listen.map(move |heard| Message::SongOver(id, heard))])
@@ -1305,6 +1300,24 @@ impl App {
         self.reconcile()
     }
 
+    /// One of the commands of snip: open it, turn it into this kind, close it,
+    /// or end a recording.
+    fn snip(&mut self, kind: Kind) -> Task<Message> {
+        let refused = |app, title: &'static str, body| focused_monitor(move |name| Message::NoteArrived(own_note(app, title.into(), body, None), name));
+        if kind == Kind::Search && self.state.config.snip.search_host.is_empty() {
+            return refused("image search", "not set up", "name a host in the config: [snip] search_host");
+        }
+        match &self.state.snip {
+            None => self.capture(kind, false, Duration::ZERO),
+            Some(s) if s.is_recording() && (kind.is_video() || kind == Kind::Picture) => self.update(Message::SnipStop),
+            // The others have nothing to do with the video, and must not end it.
+            Some(s) if s.is_recording() => refused("snip", "not now", "a video is being recorded"),
+            // During the flash of the last picture there is nothing to turn,
+            // and nothing happens.
+            Some(_) => self.snip_do(|s, now| s.again(kind, now)),
+        }
+    }
+
     /// Capture every output, before anything of snip is mapped.
     fn capture(&self, kind: Kind, whole: bool, after: Duration) -> Task<Message> {
         let own: BTreeMap<_, _> = self.outputs.values().map(|name| (name.clone(), snip::panels(&self.vm, name))).collect();
@@ -1321,12 +1334,21 @@ impl App {
         let done = match self.state.snip_do(input) {
             Some(Job::Shot { screen, rect, how }) => match self.frozen.get(&screen.name).cloned() {
                 Some(frozen) => {
-                    let config = self.state.config.snip.clone();
-                    worker(move || Some(shoot(&screen, &frozen, rect, how, &config)))
+                    let config = self.state.config.clone();
+                    worker(move || {
+                        let picture = screen.picture(&frozen.frame, rect);
+                        Some(match how {
+                            How::Copy | How::Edit | How::OtherEditor => shoot(&screen, &picture, how, &config.snip),
+                            How::Text | How::Translate | How::Search => read(&screen, &picture, how, &config),
+                        })
+                    })
                 }
                 None => Task::none(),
             },
-            Some(Job::Record { screen, rect }) => record(screen, rect, &self.state.config.snip.videos, self.epoch),
+            Some(Job::Record { screen, rect, sound }) => {
+                let config = &self.state.config.snip;
+                record(screen, rect, sound || config.sound, &config.videos, self.epoch)
+            }
             None => Task::none(),
         };
         Task::batch([self.reconcile(), done])
@@ -1993,11 +2015,16 @@ fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
-/// Cut the picture out, save it, and copy it or open it. Blocking.
-fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, config: &config::Snip) -> Message {
-    let picture = screen.picture(&frozen.frame, rect);
+/// In memory and nobody else's, where there is such a folder.
+fn private_dir() -> PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
+}
+
+/// Save the picture, and copy it or open it. Blocking.
+fn shoot(screen: &Screen, picture: &shots::Frame, how: How, config: &config::Snip) -> Message {
     let time = chrono::Local::now().naive_local();
-    let (note, own) = match shots::save_shot(shots::runner(), &picture, how, &shots::folder(&config.pictures, &home()), &config.editor, time) {
+    let editor = if how == How::OtherEditor { &config.other_editor } else { &config.editor };
+    let (note, own) = match shots::save_shot(shots::runner(), picture, how, &shots::folder(&config.pictures, &home()), editor, time) {
         Ok(shot) => {
             let edit = (how == How::Copy).then_some("edit");
             (own_note("snip", shot.title, &config.pictures, edit), Some(Own::Edit(shot.path)))
@@ -2007,17 +2034,43 @@ fn shoot(screen: &Screen, frozen: &freeze::Frozen, rect: shots::Rect, how: How, 
     Message::Tell(note, screen.name.clone(), own)
 }
 
+/// Read the text in the picture, or search for the picture. Blocking.
+fn read(screen: &Screen, picture: &shots::Frame, how: How, config: &Config) -> Message {
+    let (runner, dir) = (shots::runner(), private_dir());
+    let note = match how {
+        How::Translate => match shots::translate(runner, picture, &config.ocr, &dir) {
+            Ok(done) => {
+                let mut note = own_note("translate", "translation copied".into(), &done.to, None);
+                note.timeout = Some(done.reading_time());
+                note
+            }
+            Err(e) => own_note("translate", "not translated".into(), &e, None),
+        },
+        How::Search => match shots::search(runner, picture, &config.snip, &dir) {
+            Ok(page) => match apps::spawn(&["xdg-open".into(), page]) {
+                Ok(()) => own_note("image search", "picture uploaded".into(), "the browser has the answer", None),
+                Err(e) => own_note("image search", "no browser".into(), &e.to_string(), None),
+            },
+            Err(e) => own_note("image search", "not searched".into(), &e, None),
+        },
+        _ => match shots::copy_text(runner, picture, &config.ocr, &dir) {
+            Ok(text) => own_note("ocr", "text copied".into(), &text, None),
+            Err(e) => own_note("ocr", "nothing copied".into(), &e, None),
+        },
+    };
+    // Past the log: what was read is nobody's business.
+    Message::NoteArrived(note, Some(screen.name.clone()))
+}
+
 /// Run the recorder on a thread of its own: it ends with that thread.
-fn record(screen: Screen, rect: shots::Rect, videos: &str, epoch: Instant) -> Task<Message> {
+fn record(screen: Screen, rect: shots::Rect, sound: bool, videos: &str, epoch: Instant) -> Task<Message> {
     let dir = shots::folder(videos, &home());
     Task::stream(iced::stream::channel(2, async move |mut out| {
         use iced::futures::{SinkExt, StreamExt, channel::mpsc, executor::block_on};
         let (mut tx, mut rx) = mpsc::channel(2);
         let started = std::thread::Builder::new().name("recorder".into()).spawn(move || {
             let time = chrono::Local::now().naive_local();
-            // shortcut: never with sound, the design has no place to ask for
-            // it; the backend can (`sound`) once it has one.
-            match Video::start(shots::runner(), &screen, rect, false, &dir, time, epoch.elapsed()) {
+            match Video::start(shots::runner(), &screen, rect, sound, &dir, time, epoch.elapsed()) {
                 Ok(video) => {
                     let _ = block_on(tx.send(Message::SnipStarted(video.clone())));
                     let failed = video.wait().err().map(|e| e.to_string());

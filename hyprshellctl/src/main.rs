@@ -1,4 +1,4 @@
-//! `hyprshellctl <command>`: send one command to the running shell.
+//! `hyprshellctl <command>`, of one or two words: send one command to the running shell.
 
 use hyprshell_core::ctl::{self, Command};
 use std::io::{BufRead, BufReader, Write};
@@ -6,13 +6,10 @@ use std::os::unix::net::UnixStream;
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
-    let args: Vec<String> = std::env::args().skip(1).collect();
-    let command = match args.as_slice() {
-        [one] => match one.parse::<Command>() {
-            Ok(c) => c,
-            Err(e) => return usage(&e),
-        },
-        _ => return usage("expected exactly one command"),
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let command = match words.join(" ").parse::<Command>() {
+        Ok(c) => c,
+        Err(e) => return usage(&e),
     };
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
