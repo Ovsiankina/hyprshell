@@ -3,6 +3,7 @@
 //! No iced, no wgpu, no display needed. Everything here is unit-testable.
 
 pub mod apps;
+pub mod bluetooth;
 pub mod clock;
 pub mod color;
 pub mod config;
@@ -12,6 +13,7 @@ pub mod media;
 pub mod motion;
 pub mod side;
 pub mod state;
+pub mod sysbus;
 pub mod theme;
 pub mod updates;
 pub mod view;
