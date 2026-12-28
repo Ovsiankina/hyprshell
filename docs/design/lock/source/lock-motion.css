@@ -1,0 +1,125 @@
+/* lock: the ground is drawn by dotsIn(). What you use follows right behind the dots. On the way out the ground closes up behind the column, then leaves with it. */
+.hs-open .hs-lock-right > * {
+  animation: hs-x calc(140ms * var(--k)) calc(380ms * var(--k)) var(--e) both;
+}
+.hs-open .hs-lock-right > * + * {
+  animation-delay: calc(400ms * var(--k));
+}
+.hs-open .hs-lock-right > * + * + * {
+  animation-delay: calc(420ms * var(--k));
+}
+.hs-lock.hs-open .hs-u {
+  animation-delay: calc((var(--w) + var(--d, 0ms)) * var(--k));
+}
+.hs-lock-top {
+  --w: 440ms;
+}
+.hs-lock-right {
+  --w: 300ms;
+}
+.hs-open .hs-lock-date .hs-title {
+  animation: none;
+}
+.hs-open .hs-lock-top {
+  animation: hs-fade calc(90ms * var(--k)) calc(440ms * var(--k)) both;
+}
+.hs-open .hs-lock-col {
+  animation: hs-fall calc(420ms * var(--k)) calc(320ms * var(--k)) var(--g) both;
+}
+.hs-open .hs-lock-col canvas:first-child {
+  animation: hs-down calc(460ms * var(--k)) calc(640ms * var(--k)) var(--g) both;
+}
+.hs-open .hs-lock-col canvas:last-child {
+  animation: hs-up calc(620ms * var(--k)) calc(650ms * var(--k)) var(--g) both;
+}
+.hs-open .hs-lock-f {
+  animation: hs-fade calc(420ms * var(--k)) calc(560ms * var(--k)) both;
+}
+.hs-close .hs-lock-g {
+  animation:
+    hs-lock-part calc(140ms * var(--k)) var(--h) both,
+    hs-out-up calc(300ms * var(--k)) calc(200ms * var(--k)) var(--h) both;
+}
+@keyframes hs-lock-part {
+  from {
+    clip-path: inset(0);
+  }
+  to {
+    clip-path: inset(0 calc(100% - var(--lx) - var(--lw)) 0 var(--lx));
+  }
+}
+.hs-close .hs-lock-right > * {
+  animation: hs-out-x calc(100ms * var(--k)) cubic-bezier(0.5, 0, 0.9, 0.5) both;
+}
+.hs-close .hs-lock-top,
+.hs-close .hs-lock-f {
+  animation: hs-gone calc(80ms * var(--k)) both;
+}
+.hs-close .hs-lock-col canvas:first-child {
+  animation: hs-shut-up calc(220ms * var(--k)) var(--h) both;
+}
+.hs-close .hs-lock-col canvas:last-child {
+  animation: hs-shut-down calc(300ms * var(--k)) var(--h) both;
+}
+.hs-close .hs-lock-col {
+  animation: hs-out-up calc(300ms * var(--k)) calc(200ms * var(--k)) var(--h) both;
+}
+/* a shape lands like a mark, in a fifth of the time: torn, red left, cyan right, on the spot */
+.hs-lock-shapes .in svg {
+  animation: hs-shape-in calc(200ms * var(--k-all, 1)) steps(1) both;
+}
+.hs-lock-shapes.wait .in svg {
+  animation: hs-shape-wait 0.42s steps(1) infinite;
+}
+.hs-lock-shapes.gone .in svg {
+  animation: hs-shape-out calc(120ms * var(--k-all, 1)) steps(1) both;
+}
+@keyframes hs-shape-in {
+  0% {
+    filter: drop-shadow(-9px 0 var(--glitch-red)) drop-shadow(8px 0 var(--glitch-cyan));
+    clip-path: inset(10% -20px 58% -20px);
+  }
+  26% {
+    filter: drop-shadow(-6px 0 var(--glitch-red)) drop-shadow(7px 0 var(--glitch-cyan));
+    clip-path: inset(34% -20px 0 -20px);
+  }
+  50% {
+    filter: drop-shadow(-4px 0 var(--glitch-red)) drop-shadow(4px 0 var(--glitch-cyan));
+    clip-path: inset(0 -20px);
+  }
+  76% {
+    filter: drop-shadow(-2px 0 var(--glitch-red)) drop-shadow(2px 0 var(--glitch-cyan));
+  }
+  100% {
+    filter: none;
+    clip-path: inset(0 -20px);
+  }
+}
+@keyframes hs-shape-wait {
+  0% {
+    filter: drop-shadow(-2px 0 var(--glitch-red)) drop-shadow(2px 0 var(--glitch-cyan));
+  }
+  33% {
+    filter: drop-shadow(2px 0 var(--glitch-red)) drop-shadow(-3px 0 var(--glitch-cyan));
+  }
+  66% {
+    filter: drop-shadow(-3px 0 var(--glitch-red)) drop-shadow(1px 0 var(--glitch-cyan));
+  }
+}
+@keyframes hs-shape-out {
+  0% {
+    filter: drop-shadow(-6px 0 var(--glitch-red)) drop-shadow(6px 0 var(--glitch-cyan));
+    clip-path: inset(0 -20px 38% -20px);
+  }
+  34% {
+    filter: drop-shadow(9px 0 var(--glitch-red)) drop-shadow(-9px 0 var(--glitch-cyan));
+    clip-path: inset(52% -20px 12% -20px);
+  }
+  67% {
+    filter: drop-shadow(-12px 0 var(--glitch-red)) drop-shadow(12px 0 var(--glitch-cyan));
+    clip-path: inset(22% -20px 66% -20px);
+  }
+  100% {
+    opacity: 0;
+  }
+}
