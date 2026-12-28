@@ -248,14 +248,19 @@ fn a_failure_that_is_not_the_users_says_so() {
 #[test]
 fn only_the_right_password_unlocks() {
     let mut l = lock();
-    // A verdict nobody asked for opens nothing.
+    // A verdict nobody asked for opens nothing, and nothing leaves before.
     assert!(!l.verdict(Verdict::Right, ms(500)));
-    assert!(!l.unlocked());
+    l.leave(ms(500));
+    assert!(!l.unlocked() && !l.view(ms(500)).leaving && !l.gone(ms(9000)));
     submit(&mut l, "slate", ms(1000));
     assert!(!l.unlocked());
     assert!(l.verdict(Verdict::Right, ms(1700)));
     assert!(l.unlocked());
+    // Until the exit's surface is there, the shapes shiver on.
+    assert_eq!((l.view(ms(1700)).shapes.len(), l.view(ms(1700)).leaving), (5, false));
+    l.leave(ms(1700));
     let v = l.view(ms(1700));
+    assert!(v.leaving);
     assert_eq!((v.shapes.len(), v.broken.len(), v.warn, v.caret, v.placeholder), (0, 5, None, None, ""));
     // The paint leaps: 16 times faster for a moment.
     let rate = (l.phase(ms(1710)) - l.phase(ms(1700))) / 0.01;
@@ -369,6 +374,7 @@ fn an_unlock_that_comes_early_turns_everything_around_in_place() {
         submit(&mut l, "slate", ms(0));
         let before = l.view(now);
         assert!(l.verdict(Verdict::Right, now));
+        l.leave(now);
         let after = l.view(now);
         assert_eq!(numbers(&before), numbers(&after), "cut at {cut}");
         // Dots that are not full yet stop growing.
@@ -381,7 +387,8 @@ fn an_unlock_that_comes_early_turns_everything_around_in_place() {
 fn every_part_leaves_when_the_design_says() {
     let mut l = lock();
     submit(&mut l, "slate", ms(5000));
-    l.verdict(Verdict::Right, ms(6000));
+    l.verdict(Verdict::Right, ms(5900));
+    l.leave(ms(6000));
     let at = |t: u64| l.view(ms(6000 + t)).parts;
     // The plates go back under the rail, 30% further than they came from.
     assert_eq!((at(0).plates, at(100).plates), ([0.0; 3], [1.3; 3]));
@@ -414,6 +421,7 @@ fn without_motion_everything_is_there_at_once() {
     assert!(l.view(ms(300)).shapes.iter().all(|s| s.glitch == Glitch::WHOLE));
     assert_eq!(l.wake(ms(300)), None);
     assert!(l.verdict(Verdict::Right, ms(900)));
+    l.leave(ms(900));
     assert!(l.view(ms(900)).broken.is_empty());
     assert!(l.gone(ms(900)));
 }
@@ -447,6 +455,23 @@ fn the_button_names_the_mode_it_brings() {
     assert_eq!((colors.mode, mode_label(colors.mode)), (Mode::Night, "day mode"));
     press_mode(&mut colors);
     assert_eq!(colors.mode, Mode::Day);
+}
+
+#[test]
+fn the_time_the_machine_is_up() {
+    assert_eq!(uptime(59), "");
+    assert_eq!(uptime(20 * 60 + 5), "up 20 min");
+    assert_eq!(uptime(6 * 3600 + 20 * 60 + 59), "up 6 h 20 min");
+    assert_eq!(uptime(49 * 3600), "up 49 h 0 min");
+}
+
+#[test]
+fn the_user_is_the_one_the_process_runs_as() {
+    let passwd = "root:x:0:0::/root:/usr/bin/bash\nbin:x:1:1::/:/usr/bin/nologin\nme:x:1000:1000:Me:/home/me:/bin/zsh\n:x:7:7::/:\n";
+    assert_eq!(user_of(passwd, 1000), Some("me"));
+    assert_eq!(user_of(passwd, 0), Some("root"));
+    assert_eq!(user_of(passwd, 1001), None);
+    assert_eq!(user_of(passwd, 7), None, "a line without a name names nobody");
 }
 
 // ---- what PAM said, and what the caption makes of it ----

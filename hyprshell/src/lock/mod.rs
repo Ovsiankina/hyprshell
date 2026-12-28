@@ -1,0 +1,682 @@
+//! `hyprshell lock`: the lock screen, a process of its own. It is the same
+//! executable as the shell, so it shares the palette, the fonts, the plates,
+//! the paint and the marks without anything being moved; it shares no state
+//! with a running shell, needs none to run, and neither takes the other down.
+//!
+//! The order, and why:
+//! 1. Before anything of Wayland: only one lock at a time (a file lock), the
+//!    user's name, the PAM service. What cannot work is refused here, while
+//!    the session is still open, and never after it is locked.
+//! 2. A still of every output (`grim`, in memory only), for under the dots.
+//! 3. `ext-session-lock-v1` through `iced_exwlshell`'s daemon: one lock
+//!    surface per output, also for one that comes later. Nothing is checked
+//!    before the compositor says `locked`; if it says `finished` instead
+//!    (another locker has the session), this process leaves at once.
+//! 4. Keys go to `hyprshell_core::lock`, a password goes to the
+//!    [`Authenticator`] on a blocking thread, its verdict comes back.
+//! 5. Only `Verdict::Right` for a check that was asked leads on: an overlay
+//!    surface per output takes over the picture, `unlock_and_destroy` is
+//!    sent, the exit plays on the overlays, the process ends.
+//!
+//! What must never happen: an unlock without step 5. `iced::exit()` unlocks
+//! a locked session (exwlshellev 0.21.4, `Request::Exit`), so it is called in
+//! one place, [`App::after`], behind `Lock::gone`. Every other end of this
+//! process (a refusal, a panic, a signal, a lost connection, a dead GPU) is
+//! the process dying with the lock object alive, and the compositor then
+//! keeps the session locked. Panics abort: no destructor runs.
+
+mod dots;
+mod look;
+#[cfg(not(feature = "lock-stand-in-that-protects-nothing"))]
+mod pam;
+#[cfg(feature = "lock-stand-in-that-protects-nothing")]
+mod stand_in;
+
+use crate::freeze::Frozen;
+use hyprshell_core::clock::ClockTime;
+use hyprshell_core::config::{self, Config, Look, SwirlMode};
+use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict};
+use hyprshell_core::little::Secret;
+use hyprshell_core::theme::Palette;
+use hyprshell_core::{hypr, snip};
+use iced::{Color, Element, Subscription, Task, window};
+use iced_exwlshell::redraw::Scope;
+use iced_exwlshell::reexport::{Anchor, KeyboardInteractivity, Layer, LayerSize, NewLayerShellSettings, OutputOption};
+use iced_exwlshell::settings::{ExWlSettings, LayerShellSettings, StartMode};
+use iced_exwlshell::to_exwlshell_message;
+use iced_wayland_subscriber::shell::{ShellEvent, ShellReceiver, ShellType};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The process's name, for `pkill -x` and `pgrep -x`: not the shell's.
+pub const COMM: &str = "hyprshell-lock";
+/// A build that takes a fixed word in place of the password.
+pub const STAND_IN: bool = cfg!(feature = "lock-stand-in-that-protects-nothing");
+/// Where a stand-in build may start: this names the compositor of the bench.
+const BENCH: &str = "HYPRSHELL_LOCK_BENCH";
+/// The exit's surfaces are of the shell's kind: the user's rule for them
+/// (`no_anim`) holds.
+const NAMESPACE: &str = "hyprshell";
+/// The stills are not waited for longer: a lock that comes late is worse
+/// than one without a picture under its dots.
+const STILLS: Duration = Duration::from_millis(400);
+/// The exit's surfaces get this long to show up before the session is
+/// unlocked without them.
+const HAND_OVER: Duration = Duration::from_millis(150);
+/// Their first frame is on its way this long after they opened.
+const FIRST_FRAME: Duration = Duration::from_millis(20);
+const MOTION_FRAME: Duration = Duration::from_micros(8333);
+const TICK_MARGIN: Duration = Duration::from_millis(2);
+
+/// A stand-in build starts only on the bench, and says what it is. True when
+/// this is one. Called before anything else, whatever the shell is asked to do.
+pub fn guard() -> bool {
+    if !STAND_IN {
+        return false;
+    }
+    let here = std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default();
+    if here.is_empty() || std::env::var(BENCH).unwrap_or_default() != here {
+        eprintln!("hyprshell: this is a TEST BUILD whose lock protects nothing. It starts only on its bench ({BENCH} must name this compositor) and does not start here.");
+        std::process::exit(3);
+    }
+    eprintln!("hyprshell: TEST BUILD. Its lock takes a fixed word in place of the password and PROTECTS NOTHING.");
+    true
+}
+
+#[cfg(feature = "lock-stand-in-that-protects-nothing")]
+fn authenticator(_config: &Config, _user: String) -> Result<Arc<dyn Authenticator>, String> {
+    tracing::warn!("lock: TEST BUILD, a fixed word opens it: this protects nothing");
+    Ok(Arc::new(stand_in::StandIn::default()))
+}
+
+#[cfg(not(feature = "lock-stand-in-that-protects-nothing"))]
+fn authenticator(config: &Config, user: String) -> Result<Arc<dyn Authenticator>, String> {
+    // A bench must not lock the machine it runs on, and must never ask PAM:
+    // three misses lock the account. It uses a build with the stand-in.
+    if hyprshell_core::control::dry_run() {
+        return Err("this is a dry run: nothing is locked and PAM is not asked".into());
+    }
+    // PAM takes its `other` service for one that is missing, which lets
+    // nobody in: a lock nobody could open.
+    let service = config.lock.pam.clone();
+    if !std::path::Path::new("/etc/pam.d").join(&service).is_file() {
+        return Err(format!("/etc/pam.d/{service} does not exist: set [lock] pam to a service that does"));
+    }
+    Ok(Arc::new(pam::Pam { service, user }))
+}
+
+/// The name PAM is asked about: the one the process runs as, whatever the
+/// environment says.
+fn user() -> Result<String, String> {
+    let uid = rustix::process::getuid().as_raw();
+    let passwd = std::fs::read_to_string("/etc/passwd").map_err(|e| format!("/etc/passwd: {e}"))?;
+    core::user_of(&passwd, uid).map(str::to_string).ok_or_else(|| format!("no user with id {uid} in /etc/passwd"))
+}
+
+/// `None`: another lock runs. The file stays locked for as long as it is held.
+fn only_one() -> Option<Option<std::fs::File>> {
+    let dir = hypr::instance_dir().ok().or_else(|| std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from))?;
+    let file = std::fs::File::options().create(true).append(true).open(dir.join(".hyprshell-lock.lock")).ok()?;
+    match rustix::fs::flock(&file, rustix::fs::FlockOperation::NonBlockingLockExclusive) {
+        Ok(()) => Some(Some(file)),
+        Err(rustix::io::Errno::WOULDBLOCK) => Some(None),
+        Err(_) => None,
+    }
+}
+
+/// Every output as it is now, in memory and nowhere else. Whatever is not
+/// there in time is left out: its dots then grow over nothing.
+fn stills() -> BTreeMap<String, Arc<Frozen>> {
+    let (tx, rx) = std::sync::mpsc::channel();
+    for monitor in hypr::monitors().unwrap_or_default() {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let frame = snip::capture(snip::runner(), &monitor.name).map(Frozen::new);
+            let _ = tx.send((monitor.name, frame));
+        });
+    }
+    drop(tx);
+    let until = Instant::now() + STILLS;
+    let mut stills = BTreeMap::new();
+    while let Ok((name, frame)) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
+        match frame {
+            Ok(frozen) => drop(stills.insert(name, Arc::new(frozen))),
+            Err(e) => tracing::warn!("lock: no still of {name}: {e}"),
+        }
+    }
+    stills
+}
+
+/// Leave without having locked, or because the compositor took the lock
+/// away. Never an unlock: the process ends and sends nothing.
+fn refuse(why: &str) -> ! {
+    tracing::error!("lock: {why}");
+    eprintln!("hyprshell lock: {why}");
+    std::process::exit(1)
+}
+
+/// `preview`: the same picture on ordinary layer surfaces, with nothing
+/// locked. Only a stand-in build has it.
+pub fn run(preview: bool) -> iced_exwlshell::Result {
+    if preview && !STAND_IN {
+        refuse("lock-preview exists in a test build only");
+    }
+    let instance = match only_one() {
+        Some(Some(file)) => Some(file),
+        Some(None) => {
+            tracing::info!("lock: one is running already");
+            return Ok(());
+        }
+        // The compositor refuses a second lock by itself.
+        None => None,
+    };
+    let config_path = Config::default_path();
+    let config = crate::subscriptions::load(&config_path).unwrap_or_else(|e| {
+        tracing::error!("{e}");
+        Config::default()
+    });
+    let auth = user().and_then(|user| authenticator(&config, user)).unwrap_or_else(|why| refuse(&why));
+    // `pkill -x hyprshell` must not end the lock, and the other way round.
+    let _ = std::fs::write("/proc/self/comm", COMM);
+    // A panic ends the process on the spot. Unwinding would run destructors
+    // of the toolkit with the session locked; none of them unlocks today,
+    // and this keeps it so whatever they do tomorrow.
+    let default = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        default(info);
+        std::process::abort();
+    }));
+    let stills = stills();
+    tracing::info!("lock: {} stills, asking the compositor", stills.len());
+
+    let (shell_broadcast, shell_events) = iced_exwlshell::shell::channel();
+    let boot = move || {
+        // Held until the process ends.
+        let _ = &instance;
+        App::boot(config.clone(), config_path.clone(), auth.clone(), stills.clone(), shell_events.clone(), preview)
+    };
+    iced_exwlshell::daemon(boot, NAMESPACE, App::update, App::view)
+        .style(|_, theme: &iced::Theme| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: theme.palette().text })
+        .subscription(App::subscription)
+        .redraw_scope(|message: &Message| match message {
+            Message::Redraw => Scope::All,
+            _ => Scope::None,
+        })
+        // The clipboard is off: nothing typed here may ever reach it.
+        .wl_settings(ExWlSettings {
+            layer_settings: LayerShellSettings { start_mode: StartMode::Background, ..Default::default() },
+            shell_broadcast,
+            ..Default::default()
+        })
+        .font(include_bytes!("../../assets/fonts/SlateGrid-Regular.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/SlateDots-Regular.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/GemunuLibre-Regular.ttf").as_slice())
+        .font(include_bytes!("../../assets/fonts/GemunuLibre-SemiBold.ttf").as_slice())
+        .run()
+}
+
+/// A key, as the lock takes it.
+#[derive(Clone)]
+pub enum Stroke {
+    /// What the key types. `Secret` is not printed.
+    Text(Secret),
+    Backspace,
+    Clear,
+    Enter,
+    /// Caps lock went down or up: ask what it is now.
+    Caps,
+}
+
+#[to_exwlshell_message]
+#[derive(Clone)]
+pub enum Message {
+    Shell(ShellEvent),
+    Opened(window::Id),
+    Closed(window::Id),
+    Stroke(Stroke),
+    Verdict(Verdict),
+    Caps(Option<bool>),
+    /// The day and night button.
+    Mode,
+    /// The config file has the look.
+    Saved,
+    /// Time has passed: a frame of motion or of the paint, a wake.
+    Frame,
+    /// The picture changed: every surface is drawn again.
+    Redraw,
+}
+
+/// Nothing of a message is ever printed: a key is a letter of the password.
+impl std::fmt::Debug for Message {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("lock::Message")
+    }
+}
+
+struct Surface {
+    output: Option<String>,
+    /// One of the exit's, not a lock surface.
+    exit: bool,
+    opened: Option<Duration>,
+}
+
+/// The way out, once the password was right.
+#[derive(Clone, Copy, PartialEq)]
+enum Exit {
+    No,
+    /// The overlays are being opened; unlock at `until` at the latest.
+    Opening { until: Duration },
+    /// `unlock_and_destroy` is sent. The exit plays.
+    Playing,
+}
+
+/// Everything a surface shows; a change is a redraw.
+#[derive(Clone, PartialEq)]
+struct Shown {
+    view: LockView,
+    palette: Palette,
+    swirl: SwirlMode,
+    date: String,
+    time: String,
+    uptime: String,
+    mode: &'static str,
+}
+
+struct App {
+    lock: Lock,
+    config: Config,
+    config_path: PathBuf,
+    auth: Arc<dyn Authenticator>,
+    shell_events: ShellReceiver,
+    preview: bool,
+    epoch: Instant,
+    /// Connected outputs: wl_registry global name -> output name.
+    outputs: BTreeMap<u32, String>,
+    surfaces: BTreeMap<window::Id, Surface>,
+    /// Until the ground is flat.
+    stills: BTreeMap<String, Arc<Frozen>>,
+    exit: Exit,
+    shown: Option<Shown>,
+    /// When the clock shows another minute, on the app's own time.
+    minute: Duration,
+    /// The look is being written; it changed again meanwhile.
+    saving: (bool, bool),
+}
+
+impl App {
+    fn boot(
+        config: Config,
+        config_path: PathBuf,
+        auth: Arc<dyn Authenticator>,
+        stills: BTreeMap<String, Arc<Frozen>>,
+        shell_events: ShellReceiver,
+        preview: bool,
+    ) -> (Self, Task<Message>) {
+        let epoch = Instant::now();
+        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ u64::from(std::process::id());
+        let mut lock = Lock::new(Duration::ZERO, config.motion.pace(), seed);
+        if preview {
+            lock.locked();
+        }
+        let app = Self {
+            lock,
+            config,
+            config_path,
+            auth,
+            shell_events,
+            preview,
+            epoch,
+            outputs: BTreeMap::new(),
+            surfaces: BTreeMap::new(),
+            stills,
+            exit: Exit::No,
+            shown: None,
+            minute: Duration::ZERO,
+            saving: (false, false),
+        };
+        // The lock is asked for with the first message; its surfaces follow.
+        let ask = if preview { Task::none() } else { Task::done(Message::Lock) };
+        (app, ask)
+    }
+
+    fn update(&mut self, message: Message) -> Task<Message> {
+        let now = self.epoch.elapsed();
+        self.lock.advance(now);
+        let task = match message {
+            Message::Shell(event) => self.shell(event, now),
+            Message::Opened(id) => {
+                if let Some(surface) = self.surfaces.get_mut(&id) {
+                    surface.opened = Some(now);
+                }
+                Task::none()
+            }
+            Message::Closed(id) => {
+                self.surfaces.remove(&id);
+                Task::none()
+            }
+            Message::Stroke(Stroke::Caps) => blocking(hypr::caps_lock).map(Message::Caps),
+            Message::Stroke(stroke) => {
+                let asked = match stroke {
+                    Stroke::Text(mut text) => {
+                        let asked = self.lock.key(Key::Text(&text.0), now);
+                        text.wipe();
+                        asked
+                    }
+                    Stroke::Backspace => self.lock.key(Key::Backspace, now),
+                    Stroke::Clear => self.lock.key(Key::Clear, now),
+                    Stroke::Enter | Stroke::Caps => self.lock.key(Key::Enter, now),
+                };
+                asked.map_or_else(Task::none, |password| self.check(password))
+            }
+            Message::Verdict(verdict) => {
+                let right = self.lock.verdict(verdict, now);
+                // What the caption says, never what was typed.
+                let caption = self.lock.view(now).warn;
+                tracing::info!("lock: {verdict:?}, caption {caption:?}");
+                if right { self.hand_over(now) } else { Task::none() }
+            }
+            Message::Caps(on) => {
+                if let Some(on) = on {
+                    self.lock.set_caps(on);
+                }
+                Task::none()
+            }
+            Message::Mode => {
+                core::press_mode(&mut self.config.colors);
+                self.save()
+            }
+            Message::Saved => {
+                let again = std::mem::take(&mut self.saving).1;
+                if again { self.save() } else { Task::none() }
+            }
+            Message::Frame | Message::Redraw => Task::none(),
+            // The toolkit's own: they never reach here.
+            _ => Task::none(),
+        };
+        Task::batch([task, self.after(now)])
+    }
+
+    fn shell(&mut self, event: ShellEvent, now: Duration) -> Task<Message> {
+        match event {
+            ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info) => {
+                let name = info.name.clone().unwrap_or_else(|| format!("output-{}", info.id));
+                let new = self.outputs.insert(info.id, name.clone()).is_none();
+                tracing::info!("lock: output {name}");
+                // The exit is under way: an output that comes now gets its part of it.
+                match new && (self.preview || self.exit != Exit::No) {
+                    true => self.overlay(info.id, name, self.preview),
+                    false => Task::none(),
+                }
+            }
+            ShellEvent::OutputRemoved(info) => {
+                // Its surface is closed by the compositor; nothing else goes.
+                if let Some(name) = self.outputs.remove(&info.id) {
+                    tracing::info!("lock: output {name} removed");
+                }
+                Task::none()
+            }
+            ShellEvent::NewShell(info) if info.shell == ShellType::SessionLock => {
+                self.surfaces.entry(info.window).or_insert(Surface { output: None, exit: false, opened: None });
+                Task::none()
+            }
+            ShellEvent::WindowOutputChanged { window, output } => {
+                if let Some(surface) = self.surfaces.get_mut(&window) {
+                    surface.output = output.and_then(|o| o.name.clone());
+                    tracing::info!("lock: a surface on {:?}", surface.output);
+                }
+                Task::none()
+            }
+            ShellEvent::Locked => {
+                tracing::info!("lock: the compositor says locked, {} ms after the start", now.as_millis());
+                self.lock.locked();
+                blocking(hypr::caps_lock).map(Message::Caps)
+            }
+            ShellEvent::LockDenied => refuse("the compositor refused: another locker holds the session, or it has no session lock"),
+            // After this process's own unlock nothing more comes. Before it,
+            // the compositor has taken the lock away.
+            ShellEvent::LockedFinished if self.exit != Exit::Playing => refuse("the compositor ended the lock"),
+            _ => Task::none(),
+        }
+    }
+
+    fn check(&self, password: Password) -> Task<Message> {
+        let auth = self.auth.clone();
+        // A check that cannot be carried out is a failure, never a success.
+        Task::future(async move { tokio::task::spawn_blocking(move || auth.check(password)).await.unwrap_or(Verdict::Failed) }).map(Message::Verdict)
+    }
+
+    fn save(&mut self) -> Task<Message> {
+        if self.saving.0 {
+            self.saving.1 = true;
+            return Task::none();
+        }
+        self.saving.0 = true;
+        let (path, look) = (self.config_path.clone(), Look::of(&self.config));
+        blocking(move || {
+            if let Err(e) = config::write_look(&path, &look) {
+                tracing::error!("lock: the look is not kept: {e}");
+            }
+        })
+        .map(|()| Message::Saved)
+    }
+
+    /// The right password came: the exit's surfaces first, the unlock after.
+    fn hand_over(&mut self, now: Duration) -> Task<Message> {
+        if self.preview {
+            self.exit = Exit::Playing;
+            self.lock.leave(now);
+            return Task::none();
+        }
+        self.exit = Exit::Opening { until: now + HAND_OVER };
+        let outputs: Vec<_> = self.outputs.iter().map(|(id, name)| (*id, name.clone())).collect();
+        Task::batch(outputs.into_iter().map(|(id, name)| self.overlay(id, name, false)))
+    }
+
+    /// A layer surface over the whole of an output. The exit's takes no
+    /// input; the preview's stands in for a lock surface and takes the keys.
+    fn overlay(&mut self, global: u32, name: String, keys: bool) -> Task<Message> {
+        let id = window::Id::unique();
+        self.surfaces.insert(id, Surface { output: Some(name), exit: !keys, opened: None });
+        Task::done(Message::NewLayerShell {
+            settings: NewLayerShellSettings {
+                size: LayerSize::FILL,
+                layer: Layer::Overlay,
+                anchor: Anchor::all(),
+                exclusive_zone: Some(-1),
+                margin: None,
+                keyboard_interactivity: if keys { KeyboardInteractivity::Exclusive } else { KeyboardInteractivity::None },
+                output_option: OutputOption::GlobalName(global),
+                events_transparent: !keys,
+                namespace: Some(NAMESPACE.to_string()),
+                ..Default::default()
+            },
+            id,
+        })
+    }
+
+    /// What follows from the time and the state, after every message.
+    fn after(&mut self, now: Duration) -> Task<Message> {
+        let mut tasks = Vec::new();
+        if let Exit::Opening { until } = self.exit {
+            let exits = || self.surfaces.values().filter(|s| s.exit);
+            let ready = exits().count() > 0 && exits().all(|s| s.opened.is_some_and(|at| now >= at + FIRST_FRAME));
+            // Only here is the session unlocked, and only after `Verdict::Right`.
+            if (ready || now >= until) && self.lock.unlocked() {
+                tracing::info!("lock: unlocking");
+                self.exit = Exit::Playing;
+                self.lock.leave(now);
+                tasks.push(Task::done(Message::UnLock));
+            }
+        }
+        // The one place the process ends by itself: unlocked, and the exit
+        // has played. `iced::exit` would unlock a session that is locked.
+        if self.exit == Exit::Playing && self.lock.unlocked() && self.lock.gone(now) {
+            tracing::info!("lock: gone");
+            return iced::exit();
+        }
+        if now >= self.minute {
+            self.minute = now + ClockTime::now().until_next_minute() + TICK_MARGIN;
+        }
+        let view = self.lock.view(now);
+        if !matches!(view.sheet, core::Sheet::Dots { .. }) || view.leaving {
+            // The stills have done their part: they are freed here.
+            self.stills.clear();
+        }
+        let local = chrono::Local::now();
+        let shown = Shown {
+            view,
+            palette: Palette::of(&self.config.colors),
+            swirl: self.config.swirl.mode,
+            date: local.format("%A %-d %B").to_string().to_lowercase(),
+            time: local.format("%H:%M").to_string(),
+            uptime: core::uptime(uptime()),
+            mode: core::mode_label(self.config.colors.mode),
+        };
+        if self.shown.as_ref() != Some(&shown) {
+            self.shown = Some(shown);
+            tasks.push(Task::done(Message::Redraw));
+        }
+        Task::batch(tasks)
+    }
+
+    fn view(&self, id: window::Id) -> Element<'_, Message> {
+        let (Some(surface), Some(shown)) = (self.surfaces.get(&id), &self.shown) else {
+            return iced::widget::Space::new().into();
+        };
+        // A lock surface whose session is being unlocked is on its way out.
+        if !surface.exit && !self.preview && self.exit == Exit::Playing {
+            return iced::widget::Space::new().into();
+        }
+        let still = surface.output.as_ref().and_then(|name| self.stills.get(name));
+        iced::widget::responsive(move |size| {
+            look::view(
+                look::Scene {
+                    v: &shown.view,
+                    palette: &shown.palette,
+                    swirl: shown.swirl,
+                    date: &shown.date,
+                    time: &shown.time,
+                    uptime: &shown.uptime,
+                    mode: shown.mode,
+                    still,
+                },
+                size,
+            )
+        })
+        .into()
+    }
+
+    fn subscription(&self) -> Subscription<Message> {
+        let now = self.epoch.elapsed();
+        let moving = self.lock.running(now) || matches!(self.exit, Exit::Opening { .. });
+        // shortcut: the paint also runs while the monitors are off (Hyprland
+        // sends no frames then, so nothing is drawn, but the timer wakes);
+        // stop it when Hyprland says that dpms is off.
+        let painted = self.config.swirl.mode != SwirlMode::Still && self.config.motion.decor_ms > 0 && !self.surfaces.is_empty();
+        let wake = [self.lock.wake(now), Some(self.minute)].into_iter().flatten().min();
+        Subscription::batch([
+            self.shell_events.listen().map(Message::Shell),
+            window::open_events().map(Message::Opened),
+            window::close_events().map(Message::Closed),
+            iced::event::listen_with(stroke),
+            match moving {
+                true => iced::time::every(MOTION_FRAME).map(|_| Message::Frame),
+                false => Subscription::none(),
+            },
+            match painted {
+                true => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(self.config.swirl.fps))).map(|_| Message::Frame),
+                false => Subscription::none(),
+            },
+            match wake {
+                Some(at) => Subscription::run_with((self.epoch, at), |&(epoch, at)| {
+                    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+                        tokio::time::sleep_until((epoch + at).into()).await;
+                        let _ = iced::futures::SinkExt::send(&mut out, Message::Frame).await;
+                    })
+                }),
+                None => Subscription::none(),
+            },
+        ])
+    }
+}
+
+/// A key press as the lock takes it. Runs before any widget: the lock has
+/// no text field, and no widget of iced ever holds a letter.
+fn stroke(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> Option<Message> {
+    use iced::keyboard::{Event as K, Key as Pressed, key::Named};
+    let stroke = match event {
+        iced::Event::Keyboard(K::KeyPressed { key, text, modifiers, .. }) => match key.as_ref() {
+            Pressed::Named(Named::Enter) => Stroke::Enter,
+            Pressed::Named(Named::Backspace) => Stroke::Backspace,
+            Pressed::Named(Named::Escape) => Stroke::Clear,
+            Pressed::Named(Named::CapsLock) => Stroke::Caps,
+            Pressed::Character("u") if modifiers.control() => Stroke::Clear,
+            _ if modifiers.control() || modifiers.alt() || modifiers.logo() => return None,
+            _ => Stroke::Text(Secret(text?.to_string())),
+        },
+        iced::Event::Keyboard(K::KeyReleased { key: Pressed::Named(Named::CapsLock), .. }) => Stroke::Caps,
+        _ => return None,
+    };
+    Some(Message::Stroke(stroke))
+}
+
+fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Task<T> {
+    Task::future(tokio::task::spawn_blocking(work)).then(|done| done.map_or_else(|_| Task::none(), Task::done))
+}
+
+/// Seconds since the machine started.
+fn uptime() -> u64 {
+    let text = std::fs::read_to_string("/proc/uptime").unwrap_or_default();
+    text.split('.').next().and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use iced::keyboard::{Event as K, Key as Pressed, Location, Modifiers, key};
+
+    fn press(key: Pressed, text: Option<&str>, modifiers: Modifiers) -> Option<Message> {
+        let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
+        let event = K::KeyPressed { modified_key: key.clone(), key, physical_key, location: Location::Standard, modifiers, text: text.map(Into::into), repeat: false };
+        stroke(iced::Event::Keyboard(event), iced::event::Status::Ignored, window::Id::unique())
+    }
+
+    fn letter(c: &str) -> Pressed {
+        Pressed::Character(c.into())
+    }
+
+    #[test]
+    fn keys_are_told_apart_and_a_chord_types_nothing() {
+        let none = Modifiers::empty();
+        let named = |name| press(Pressed::Named(name), None, none);
+        assert!(matches!(named(key::Named::Enter), Some(Message::Stroke(Stroke::Enter))));
+        assert!(matches!(named(key::Named::Backspace), Some(Message::Stroke(Stroke::Backspace))));
+        assert!(matches!(named(key::Named::Escape), Some(Message::Stroke(Stroke::Clear))));
+        assert!(matches!(named(key::Named::CapsLock), Some(Message::Stroke(Stroke::Caps))));
+        assert!(matches!(named(key::Named::Shift), None), "a key without a text types nothing");
+        assert!(matches!(press(letter("u"), Some("\u{15}"), Modifiers::CTRL), Some(Message::Stroke(Stroke::Clear))));
+        for chord in [Modifiers::CTRL, Modifiers::ALT, Modifiers::LOGO] {
+            assert!(press(letter("v"), Some("v"), chord).is_none());
+        }
+        let Some(Message::Stroke(Stroke::Text(text))) = press(letter("é"), Some("é"), Modifiers::SHIFT) else { panic!("a letter") };
+        assert_eq!(text.0, "é");
+        let Some(Message::Stroke(Stroke::Text(space))) = press(Pressed::Named(key::Named::Space), Some(" "), none) else { panic!("a space") };
+        assert_eq!(space.0, " ");
+    }
+
+    #[test]
+    fn a_message_is_never_printed_with_what_was_typed() {
+        let typed = press(letter("q"), Some("hunter2"), Modifiers::empty()).unwrap();
+        assert_eq!(format!("{typed:?}"), "lock::Message");
+    }
+
+    #[test]
+    fn a_normal_build_has_no_stand_in() {
+        // The feature is off unless somebody spells its whole name out.
+        assert_eq!(STAND_IN, cfg!(feature = "lock-stand-in-that-protects-nothing"));
+        #[cfg(not(feature = "lock-stand-in-that-protects-nothing"))]
+        assert!(!guard());
+    }
+}

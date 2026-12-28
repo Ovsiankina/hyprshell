@@ -232,7 +232,9 @@ pub struct Lock {
     emblem: Mark,
     /// It broke up over a wrong password and comes again once it is gone.
     emblem_again: bool,
-    /// The right password came then.
+    /// The right password came.
+    right: bool,
+    /// The way out began then.
     left: Option<Duration>,
 }
 
@@ -284,6 +286,7 @@ impl Lock {
             parts,
             emblem,
             emblem_again: false,
+            right: false,
             left: None,
         }
     }
@@ -304,7 +307,7 @@ impl Lock {
 
     /// The right password came. The session may be unlocked, and only then.
     pub fn unlocked(&self) -> bool {
-        self.left.is_some()
+        self.right
     }
 
     /// Unlocked, and every part has left.
@@ -369,17 +372,19 @@ impl Lock {
     /// What the authenticator said. True when the session is to be unlocked:
     /// only for [`Verdict::Right`], and only when a check was under way.
     pub fn verdict(&mut self, verdict: Verdict, now: Duration) -> bool {
-        if self.asked.take().is_none() || self.unlocked() {
+        if self.asked.is_none() || self.unlocked() {
             return false;
         }
-        if self.held || !matches!(verdict, Verdict::Wrong { .. } | Verdict::Failed) {
+        if verdict == Verdict::Right {
+            // The shapes shiver on until `leave`: the look of the check.
+            self.right = true;
+            self.password.wipe();
+            return true;
+        }
+        self.asked = None;
+        if self.held || matches!(verdict, Verdict::LockedOut { .. }) {
             self.wipe(now);
             self.password.wipe();
-        }
-        if verdict == Verdict::Right {
-            self.paint.push(BOOST_RIGHT, now);
-            self.leave(now);
-            return true;
         }
         self.paint.push(BOOST_WRONG, now);
         self.emblem.leave(now, self.pace);
@@ -393,8 +398,15 @@ impl Lock {
         false
     }
 
-    /// Every part leaves, from where it is.
-    fn leave(&mut self, now: Duration) {
+    /// Every part leaves, from where it is. The shell calls it when the
+    /// session is being unlocked; before the right password it does nothing.
+    pub fn leave(&mut self, now: Duration) {
+        if !self.right || self.left.is_some() {
+            return;
+        }
+        self.wipe(now);
+        self.asked = None;
+        self.paint.push(BOOST_RIGHT, now);
         self.left = Some(now);
         self.warn = Warn::None;
         self.emblem_again = false;
@@ -595,7 +607,7 @@ impl Lock {
             caps: self.caps,
             phase: self.phase(now),
             emblem: self.emblem.view(),
-            leaving: self.unlocked(),
+            leaving: self.left.is_some(),
         }
     }
 }
@@ -607,6 +619,26 @@ pub fn press_mode(colors: &mut Colors) {
         Mode::Day => Mode::Night,
         Mode::Night => Mode::Day,
     };
+}
+
+/// `up 6 h 20 min`, beside the date. Nothing in the first minute.
+pub fn uptime(secs: u64) -> String {
+    match (secs / 3600, secs / 60 % 60) {
+        (0, 0) => String::new(),
+        (0, m) => format!("up {m} min"),
+        (h, m) => format!("up {h} h {m} min"),
+    }
+}
+
+/// The name of the user with this id, from the text of `/etc/passwd`.
+// shortcut: an account that is not in the file (LDAP, systemd-homed) is not
+// found, and the lock then refuses to start; ask the system when one is used.
+pub fn user_of(passwd: &str, uid: u32) -> Option<&str> {
+    passwd.lines().find_map(|line| {
+        let mut fields = line.split(':');
+        let name = fields.next()?;
+        (fields.nth(1)?.parse() == Ok(uid) && !name.is_empty()).then_some(name)
+    })
 }
 
 /// The button names the mode it brings.

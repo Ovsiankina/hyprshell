@@ -59,6 +59,9 @@ pub enum Command {
     Lap,
     /// Find out what song is playing, or stop listening.
     Song,
+    /// Lock the session: start `hyprshell lock`. `hyprshellctl` does that
+    /// itself, so it also works while the shell does not run.
+    Lock,
     /// Tell the player the bar shows. Also while the shell is hidden.
     Media(Do),
     /// Print the keybinds Hyprland has, all or those with the words behind it.
@@ -109,6 +112,7 @@ impl Command {
         Command::Stopwatch(Go::Stop),
         Command::Stopwatch(Go::Reset),
         Command::Song,
+        Command::Lock,
         Command::Media(Do::PlayPause),
         Command::Media(Do::Next),
         Command::Media(Do::Previous),
@@ -156,6 +160,7 @@ impl Command {
             Command::Stopwatch(Go::Stop) => "stopwatch stop",
             Command::Stopwatch(Go::Reset) => "stopwatch reset",
             Command::Song => "song",
+            Command::Lock => "lock",
             Command::Media(Do::Next) => "media next",
             Command::Media(Do::Previous) => "media previous",
             Command::Media(_) => "media play-pause",
