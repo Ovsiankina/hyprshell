@@ -1,0 +1,129 @@
+//! The `Exec` key of a desktop entry, turned into an argv.
+//!
+//! Desktop Entry Specification 1.5, "The Exec key". Value escapes (`\s`, `\\`)
+//! are already undone by the entry parser; this is the second level.
+
+#[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
+pub enum ExecError {
+    #[error("the command line is empty")]
+    Empty,
+    #[error("a quote is never closed")]
+    UnterminatedQuote,
+}
+
+/// Split an `Exec` line into arguments and drop every field code: the shell
+/// launches an app with no file, and `%i`, `%c`, `%k` are dropped too.
+///
+/// Double quotes follow the spec. Single quotes and a bare backslash follow
+/// the shell, as GLib does: files in the wild use them.
+pub fn argv(exec: &str) -> Result<Vec<String>, ExecError> {
+    let mut args = Vec::new();
+    let mut arg = String::new();
+    let mut quote = None;
+    // An empty argument counts only when it was written as `""`, not when a
+    // field code left it empty.
+    let (mut quoted, mut code) = (false, false);
+    let mut chars = exec.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (None, ' ' | '\t') => {
+                if !arg.is_empty() || (quoted && !code) {
+                    args.push(std::mem::take(&mut arg));
+                }
+                (quoted, code) = (false, false);
+            }
+            (None, '"' | '\'') => (quote, quoted) = (Some(c), true),
+            (Some(q), _) if c == q => quote = None,
+            (_, '%') => match chars.next_if(|n| *n == '%' || n.is_ascii_alphabetic()) {
+                Some('%') | None => arg.push('%'),
+                Some(_) => code = true,
+            },
+            (Some('"'), '\\') => arg.push(chars.next_if(|n| matches!(n, '"' | '`' | '$' | '\\')).unwrap_or('\\')),
+            (None, '\\') => arg.push(chars.next().unwrap_or('\\')),
+            _ => arg.push(c),
+        }
+    }
+    if quote.is_some() {
+        return Err(ExecError::UnterminatedQuote);
+    }
+    if !arg.is_empty() || (quoted && !code) {
+        args.push(arg);
+    }
+    if args.is_empty() { Err(ExecError::Empty) } else { Ok(args) }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ok(exec: &str) -> Vec<String> {
+        argv(exec).unwrap()
+    }
+
+    #[test]
+    fn splits_on_blanks() {
+        assert_eq!(ok("kitty"), ["kitty"]);
+        assert_eq!(ok("  foo   bar\tbaz "), ["foo", "bar", "baz"]);
+    }
+
+    #[test]
+    fn drops_field_codes() {
+        // vim.desktop and mpv.desktop on this machine.
+        assert_eq!(ok("vim %F"), ["vim"]);
+        assert_eq!(ok("mpv --player-operation-mode=pseudo-gui -- %U"), ["mpv", "--player-operation-mode=pseudo-gui", "--"]);
+        assert_eq!(ok("app %f %u %i %c %k end"), ["app", "end"]);
+        // Deprecated and unknown codes go the same way.
+        assert_eq!(ok("app %d %N %x"), ["app"]);
+    }
+
+    #[test]
+    fn a_field_code_inside_an_argument_leaves_the_rest() {
+        assert_eq!(ok("app --file=%f"), ["app", "--file="]);
+    }
+
+    #[test]
+    fn a_doubled_percent_is_a_percent() {
+        assert_eq!(ok("echo 100%% %%f"), ["echo", "100%", "%f"]);
+        assert_eq!(ok("echo 5%"), ["echo", "5%"]);
+    }
+
+    #[test]
+    fn double_quotes_keep_blanks_and_reserved_characters() {
+        // cartes-geo-handler.desktop on this machine.
+        assert_eq!(
+            ok(r#"kde-geo-uri-handler --coordinate-template "https://cartes.app/?geo=<URI>" --fallback "https://cartes.app" %u"#),
+            ["kde-geo-uri-handler", "--coordinate-template", "https://cartes.app/?geo=<URI>", "--fallback", "https://cartes.app"]
+        );
+        assert_eq!(ok(r#""my app" "two words""#), ["my app", "two words"]);
+    }
+
+    #[test]
+    fn backslash_in_double_quotes_escapes_only_the_four_of_the_spec() {
+        assert_eq!(ok(r#"app "a \"b\" \$HOME \\ \`x\` \n""#), ["app", r#"a "b" $HOME \ `x` \n"#]);
+    }
+
+    #[test]
+    fn single_quotes_and_bare_backslashes_follow_the_shell_as_glib_does() {
+        assert_eq!(ok(r#"sh -c 'echo "hi there" \n'"#), ["sh", "-c", r#"echo "hi there" \n"#]);
+        assert_eq!(ok(r"app two\ words"), ["app", "two words"]);
+    }
+
+    #[test]
+    fn quoted_parts_join_the_argument_they_touch() {
+        assert_eq!(ok(r#"app --name="a b"c"#), ["app", "--name=a bc"]);
+    }
+
+    #[test]
+    fn an_empty_quoted_argument_stays_but_a_quoted_field_code_goes() {
+        assert_eq!(ok(r#"app "" end"#), ["app", "", "end"]);
+        assert_eq!(ok(r#"app "%f" end"#), ["app", "end"]);
+    }
+
+    #[test]
+    fn errors() {
+        assert_eq!(argv(""), Err(ExecError::Empty));
+        assert_eq!(argv("  %U "), Err(ExecError::Empty));
+        assert_eq!(argv(r#"app "never closed"#), Err(ExecError::UnterminatedQuote));
+        assert_eq!(argv("app 'never closed"), Err(ExecError::UnterminatedQuote));
+    }
+}
