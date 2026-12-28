@@ -2,6 +2,13 @@
 # the default shown. Values marked "Hyprland" default to the running Hyprland
 # option and only need setting to override it. The file is re-read on save.
 
+[colors]
+mode = "day"           # day | night
+
+[swirl]
+mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
+fps = 24               # 1 to 240; screen mode uses half
+
 [clock]
 size = 220             # side of the square surface, logical pixels
 position = "top-right" # top-left | top | top-right | left | center | right | bottom-left | bottom | bottom-right

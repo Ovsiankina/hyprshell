@@ -73,6 +73,7 @@ this file.
 - **GPU backend is wgpu's default (Vulkan).** `WGPU_BACKEND=gl` cuts idle
   wakeups from ~245/s to ~1/s on the NVIDIA driver; see the measurements. Not
   made a config option yet because it is a driver quirk, not a style choice.
+  As of 2026-12-28 GL does not work on this machine at all; see step 0.
 - **Bad Hyprland events are dropped in the reader thread.** Only the events the
   shell reacts to cross into the iced loop; every other event would otherwise
   wake the loop and rebuild every surface's widget tree.
@@ -247,6 +248,66 @@ nor sent frame callbacks. Details under "Facts verified".
   events per second with seconds on, all belonging to the two presents
   (presentation feedback, frame callback, buffer release, delete_id). No pointer
   events reach the surfaces (empty input region).
+
+## Step 0 of the slate plan: facts verified (2026-12-28)
+
+Hyprland 0.57.2 (Lua config), NVIDIA 620.85.02, DP-2 2560 x 1440 and DP-3
+3440 x 1440, both at scale 1. Seen on screen through `grim`, nobody at the desk.
+
+- **The test surface** (`sheet.rs`, role `Sheet`, `overlay`, top left, 440 x 300):
+  a ground card, a plate with a double slit, two swirls, a line in each
+  typeface. It renders on both monitors, and on a headless output at scale 1.25
+  (`@1.25`, 550 x 375 physical). Step 3 replaces it.
+- **Fonts** load from `include_bytes!` through the daemon's `.font()`; call it
+  after `.settings()`, which replaces the whole settings struct. Family names:
+  `Slate Grid`, `Slate Dots`, `Gemunu Libre` (400 and 600).
+- **Slate Grid at 30px:** horizontal strokes are exactly 3 rows and sharp.
+  Vertical strokes are 3px wide but sit on fractional x, so each has a grey
+  column on both sides. This is the font's metrics (side bearing 55 units =
+  1.65px, advance 770 = 23.1px), not iced: `reference/screens/control-day.png`
+  shows the same pixels in the browser. Whole pixels need bearings and advances
+  in multiples of 100 units. David's call.
+- **Slots are shared across surfaces.** iced keeps one pipeline per primitive
+  type for the whole process (`Engine::primitive_storage`), not per window.
+  A slot per window still works because each surface is prepared, drawn and
+  submitted before the next one.
+- **Order inside a layer:** shader primitives are drawn in order, text after
+  them. A primitive whose `draw` returns `false` goes through `render`, which
+  runs after every other primitive of the layer. So the half-size pass of
+  `screen` mode is a submission of its own inside `prepare`, and the swirl
+  keeps its place under the plates.
+- **`screen` mode** works: `fs_field` into an `R16Float` target of half the
+  window, then `fs_ink`. Thin bands far from the eye look coarser than in
+  `panel` mode; not yet compared with the prototype.
+- **Day and night** switch live from `[colors] mode`, and `[swirl] mode` and
+  `fps` apply live too.
+- **Surfaces are keyed by output and role.** A compositor-closed surface still
+  takes its output with it, now with every role on that output.
+- **The paint's phase wraps at 1000 pi**, a whole period of both time terms in
+  `swirl.wgsl`, so it stays exact in an `f32`.
+- **`WGPU_BACKEND=gl` no longer works here.** wgpu's GL adapter is not
+  compatible with the Wayland surface on this driver (`No config found!`,
+  "can present to the window but not natively"), and iced falls back to its
+  software renderer without an error. That renderer draws no shader primitive:
+  text on nothing. The GL rows of the POC tables below cannot be reproduced
+  today, and GL is not a candidate for the default.
+- **`hyprctl keyword` answers `unknown request`** under the Lua config. For a
+  test output: `hyprctl eval 'hl.monitor({output="X", mode="1920x1080@60",
+  position="6000x0", scale=1.25})'`, then `hyprctl output create headless X`.
+- **Cost, release build, Vulkan,** both monitors, one test surface and one
+  clock with seconds on each, 30 s per row. Frames are counted from the
+  `hyprshell::gpu` debug line in a separate run. Wakeups are context switches
+  per second. GPU is the whole card with the desktop in use, an upper bound.
+
+  | swirl | frames per monitor | CPU | wakeups, process | wakeups, main thread | RSS | GPU, whole card |
+  |---|---|---|---|---|---|---|
+  | `panel` | 24 /s | 12 ms/s | 514 /s | 156 /s | 199 MB | 3.8 % / 24.4 W |
+  | `screen` | 12 /s | 7 ms/s | 340 /s | 79 /s | 207 MB | 3.8 % / 23.6 W |
+  | `still` | 0 | 1 ms/s | 160 /s | 5 /s | 207 MB | 2.0 % / 21.5 W |
+
+  `still` is the clock alone: its second hand, and the driver's threads. RSS
+  grows by 8 MB the first time `screen` mode runs and stays there; the cause
+  was not looked into.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

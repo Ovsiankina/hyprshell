@@ -364,6 +364,11 @@ mod tests {
     }
 
     #[test]
+    fn the_example_file_is_the_defaults() {
+        assert_eq!(Config::parse(include_str!("../../hyprshell.toml")).unwrap(), Config::default());
+    }
+
+    #[test]
     fn default_serializes_and_parses_back() {
         let text = toml::to_string_pretty(&Config::default()).unwrap();
         assert_eq!(Config::parse(&text).unwrap(), Config::default());
