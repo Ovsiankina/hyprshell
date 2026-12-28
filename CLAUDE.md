@@ -717,8 +717,8 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
   into an `Order`; `main.rs` `obey()` carries it out. `control.rs` places the
   plates, `options.rs` is the slider row, `buttons.rs` the rows of buttons,
   `face.rs` plates under a content (one always there, one under the pointer),
-  `lettering.rs` text and icons. The color menu hooks in at
-  `Message::Colors` in `main.rs`, which only logs today.
+  `lettering.rs` text and icons. The color menu is
+  another page of the same panel, see its own section.
 - **Readers run only while the panel is open** (`vm.control`): `pactl
   subscribe` (the game menu's mixer shares it, and the two writer threads),
   NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
@@ -908,6 +908,39 @@ anything.
   shell itself, looked at with every message. `vm.countdown` is `None` unless
   it runs: with the panel closed that is one sleep until the end, with its
   face on screen one per second.
+
+## The color menu: facts verified (2026-12-28)
+
+The bench, on H1, beside `color-day.png`, day and night, in stills and six
+times slower in a recording. Dragged, clicked, scrolled and typed at with
+`wlpointer` and `wtype`; the config file was the bench's own.
+
+- **Files:** `color_menu.rs` in the core turns a `Hand` into an `Order` around
+  the model in `wheel.rs`; `hyprshell/src/color.rs` has the widgets.
+- **The preview is `config.colors` itself.** Every hand puts the wheel's colors
+  there, so `Palette::of` recolors every surface during a drag. A config reload
+  meanwhile goes through `Wheel::sync`: the echo of the shell's own write moves
+  nothing, an edit by hand wins.
+- **The file follows when a button or a key goes up.** While `vm.colors` holds,
+  `event::listen_with` reports every release and `Wheel::release` says once
+  whether there is news. If the panel goes first (closed with a key held,
+  hidden during a drag), `reconcile()` writes. Seen with `diff`: nothing during
+  the drag, one line after it, the file as before after `revert to default`. A
+  key of the user's own loses the remark behind it on its line when it is
+  reverted, and keeps the one above.
+- **Two pages, one panel.** `side::Panel` has its own `page` and, once asked
+  for, a `color` page. `Panel::swap` moves nothing of the frame: the old page
+  fades in 60 ms (`Palette::faded`, iced has no group opacity), the new one
+  slides in, and its swirl, with a seed of its own, grows over the old one.
+  Swapped back halfway, both turn around from what is on screen; only the title
+  starts again, because its words are others.
+- **The control menu's readers stop while the color menu shows** and start
+  again on `back`, which also reads light and night light anew.
+- **Esc closes the panel,** as in the prototype; only in the hex field does it
+  leave the field first.
+- **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
+  draws no line at an angle without its canvas.
+- **No cards pop up over it,** as over the control menu; the bell counts them.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

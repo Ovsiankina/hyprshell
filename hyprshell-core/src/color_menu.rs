@@ -103,7 +103,7 @@ impl State {
         {
             wheel.set_hex(&typed);
         }
-        if matches!(hand, Hand::Light(_) | Hand::LightStep(_) | Hand::Press(..) | Hand::Select(_) | Hand::Pick(_)) {
+        if matches!(hand, Hand::Light(_) | Hand::LightStep(_) | Hand::Press(..) | Hand::Select(_) | Hand::Pick(_) | Hand::Type) {
             menu.light = matches!(hand, Hand::Light(_) | Hand::LightStep(_));
         }
         let mut order = Order::Nothing;

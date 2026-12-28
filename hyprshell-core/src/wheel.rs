@@ -2,19 +2,19 @@
 //! edits the swirl inks, the text or the accent. A pure model: plain data, no
 //! clock, no file.
 //!
-//! Wiring:
-//! - Opening the menu builds a [`Wheel::new`] from `config.colors`. While it is
-//!   open every surface takes its palette from `Palette::of(wheel.colors())`,
-//!   so everything recolors during a drag.
+//! Wiring, done in [`crate::color_menu`]:
+//! - Opening the menu builds a [`Wheel::new`] from `config.colors`. After every
+//!   hand `config.colors` is [`Wheel::colors`], so everything recolors during a
+//!   drag.
 //! - Pointer positions are logical pixels from the middle of the [`SIZE`]
 //!   square. Down is [`Wheel::press`], moving with the button held is
 //!   [`Wheel::drag`]. Arrow keys are [`Wheel::nudge`]. The lightness slider,
 //!   the hex field (on enter or on leaving it), the numbered chips, the tabs,
 //!   the harmony row and `revert to default` have a method each.
 //! - On button release, key release and after every other change, ask
-//!   [`Wheel::release`]. When it gives colors, put them in `state.config.colors`
-//!   and hand them to `config::write_colors` on the blocking pool, one write at
-//!   a time. `None` means there is nothing new to write.
+//!   [`Wheel::release`]. When it gives colors, write them with
+//!   `config::write_look` on the blocking pool, one write at a time. `None`
+//!   means there is nothing new to write.
 //! - On every config reload call [`Wheel::sync`] with the new `config.colors`.
 //!   It ignores the echo of the wheel's own write, so a dot in the hand stays.
 //! - Night mode, here or in the control menu, is [`Wheel::set_mode`].

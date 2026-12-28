@@ -3,7 +3,7 @@
 //! Lives in `hyprshell-core`: plain data, no iced, no wgpu.
 //!
 //! Wiring: every view takes its palette from [`Palette::of`] with
-//! `config.colors`, or with `Wheel::colors` while the color menu is open.
+//! `config.colors`, which the open color menu changes during a drag.
 
 use crate::color::Rgba;
 use crate::config::{Colors, Mode};
