@@ -7,6 +7,7 @@
 
 use crate::control::{self, Touch};
 use crate::face::Face;
+use crate::little;
 use crate::lettering::{self, CROSS_SIZE, chip, icon, ink};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -117,6 +118,8 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
         for (plate, (y, what)) in slides.zip(control::plates(v, c, plate_w, below, BODY_PAD, on_touch)) {
             body = body.push(pin(what).x(x(plate)).y(BELOW + y));
         }
+        // A click that nothing took ends the typing.
+        body = stack![Face::new(Space::new().width(w).height(h)).on_press(Some(on_touch(Touch::Rest))), body];
     } else {
         let fixed: f32 = ASK.iter().map(|g| g.gap.unwrap_or(0.0) + g.height.unwrap_or(0.0)).sum();
         let rest = (below - 2.0 * BODY_PAD - fixed).max(0.0);
@@ -168,8 +171,22 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
     .y(BELOW - f.column * below);
     let frame = pin(slab(p.plate, FRAME, below)).x(frame_x).y(BELOW + f.frame * below);
 
+    // A little menu slides out from behind the column too, over the plates.
+    let little = v.control.as_ref().and_then(|c| c.little.as_ref()).map(|m| {
+        let hand = move |hand| on_touch(Touch::Little(hand));
+        let slider = move |which, slides, by| on_touch(if slides { Touch::Slide(which, by) } else { Touch::Step(which, by) });
+        let menu = little::view(p, m, control::hung(p, 0, plate_w), h, hand, slider);
+        stack![
+            Space::new().width(Length::Fill).height(Length::Fill),
+            pin(little::dim(p, m, (body_w, below), hand)).y(BELOW),
+            pin(menu).x(plate_x + m.slide * plate_w - little::RING).y(little::TOP - little::RING),
+        ]
+    });
+    // Always there: what is after it must keep its place among the others.
+    let little = stack![Space::new(), little].width(Length::Fill).height(Length::Fill);
+
     // What hangs off the frame passes under it: the frame is drawn last.
-    stack![ground, body, top, notch, column, frame].width(Length::Fill).height(Length::Fill).into()
+    stack![ground, body, little, top, notch, column, frame].width(Length::Fill).height(Length::Fill).into()
 }
 
 /// A plate with its double slit and its controls.

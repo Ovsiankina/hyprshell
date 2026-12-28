@@ -4,6 +4,7 @@
 //! next wall-clock boundary.
 
 use crate::Message;
+use hyprshell_core::agenda::Timer;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::bluetooth::BluetoothReader;
@@ -29,7 +30,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Editors write in bursts (truncate, write, close; or write-temp, rename).
 /// Reload once the file has been quiet this long.
@@ -495,6 +496,25 @@ pub fn wake(epoch: Instant, at: Duration) -> Subscription<Message> {
         stream::channel(1, async move |mut out| {
             tokio::time::sleep_until((epoch + at).into()).await;
             let _ = out.send(Message::Wake).await;
+        })
+    })
+}
+
+/// While the agenda's timer runs: a message when its face changes, if that is
+/// seen, and one when it is over.
+pub fn countdown(timer: Timer, seen: bool) -> Subscription<Message> {
+    Subscription::run_with((timer, seen), |(timer, seen)| {
+        let (timer, seen) = (timer.clone(), *seen);
+        stream::channel(1, async move |mut out| {
+            loop {
+                let now = SystemTime::now();
+                let wait = if seen { timer.next_change(now).unwrap_or_default() } else { timer.left(now) };
+                // At its end it is another timer, and this one is over.
+                tokio::time::sleep(wait.max(TICK_MARGIN)).await;
+                if out.send(Message::Countdown).await.is_err() {
+                    return;
+                }
+            }
         })
     })
 }

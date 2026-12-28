@@ -4,11 +4,13 @@
 //! Data flow: events -> `State` -> `ViewModel` (plain data) -> per-surface
 //! diff -> only surfaces whose view changed are redrawn.
 
+mod agenda;
 mod buttons;
 mod clock;
 mod control;
 mod face;
 mod lettering;
+mod little;
 mod options;
 mod plate;
 mod quads;
@@ -29,7 +31,8 @@ mod toasts;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Anchor as Position, Config, Look};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
-use hyprshell_core::controls::Order;
+use hyprshell_core::agenda::Agenda;
+use hyprshell_core::controls::{Field, Order, Tile};
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Game, Kept, Spot};
 use hyprshell_core::hypr;
@@ -189,6 +192,14 @@ pub enum Message {
     Net(hyprshell_core::net::Net),
     Bluetooth(hyprshell_core::bluetooth::Bluetooth),
     AwakeHeld(Option<Arc<Awake>>),
+    /// An attempt to connect this row of a little menu has ended.
+    Joined(String, bool),
+    /// The color menu is to open. Nothing answers it yet.
+    Colors,
+    /// The agenda's timer: its face changes, or it is over.
+    Countdown,
+    /// The agenda's file is written.
+    AgendaKept,
     /// The config file has this look now, or could not be written.
     Saved(Look),
     /// The time the view-model asked to be woken at.
@@ -293,15 +304,23 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     }
 }
 
-/// Whether a surface that takes input still wants it. A leaving one lets go.
-fn holds(vm: &ViewModel, (name, role): &Key) -> Option<bool> {
-    match role {
-        Role::Side(side) => vm.sides.get(&(name.clone(), *side)).map(|v| v.open),
-        Role::Run => vm.run.as_ref().map(|r| r.open),
-        Role::Quit => vm.quit.as_ref().map(|q| q.open),
-        Role::Game => vm.game.as_ref().map(|g| g.open),
-        _ => None,
-    }
+/// How a surface that takes input wants the keyboard. A leaving one lets go
+/// of it, and of the pointer.
+fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
+    let open = match role {
+        Role::Side(side) => {
+            let v = vm.sides.get(&(name.clone(), *side))?;
+            if v.open && v.typing {
+                return Some(KeyboardInteractivity::Exclusive);
+            }
+            v.open
+        }
+        Role::Run => vm.run.as_ref()?.open,
+        Role::Quit => vm.quit.as_ref()?.open,
+        Role::Game => vm.game.as_ref()?.open,
+        _ => return None,
+    };
+    Some(if open { keyboard(*role) } else { KeyboardInteractivity::None })
 }
 
 struct App {
@@ -331,6 +350,11 @@ struct App {
     /// What the file of the game menu holds, and whether it is being written.
     kept: Kept,
     keeping: bool,
+    /// The same for the agenda.
+    agenda: Agenda,
+    agenda_keeping: bool,
+    /// While a little menu scans. Dropping it ends the scan.
+    scan: Option<std::sync::mpsc::Sender<()>>,
 }
 
 impl App {
@@ -345,6 +369,8 @@ impl App {
         let mut state = State::new(config, hypr::Defaults::default(), ClockTime::now(), hyprshell_core::clock::today());
         let kept = Kept::load(&hyprshell_core::game::path());
         state.kept = kept.clone();
+        state.agenda = Agenda::load(&hyprshell_core::agenda::path());
+        let agenda = state.agenda.clone();
         let vm = state.view_model();
         let app = Self {
             state,
@@ -363,12 +389,23 @@ impl App {
             selected: subscriptions::Selected::default(),
             kept,
             keeping: false,
+            agenda,
+            agenda_keeping: false,
+            scan: None,
         };
         (app, Task::batch([fetch_defaults(), hypr_start()]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
         self.state.advance(self.epoch.elapsed());
+        self.state.unix = std::time::SystemTime::now();
+        // Looked at with every message, not only when the timer says so: a
+        // timer does not count the time the machine slept.
+        if let Some(mut note) = self.state.ring() {
+            toasts::cut(&mut note);
+            let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
+            return Task::batch([ring, self.keep_agenda(), self.update(message)]);
+        }
         match message {
             // An update is a new mode or scale: the size may have changed.
             Message::Shell(ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info)) => {
@@ -745,6 +782,10 @@ impl App {
             Message::Touch(touch) => {
                 use control::Touch;
                 let order = match touch {
+                    Touch::Slide(..) | Touch::Step(..) | Touch::Press(_) | Touch::Rest if std::mem::take(&mut self.state.typing) => {
+                        // The field had the keyboard: the arrows were its.
+                        return self.update(Message::Touch(touch));
+                    }
                     Touch::Slide(slider, to) => self.state.slide(slider, to),
                     Touch::Step(slider, by) => self.state.step_slider(slider, by),
                     Touch::Press(tile) => {
@@ -752,6 +793,12 @@ impl App {
                         self.state.press_tile(tile)
                     }
                     Touch::Menu(tile) => Order::Menu(tile),
+                    Touch::Rest => Order::Nothing,
+                    Touch::Little(hand) => self.state.little(hand),
+                    Touch::Agenda(hand) => {
+                        self.state.controls.focus = None;
+                        self.state.agenda(hand)
+                    }
                     Touch::Note(id, click) => return self.update(Message::NoteClick(id, click)),
                     Touch::Clear => {
                         let signals = self.state.notes.clear(self.state.now);
@@ -781,12 +828,24 @@ impl App {
                 self.reconcile()
             }
             Message::Net(net) => {
-                self.state.controls.net = Some(net);
-                self.reconcile()
+                let order = self.state.controls.set_net(net, self.state.now);
+                self.obey(order)
             }
             Message::Bluetooth(bluetooth) => {
-                self.state.controls.bluetooth = Some(bluetooth);
+                let order = self.state.controls.set_bluetooth(bluetooth, self.state.now);
+                self.obey(order)
+            }
+            Message::Joined(id, well) => {
+                self.state.controls.joined(&id, well);
                 self.reconcile()
+            }
+            Message::Colors => {
+                tracing::info!("no color menu yet");
+                Task::none()
+            }
+            Message::AgendaKept => {
+                self.agenda_keeping = false;
+                self.keep_agenda()
             }
             Message::AwakeHeld(lock) => {
                 self.state.controls.awake = lock.is_some();
@@ -801,6 +860,7 @@ impl App {
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
+                    Some((_, Role::Side(Side::Right))) if self.state.back() => {}
                     Some((_, Role::Side(side))) => self.state.close_side(*side),
                     Some((_, Role::Quit)) => self.state.close_quit(),
                     _ => {}
@@ -817,7 +877,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Motion | Message::Wake => self.reconcile(),
+            Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -879,6 +939,46 @@ impl App {
                 };
                 blocking(run).discard()
             }
+            Order::Join { id, calls } if !bus_allowed() => {
+                tracing::warn!("dry run, not called: {calls:?}");
+                Task::done(Message::Joined(id, false))
+            }
+            Order::Join { id, calls } => {
+                let run = move || {
+                    let done = hyprshell_core::sysbus::SystemBus::connect().and_then(|bus| bus.run(&calls));
+                    done.map_err(|e| tracing::warn!("{calls:?}: {e}")).is_ok()
+                };
+                blocking(run).map(move |well| Message::Joined(id.clone(), well))
+            }
+            Order::Scan { start, .. } if !bus_allowed() => {
+                tracing::warn!("dry run, not called: {start:?}");
+                Task::none()
+            }
+            Order::Scan { start, stop } => {
+                let (tx, over) = std::sync::mpsc::channel::<()>();
+                self.scan = Some(tx);
+                let run = move || {
+                    let scan = || {
+                        let bus = hyprshell_core::sysbus::SystemBus::connect()?;
+                        bus.run(&start)?;
+                        // It is over when the sender is gone: see `reconcile`.
+                        let _ = over.recv();
+                        bus.run(&stop)
+                    };
+                    failed(scan().map_err(|e| format!("{start:?}: {e}")));
+                };
+                blocking(run).discard()
+            }
+            Order::Choose(node) => blocking(move || failed(node.choose(&*runner()).map_err(|e| e.to_string()))).discard(),
+            // The field is there once the view is new.
+            Order::Type(field) => {
+                let id = match field {
+                    Field::Password => little::FIELD,
+                    Field::Task => agenda::FIELD,
+                };
+                return self.reconcile().chain(iced::widget::operation::focus(id));
+            }
+            Order::Keep => self.keep_agenda(),
             Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),
             Order::HoldAwake if !bus_allowed() => {
                 tracing::warn!("dry run, the machine is not kept awake");
@@ -901,11 +1001,10 @@ impl App {
                     None => self.save(look),
                 }
             }
-            // The hook of what is not built yet: the little menus, and the
-            // color menu.
+            Order::Menu(Tile::Colors) => Task::done(Message::Colors),
             Order::Menu(tile) => {
-                tracing::info!("control menu: the menu of {} is not there yet", tile.name());
-                Task::none()
+                let order = self.state.open_little(tile);
+                return self.obey(order);
             }
         };
         Task::batch([self.reconcile(), task])
@@ -983,6 +1082,24 @@ impl App {
             }
         })
         .map(|()| Message::GameKept)
+    }
+
+    /// Write the agenda when it changed: one write at a time, and the last
+    /// state always.
+    fn keep_agenda(&mut self) -> Task<Message> {
+        if self.agenda_keeping || self.agenda == self.state.agenda {
+            return Task::none();
+        }
+        self.agenda_keeping = true;
+        self.agenda = self.state.agenda.clone();
+        let agenda = self.agenda.clone();
+        blocking(move || {
+            let path = hyprshell_core::agenda::path();
+            if let Err(e) = agenda.save(&path) {
+                tracing::error!("{}: {e}", path.display());
+            }
+        })
+        .map(|()| Message::AgendaKept)
     }
 
     /// Tell the senders what became of their notifications.
@@ -1066,11 +1183,12 @@ impl App {
                     if let (Some(was), Some(is)) = (holds(&self.vm, key), holds(&new, key))
                         && was != is
                     {
-                        let keyboard_interactivity = if is { keyboard(key.1) } else { KeyboardInteractivity::None };
-                        tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }));
+                        tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: is }));
+                        let gone = KeyboardInteractivity::None;
+                        let (was, is) = (was != gone, is != gone);
                         // Run and the game menu tell their own region; see
                         // `run::view` and `game::view`.
-                        if matches!(key.1, Role::Side(_) | Role::Quit) {
+                        if was != is && matches!(key.1, Role::Side(_) | Role::Quit) {
                             let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
                                 if is {
                                     let _ = region.add(0, 0, i32::MAX, i32::MAX);
@@ -1091,6 +1209,9 @@ impl App {
         // The volumes are set by then: dropping it waits for the last one.
         if !new.audio && !new.control && let Some(writer) = self.writer.take() {
             tasks.push(blocking(move || drop(writer)).discard());
+        }
+        if !new.scanning {
+            self.scan = None;
         }
         self.vm = new;
         Task::batch(tasks)
@@ -1178,6 +1299,10 @@ impl App {
             match self.vm.control {
                 true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
                 false => Subscription::none(),
+            },
+            match &self.vm.countdown {
+                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+                None => Subscription::none(),
             },
             match self.vm.wake {
                 Some(at) => subscriptions::wake(self.epoch, at),

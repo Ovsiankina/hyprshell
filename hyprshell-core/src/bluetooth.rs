@@ -73,7 +73,7 @@ pub enum Action {
 }
 
 impl Bluetooth {
-    fn read(objects: &Objects) -> Self {
+    pub(crate) fn read(objects: &Objects) -> Self {
         // shortcut: the first adapter only, take the powered one when someone has two
         let Some(hci) = objects.with(ADAPTER).next() else { return Self::default() };
         let is = |path: &str, interface: &str, name: &str| objects.get::<bool>(path, interface, name).unwrap_or(false);

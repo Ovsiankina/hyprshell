@@ -18,6 +18,10 @@
 //! - The calendar needs one redraw at midnight while it is on screen.
 
 use crate::config::{Config, write_atomic};
+use crate::controls::{Field, Order};
+use crate::notify::{CardText, Note};
+use crate::side::Side;
+use crate::state::State;
 use chrono::{Datelike, Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -169,7 +173,7 @@ impl Agenda {
 
 /// A countdown. Running, it is only the moment it ends, so it goes on while the
 /// shell restarts or the machine sleeps.
-#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Timer {
     minutes: u32,
@@ -270,6 +274,143 @@ impl Timer {
     fn put_right(&mut self) {
         self.minutes = self.minutes.clamp(1, 24 * 60);
         self.left_ms = self.left_ms.min(full(self.minutes));
+    }
+}
+
+/// The three pages of the agenda.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum Tab {
+    #[default]
+    Calendar,
+    ToDo,
+    Timer,
+}
+
+impl Tab {
+    pub const ALL: [Tab; 3] = [Tab::Calendar, Tab::ToDo, Tab::Timer];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Tab::Calendar => "calendar",
+            Tab::ToDo => "to do",
+            Tab::Timer => "timer",
+        }
+    }
+}
+
+/// What a hand did on the agenda. The numbers count tasks.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Hand {
+    Turn(Tab),
+    Previous,
+    Next,
+    Today,
+    /// A click on the empty field.
+    Type,
+    Draft(String),
+    Add,
+    Tick(usize),
+    Remove(usize),
+    /// The next of the [`LENGTHS`].
+    Length,
+    /// Start, or pause.
+    Run,
+    Reset,
+}
+
+/// The page on show, with what is on it.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Page {
+    Calendar(MonthView),
+    ToDo { tasks: Vec<Task>, draft: String, typing: bool },
+    Timer { face: String, minutes: u32, running: bool },
+}
+
+impl State {
+    pub fn page(&self) -> Page {
+        let (agenda, timer) = (&self.agenda, &self.agenda.timer);
+        match self.tab {
+            Tab::Calendar => Page::Calendar(self.month.view(self.date)),
+            Tab::ToDo => Page::ToDo { tasks: agenda.tasks.clone(), draft: self.draft.clone(), typing: self.typing },
+            Tab::Timer => Page::Timer { face: timer.face(self.unix), minutes: timer.minutes(), running: timer.running() },
+        }
+    }
+
+    pub fn agenda(&mut self, hand: Hand) -> Order {
+        if !self.side_open(Side::Right) {
+            return Order::Nothing;
+        }
+        let (agenda, now) = (&mut self.agenda, self.unix);
+        let stays = matches!(hand, Hand::Type | Hand::Draft(_) | Hand::Add | Hand::Tick(_) | Hand::Remove(_));
+        self.typing &= stays;
+        match hand {
+            Hand::Turn(tab) => {
+                self.tab = tab;
+                return Order::Nothing;
+            }
+            Hand::Previous => self.month.previous(),
+            Hand::Next => self.month.next(),
+            Hand::Today => self.month.today(),
+            Hand::Draft(text) => self.draft = text,
+            Hand::Type => {
+                self.typing = true;
+                return Order::Type(Field::Task);
+            }
+            Hand::Add => {
+                if agenda.add(&std::mem::take(&mut self.draft)) {
+                    return Order::Keep;
+                }
+            }
+            Hand::Tick(task) => {
+                agenda.tick(task);
+                return Order::Keep;
+            }
+            Hand::Remove(task) => {
+                agenda.remove(task);
+                return Order::Keep;
+            }
+            Hand::Length => {
+                let at = LENGTHS.iter().position(|l| *l == agenda.timer.minutes());
+                agenda.timer.set(LENGTHS[at.map_or(0, |at| (at + 1) % LENGTHS.len())]);
+                return Order::Keep;
+            }
+            Hand::Run => {
+                match agenda.timer.running() {
+                    true => agenda.timer.pause(now),
+                    false => agenda.timer.start(now),
+                }
+                return Order::Keep;
+            }
+            Hand::Reset => {
+                agenda.timer.reset();
+                return Order::Keep;
+            }
+        }
+        Order::Nothing
+    }
+
+    /// The countdown has just ended: what to say. It goes the way of every
+    /// other notification, as an urgent one: it stays until it is dismissed,
+    /// also when the shell is quiet.
+    pub fn ring(&mut self) -> Option<Note> {
+        self.agenda.timer.ring(self.unix).then(|| Note {
+            // The server counts up from 1, and a second ring takes the place
+            // of the first.
+            id: u32::MAX,
+            app: "timer".into(),
+            time: self.unix.into(),
+            title: match self.agenda.timer.minutes() {
+                1 => "a minute is over".into(),
+                minutes => format!("{minutes} minutes are over"),
+            },
+            body: String::new(),
+            urgent: true,
+            actions: Vec::new(),
+            resident: false,
+            timeout: None,
+            icon: None,
+            card: CardText::default(),
+        })
     }
 }
 
@@ -399,6 +540,66 @@ mod tests {
         let mut t = Timer::default();
         t.start(at(60 * MIN));
         assert_eq!(t.face(at(0)), "25:00");
+    }
+
+    fn state() -> State {
+        let mut s = State::new(Config::default(), Default::default(), crate::clock::ClockTime::hms(10, 9, 30), day(2026, 12, 28));
+        s.monitor_added("DP-2", (1920, 1080));
+        s.open_side(Side::Right, "DP-2");
+        s.unix = at(0);
+        s
+    }
+
+    #[test]
+    fn a_task_is_typed_ticked_and_removed() {
+        let mut s = state();
+        assert_eq!(s.agenda(Hand::Turn(Tab::ToDo)), Order::Nothing);
+        assert_eq!(s.agenda(Hand::Type), Order::Type(Field::Task));
+        assert!(s.view_model().sides.values().all(|v| v.typing));
+        assert_eq!(s.agenda(Hand::Draft("  ".into())), Order::Nothing);
+        assert_eq!(s.agenda(Hand::Add), Order::Nothing, "nothing but space");
+        s.agenda(Hand::Draft("call the dentist".into()));
+        assert_eq!(s.agenda(Hand::Add), Order::Keep);
+        let Page::ToDo { tasks, draft, typing: true } = s.page() else { panic!("the field keeps the keyboard") };
+        assert_eq!((tasks.len(), draft.as_str()), (1, ""));
+        assert_eq!(s.agenda(Hand::Tick(0)), Order::Keep);
+        assert!(s.agenda.tasks[0].done);
+        assert_eq!(s.agenda(Hand::Remove(0)), Order::Keep);
+        assert!(s.agenda.tasks.is_empty());
+        assert!(s.back() && !s.typing, "esc leaves the field first");
+        s.agenda(Hand::Type);
+        s.close_side(Side::Right);
+        assert!(!s.typing);
+        assert_eq!(s.agenda(Hand::Add), Order::Nothing, "a leaving panel takes nothing");
+    }
+
+    #[test]
+    fn only_a_running_countdown_keeps_a_timer_and_it_rings_once() {
+        let mut s = state();
+        s.agenda(Hand::Turn(Tab::Timer));
+        s.agenda(Hand::Length);
+        let page = |s: &State| match s.page() {
+            Page::Timer { face, minutes, running } => (face, minutes, running),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(page(&s), ("05:00".into(), 5, false));
+        assert_eq!(s.view_model().countdown, None);
+        assert_eq!(s.agenda(Hand::Run), Order::Keep);
+        assert!(matches!(s.view_model().countdown, Some((_, true))), "its face is on screen");
+        s.agenda(Hand::Turn(Tab::Calendar));
+        assert!(matches!(s.view_model().countdown, Some((_, false))), "only its end matters");
+        s.agenda(Hand::Turn(Tab::Timer));
+        s.unix = at(2 * MIN);
+        s.agenda(Hand::Run);
+        assert_eq!((page(&s), s.view_model().countdown), (("03:00".into(), 5, false), None));
+        s.agenda(Hand::Run);
+        s.close_side(Side::Right);
+        assert!(matches!(s.view_model().countdown, Some((_, false))));
+        assert_eq!(s.ring(), None);
+        s.unix = at(5 * MIN);
+        let note = s.ring().expect("it is over");
+        assert_eq!((note.title.as_str(), note.urgent), ("5 minutes are over", true));
+        assert_eq!((s.ring(), s.view_model().countdown), (None, None));
     }
 
     fn folder(name: &str) -> PathBuf {

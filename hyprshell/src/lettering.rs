@@ -3,12 +3,12 @@
 
 use crate::plate::Plate;
 use hyprshell_core::Rgba;
-use hyprshell_core::theme::size;
+use hyprshell_core::theme::{Palette, size, text as type_};
 use iced::advanced::graphics::text::Paragraph;
 use iced::advanced::text::{Paragraph as _, Shaping, Text};
-use iced::widget::svg;
+use iced::widget::{Space, container, pin, stack, svg, text_input};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::{Color, Font, Size};
+use iced::{Border, Color, Element, Font, Size};
 use std::cell::RefCell;
 use std::collections::HashMap;
 
@@ -24,6 +24,64 @@ pub fn words<'a>(words: String, font: &'static str, (size, height): (f32, f32), 
         .line_height(LineHeight::Absolute(height.into()))
         .wrapping(Wrapping::None)
         .color(color)
+}
+
+pub const OUTLINE: f32 = 4.0;
+
+/// A word with a thick outline, as a chosen one has. iced has no text stroke:
+/// it is the word on a square of places under itself, 4 to each side and close
+/// enough to leave no gap between its strokes, and once more on top. It is
+/// [`OUTLINE`] wider than the word on both sides.
+pub fn outlined<'a, Message: 'a>(word: &'static str, at: (f32, f32), color: Color, fill: Color) -> Element<'a, Message> {
+    let (across, down) = ((-4..=4).map(|x| x as f32), [-4.0, -2.0, 0.0, 2.0, 4.0]);
+    // A stack takes the size of its first layer, and cuts the others to it.
+    let mut layers = stack![Space::new().width(known_width(word, type_::LETTERING, at.0) + 2.0 * OUTLINE).height(at.1)];
+    for (dx, dy) in across.flat_map(|dx| down.map(|dy| (dx, dy))) {
+        layers = layers.push(pin(words(word.into(), type_::LETTERING, at, fill)).x(OUTLINE + dx).y(dy));
+    }
+    layers.push(pin(words(word.into(), type_::LETTERING, at, color)).x(OUTLINE)).into()
+}
+
+/// A field that has the keyboard, with quiet words in it while it is empty.
+/// iced gives a field one font for both, so they are a text of their own.
+#[allow(clippy::too_many_arguments)]
+pub fn field<'a, Message: Clone + 'a>(
+    p: &Palette,
+    id: &'static str,
+    value: &str,
+    quiet: &'static str,
+    quiet_size: (f32, f32),
+    width: f32,
+    secure: bool,
+    on_input: impl Fn(String) -> Message + 'a,
+    on_submit: Message,
+) -> Element<'a, Message> {
+    let (text, selection) = (ink(p.ink), faded(p.accent_fill, 0.3));
+    let height = type_::OPTION.1;
+    let input = text_input("", value)
+        .id(id)
+        .secure(secure)
+        .on_input(on_input)
+        .on_submit(on_submit)
+        .font(Font::with_name(type_::TEXT))
+        .size(type_::OPTION.0)
+        .line_height(LineHeight::Absolute(height.into()))
+        .padding(0)
+        .width(width)
+        .style(move |_, _| text_input::Style {
+            background: Color::TRANSPARENT.into(),
+            border: Border::default(),
+            icon: text,
+            placeholder: text,
+            value: text,
+            selection,
+        });
+    // Always there, or the field would lose its place in the tree, and the
+    // keyboard with it, at the first letter.
+    let quiet = if value.is_empty() { quiet } else { "" };
+    let quiet = container(words(quiet.into(), type_::DOTS, quiet_size, ink(p.ink_2))).center_y(height);
+    // The caret is a quad: it needs a layer above the plate.
+    stack![Space::new().width(width).height(height), quiet, input].into()
 }
 
 pub fn icon<'a>(bytes: &'static [u8], side: f32, color: Color) -> iced::widget::Svg<'a> {

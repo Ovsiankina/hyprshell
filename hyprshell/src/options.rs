@@ -15,9 +15,6 @@ use iced::{Border, Color, Element, Event, Length, Rectangle, Renderer, Size, The
 
 const ROW: f32 = 32.0;
 const PAD: f32 = 12.0;
-/// The name's column and the line's, in a row as wide as a panel's plate.
-const NAME: f32 = 64.0;
-const DASH: f32 = 194.0;
 /// The knob, and one dash of the line.
 const KNOB: (f32, f32) = (10.0, 18.0);
 const MARK: f32 = 6.0;
@@ -25,11 +22,12 @@ const PITCH: f32 = 9.85;
 /// What a touchpad scrolls for one step, as much as a notch of a wheel.
 const NOTCH: f32 = 15.0;
 
-/// `light -----0---- 70%`. `held` is the one the arrow keys move.
+/// `light -----0---- 70%`, with the widths of the name's column and of the
+/// dashed line. `held` is the one the arrow keys move.
 pub fn slider<'a, Message: Clone + 'a>(
     p: &Palette,
     slot: u32,
-    name: &str,
+    (name, left, dash): (&str, f32, f32),
     line: &Line,
     held: bool,
     on_slide: impl Fn(f32) -> Message + 'a,
@@ -38,7 +36,7 @@ pub fn slider<'a, Message: Clone + 'a>(
     let small = |text: String| words(text, type_::TEXT, type_::SMALL, ink(p.ink_2));
     let end: Element<'a, Message> = match line {
         Line::At { at, text, .. } => row![
-            Dash { at: *at, ink: ink(p.ink), accent: ink(p.accent), on_slide: Box::new(on_slide), on_step: Box::new(on_step) },
+            Dash { width: dash, at: *at, ink: ink(p.ink), accent: ink(p.accent), on_slide: Box::new(on_slide), on_step: Box::new(on_step) },
             container(small(text.clone())).width(Length::Fill).align_x(Horizontal::Right),
         ]
         .align_y(Vertical::Center)
@@ -46,7 +44,7 @@ pub fn slider<'a, Message: Clone + 'a>(
         Line::Loading => words("loading".into(), type_::DOTS, type_::QUIET_SM, ink(p.ink)).into(),
         Line::Words(why) => small((*why).into()).into(),
     };
-    let name = container(words(name.into(), type_::TEXT, type_::OPTION, ink(p.ink))).width(NAME);
+    let name = container(words(name.into(), type_::TEXT, type_::OPTION, ink(p.ink))).width(left);
     let moves = matches!(line, Line::At { .. });
     let row = row![name, end].padding([0.0, PAD]).height(ROW).width(Length::Fill).align_y(Vertical::Center);
     let face = Face::new(row);
@@ -58,6 +56,7 @@ pub fn slider<'a, Message: Clone + 'a>(
 }
 
 struct Dash<'a, Message> {
+    width: f32,
     at: f32,
     ink: Color,
     accent: Color,
@@ -82,11 +81,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Dash<'_, Message> {
     }
 
     fn size(&self) -> Size<Length> {
-        Size::new(Length::Fixed(DASH), Length::Fixed(ROW - 2.0))
+        Size::new(Length::Fixed(self.width), Length::Fixed(ROW - 2.0))
     }
 
     fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, _limits: &layout::Limits) -> layout::Node {
-        layout::Node::new(Size::new(DASH, ROW - 2.0))
+        layout::Node::new(Size::new(self.width, ROW - 2.0))
     }
 
     fn update(
@@ -178,6 +177,6 @@ impl<Message> Widget<Message, Theme, Renderer> for Dash<'_, Message> {
 impl<'a, Message: 'a> From<Dash<'a, Message>> for Element<'a, Message> {
     fn from(dash: Dash<'a, Message>) -> Self {
         // A layer of its own: the quads of a layer lie under its plates.
-        iced::widget::stack![Space::new().width(DASH).height(ROW - 2.0), Element::new(dash)].into()
+        iced::widget::stack![Space::new().width(dash.width).height(ROW - 2.0), Element::new(dash)].into()
     }
 }

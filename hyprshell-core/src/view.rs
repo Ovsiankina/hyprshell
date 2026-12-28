@@ -8,7 +8,9 @@ use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
 use crate::config::{Anchor, Hand, SwirlMode};
+use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
+use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION};
 use crate::quit::Parts;
@@ -52,11 +54,16 @@ pub struct ViewModel {
     pub audio: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
-    /// When the notifications next change by themselves, in shell time.
-    /// `None` while no card is counting.
+    /// When the notifications or the dots of a scan next change by
+    /// themselves, in shell time. `None` while nothing is counting.
     pub wake: Option<Duration>,
     /// The control menu is open: its backends report what changes.
     pub control: bool,
+    /// A little menu looks for networks or devices.
+    pub scanning: bool,
+    /// The agenda's timer while it runs, and whether its face is on screen:
+    /// that changes every second, else only the end matters.
+    pub countdown: Option<(Timer, bool)>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -354,6 +361,8 @@ pub struct SideView {
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+    /// A field on it has the keyboard, and nothing else gets it.
+    pub typing: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -366,6 +375,10 @@ pub struct ControlView {
     pub tiles: Vec<Vec<TileView>>,
     /// All notifications, newest first.
     pub notes: Vec<NoteView>,
+    /// The page of the agenda.
+    pub page: Page,
+    /// The little menu over all of it, until it has left.
+    pub little: Option<LittleView>,
 }
 
 /// A notification on the list of the control menu. The title and the text
@@ -518,6 +531,7 @@ impl ViewModel {
                     phase,
                     output: monitor.size,
                     open: panel.open,
+                    typing: *side == Side::Right && (state.typing || state.controls.menu.as_ref().is_some_and(|m| m.typing())),
                     control: (*side == Side::Right).then(|| control(state, &panel.output)),
                     frame: panel.frame_at(now),
                     plates: panel
@@ -715,6 +729,7 @@ impl ViewModel {
         };
         let motion = (!bars.is_empty() && state.bar.running(now))
             || state.sides.values().any(|p| p.running(now))
+            || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
             || (!walls.is_empty() && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
@@ -725,7 +740,12 @@ impl ViewModel {
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
         let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
         let control = state.side_open(Side::Right);
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake: state.notes.next_deadline(now), control, motion, sample, trace }
+        let menu = state.controls.menu.as_ref();
+        let wake = state.notes.next_deadline(now).into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
+        let scanning = menu.is_some_and(|m| m.scanning(now));
+        let timer = &state.agenda.timer;
+        let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake, control, scanning, countdown, motion, sample, trace }
     }
 }
 
@@ -755,6 +775,8 @@ fn control(state: &State, output: &str) -> ControlView {
                 }
             })
             .collect(),
+        page: state.page(),
+        little: c.little_view(output, state.now),
     }
 }
 

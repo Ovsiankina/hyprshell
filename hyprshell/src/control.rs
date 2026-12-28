@@ -2,13 +2,16 @@
 //! notifications and the agenda. `side.rs` draws the frame and slides these
 //! in under it.
 
+use crate::agenda;
 use crate::buttons::{self, Button, Under, buttons};
 use crate::face::Face;
 use crate::lettering::{self, CROSS_SIZE, chip, faded, icon, ink, words};
 use crate::options::slider;
 use crate::plate::Plate;
 use crate::toasts::Click;
+use hyprshell_core::agenda::Hand as Paper;
 use hyprshell_core::controls::{Slider, Tile, TileView};
+use hyprshell_core::little::Hand;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{ControlView, NoteView, SideView};
 use iced::alignment::Vertical;
@@ -18,7 +21,7 @@ use iced::widget::{Space, column, container, responsive, row, scrollable, text};
 use iced::{Element, Font, Length, Padding};
 
 /// What a hand did.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub enum Touch {
     /// A slider was dragged to this place on its line.
     Slide(Slider, f32),
@@ -30,6 +33,12 @@ pub enum Touch {
     Note(u32, Click),
     /// Clear all.
     Clear,
+    /// On the open little menu.
+    Little(Hand),
+    /// On the agenda.
+    Agenda(Paper),
+    /// On nothing in particular.
+    Rest,
 }
 
 /// The plates' padding: 8 all round, 32 on the side of the slits.
@@ -82,7 +91,7 @@ pub fn plates<'a, Message: Clone + 'a>(
         let which = *which;
         let moved = move |to| on_touch(Touch::Slide(which, to));
         let stepped = move |by| on_touch(Touch::Step(which, by));
-        slider(p, SLIDER_SLOT + i as u32, which.name(), line, c.focus == Some(which), moved, stepped).drop(drop(0, i)).into()
+        slider(p, SLIDER_SLOT + i as u32, (which.name(), 64.0, 194.0), line, c.focus == Some(which), moved, stepped).drop(drop(0, i)).into()
     });
     let sliders = Face::new(container(iced::widget::Column::with_children(rows)).padding(pad).width(width).height(SLIDERS)).plate(plate(0));
 
@@ -111,9 +120,9 @@ pub fn plates<'a, Message: Clone + 'a>(
     let mark = v.open.then(|| mark(p, v.frame.title));
     let list = Face::new(column![list, mark].width(width).height(list_h));
 
-    // shortcut: an empty plate, so that the panel has its shape; the calendar,
-    // the to do list and the timer go on it next.
-    let agenda = Face::new(Space::new().width(width).height(AGENDA)).plate(plate(5));
+    let page = agenda::view(p, &c.page, &v.plates[5].rows, move |hand| on_touch(Touch::Agenda(hand)));
+    let pad = Padding { top: 10.0, bottom: 10.0, ..pad };
+    let agenda = Face::new(container(page).padding(pad).width(width).height(AGENDA)).plate(plate(5));
 
     [
         (top, sliders.into()),
@@ -125,7 +134,7 @@ pub fn plates<'a, Message: Clone + 'a>(
 }
 
 /// A plate that hangs off the frame on its right.
-fn hung(p: &Palette, slot: u32, width: f32) -> Plate {
+pub fn hung(p: &Palette, slot: u32, width: f32) -> Plate {
     let big = [size::CORNER_X, size::CORNER_Y];
     let s = size::SPACE_1;
     Plate {

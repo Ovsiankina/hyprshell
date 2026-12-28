@@ -129,7 +129,7 @@ impl std::fmt::Debug for Action {
 
 /// A saved wifi connection.
 #[derive(Clone, PartialEq, Eq, Debug)]
-struct Profile {
+pub(crate) struct Profile {
     ssid: String,
     /// When it was last connected, in unix seconds; 0 for never.
     used: u64,
@@ -153,7 +153,7 @@ impl Profile {
 }
 
 impl Net {
-    fn read(objects: &Objects, profiles: &BTreeMap<String, Option<Profile>>) -> Self {
+    pub(crate) fn read(objects: &Objects, profiles: &BTreeMap<String, Option<Profile>>) -> Self {
         let state = |path: &str| objects.get::<u32>(path, DEVICE, "State").unwrap_or(0);
         let link = |path: &str| match state(path) {
             100 => Link::Connected,

@@ -1,6 +1,7 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
+use crate::agenda::{Agenda, Month, Tab};
 use crate::apps::App;
 use crate::run::{self, Run};
 use crate::side::{Panel, Side};
@@ -23,7 +24,7 @@ use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use crate::wall::{Arrival, Wallpaper};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct State {
@@ -46,6 +47,9 @@ pub struct State {
     /// Time since the shell started, as of the last message. Motion is
     /// measured against it.
     pub now: Duration,
+    /// The wall clock, as of the last message. Only the agenda's timer needs
+    /// it: a countdown goes on while the machine sleeps.
+    pub unix: SystemTime,
     pub bar: BarMotion,
     /// Today, as of the last tick.
     pub date: chrono::NaiveDate,
@@ -84,6 +88,15 @@ pub struct State {
     pub notes_output: Option<String>,
     /// What the control menu shows of the machine.
     pub controls: Controls,
+    /// To do and timer. Loaded and saved by the shell.
+    pub agenda: Agenda,
+    /// The page of the agenda on show, and the month on it.
+    pub tab: Tab,
+    pub month: Month,
+    /// What is typed in the field for a new task, and whether that has the
+    /// keyboard.
+    pub draft: String,
+    pub typing: bool,
     /// Which picture the wallpaper shows.
     // shortcut: not kept across a restart, the design's config has no key
     // for it; give it one when David says where it belongs.
@@ -162,6 +175,7 @@ impl State {
             ease: 1.0,
             ease_generation: 0,
             now: Duration::ZERO,
+            unix: SystemTime::UNIX_EPOCH,
             bar: BarMotion::opening(Duration::ZERO, pace),
             date,
             surge: 0.0,
@@ -180,6 +194,11 @@ impl State {
             notes,
             notes_output: None,
             controls: Controls::default(),
+            agenda: Agenda::default(),
+            tab: Tab::default(),
+            month: Month::default(),
+            draft: String::new(),
+            typing: false,
             wallpaper: Wallpaper::default(),
             wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
@@ -197,6 +216,8 @@ impl State {
     pub fn advance(&mut self, now: Duration) {
         self.now = now;
         self.notes.advance(now);
+        self.controls.menu.take_if(|m| m.gone(now));
+        self.controls.catch_up();
     }
 
     /// A notification, and the monitor that has the focus. All cards hang on
@@ -220,6 +241,11 @@ impl State {
     fn hush_notes(&mut self) {
         let hush = !self.visible || self.side_open(Side::Right);
         self.notes.set_menu_open(hush, self.now);
+        // Nor does a little menu or a field outlive it.
+        if !self.sides.contains_key(&Side::Right) {
+            self.controls.menu = None;
+            self.typing = false;
+        }
     }
 
     /// Also called when a known monitor changes its mode or scale.
@@ -339,6 +365,9 @@ impl State {
             Some(panel) if panel.output == output && !panel.gone(self.now) => panel.open(self.now, pace),
             _ => {
                 self.sides.insert(side, Panel::opening(output, &rows, self.now, pace));
+                if side == Side::Right {
+                    self.month.today();
+                }
             }
         }
         self.hush_notes();
@@ -350,6 +379,10 @@ impl State {
             panel.close(self.now, pace);
             if side == Side::Right {
                 self.controls.focus = None;
+                self.typing = false;
+                if let Some(menu) = &mut self.controls.menu {
+                    menu.close(self.now, pace);
+                }
             }
         }
         self.hush_notes();

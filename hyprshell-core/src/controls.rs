@@ -3,14 +3,17 @@
 //! [`crate::control`], [`crate::net`] and [`crate::bluetooth`]; what has to
 //! be done to the machine goes back to the shell as an [`Order`].
 
+
 use crate::bluetooth::Bluetooth;
 use crate::config::{Mode, SwirlMode};
 use crate::control::{Audio, Light, Night, Node, Write, night::KELVIN};
+use crate::little::Little;
 use crate::net::Net;
 use crate::side::Side;
 use crate::state::State;
 use crate::sysbus::Call;
 use crate::wall::Wallpaper;
+use std::collections::BTreeSet;
 use std::time::Duration;
 
 /// What a backend said about something that may not be there.
@@ -43,9 +46,12 @@ pub enum Slider {
     Light,
     Volume,
     Gamma,
+    /// In the little menu of night light.
+    Warmth,
 }
 
 impl Slider {
+    /// The three on the panel itself.
     pub const ALL: [Slider; 3] = [Slider::Light, Slider::Volume, Slider::Gamma];
 
     pub const fn name(self) -> &'static str {
@@ -53,6 +59,7 @@ impl Slider {
             Slider::Light => "light",
             Slider::Volume => "volume",
             Slider::Gamma => "gamma",
+            Slider::Warmth => "warmth",
         }
     }
 }
@@ -111,6 +118,18 @@ pub enum Order {
     Mute(Node, bool),
     /// For a [`crate::sysbus::SystemBus`].
     Bus(Vec<Call>),
+    /// The same, to connect a row of a little menu. How it went goes to
+    /// [`Controls::joined`].
+    Join { id: String, calls: Vec<Call> },
+    /// Look for networks or devices for as long as `ViewModel::scanning`. All
+    /// on one connection: BlueZ lets nobody else end it.
+    Scan { start: Vec<Call>, stop: Vec<Call> },
+    /// Make this the output or the input in use.
+    Choose(Node),
+    /// Put the keyboard in a field that is there now.
+    Type(Field),
+    /// Write the agenda, see [`agenda::Agenda::save`].
+    Keep,
     /// hyprsunset does not run: start it.
     StartNight,
     HoldAwake,
@@ -119,6 +138,14 @@ pub enum Order {
     Save,
     /// Open what belongs to this button: its little menu, or the color menu.
     Menu(Tile),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Field {
+    /// Of a network, in its little menu.
+    Password,
+    /// A new task, on the agenda.
+    Task,
 }
 
 /// The right end of a slider's row.
@@ -145,8 +172,14 @@ pub struct TileView {
 const SETTLE: Duration = Duration::from_millis(1000);
 /// The warmth night light gets when hyprsunset has none in the slider's range.
 const WARMTH: u32 = 3400;
+const KELVIN_STEP: u32 = 50;
 /// One step of a slider, as a part of the whole.
 const STEP: f32 = 0.05;
+
+/// How warm night light is, or will be.
+fn warmth(night: &Night) -> u32 {
+    if KELVIN.contains(&night.kelvin) { night.kelvin } else { WARMTH }
+}
 
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Controls {
@@ -155,11 +188,22 @@ pub struct Controls {
     pub audio: Known<Audio>,
     pub night: Known<Night>,
     pub net: Option<Net>,
+    /// What came while a password was typed: a row that moves would take the
+    /// keyboard from its field.
+    pub(crate) net_later: Option<Net>,
     pub bluetooth: Option<Bluetooth>,
     pub awake: bool,
     /// The slider the hand was last on: the arrow keys move it.
     pub focus: Option<Slider>,
     touched: Option<(Slider, Duration)>,
+    /// The little menu, while it is open or still leaving.
+    pub menu: Option<Little>,
+    /// The rows of it the shell is connecting.
+    pub(crate) busy: BTreeSet<String>,
+    /// The last one asked for, until it is known how that went.
+    pub(crate) asked: Option<String>,
+    /// The row that did not connect.
+    pub(crate) failed: Option<String>,
 }
 
 impl Controls {
@@ -185,7 +229,7 @@ impl Controls {
     }
 
     pub fn set_night(&mut self, night: Option<Night>, now: Duration) {
-        if !self.held(Slider::Gamma, now) {
+        if !self.held(Slider::Gamma, now) && !self.held(Slider::Warmth, now) {
             self.night = night.into();
         }
     }
@@ -228,6 +272,16 @@ impl Controls {
                     Line::At { at, steps: ((high - low) / STEP).round() as u32, text: format!("{:.2}", night.gamma) }
                 }
             },
+            Slider::Warmth => match &self.night {
+                Known::Waiting => Line::Loading,
+                Known::Missing => Line::Words("hyprsunset does not run"),
+                Known::Here(night) => {
+                    let kelvin = warmth(night);
+                    let (low, high) = KELVIN.into_inner();
+                    let at = (kelvin - low) as f32 / (high - low) as f32;
+                    Line::At { at, steps: (high - low) / KELVIN_STEP, text: format!("{kelvin} K") }
+                }
+            },
         }
     }
 
@@ -261,6 +315,13 @@ impl Controls {
                 let (low, high) = night.gamma_range().into_inner();
                 night.gamma = low + to * (high - low);
                 Some(Write::Gamma(night.gamma))
+            }
+            Slider::Warmth => {
+                let Known::Here(night) = &mut self.night else { return None };
+                let (low, high) = KELVIN.into_inner();
+                night.kelvin = low + (to * (high - low) as f32).round() as u32;
+                night.on = true;
+                Some(Write::Warmth(night.kelvin))
             }
         }
     }
@@ -309,9 +370,7 @@ impl State {
                 Known::Here(night) => {
                     c.touched = Some((Slider::Gamma, self.now));
                     night.on = !night.on;
-                    if !KELVIN.contains(&night.kelvin) {
-                        night.kelvin = WARMTH;
-                    }
+                    night.kelvin = warmth(night);
                     Order::Write(if night.on { Write::Warmth(night.kelvin) } else { Write::NightOff })
                 }
             },
@@ -558,6 +617,18 @@ mod tests {
         s.now = ms(5000);
         s.controls.set_night(Some(Night { kelvin: 4000, ..NIGHT }), s.now);
         assert_eq!(s.press_tile(Tile::NightLight), Order::Write(Write::Warmth(4000)));
+    }
+
+    #[test]
+    fn warmth_moves_in_steps_of_fifty_and_turns_night_light_on() {
+        let mut s = state();
+        s.controls.set_night(Some(NIGHT), ms(0));
+        assert_eq!(at(&s, Slider::Warmth), "3400 K", "6000 K is not on the line");
+        assert_eq!(s.step_slider(Slider::Warmth, 1.0), Order::Write(Write::Warmth(3450)));
+        assert_eq!(line(&s, Tile::NightLight), (true, Some("3450 K".into())));
+        assert_eq!(s.slide(Slider::Warmth, 1.0), Order::Write(Write::Warmth(4750)));
+        s.controls.set_night(Some(NIGHT), ms(500));
+        assert_eq!(at(&s, Slider::Warmth), "4750 K", "an old reading");
     }
 
     #[test]
