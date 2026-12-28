@@ -3,7 +3,8 @@
 //! missing ones default, so a Hyprland upgrade degrades instead of failing.
 //!
 //! Verified against Hyprland v0.56.2 source (`src/debug/HyprCtl.cpp`,
-//! `src/managers/EventManager.cpp`).
+//! `src/managers/EventManager.cpp`). `Client`, `Status` and the new events
+//! were checked against a running 0.57.2 with the Lua config.
 
 pub mod event;
 
@@ -188,6 +189,82 @@ pub struct Workspace {
     pub hasfullscreen: bool,
 }
 
+/// One entry of `hyprctl -j clients`, and the reply to `j/activewindow`.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Client {
+    /// `0x…`; an event's address reads the same.
+    pub address: String,
+    pub class: String,
+    pub title: String,
+    pub workspace: WorkspaceRef,
+    /// The monitor's `id`. `at` counts from the layout's origin, not from
+    /// the monitor's corner.
+    pub monitor: i64,
+    pub at: (i32, i32),
+    pub size: (i32, i32),
+    pub floating: bool,
+    /// A member of a group that is not the one shown.
+    pub hidden: bool,
+}
+
+/// Which config manager Hyprland runs. It decides how a dispatcher is written.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ConfigProvider {
+    /// `hyprland.lua`: `dispatch` takes a Lua expression.
+    Lua,
+    /// `hyprland.conf`, and every Hyprland before 0.57.
+    #[default]
+    #[serde(other)]
+    Legacy,
+}
+
+/// The reply to `j/status`.
+#[derive(Clone, PartialEq, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Status {
+    #[serde(rename = "configProvider")]
+    pub config_provider: ConfigProvider,
+    pub backend: String,
+}
+
+pub fn status() -> Result<Status, HyprError> {
+    request_json("j/status")
+}
+
+/// One request. A Hyprland that does not know `status` has one manager only.
+pub fn config_provider() -> ConfigProvider {
+    match status() {
+        Ok(s) => s.config_provider,
+        Err(e) => {
+            tracing::debug!("status: {e}");
+            ConfigProvider::Legacy
+        }
+    }
+}
+
+pub fn clients() -> Result<Vec<Client>, HyprError> {
+    request_json("j/clients")
+}
+
+/// `{}` is Hyprland's answer when nothing is focused.
+fn active_window_from(reply: &str) -> Result<Option<Client>, serde_json::Error> {
+    let window: Client = serde_json::from_str(reply)?;
+    Ok((!window.address.is_empty()).then_some(window))
+}
+
+/// The focused window, `None` on an empty desktop.
+pub fn active_window() -> Result<Option<Client>, HyprError> {
+    let cmd = "j/activewindow";
+    active_window_from(&request(cmd)?).map_err(|source| HyprError::Json { request: cmd.to_string(), source })
+}
+
+/// The name of the monitor that has the focus.
+pub fn focused_monitor(monitors: &[Monitor]) -> Option<&str> {
+    monitors.iter().find(|m| m.focused).map(|m| m.name.as_str())
+}
+
 pub fn monitors() -> Result<Vec<Monitor>, HyprError> {
     request_json("j/monitors")
 }
@@ -253,5 +330,63 @@ mod tests {
         let mut ms2 = ms.clone();
         ms2.push(Monitor { name: "DP-3".into(), active_workspace: WorkspaceRef { id: 3, name: "3".into() }, ..Default::default() });
         assert_eq!(fullscreen_monitors(&ms2, &ws), vec!["DP-2".to_string()]);
+    }
+
+    #[test]
+    fn clients_read_what_the_launcher_draws() {
+        // Two entries of `j/clients` on 0.57.2, trimmed, titles replaced.
+        let cs: Vec<Client> = serde_json::from_str(
+            r#"[{"address":"0x56551f60e050","mapped":true,"hidden":false,"at":[6,6],"size":[3428,1428],
+                 "workspace":{"address":"2","id":2,"type":"normal","name":"2"},"floating":false,"monitor":1,
+                 "class":"zen","title":"a page, with a comma","pid":1535,"grouped":[],"stableId":"18000002"},
+                {"address":"0x5655205bb5b0","mapped":true,"hidden":false,"at":[468,1446],"size":[2548,1428],
+                 "workspace":{"address":"1","id":1,"type":"normal","name":"1"},"floating":true,"monitor":0,
+                 "class":"kitty","title":"~"}]"#,
+        )
+        .unwrap();
+        assert_eq!(
+            cs[0],
+            Client {
+                address: "0x56551f60e050".into(),
+                class: "zen".into(),
+                title: "a page, with a comma".into(),
+                workspace: WorkspaceRef { id: 2, name: "2".into() },
+                monitor: 1,
+                at: (6, 6),
+                size: (3428, 1428),
+                floating: false,
+                hidden: false,
+            }
+        );
+        assert!(cs[1].floating);
+        assert_eq!(cs[1].at, (468, 1446));
+    }
+
+    #[test]
+    fn no_active_window_is_none() {
+        assert_eq!(active_window_from("{}").unwrap(), None);
+        let w = active_window_from(r#"{"address":"0x5655205bb5b0","class":"kitty","title":"~","monitor":0}"#).unwrap();
+        assert_eq!(w.map(|w| w.class), Some("kitty".to_string()));
+        assert!(active_window_from("Invalid").is_err());
+    }
+
+    #[test]
+    fn the_focused_monitor_is_the_one_hyprland_marks() {
+        let m = |name: &str, focused| Monitor { name: name.into(), focused, ..Default::default() };
+        assert_eq!(focused_monitor(&[m("DP-2", false), m("DP-3", true)]), Some("DP-3"));
+        assert_eq!(focused_monitor(&[m("DP-2", false)]), None);
+        assert_eq!(focused_monitor(&[]), None);
+    }
+
+    #[test]
+    fn the_config_provider_is_read_from_status() {
+        // The whole reply to `j/status` on 0.57.2.
+        let s: Status = serde_json::from_str("{\n    \"configProvider\": \"lua\",\n    \"backend\": \"drm\"\n}\n").unwrap();
+        assert_eq!(s.config_provider, ConfigProvider::Lua);
+        // Any other name, or none, is the manager that reads `.conf`.
+        let s: Status = serde_json::from_str(r#"{"configProvider": "something else"}"#).unwrap();
+        assert_eq!(s.config_provider, ConfigProvider::Legacy);
+        let s: Status = serde_json::from_str("{}").unwrap();
+        assert_eq!(s.config_provider, ConfigProvider::Legacy);
     }
 }
