@@ -229,10 +229,7 @@ impl Config {
             path: path.to_path_buf(),
             source,
         })?;
-        Self::parse(&text).map_err(|e| match e {
-            ParseError::Toml(source) => ConfigError::Parse { path: path.to_path_buf(), source },
-            ParseError::Invalid(problems) => ConfigError::Invalid { path: path.to_path_buf(), problems },
-        })
+        Self::parse(&text).map_err(|e| e.of(path))
     }
 
     pub fn parse(text: &str) -> Result<Self, ParseError> {
@@ -314,9 +311,19 @@ pub enum ParseError {
     Invalid(Vec<String>),
 }
 
+impl ParseError {
+    fn of(self, path: &Path) -> ConfigError {
+        match self {
+            ParseError::Toml(source) => ConfigError::Parse { path: path.to_path_buf(), source },
+            ParseError::Invalid(problems) => ConfigError::Invalid { path: path.to_path_buf(), problems },
+        }
+    }
+}
+
 /// Makes `[colors]` in the file say `colors` and leaves every other byte alone:
 /// comments, order, spacing. A color that is `None` loses its key, not its
-/// comment. A missing file is created. Blocking, and one call at a time.
+/// comment. A missing file is created, one the shell rejects is left as it
+/// is. Blocking, and one call at a time.
 pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
@@ -349,6 +356,9 @@ fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<()
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         other => other.map_err(|source| ConfigError::Io { path: path.to_path_buf(), source })?,
     };
+    // The shell does not run on a file it rejects, so its colors are not the
+    // file's: writing them would throw the user's own away.
+    Config::parse(&text).map_err(|e| e.of(path))?;
     let new = with(&text)
         .map_err(|problem| ConfigError::Invalid { path: path.to_path_buf(), problems: vec![problem] })?;
     if new == text {
@@ -709,5 +719,19 @@ mod tests {
         write_colors(&fresh, &night).unwrap();
         assert_eq!(Config::load(&fresh).unwrap().colors, night);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_file_the_shell_rejects_is_not_written() {
+        let path = std::env::temp_dir().join(format!("hyprshell-rejected-{}.toml", std::process::id()));
+        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still };
+        for problem in ["[bar]\nworkspcaes = 5\n", "[bar]\nworkspaces = 0\n"] {
+            let file = format!("[colors]\naccent = \"#222222\"\n{problem}");
+            std::fs::write(&path, &file).unwrap();
+            let done = write_look(&path, &look);
+            assert_eq!(std::fs::read_to_string(&path).unwrap(), file);
+            assert!(done.is_err());
+        }
+        std::fs::remove_file(&path).unwrap();
     }
 }
