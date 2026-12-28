@@ -832,9 +832,9 @@ David's own monitors.
   paint goes one pixel under the lines, or a dark line shows between them.
 - **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
   376 x 377: yuv420p has even sizes only.
-- **Never with sound:** the design has no place to ask for it. `Video::start`
-  can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
-  installed; it is not, so its arguments are not tried either.
+- **Sound** has its own command and key now, see "Snip reads, searches and
+  records sound". `gpu-screen-recorder` is preferred when it is installed; it is
+  not, so its arguments are not tried.
 
 ## Live previews in run: facts verified (2026-12-28)
 
@@ -1297,6 +1297,42 @@ David's own bus; one property of Quickshell's watcher was read there.
 - **Not built:** which icons are shown and which wait behind a button
   (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
   is what a list in the config would name.
+
+## Snip reads, searches and records sound: facts verified (2026-12-28)
+
+Seen on H1 with a kitty of known German text, clicked with `wlpointer`. Not run
+on David's own monitors; no public service was asked.
+
+- **One layer, seven kinds.** `snip::Kind` says what a picked box is for:
+  `Picture`, `Editor`, `Text`, `Translation`, `Search`, `Video`, `Sound`. A
+  command opens the layer as its kind, turns an open one into it, or closes its
+  own. Only the words of the tag differ. Tab goes to a picture, then to a video.
+- **`snip/read.rs`** reads the text (`copy_text`), translates it (`translate`)
+  or uploads the picture (`search`). The picture is a file with mode 600 in
+  `$XDG_RUNTIME_DIR` for as long as that takes; nothing of it stays, and what
+  was read never goes into the log.
+- **`trans` gets the text with a space in front.** Without it a text that
+  starts with `-` is an option, and one that starts with `file://` or
+  `https://` is opened.
+- **`[snip] search_host` is empty,** so nothing is ever uploaded until a host is
+  named. It wants Quickshell's form: the field `files[]`, and `files[0].url` in
+  the answer. Tried against a loopback server.
+- **While a video runs,** `snip` and `record` in all their forms end it, except
+  the three that make neither a picture nor a video, and `snip edit`: they say
+  `not now`.
+- **Sound:** a 1 kHz tone on a null sink was in the file (`aac`, 3.69 s beside
+  3.70 s of video, -24 dB); a plain `record` has no audio stream, and has one
+  with `[snip] sound = true`. The null sink never became the default.
+- **A picture from `snip edit`** had 0 pixels different from the same window cut
+  out of a `grim`.
+- **tesseract** read plain text of 14 to 28 px without an error, so it is not
+  enlarged first, as Quickshell does. Text of a game was not tried.
+- **The bench's `WAYLAND-1` gives no frame** while its window is on a hidden
+  workspace: `grim` waits for ever, and snip with it. A stand-in `grim` in
+  `HYPRSHELL_FAKES` answers for that output. The same would happen with a real
+  monitor that gives no frames.
+- **A dry run** runs `tesseract` for real too. A command named by its path is
+  looked up in `HYPRSHELL_FAKES` by its file name, no longer run.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
