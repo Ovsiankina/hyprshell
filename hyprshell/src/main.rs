@@ -452,7 +452,9 @@ impl App {
                 self.reconcile()
             }
             Message::RunDo(what) => {
-                let done = match self.state.run_act(what) {
+                let action = self.state.run_act(what);
+                tracing::debug!("run: {what:?} -> {action:?}");
+                let done = match action {
                     Some(action) => act(action),
                     // Left and right moved the ring, and the field's caret
                     // with it: the last search stays selected.
@@ -823,7 +825,11 @@ fn act(action: Action) -> Task<Message> {
         Action::Command(line) => start(format!("{line:?}"), Box::new(move || apps::run_command(&line, TERMINAL))),
         Action::Open(url) => start("the browser".into(), Box::new(move || spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
-        Action::Workspace(number) => Task::done(Message::Workspace(number)),
+        // Letting go of the keyboard makes Hyprland focus the last window, on
+        // whatever workspace that is. Sent before that, the switch is undone.
+        // shortcut: a fixed wait, not an answer from the compositor, which
+        // sends none; raise it if a loaded machine jumps back.
+        Action::Workspace(number) => Task::perform(tokio::time::sleep(Duration::from_millis(30)), move |()| Message::Workspace(number)),
     }
 }
 

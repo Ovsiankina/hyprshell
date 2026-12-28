@@ -336,9 +336,7 @@ fn found_row<'a, Message: 'a>(p: &Palette, r: &MatchView, selected: bool, shown:
 }
 
 /// An app's name in lettering, the letters that matched underlined. The
-/// selected one is white on a box of solid accent.
-// shortcut: the design outlines the selected letters with an 8px stroke and
-// a shadow; iced cannot stroke text, so they stand on a box.
+/// selected one is white with an outline of solid accent.
 fn name<'a, Message: 'a>(p: &Palette, name: &str, hits: &[usize], selected: bool, shown: f32) -> Element<'a, Message> {
     let lettering = Font::with_name(type_::LETTERING);
     let color = ink(if selected { p.on_accent } else { p.accent }, shown);
@@ -364,14 +362,18 @@ fn name<'a, Message: 'a>(p: &Palette, name: &str, hits: &[usize], selected: bool
     if !selected {
         return word().into();
     }
-    let boxed = container(Space::new()).width(Length::Fill).height(Length::Fill).style(move |_| container::Style {
-        background: Some(Background::Color(fill)),
-        ..Default::default()
-    });
-    // The box is 4 larger than the letters all round and stops short of the
-    // underlines. A stack takes the size of its first layer, so the word is
-    // there twice: once for the size, once on top of the box.
-    stack![word(), container(boxed).padding(Padding::ZERO.top(4.0).bottom(7.0)), word()].into()
+    // iced has no text stroke: as in the quit menu, the word on a square of
+    // places under itself, 4 to each side and close enough to leave no gap.
+    // A stack takes the size of its first layer, so the word is there twice:
+    // once for the size, once on top.
+    let whole: String = name.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect();
+    let steps = [-4.0, -2.0, 0.0, 2.0, 4.0];
+    let mut layers = stack![word()];
+    for (dx, dy) in steps.iter().flat_map(|dx| steps.iter().map(move |dy| (dx, dy))) {
+        let copy = line(whole.clone(), lettering, (22.0, type_::MENU_SM.1), fill).wrapping(Wrapping::None);
+        layers = layers.push(pin(copy).x(4.0 + dx).y(*dy));
+    }
+    layers.push(word()).into()
 }
 
 /// The small square in front of a match: the app's icon, or a letter.

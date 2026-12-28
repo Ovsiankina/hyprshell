@@ -164,6 +164,20 @@ mod tests {
         assert!(err.to_string().starts_with("cannot start \"/nonexistent/hyprshell-test\""));
     }
 
+    #[test]
+    fn a_typed_command_starts_in_a_process_group_of_its_own() {
+        let out = std::env::temp_dir().join(format!("hyprshell-run-{}", std::process::id()));
+        // Written elsewhere and moved, so that the file is whole when it is there.
+        run_command(&format!("ps -o pid=,pgid= -p $$ > {0}.part; mv {0}.part {0}", out.display()), "").unwrap();
+        let ids = (0..200).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::fs::read_to_string(&out).ok()
+        });
+        let _ = std::fs::remove_file(&out);
+        let ids: Vec<u32> = ids.expect("the command ran").split_whitespace().map(|n| n.parse().unwrap()).collect();
+        assert_eq!(ids[0], ids[1], "it leads its own group");
+    }
+
     fn ok(exec: &str) -> Vec<String> {
         argv(exec).unwrap()
     }
