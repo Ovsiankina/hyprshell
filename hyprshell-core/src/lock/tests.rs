@@ -103,11 +103,12 @@ fn thirteen_fit_then_the_row_shifts() {
     let mut l = lock();
     typed(&mut l, "1234567890123", ms(0));
     let v = l.view(ms(1000));
-    assert_eq!((v.shift, v.caret), (0.0, Some(13.0 * 48.0 + 1.0)));
+    let fit = place::place(1920.0, 1080.0, 4, true).fit;
+    assert_eq!((place::shift(v.shapes.len(), fit), place::caret(v.shapes.len(), fit), v.caret), (0.0, 13.0 * 48.0 + 1.0, true));
     assert_eq!(v.shapes[12].x, 12.0 * 48.0);
     typed(&mut l, "45", ms(1000));
     let v = l.view(ms(1000));
-    assert_eq!((v.shift, v.caret), (-96.0, Some(13.0 * 48.0 + 1.0)));
+    assert_eq!((place::shift(v.shapes.len(), fit), place::caret(v.shapes.len(), fit)), (-96.0, 13.0 * 48.0 + 1.0));
     assert_eq!(v.shapes.len(), 15);
 }
 
@@ -119,12 +120,12 @@ fn backspace_removes_at_once_and_without_the_effect() {
     let v = l.view(ms(1000));
     assert_eq!(v.shapes.len(), 2);
     assert!(v.broken.is_empty());
-    assert_eq!(v.caret, Some(2.0 * 48.0 + 1.0));
+    assert!(v.caret);
     for _ in 0..5 {
         l.key(Key::Backspace, ms(1000));
     }
     let v = l.view(ms(1000));
-    assert_eq!((v.shapes.len(), v.caret, v.placeholder), (0, Some(0.0), "password"));
+    assert_eq!((v.shapes.len(), v.caret, v.placeholder), (0, true, "password"));
 }
 
 #[test]
@@ -153,7 +154,7 @@ fn enter_hands_the_password_over_and_keeps_nothing() {
     assert!(l.checking());
     let v = l.view(ms(1000));
     // The shapes stay and shiver, uncut; the caret is gone.
-    assert_eq!((v.shapes.len(), v.caret, v.placeholder), (5, None, ""));
+    assert_eq!((v.shapes.len(), v.caret, v.placeholder), (5, false, ""));
     let shiver = |t: u64| l.view(ms(1000 + t)).shapes[4].glitch;
     assert_eq!(shiver(300), Glitch { red: -3.0, cyan: 1.0, top: 0.0, bottom: 0.0 });
     assert_eq!(shiver(0 + 420), Glitch { red: -2.0, cyan: 2.0, top: 0.0, bottom: 0.0 });
@@ -180,7 +181,7 @@ fn a_wrong_password_empties_the_field_and_says_how_many_tries_are_left() {
     assert!(!l.verdict(Verdict::Wrong { left: Some(2) }, ms(1700)));
     let v = l.view(ms(1700));
     assert_eq!(v.warn.as_deref(), Some("wrong password, 2 tries left"));
-    assert_eq!((v.shapes.len(), v.broken.len(), v.caret, v.placeholder), (0, 4, Some(0.0), "password"));
+    assert_eq!((v.shapes.len(), v.broken.len(), v.caret, v.placeholder), (0, 4, true, "password"));
     // They break up where they stood, in three held frames, then nothing.
     assert_eq!(v.broken[0].glitch, Glitch { red: -6.0, cyan: 6.0, top: 0.0, bottom: 0.38 });
     assert_eq!(l.view(ms(1741)).broken[0].glitch, Glitch { red: 9.0, cyan: -9.0, top: 0.52, bottom: 0.12 });
@@ -211,7 +212,7 @@ fn too_many_tries_count_down_and_the_field_takes_nothing() {
     assert!(!l.verdict(Verdict::LockedOut { secs: Some(75) }, ms(2000)));
     let v = l.view(ms(2000));
     assert_eq!(v.warn.as_deref(), Some("too many tries. again in 1:15"));
-    assert_eq!((v.caret, v.placeholder), (None, "wait"));
+    assert_eq!((v.caret, v.placeholder), (false, "wait"));
     typed(&mut l, "abc", ms(3000));
     assert!(l.key(Key::Enter, ms(3000)).is_none());
     assert_eq!(l.view(ms(3000)).shapes.len(), 0);
@@ -223,7 +224,7 @@ fn too_many_tries_count_down_and_the_field_takes_nothing() {
     assert_eq!(l.wake(ms(9000)), Some(ms(10_000)));
     assert_eq!(l.wake(ms(76_500)), Some(ms(77_000)));
     let v = l.view(ms(77_000));
-    assert_eq!((v.warn, v.caret, v.placeholder), (None, Some(0.0), "password"));
+    assert_eq!((v.warn, v.caret, v.placeholder), (None, true, "password"));
     typed(&mut l, "abc", ms(77_000));
     assert_eq!(l.view(ms(77_000)).shapes.len(), 3);
 
@@ -261,7 +262,7 @@ fn only_the_right_password_unlocks() {
     l.leave(ms(1700));
     let v = l.view(ms(1700));
     assert!(v.leaving);
-    assert_eq!((v.shapes.len(), v.broken.len(), v.warn, v.caret, v.placeholder), (0, 5, None, None, ""));
+    assert_eq!((v.shapes.len(), v.broken.len(), v.warn, v.caret, v.placeholder), (0, 5, None, false, ""));
     // The paint leaps: 16 times faster for a moment.
     let rate = (l.phase(ms(1710)) - l.phase(ms(1700))) / 0.01;
     assert!((rate - 0.32 * 17.0).abs() < 0.2, "{rate}");
@@ -344,8 +345,9 @@ fn every_part_arrives_when_the_design_says() {
     assert_eq!((at(440).top, at(610).top), ([1.0; 6], [0.0; 6]));
     assert!(at(456).top[0] < 1.0 && at(456).top[1] == 1.0 && at(529).top[0] > 0.0 && at(530).top[0] == 0.0);
     assert_eq!((at(520).top[5], at(609).top[5] > 0.0), (1.0, true));
-    // What is on the plates: from 430.
-    assert_eq!((at(430).content, at(584).content), ([1.0; 5], [0.0; 5]));
+    // What is on the plates: the ninth unit and on, so from 300 + 8 * 16.
+    assert_eq!((at(428).content, at(582).content), ([1.0; 5], [0.0; 5]));
+    assert!(at(429).content[0] < 1.0 && at(443).content[1] == 1.0);
     // The dot field fades in from 560 for 420, evenly.
     assert_eq!((at(560).field, at(980).field), (1.0, 0.0));
     assert!((at(770).field - 0.5).abs() < 1e-3);

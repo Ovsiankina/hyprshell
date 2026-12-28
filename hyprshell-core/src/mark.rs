@@ -36,6 +36,8 @@ pub enum Which {
     Emblem,
     /// The color menu.
     Brain,
+    /// The emblem at the lock's size.
+    Lock,
 }
 
 impl Which {
@@ -45,6 +47,7 @@ impl Which {
             Which::Antenna => (104.0, 193.0),
             Which::Emblem => (118.0, 49.0),
             Which::Brain => (92.0, 108.0),
+            Which::Lock => (232.0, 96.0),
         }
     }
 

@@ -22,7 +22,7 @@ pub fn view<'a, Message: 'a>(mark: &MarkView, p: &Palette) -> Element<'a, Messag
 fn drawing(which: Which) -> &'static [u8] {
     match which {
         Which::Antenna => include_bytes!("../assets/marks/antenna.svg"),
-        Which::Emblem => include_bytes!("../assets/marks/emblem.svg"),
+        Which::Emblem | Which::Lock => include_bytes!("../assets/marks/emblem.svg"),
         Which::Brain => include_bytes!("../assets/marks/brain.svg"),
     }
 }

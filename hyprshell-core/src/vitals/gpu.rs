@@ -19,7 +19,7 @@ pub(crate) enum Gpu {
 
 /// What the system panel shows of the gpu. A value the card or its driver
 /// does not give is `None`.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Card {
     /// `RTX 5070`: without the maker and the family.
     pub name: String,
