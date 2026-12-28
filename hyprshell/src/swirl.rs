@@ -3,8 +3,13 @@
 //! between all of them. A single uniform buffer would give every window the
 //! values of the last one, so each window has its own slot, found by
 //! `Swirl::slot`.
+//!
+//! How a window ends is its cut: `shader(swirl.cut(Kind::Rake, End::Right))`,
+//! with the kind from the table in `docs/design/specs/swirl.md`. Only the
+//! wallpaper's windows are drawn whole, as `shader(swirl)`.
 
 use hyprshell_core::color::Rgba;
+use hyprshell_core::cut::{Cut, End, Kind, PIECES};
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use iced::{Rectangle, mouse};
@@ -39,16 +44,46 @@ pub struct Swirl {
     pub half: bool,
 }
 
+impl Swirl {
+    /// The window with its end cut. The cut is a mask in the window's own
+    /// pixels: it stands still while the paint moves and while `inset` opens.
+    pub fn cut(self, kind: Kind, end: End) -> Paint {
+        Paint { swirl: self, cut: Some(Cut::new(kind, end)) }
+    }
+}
+
+/// A window and how it ends: what is drawn. Whole when it has no cut.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Paint {
+    pub swirl: Swirl,
+    pub cut: Option<Cut>,
+}
+
+impl From<Swirl> for Paint {
+    fn from(swirl: Swirl) -> Self {
+        Self { swirl, cut: None }
+    }
+}
+
 impl<Message> shader::Program<Message> for Swirl {
     type State = ();
-    type Primitive = Swirl;
+    type Primitive = Paint;
 
-    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Swirl {
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Paint {
+        self.clone().into()
+    }
+}
+
+impl<Message> shader::Program<Message> for Paint {
+    type State = ();
+    type Primitive = Paint;
+
+    fn draw(&self, _state: &(), _cursor: mouse::Cursor, _bounds: Rectangle) -> Paint {
         self.clone()
     }
 }
 
-/// Must match `struct Uniforms` in `swirl.wgsl`: eleven `vec4<f32>`.
+/// Must match `struct Uniforms` in `swirl.wgsl`: 27 `vec4<f32>`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
@@ -60,11 +95,30 @@ struct Uniforms {
     radii_y: [f32; 4],
     inset: [f32; 4],
     inks: [[f32; 4]; 4],
+    /// The cut's strip: long, high, whether it runs down the window, whether
+    /// it ends at the left or the top. A length of 0: no cut.
+    cut: [f32; 4],
+    /// The dot of `gap`: x, y, radius.
+    dot: [f32; 4],
+    /// Two for each piece: one side and the height of its bend, the other side.
+    pieces: [[f32; 4]; 2 * PIECES],
 }
 
 impl Uniforms {
-    fn new(s: &Swirl, b: &Rectangle, scale: f32) -> Self {
+    fn new(paint: &Paint, b: &Rectangle, scale: f32) -> Self {
+        let s = &paint.swirl;
+        let mask = paint.cut.map(|cut| cut.mask(b.width, b.height));
+        // A piece that is not there ends before it begins.
+        let mut pieces = [[0.0, 0.0, 0.0, 1.0], [-1.0; 4]].repeat(PIECES);
+        for (i, p) in mask.iter().flat_map(|m| &m.pieces).enumerate() {
+            pieces[2 * i] = [p.from[0], p.from[1], p.from[2], p.at];
+            pieces[2 * i + 1] = [p.to[0], p.to[1], p.to[2], 0.0];
+        }
+        let [x, y, r] = mask.as_ref().and_then(|m| m.dot).unwrap_or([0.0, 0.0, -1.0]);
         Self {
+            cut: mask.as_ref().map_or([0.0; 4], |m| [m.long, m.high, m.upright as u8 as f32, m.back as u8 as f32]),
+            dot: [x, y, r, 0.0],
+            pieces: pieces.try_into().expect("two for each piece"),
             rect: [b.x * scale, b.y * scale, b.width * scale, b.height * scale],
             place: [s.origin[0] + b.x, s.origin[1] + b.y, s.eye[0], s.eye[1]],
             time: [s.phase, s.diagonal / s.units, s.diagonal, scale],
@@ -180,7 +234,7 @@ impl shader::Pipeline for SwirlPipeline {
     }
 }
 
-impl shader::Primitive for Swirl {
+impl shader::Primitive for Paint {
     type Pipeline = SwirlPipeline;
 
     fn prepare(
@@ -194,21 +248,22 @@ impl shader::Primitive for Swirl {
         let scale = viewport.scale_factor();
         let uniforms = Uniforms::new(self, bounds, scale);
         let layout = &p.layout;
-        let (buffer, _) = p.slots.entry(self.slot).or_insert_with(|| slot::<Uniforms>(device, layout));
+        let s = &self.swirl;
+        let (buffer, _) = p.slots.entry(s.slot).or_insert_with(|| slot::<Uniforms>(device, layout));
         queue.write_buffer(buffer, 0, bytemuck::bytes_of(&uniforms));
         // One line per swirl per frame; count them to measure the cost.
-        tracing::debug!(target: "hyprshell::gpu", "swirl {} {}x{} @{scale} half={}", self.slot, bounds.width, bounds.height, self.half);
-        if !self.half {
+        tracing::debug!(target: "hyprshell::gpu", "swirl {} {}x{} @{scale} half={}", s.slot, bounds.width, bounds.height, s.half);
+        if !s.half {
             return;
         }
 
         let size = [bounds.width, bounds.height].map(|v| ((v * scale / 2.0).ceil() as u32).max(1));
-        let key = (self.slot, size);
+        let key = (s.slot, size);
         if !p.halves.contains_key(&key) {
             let half = Half::new(device, p, size);
             p.halves.insert(key, half);
         }
-        p.latest.insert(self.slot, size);
+        p.latest.insert(s.slot, size);
         let half = &p.halves[&key];
         // The same field with half as many pixels per logical pixel. The
         // target is rounded up, so it may reach a pixel past the window.
@@ -242,9 +297,10 @@ impl shader::Primitive for Swirl {
     }
 
     fn draw(&self, p: &SwirlPipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {
-        let Some((_, group)) = p.slots.get(&self.slot) else { return true };
-        if self.half {
-            let Some(half) = p.latest.get(&self.slot).and_then(|size| p.halves.get(&(self.slot, *size))) else {
+        let s = &self.swirl;
+        let Some((_, group)) = p.slots.get(&s.slot) else { return true };
+        if s.half {
+            let Some(half) = p.latest.get(&s.slot).and_then(|size| p.halves.get(&(s.slot, *size))) else {
                 return true;
             };
             pass.set_pipeline(&p.ink);

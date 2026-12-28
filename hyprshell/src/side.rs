@@ -16,6 +16,7 @@ use crate::plate::Plate;
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::mark::MARGIN;
 use hyprshell_core::side::Side;
 use hyprshell_core::color_menu::Hand;
@@ -40,6 +41,8 @@ const CROSS: f32 = 30.0;
 /// The notch is plate number ten, after every plate of the body.
 const NOTCH_SLOT: u32 = 10;
 const CROSS_SLOT: u32 = 11;
+/// The plate under the other page's paint, strip and column.
+const OVER_SLOT: u32 = 12;
 /// Field units across the output's diagonal.
 const UNITS: f32 = 30.0;
 
@@ -97,6 +100,17 @@ fn panel<'a, Message: Clone + 'a>(
         dim: p.swirl_dim,
         half: screen,
     };
+    // How the strip and the column end: each menu in its own way.
+    let cuts = |colors| match (right, colors) {
+        (false, _) => (Kind::Rake, Kind::Ends),
+        (true, false) => (Kind::Slash, Kind::Two),
+        (true, true) => (Kind::Arrow, Kind::Tally),
+    };
+    let strip = |slot, colors, inset| shader(swirl(slot, colors, inner(false), inset).cut(cuts(colors).0, if right { End::Left } else { End::Right }));
+    let column = |slot, colors, inset| shader(swirl(slot, colors, inner(true), inset).cut(cuts(colors).1, End::Down));
+    // The other page's paint grows over the first one's on a plate of its
+    // own: its cut must not show the paint below.
+    let under = |i, inset| shader(Plate { slot: OVER_SLOT + i, color: p.plate, radii: [[0.0; 2]; 4], inset, slits: [[0.0; 2]; 2], ring: 0.0 });
 
     let ground = pin(slab(p.ground, w, h)).x(f.ground * w * edge);
 
@@ -135,9 +149,10 @@ fn panel<'a, Message: Clone + 'a>(
     let (base, over) = v.paint;
     let top = pin(stack![
         slab(p.plate, w, STRIP),
-        shader(swirl(0, base, inner(false), [0.0, 0.0, f.strip * STRIP, 0.0])).width(w).height(STRIP),
+        strip(0, base, [0.0, 0.0, f.strip * STRIP, 0.0]).width(w).height(STRIP),
         // The other page's grows over it.
-        over.map(|(strip, _)| shader(swirl(2, !base, inner(false), [0.0, 0.0, strip.max(f.strip) * STRIP, 0.0])).width(w).height(STRIP)),
+        over.map(|(by, _)| under(0, [0.0, 0.0, by.max(f.strip) * STRIP, 0.0]).width(w).height(STRIP)),
+        over.map(|(by, _)| strip(2, !base, [0.0, 0.0, by.max(f.strip) * STRIP, 0.0]).width(w).height(STRIP)),
     ])
     .y(-f.top * STRIP);
 
@@ -168,8 +183,9 @@ fn panel<'a, Message: Clone + 'a>(
 
     let column = pin(stack![
         slab(p.plate, COLUMN, below),
-        shader(swirl(1, base, inner(true), [f.swirl * below, 0.0, 0.0, 0.0])).width(COLUMN).height(below),
-        over.map(|(_, column)| shader(swirl(3, !base, inner(true), [column.max(f.swirl) * below, 0.0, 0.0, 0.0])).width(COLUMN).height(below)),
+        column(1, base, [f.swirl * below, 0.0, 0.0, 0.0]).width(COLUMN).height(below),
+        over.map(|(_, by)| under(1, [by.max(f.swirl) * below, 0.0, 0.0, 0.0]).width(COLUMN).height(below)),
+        over.map(|(_, by)| column(3, !base, [by.max(f.swirl) * below, 0.0, 0.0, 0.0]).width(COLUMN).height(below)),
     ])
     .x(column_x)
     .y(BELOW - f.column * below);

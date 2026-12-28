@@ -16,6 +16,7 @@ pub mod dots;
 pub mod control;
 pub mod controls;
 pub mod ctl;
+pub mod cut;
 pub mod edges;
 pub mod game;
 pub mod hypr;

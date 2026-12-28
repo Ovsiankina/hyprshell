@@ -9,7 +9,8 @@
 // Still:      draw fs_main once and stop.
 //
 // The window onto the paint is cut in the shader: elliptical corners and an
-// inset on each side, which is what the opening animations move.
+// inset on each side, which is what the opening animations move. How it ends
+// is a mask of up to seven pieces, which never moves (specs/swirl.md, Cuts).
 
 struct Uniforms {
     // Widget rectangle in physical pixels of the current render target.
@@ -29,6 +30,16 @@ struct Uniforms {
     inset: vec4<f32>,
     // The four swirl inks, most to least. Opaque. Multiplied by 0.8 at night.
     inks: array<vec4<f32>, 4>,
+    // The cut's strip, logical px: its length towards the cut end, across,
+    // 1 if it runs down the window, 1 if it ends at the left or the top.
+    // A length of 0: the window is whole.
+    cut: vec4<f32>,
+    // The dot of `gap` in the strip: x, y, radius.
+    spot: vec4<f32>,
+    // The pieces that are left, two entries each. A piece lies between two
+    // sides; a side is where it is at the top, at the bend, at the bottom.
+    // First entry: one side, and how far down the bend is. Second: the other.
+    pieces: array<vec4<f32>, 14>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -49,6 +60,34 @@ fn vs_main(@builtin(vertex_index) i: u32) -> VertexOut {
     return out;
 }
 
+// What the cut leaves of a point of the window, logical px from its corner.
+fn mask(p: vec2<f32>) -> f32 {
+    if (u.cut.x <= 0.0) {
+        return 1.0;
+    }
+    var q = select(p, p.yx, u.cut.z > 0.5);
+    if (u.cut.w > 0.5) {
+        q.x = u.cut.x - q.x;
+    }
+    var left = 0.0;
+    for (var i = 0; i < 7; i++) {
+        let from = u.pieces[2 * i];
+        let to = u.pieces[2 * i + 1];
+        // The half of the sides this point lies beside, and how far down it.
+        let upper = q.y < from.w;
+        let span = max(select(u.cut.y - from.w, from.w, upper), 0.001);
+        let t = select(q.y - from.w, q.y, upper) / span;
+        let a = select(from.yz, from.xy, upper);
+        let b = select(to.yz, to.xy, upper);
+        // Across to each side, turned into the distance to its line.
+        let da = (q.x - mix(a.x, a.y, t)) * span / length(vec2<f32>(a.y - a.x, span));
+        let db = (mix(b.x, b.y, t) - q.x) * span / length(vec2<f32>(b.y - b.x, span));
+        left = max(left, clamp(min(da, db) * u.time.w + 0.5, 0.0, 1.0));
+    }
+    let spot = clamp((u.spot.z - distance(q, u.spot.xy)) * u.time.w + 0.5, 0.0, 1.0);
+    return max(left, spot);
+}
+
 // Coverage of the window at a physical pixel.
 fn window(position: vec2<f32>) -> f32 {
     let size = u.rect.zw / u.time.w;
@@ -66,7 +105,7 @@ fn window(position: vec2<f32>) -> f32 {
         d = min(d, (1.0 - l) * l / length(e / r));
     }
     let cut = min(min(p.y - u.inset.x, size.x - u.inset.y - p.x), min(size.y - u.inset.z - p.y, p.x - u.inset.w));
-    return clamp(d * u.time.w + 0.5, 0.0, 1.0) * clamp(cut * u.time.w + 0.5, 0.0, 1.0);
+    return clamp(d * u.time.w + 0.5, 0.0, 1.0) * clamp(cut * u.time.w + 0.5, 0.0, 1.0) * mask(p);
 }
 
 fn field(position: vec2<f32>) -> f32 {

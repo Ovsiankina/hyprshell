@@ -25,6 +25,7 @@ mod bar;
 mod game;
 mod graph;
 mod hit;
+mod icons;
 mod run;
 mod sheet;
 mod side;

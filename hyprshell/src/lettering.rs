@@ -26,6 +26,19 @@ pub fn words<'a>(words: String, font: &'static str, (size, height): (f32, f32), 
         .color(color)
 }
 
+/// One line of code: the system's monospace in the design's `code` style. It
+/// stands on `well`, in `on_well` or `on_well_2`.
+// Waits for the code blocks of ask.
+#[allow(dead_code)]
+pub fn code<'a>(words: String, color: Color) -> iced::widget::Text<'a> {
+    iced::widget::text(words)
+        .font(Font::MONOSPACE)
+        .size(type_::CODE.0)
+        .line_height(LineHeight::Absolute(type_::CODE.1.into()))
+        .wrapping(Wrapping::None)
+        .color(color)
+}
+
 pub const OUTLINE: f32 = 4.0;
 
 /// A word with a thick outline, as a chosen one has. iced has no text stroke:

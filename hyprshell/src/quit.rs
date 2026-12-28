@@ -9,6 +9,7 @@ use crate::plate::Plate;
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::session::Action;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::QuitView;
@@ -123,7 +124,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &QuitView, on_pointer: fn(usize, (i32, i
         pin(shader(plate(2, p.plate, radii, [0.0, 0.0, f.col * CARD.1, 0.0], no_slits)).width(COL).height(CARD.1))
             .x(FRAME.0)
             .y(FRAME.1),
-        pin(shader(swirl).width(COL - 2.0 * COL_PAD).height(swirl_h)).x(FRAME.0 + COL_PAD).y(FRAME.1 + COL_PAD),
+        pin(shader(swirl.cut(Kind::Slash, End::Down)).width(COL - 2.0 * COL_PAD).height(swirl_h)).x(FRAME.0 + COL_PAD).y(FRAME.1 + COL_PAD),
     ];
 
     // The plate passes under the column: the column is drawn last.
