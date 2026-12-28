@@ -5,11 +5,12 @@
 use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
-use crate::config::{Anchor, Hand, Mode, SwirlMode};
-use crate::notify::{Action, CardParts};
+use crate::config::{Anchor, Hand, SwirlMode};
+use crate::controls::{Line, Slider, Tile, TileView};
+use crate::notify::{Action, CardParts, DEFAULT_ACTION};
 use crate::quit::Parts;
 use crate::state::State;
-use crate::theme::{self, Palette};
+use crate::theme::Palette;
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
@@ -41,6 +42,8 @@ pub struct ViewModel {
     /// When the notifications next change by themselves, in shell time.
     /// `None` while no card is counting.
     pub wake: Option<Duration>,
+    /// The control menu is open: its backends report what changes.
+    pub control: bool,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -195,9 +198,39 @@ pub struct SideView {
     pub output: (u32, u32),
     pub frame: Frame<f32>,
     pub plates: Vec<PlateView>,
+    /// What the control menu shows; `None` for ask.
+    pub control: Option<ControlView>,
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct ControlView {
+    /// Light, volume and gamma.
+    pub sliders: Vec<(Slider, Line)>,
+    /// The slider the arrow keys move.
+    pub focus: Option<Slider>,
+    /// The four rows of buttons.
+    pub tiles: Vec<Vec<TileView>>,
+    /// All notifications, newest first.
+    pub notes: Vec<NoteView>,
+}
+
+/// A notification on the list of the control menu. The title and the text
+/// wrap; the name of the app and the action are cut to fit.
+#[derive(Clone, PartialEq, Debug)]
+pub struct NoteView {
+    pub id: u32,
+    pub app: String,
+    /// `now`, then the time it came.
+    pub when: String,
+    pub title: String,
+    pub body: String,
+    pub action: Option<String>,
+    pub urgent: bool,
+    /// A click on the title does something.
+    pub opens: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -319,10 +352,7 @@ impl ViewModel {
             }
         }
 
-        let palette = match state.config.colors.mode {
-            Mode::Day => theme::DAY,
-            Mode::Night => theme::NIGHT,
-        };
+        let palette = Palette::of(&state.config.colors);
         let now = state.now;
         let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
         let mut sides = BTreeMap::new();
@@ -337,6 +367,7 @@ impl ViewModel {
                     phase,
                     output: monitor.size,
                     open: panel.open,
+                    control: (*side == Side::Right).then(|| control(state, &panel.output)),
                     frame: panel.frame_at(now),
                     plates: panel
                         .plates
@@ -485,13 +516,44 @@ impl ViewModel {
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        Self { surfaces, tick, sides, paint, field, bars, walls, quit, toasts, wake: state.notes.next_deadline(now), motion, sample, trace }
+        Self { surfaces, tick, sides, paint, field, bars, walls, quit, toasts, wake: state.notes.next_deadline(now), control: state.side_open(Side::Right), motion, sample, trace }
+    }
+}
+
+fn control(state: &State, output: &str) -> ControlView {
+    let c = &state.controls;
+    let clock = |h, m| format!("{h:02}:{m:02}");
+    let minute = clock(state.time.hour, state.time.minute);
+    ControlView {
+        sliders: Slider::ALL.map(|s| (s, c.line(s, output))).to_vec(),
+        focus: c.focus,
+        tiles: Tile::ROWS.iter().map(|row| row.iter().map(|t| state.tile(*t)).collect()).collect(),
+        notes: state
+            .notes
+            .history()
+            .iter()
+            .map(|n| {
+                let came = n.time.format("%H:%M").to_string();
+                NoteView {
+                    id: n.id,
+                    app: n.card.app.clone(),
+                    when: if came == minute && n.time.date_naive() == state.date { "now".into() } else { came },
+                    title: n.title.clone(),
+                    body: n.body.clone(),
+                    action: n.button().map(|_| n.card.action.clone()),
+                    urgent: n.urgent,
+                    opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
+                }
+            })
+            .collect(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Mode;
+    use crate::theme;
     use crate::vitals::Reading;
     use crate::config::Config;
     use crate::hypr::Defaults;
@@ -747,7 +809,7 @@ mod tests {
         let vm = s.view_model();
         assert_eq!(vm.sides.keys().collect::<Vec<_>>(), vec![&key]);
         assert_eq!(vm.sides[&key].frame.ground, 1.0, "it starts away");
-        assert_eq!(vm.sides[&key].plates.len(), 4);
+        assert_eq!(vm.sides[&key].plates.len(), 6);
         assert!(vm.motion && vm.paint.is_some());
 
         s.now = Duration::from_secs(2);
@@ -1252,6 +1314,38 @@ mod tests {
         assert!(cards(&s).is_empty());
         let _ = s.note_arrived(urgent(3), None);
         assert_eq!((cards(&s), s.notes.history().len()), (vec![3], 3));
+    }
+
+    #[test]
+    fn the_control_menu_lists_every_note_and_says_when_it_came() {
+        use chrono::TimeZone;
+        let mut s = state();
+        let at = |h, m| chrono::Local.with_ymd_and_hms(2026, 12, 28, h, m, 5).unwrap();
+        let open = crate::notify::Action { key: "default".into(), label: String::new() };
+        let _ = s.note_arrived(crate::notify::Note { time: at(8, 41), ..note(1) }, None);
+        let _ = s.note_arrived(crate::notify::Note { time: at(10, 9), actions: vec![open], ..urgent(2) }, None);
+        assert!(!s.view_model().control);
+        s.open_side(Side::Right, "DP-2");
+        let vm = s.view_model();
+        assert!(vm.control);
+        let v = &vm.sides[&("DP-2".to_string(), Side::Right)];
+        let notes = &v.control.as_ref().unwrap().notes;
+        let list: Vec<_> = notes.iter().map(|n| (n.id, n.when.as_str(), n.urgent, n.opens)).collect();
+        assert_eq!(list, [(2, "now", true, true), (1, "08:41", false, false)]);
+        assert_eq!(v.plates.iter().map(|p| p.rows.len()).collect::<Vec<_>>(), [3, 11, 1, 2, 0, 11]);
+
+        s.open_side(Side::Left, "DP-2");
+        assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Left)].control, None);
+        s.close_side(Side::Right);
+        assert!(!s.view_model().control, "a menu that is leaving needs no readers");
+    }
+
+    #[test]
+    fn the_users_own_colors_are_everywhere() {
+        let mut s = state();
+        let red = Rgba::from_rgba8(200, 0, 0, 255);
+        s.config.colors.accent = Some(red);
+        assert_eq!(s.view_model().bars["DP-2"].palette.accent_fill, red);
     }
 
     #[test]

@@ -482,5 +482,13 @@ mod tests {
 
         bluez.release_name(SERVICE).unwrap();
         assert_eq!(next(), Bluetooth::default());
+
+        // Dropped on another thread, it wakes a reader that waits.
+        let stop = reader.stop();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(stop);
+        });
+        assert!(!reader.next().is_some_and(|item| item.is_ok()));
     }
 }

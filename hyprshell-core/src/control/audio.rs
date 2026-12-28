@@ -161,9 +161,23 @@ impl Audio {
         })
     }
 
+    #[cfg(test)]
+    pub fn of(output: Channel, input: Channel) -> Audio {
+        let name = |node: &Node| match node {
+            Node::Output(name) | Node::Input(name) => name.clone(),
+            _ => String::new(),
+        };
+        let (default_output, default_input) = (name(&output.node), name(&input.node));
+        Audio { outputs: vec![output], inputs: vec![input], default_output, default_input, ..Audio::default() }
+    }
+
     /// The output in use.
     pub fn output(&self) -> Option<&Channel> {
         self.outputs.iter().find(|c| matches!(&c.node, Node::Output(name) if *name == self.default_output))
+    }
+
+    pub fn output_mut(&mut self) -> Option<&mut Channel> {
+        self.outputs.iter_mut().find(|c| matches!(&c.node, Node::Output(name) if *name == self.default_output))
     }
 
     /// The input in use, `None` without a microphone.
