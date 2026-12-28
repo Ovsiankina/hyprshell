@@ -26,8 +26,8 @@ pub struct State {
     pub ease: f32,
     /// Incremented by every tick; frames from an older burst are ignored.
     pub ease_generation: u64,
-    /// How long the paint has been running. Set by the paint timer, so it
-    /// stands still whenever nothing is painted.
+    /// Time since the shell started, as of the last paint tick. It stands
+    /// still while nothing is painted and catches up on the next tick.
     pub paint: Duration,
     /// Connected outputs by Wayland output name (matches Hyprland's monitor
     /// name). Fed by the compositor, not by Hyprland events.

@@ -110,6 +110,9 @@ fn fs_field(in: VertexOut) -> @location(0) f32 {
 
 @fragment
 fn fs_ink(in: VertexOut) -> @location(0) vec4<f32> {
-    let v = textureSample(field_texture, field_sampler, (in.position.xy - u.rect.xy) / u.rect.zw).r;
+    // One texel of the field is two physical pixels on both axes, however
+    // the size of the half target was rounded.
+    let uv = (in.position.xy - u.rect.xy) * 0.5 / vec2<f32>(textureDimensions(field_texture));
+    let v = textureSample(field_texture, field_sampler, uv).r;
     return ink(v, fwidth(v)) * window(in.position.xy);
 }

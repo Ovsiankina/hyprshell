@@ -206,11 +206,11 @@ impl shader::Primitive for Swirl {
         }
         p.latest.insert(self.slot, size);
         let half = &p.halves[&key];
-        // The same field in a target of half the size: the rectangle is the
-        // whole target, with half as many pixels per logical pixel.
+        // The same field with half as many pixels per logical pixel. The
+        // target is rounded up, so it may reach a pixel past the window.
         let field = Uniforms {
             rect: [0.0, 0.0, size[0] as f32, size[1] as f32],
-            time: [uniforms.time[0], uniforms.time[1], uniforms.time[2], size[0] as f32 / bounds.width],
+            time: [uniforms.time[0], uniforms.time[1], uniforms.time[2], scale / 2.0],
             ..uniforms
         };
         queue.write_buffer(&half.uniforms, 0, bytemuck::bytes_of(&field));

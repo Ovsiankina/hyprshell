@@ -281,6 +281,13 @@ Hyprland 0.57.2 (Lua config), NVIDIA 620.85.02, DP-2 2560 x 1440 and DP-3
   `panel` mode; not yet compared with the prototype.
 - **Day and night** switch live from `[colors] mode`, and `[swirl] mode` and
   `fps` apply live too.
+- **The test surface keeps painting above a fullscreen window.** It is on
+  `overlay`, so it is never covered, and while it exists Hyprland cannot enter
+  solitary mode on that monitor. Fine for a test surface; real surfaces need
+  the fullscreen gate the clock has.
+- **`hyprshell/src/shaders/swirl.wgsl` differs from the design's copy** in
+  `fs_ink`: the field is sampled by texel size, not stretched over the window,
+  so a half target whose size was rounded up does not squeeze the pattern.
 - **Surfaces are keyed by output and role.** A compositor-closed surface still
   takes its output with it, now with every role on that output.
 - **The paint's phase wraps at 1000 pi**, a whole period of both time terms in
@@ -289,7 +296,7 @@ Hyprland 0.57.2 (Lua config), NVIDIA 620.85.02, DP-2 2560 x 1440 and DP-3
   compatible with the Wayland surface on this driver (`No config found!`,
   "can present to the window but not natively"), and iced falls back to its
   software renderer without an error. That renderer draws no shader primitive:
-  text on nothing. The GL rows of the POC tables below cannot be reproduced
+  text on nothing. The GL rows of the POC tables above cannot be reproduced
   today, and GL is not a candidate for the default.
 - **`hyprctl keyword` answers `unknown request`** under the Lua config. For a
   test output: `hyprctl eval 'hl.monitor({output="X", mode="1920x1080@60",
