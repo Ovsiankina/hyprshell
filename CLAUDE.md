@@ -437,9 +437,9 @@ has not yet compared the motion with the prototype: that is the plan's stop.
   `hyprshellctl ask` and `hyprshellctl control` open one on the focused
   monitor and close it. Esc closes the one that holds the keyboard; the cross
   closes too, but no pointer has clicked it yet. They replace the test sheet.
-- **Nothing real hangs in them.** The plates have the reference's sizes and
-  hold stand-in slabs, one per control, so the cascade can be judged. Steps 6
-  and 8 replace `hangs()` in `hyprshell/src/side.rs` and `Side::rows()`.
+- **What hangs in them:** the control menu has its real plates (see its section
+  below); ask still has stand-in slabs (`ASK` in `hyprshell/src/side.rs`),
+  which step 8 replaces.
 - **No bottom margin for the bar.** The spec asks for 32px and an exclusive
   zone of 0. With a zone of 0 Hyprland already ends the panel where the bar's
   exclusive zone begins; a margin on top of that left a 32px hole. The panel's
@@ -597,6 +597,49 @@ private D-Bus. Not yet run on David's session bus: Quickshell owns the name.
   `DBUS_SESSION_BUS_ADDRESS` for the shell and for `notify-send`.
   `dbus-test-tool echo --name=org.freedesktop.Notifications` plays the other
   daemon.
+
+## The control menu: facts verified (2026-12-28)
+
+The right panel's sliders, buttons and list of notifications, seen in the
+nested Hyprland on H1 beside `reference/screens/control-day.png`: positions
+within 1px. Clicked, dragged, scrolled and typed at with `wlpointer` and
+`wtype`, against stand-in programs. No write has reached a real device from
+the panel: no real DDC monitor, sound card, network, adapter or logind.
+
+- **Files:** `hyprshell-core/src/controls.rs` holds the values and turns a hand
+  into an `Order`; `main.rs` `obey()` carries it out. `control.rs` places the
+  plates, `options.rs` is the slider row, `buttons.rs` the rows of buttons,
+  `face.rs` plates under a content (one always there, one under the pointer),
+  `lettering.rs` text and icons. The little menus and the color menu hook in at
+  `Order::Menu(tile)` in `obey()`, which only logs today.
+- **Readers run only while the panel is open** (`vm.control`): `pactl
+  subscribe`, NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
+  the subscription, so dropping that ends a thread that blocks. After closing,
+  the list in `/proc/<pid>/task` and the child processes are those from before.
+- **One write at a time.** A 1.5 s drag of light gave 13 orders and 7 writes to
+  a stand-in `ddcutil` that takes 250 ms, none overlapping, the last one the
+  value under the hand. Volume and gamma answer in 15 and 5 ms, so every 5%
+  step is written.
+- **Readings are ignored for 1 s after the hand moved,** or a slow answer would
+  pull the knob back.
+- **A slider without a backend says why** in place of its line: `this monitor
+  takes no commands`, `no output`, `hyprsunset does not run`.
+- **`HYPRSHELL_DRY_RUN=1`** only logs writes; `HYPRSHELL_FAKES=<dir>` names
+  programs that stand in, for reads and writes. Calls to the system bus are
+  made in a dry run only if `DBUS_SYSTEM_BUS_ADDRESS` is set.
+- **Quads lie under the plates of their layer.** A filled container on a plate
+  shows only when something opened a layer in between (a `stack!`, an
+  overflowing `scrollable`). Use a `Plate` for a line on a plate.
+- **`pin` lays its content out in the room that is left,** so a plate sliding
+  over the right edge wrapped its text anew. `Face` keeps a fixed width.
+- **iced's svg color filter ignores alpha;** `lettering::icon` sets `opacity`.
+- **The keyboard goes with the pointer.** The panel takes the keyboard on
+  demand; when the pointer leaves it for the desktop, Hyprland takes the
+  focus away and Esc no longer reaches the panel. The command and the cross do.
+- **Cost with the panel open:** 46 ms of CPU per second against 34 closed
+  (bench, two outputs, `panel` mode, release build).
+- **Not built:** the datamosh of the emblem (it fades in), and keeping the
+  wallpaper choice in the config.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

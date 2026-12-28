@@ -27,7 +27,12 @@ pub fn words<'a>(words: String, font: &'static str, (size, height): (f32, f32), 
 }
 
 pub fn icon<'a>(bytes: &'static [u8], side: f32, color: Color) -> iced::widget::Svg<'a> {
-    svg(svg::Handle::from_memory(bytes)).width(side).height(side).style(move |_, _| svg::Style { color: Some(color) })
+    // The filter takes the color and leaves its alpha.
+    svg(svg::Handle::from_memory(bytes))
+        .width(side)
+        .height(side)
+        .opacity(color.a)
+        .style(move |_, _| svg::Style { color: Some(color) })
 }
 
 /// How wide a line of text is.

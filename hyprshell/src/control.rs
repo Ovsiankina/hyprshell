@@ -14,8 +14,8 @@ use hyprshell_core::view::{ControlView, NoteView, SideView};
 use iced::alignment::Vertical;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Space, column, container, responsive, row, scrollable, svg, text};
-use iced::{Background, Element, Font, Length, Padding};
+use iced::widget::{Space, column, container, responsive, row, scrollable, text};
+use iced::{Element, Font, Length, Padding};
 
 /// What a hand did.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -109,7 +109,7 @@ pub fn plates<'a, Message: Clone + 'a>(
         Face::new(container(notes).max_height(list_h)).plate(plate(3))
     });
     let mark = v.open.then(|| mark(p, v.frame.title));
-    let list = column![list, mark].width(width).height(list_h);
+    let list = Face::new(column![list, mark].width(width).height(list_h));
 
     // shortcut: an empty plate, so that the panel has its shape; the calendar,
     // the to do list and the timer go on it next.
@@ -118,7 +118,7 @@ pub fn plates<'a, Message: Clone + 'a>(
     [
         (top, sliders.into()),
         (top + SLIDERS + GAP, tiles.into()),
-        (top + SLIDERS + GAP + BUTTONS, head),
+        (top + SLIDERS + GAP + BUTTONS, Face::new(head).into()),
         (list_top, list.into()),
         (agenda_top, agenda.into()),
     ]
@@ -217,12 +217,10 @@ fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32,
     let cross = Face::new(cross).hover(chip(slot + 2, p.plate_hi)).on_press(click(Click::Dismiss));
     let lines = column![container(from).padding(Padding::ZERO.left(TEXT)), title, body, action].width(Length::Fill);
     let row = Face::new(row![lines, cross].padding([NOTE_PAD, 0.0])).drop(drop);
-    let ground = ink(p.ground);
+    // A plate, not a filled container: that one would lie under the plate.
     let slit = (i > 0).then(|| {
-        container(Space::new())
-            .width(INNER)
-            .height(size::SPACE_1)
-            .style(move |_| container::Style { background: Some(Background::Color(ground)), ..Default::default() })
+        let line = Space::new().width(INNER).height(size::SPACE_1);
+        Face::new(line).plate(Plate { radii: [[0.0; 2]; 4], ..chip(slot + 3, p.ground) })
     });
     column![slit, row].width(INNER).into()
 }
@@ -237,10 +235,7 @@ fn mark<'a, Message: 'a>(p: &Palette, away: f32) -> Element<'a, Message> {
         if size.height < MARK.1 {
             return Space::new().into();
         }
-        let mark = svg(svg::Handle::from_memory(EMBLEM))
-            .width(MARK.0)
-            .height(MARK.1)
-            .style(move |_, _| svg::Style { color: Some(color) });
+        let mark = icon(EMBLEM, MARK.0, color).height(MARK.1);
         container(mark).padding(Padding::ZERO.left(PAD)).center_y(size.height).into()
     })
     .into()

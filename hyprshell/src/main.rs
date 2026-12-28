@@ -587,7 +587,10 @@ impl App {
                 let order = match touch {
                     Touch::Slide(slider, to) => self.state.slide(slider, to),
                     Touch::Step(slider, by) => self.state.step_slider(slider, by),
-                    Touch::Press(tile) => self.state.press_tile(tile),
+                    Touch::Press(tile) => {
+                        self.state.controls.focus = None;
+                        self.state.press_tile(tile)
+                    }
                     Touch::Menu(tile) => Order::Menu(tile),
                     Touch::Note(id, click) => return self.update(Message::NoteClick(id, click)),
                     Touch::Clear => {

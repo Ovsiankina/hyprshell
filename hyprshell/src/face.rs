@@ -84,7 +84,14 @@ impl<Message: Clone> Widget<Message, Theme, Renderer> for Face<'_, Message> {
     }
 
     fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
-        let content = self.parts[0].as_widget_mut().layout(&mut tree.children[0], renderer, limits);
+        // A plate that slides over the edge of the surface keeps its size: it
+        // must not be laid out anew in what is left of the room.
+        let mut max = limits.max();
+        if let Length::Fixed(width) = self.size().width {
+            max.width = max.width.max(width);
+        }
+        let limits = layout::Limits::new(limits.min(), max);
+        let content = self.parts[0].as_widget_mut().layout(&mut tree.children[0], renderer, &limits);
         layout::Node::with_children(content.size(), vec![content])
     }
 
