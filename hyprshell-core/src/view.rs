@@ -372,7 +372,7 @@ impl ViewModel {
         let fps = state.config.swirl.fps;
         let painted = !sides.is_empty()
             || quit.is_some()
-            || state.monitors.values().any(|m| !m.fullscreen) && (state.visible || bars.values().any(|b| b.swirl.is_some()));
+            || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
