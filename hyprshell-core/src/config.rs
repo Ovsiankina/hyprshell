@@ -32,6 +32,21 @@ pub struct Config {
     pub snip: Snip,
     pub run: Run,
     pub song: Song,
+    pub lock: Lock,
+}
+
+/// The lock screen, `hyprshell lock`.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Lock {
+    /// The PAM service that checks the password: a file under /etc/pam.d.
+    pub pam: String,
+}
+
+impl Default for Lock {
+    fn default() -> Self {
+        Self { pam: "hyprlock".into() }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
@@ -404,6 +419,11 @@ impl Config {
         if let Some(site) = self.run.excluded_sites.iter().find(|s| s.is_empty() || s.contains(char::is_whitespace)) {
             p.push(format!("run.excluded_sites must be names such as example.org, got {site:?}"));
         }
+        // A name, never a path: PAM would read whatever file it points at.
+        let pam = &self.lock.pam;
+        if pam.is_empty() || !pam.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || pam.starts_with('.') {
+            p.push(format!("lock.pam must be the name of a file under /etc/pam.d, got {pam:?}"));
+        }
         let song = &self.song;
         if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
             p.push(format!("song.every_s must be at least 1 and song.timeout_s from there to 120, got {} and {}", song.every_s, song.timeout_s));
@@ -748,6 +768,16 @@ mod tests {
             let Err(ParseError::Invalid(p)) = Config::parse(&format!("[weather]\nurl = \"{bad}\"")) else { panic!("{bad}") };
             assert_eq!(p, [format!("weather.url must be an http:// address, got {bad}")]);
         }
+    }
+
+    #[test]
+    fn the_pam_service_is_a_name_and_never_a_path() {
+        for bad in ["", "../shadow", "/etc/pam.d/login", ".hidden", "a b"] {
+            let problems = Config::parse(&format!("[lock]\npam = {bad:?}\n")).unwrap_err().to_string();
+            assert!(problems.contains("lock.pam"), "{bad:?}: {problems}");
+        }
+        assert_eq!(Config::parse("[lock]\npam = \"system-local-login\"\n").unwrap().lock.pam, "system-local-login");
+        assert_eq!(Config::default().lock.pam, "hyprlock");
     }
 
     #[test]

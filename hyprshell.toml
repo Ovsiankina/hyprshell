@@ -62,3 +62,6 @@ source = "monitor"     # what hyprshellctl song listens to; monitor: what the sp
 every_s = 4            # listens this long before it asks, and before it asks again
 timeout_s = 16         # gives up then, at most 120
 recognize = "songrec recognize --json"  # gets the path of a wav file; songrec sends a fingerprint of the sound to Shazam, only when you ask
+
+[lock]
+pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d
