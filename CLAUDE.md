@@ -1230,10 +1230,10 @@ David's own bus; one property of Quickshell's watcher was read there.
 - **With it on** (a build that was not committed, the function reading an
   environment variable): the shell owned `org.kde.StatusNotifierWatcher` on a
   bus where it was free, the stand-in's two items were in `State::tray`
-  within a moment, hiding the shell gave both names back and ended the three
-  kinds of thread it brings (`tray`, `tray-bus`, four of zbus), showing it
-  brought them and the items back. At rest those threads woke 0 or 1 times
-  in 5 s. The bar looked as before: nothing draws `State::tray`.
+  within a moment, hiding the shell gave both names back and ended the
+  threads it brings (`tray`, `tray-bus`, and by the count one of zbus),
+  showing it brought them and the items back. At rest `tray` woke 0 times in
+  5 s, `tray-bus` and each zbus thread 0 or 1. The bar looked as before: nothing draws `State::tray`.
 - **The watcher's name is asked for with flags 0, in a `RequestName` of the
   shell's own.** zbus has no way to pass no flag, and
   `BitFlags::<RequestNameFlags>::default()` is allow-replacement, replace and
