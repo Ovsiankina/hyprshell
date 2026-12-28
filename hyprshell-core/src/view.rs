@@ -1,16 +1,13 @@
 //! The view-model: plain data derived from `State`, compared with `PartialEq`
-//! before anything touches the GPU. Hyprland options are folded in here as
-//! defaults; config values always win.
+//! before anything touches the GPU.
 
 use crate::apps::Row;
 use crate::ask::Exchange;
 use crate::mark::{Mark, MarkView};
 use crate::run::Mini;
 use crate::side::{Frame, Panel, Side};
-use crate::clock::{Angles, ClockTime};
-use crate::color::Rgba;
 use crate::color_menu::{ColorMenu, ColorView};
-use crate::config::{Anchor, Hand, SwirlMode};
+use crate::config::SwirlMode;
 use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
@@ -34,9 +31,8 @@ use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ViewModel {
-    /// Surfaces that should exist, by monitor name. Empty while hidden.
-    pub surfaces: BTreeMap<String, ClockView>,
-    pub tick: TickRate,
+    /// Something shows the time: a tick on every minute.
+    pub tick: bool,
     /// The side panels, by monitor name and side, until they have left.
     pub sides: BTreeMap<(String, Side), SideView>,
     /// Frames per second of the paint timer. `None` means no timer at all.
@@ -493,110 +489,8 @@ pub const PAINT_SPEED: f64 = 0.32;
 /// keeps the phase small enough for an `f32` however long the shell runs.
 pub const PAINT_PERIOD: f64 = 1000.0 * std::f64::consts::PI;
 
-/// How often the state must be re-derived. `Off` means no timer at all.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum TickRate {
-    Off,
-    /// One tick per wall-clock minute, on the minute.
-    Minute,
-    /// One tick per wall-clock second, on the second.
-    Second,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct ClockView {
-    pub size: u32,
-    pub anchor: Anchor,
-    pub margin: u32,
-    pub face: FaceView,
-    pub hour: HandView,
-    pub minute: HandView,
-    /// `None` when seconds are off or the monitor is covered by a fullscreen
-    /// window.
-    pub second: Option<HandView>,
-    pub animate: bool,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct FaceView {
-    pub color: Rgba,
-    pub border_color: Rgba,
-    pub border_width: f32,
-    /// Corner radius in logical pixels, already clamped to `size / 2`.
-    pub rounding: f32,
-}
-
-#[derive(Clone, PartialEq, Debug)]
-pub struct HandView {
-    /// Radians clockwise from 12 o'clock.
-    pub angle: f32,
-    /// Fraction of the face radius.
-    pub length: f32,
-    /// Logical pixels.
-    pub width: f32,
-    pub color: Rgba,
-}
-
-impl HandView {
-    fn new(hand: &Hand, angle: f32) -> Self {
-        Self { angle, length: hand.length, width: hand.width, color: hand.color }
-    }
-}
-
-/// Used when neither the config nor Hyprland provides a value.
-const FALLBACK_BORDER: Rgba = Rgba::new(0.57, 0.57, 0.57, 1.0);
-const FALLBACK_BORDER_WIDTH: u32 = 2;
-
 impl ViewModel {
     pub fn derive(state: &State) -> Self {
-        let c = &state.config.clock;
-        let mut surfaces = BTreeMap::new();
-        let mut any_seconds = false;
-
-        if state.visible {
-            for (name, monitor) in &state.monitors {
-                let show_second = c.show_seconds && !monitor.fullscreen;
-                any_seconds |= show_second;
-                // A monitor without a second hand must not change every second.
-                let minute_only = |t: ClockTime| ClockTime { second: 0, nanos: 0, ..t };
-                let (time, prev) = if show_second {
-                    (state.time, state.prev_time)
-                } else {
-                    (minute_only(state.time), minute_only(state.prev_time))
-                };
-                let angles = Angles::at(time).eased_from(Angles::at(prev), state.ease);
-                let half = (c.size / 2) as f32;
-                let rounding = c
-                    .face
-                    .rounding
-                    .or(state.hypr.rounding)
-                    .map(|r| (r as f32).min(half))
-                    .unwrap_or(half);
-                surfaces.insert(
-                    name.clone(),
-                    ClockView {
-                        size: c.size,
-                        anchor: c.position,
-                        margin: c.margin,
-                        face: FaceView {
-                            color: c.face.color,
-                            border_color: c.face.border_color.or(state.hypr.active_border).unwrap_or(FALLBACK_BORDER),
-                            border_width: c
-                                .face
-                                .border_width
-                                .or(state.hypr.border_size)
-                                .unwrap_or(FALLBACK_BORDER_WIDTH) as f32,
-                            rounding,
-                        },
-                        hour: HandView::new(&c.hands.hour, angles.hour),
-                        minute: HandView::new(&c.hands.minute, angles.minute),
-                        second: show_second.then(|| HandView::new(&c.hands.second, angles.second)),
-                        animate: c.animation,
-                    },
-                );
-            }
-        }
-
         let palette = Palette::of(&state.config.colors);
         let now = state.now;
         let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
@@ -846,13 +740,7 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
-        let tick = if surfaces.is_empty() && bars.is_empty() && walls.is_empty() {
-            TickRate::Off
-        } else if any_seconds {
-            TickRate::Second
-        } else {
-            TickRate::Minute
-        };
+        let tick = !bars.is_empty() || !walls.is_empty();
         let motion = (!bars.is_empty() && state.bar.running(now))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
@@ -888,7 +776,7 @@ impl ViewModel {
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
         let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace }
+        Self { tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, motion, sample, trace }
     }
 }
 
@@ -996,75 +884,35 @@ mod tests {
     use crate::theme;
     use crate::vitals::Reading;
     use crate::config::Config;
-    use crate::hypr::Defaults;
+    use crate::clock::ClockTime;
+    use crate::color::Rgba;
     use std::time::Duration;
 
     fn state() -> State {
-        let hypr = Defaults {
-            active_border: Some(Rgba::from_rgba8(0x91, 0x91, 0x91, 0x77)),
-            border_size: Some(1),
-            rounding: Some(18),
-        };
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
-        let mut s = State::new(Config::default(), hypr, ClockTime::hms(10, 9, 30), date);
+        let mut s = State::new(Config::default(), ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
     }
 
     #[test]
-    fn hyprland_options_are_defaults_and_config_wins() {
-        let s = state();
-        let vm = s.view_model();
-        let dp2 = &vm.surfaces["DP-2"];
-        assert_eq!(dp2.face.border_color, Rgba::from_rgba8(0x91, 0x91, 0x91, 0x77));
-        assert_eq!(dp2.face.border_width, 1.0);
-        assert_eq!(dp2.face.rounding, 18.0);
-        assert_eq!(vm.tick, TickRate::Second);
-
-        let mut s = s;
-        s.config.clock.face.border_width = Some(4);
-        s.config.clock.face.border_color = Some(Rgba::from_rgba8(1, 2, 3, 255));
-        s.config.clock.face.rounding = Some(1000);
-        let dp2 = &s.view_model().surfaces["DP-2"];
-        assert_eq!(dp2.face.border_width, 4.0);
-        assert_eq!(dp2.face.border_color, Rgba::from_rgba8(1, 2, 3, 255));
-        assert_eq!(dp2.face.rounding, 110.0, "rounding clamps to half the size");
-    }
-
-    #[test]
-    fn no_hyprland_no_config_falls_back_to_circle() {
-        let mut s = state();
-        s.hypr = Defaults::default();
-        let dp2 = &s.view_model().surfaces["DP-2"];
-        assert_eq!(dp2.face.rounding, 110.0);
-        assert_eq!(dp2.face.border_width, 2.0);
-    }
-
-    #[test]
-    fn fullscreen_monitor_drops_second_hand_and_stays_stable_across_seconds() {
+    fn a_covered_monitor_stays_as_it_is_while_the_other_is_painted() {
         let mut s = state();
         s.set_fullscreen_monitors(&["DP-2".to_string()]);
         let before = s.view_model();
-        assert!(before.surfaces["DP-2"].second.is_none());
-        assert!(before.surfaces["DP-3"].second.is_some());
-        assert_eq!(before.tick, TickRate::Second, "DP-3 still needs seconds");
-
-        s.tick(ClockTime::hms(10, 9, 31));
+        s.paint_tick(Duration::from_secs(3));
         let after = s.view_model();
-        assert_eq!(before.surfaces["DP-2"], after.surfaces["DP-2"], "covered clock must not redraw");
-        assert_ne!(before.surfaces["DP-3"], after.surfaces["DP-3"]);
-
-        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
-        assert_eq!(s.view_model().tick, TickRate::Minute);
+        assert_eq!((&before.bars["DP-2"], &before.walls["DP-2"]), (&after.bars["DP-2"], &after.walls["DP-2"]));
+        assert_ne!(before.bars["DP-3"], after.bars["DP-3"]);
+        assert_ne!(before.walls["DP-3"], after.walls["DP-3"]);
     }
 
     #[test]
-    fn seconds_off_means_minute_ticks_and_minute_granularity() {
+    fn a_tick_within_the_minute_changes_nothing() {
         let mut s = state();
-        s.config.clock.show_seconds = false;
         let a = s.view_model();
-        assert_eq!(a.tick, TickRate::Minute);
+        assert!(a.tick);
         s.tick(ClockTime::hms(10, 9, 45));
         assert_eq!(a, s.view_model());
         s.tick(ClockTime::hms(10, 10, 0));
@@ -1075,57 +923,13 @@ mod tests {
     fn hidden_means_no_surfaces_and_no_timer() {
         let mut s = state();
         s.toggle();
+        s.now = Duration::from_secs(1);
         let vm = s.view_model();
-        assert!(vm.surfaces.is_empty());
-        assert_eq!(vm.tick, TickRate::Off);
+        assert!(vm.bars.is_empty() && vm.walls.is_empty());
+        assert!(!vm.tick);
         s.toggle();
-        assert_eq!(s.view_model().surfaces.len(), 2);
-    }
-
-    #[test]
-    fn easing_only_moves_when_animation_is_on() {
-        let mut s = state();
-        s.config.clock.animation = false;
-        s.tick(ClockTime::hms(10, 9, 31));
-        assert!(!s.easing());
-        let jumped = s.view_model();
-        assert_eq!(jumped.surfaces["DP-2"].second.as_ref().unwrap().angle, Angles::at(ClockTime::hms(10, 9, 31)).second);
-
-        s.config.clock.animation = true;
-        s.tick(ClockTime::hms(10, 9, 32));
-        assert!(s.easing());
-        let start = s.view_model();
-        assert_eq!(start.surfaces["DP-2"].second.as_ref().unwrap().angle, Angles::at(ClockTime::hms(10, 9, 31)).second);
-        let generation = s.ease_generation;
-        s.set_ease(generation - 1, 0.9);
-        assert_eq!(start, s.view_model(), "a frame from an older burst is ignored");
-        s.set_ease(generation, 0.5);
-        let mid = s.view_model();
-        assert_ne!(start, mid);
-        s.set_ease(generation, 1.0);
-        assert_eq!(s.view_model().surfaces["DP-2"].second.as_ref().unwrap().angle, Angles::at(ClockTime::hms(10, 9, 32)).second);
-    }
-
-    #[test]
-    fn snap_never_eases() {
-        let mut s = state();
-        s.config.clock.animation = true;
-        s.snap(ClockTime::hms(11, 0, 0));
-        assert!(!s.easing());
-        assert_eq!(s.view_model().surfaces["DP-2"].hour.angle, Angles::at(ClockTime::hms(11, 0, 0)).hour);
-    }
-
-    #[test]
-    fn covered_monitor_does_not_change_while_easing_seconds() {
-        let mut s = state();
-        s.config.clock.animation = true;
-        s.set_fullscreen_monitors(&["DP-2".to_string()]);
-        s.tick(ClockTime::hms(10, 9, 32));
-        let a = s.view_model();
-        s.set_ease(s.ease_generation, 0.5);
-        let b = s.view_model();
-        assert_eq!(a.surfaces["DP-2"], b.surfaces["DP-2"]);
-        assert_ne!(a.surfaces["DP-3"], b.surfaces["DP-3"]);
+        let vm = s.view_model();
+        assert_eq!((vm.bars.len(), vm.walls.len(), vm.tick), (2, 2, true));
     }
 
     #[test]
@@ -1221,7 +1025,9 @@ mod tests {
     fn removed_monitor_disappears() {
         let mut s = state();
         s.monitor_removed("DP-3");
-        assert_eq!(s.view_model().surfaces.keys().collect::<Vec<_>>(), vec!["DP-2"]);
+        let vm = s.view_model();
+        assert_eq!(vm.bars.keys().collect::<Vec<_>>(), vec!["DP-2"]);
+        assert_eq!(vm.walls.keys().collect::<Vec<_>>(), vec!["DP-2"]);
     }
 
     fn focus_on(name: &str, workspace: i64) -> Vec<crate::hypr::Monitor> {
@@ -1403,8 +1209,7 @@ mod tests {
         assert_eq!(before, s.view_model().bars);
         s.tick(ClockTime::hms(10, 10, 0));
         assert_ne!(before, s.view_model().bars);
-        s.config.clock.show_seconds = false;
-        assert_eq!(s.view_model().tick, TickRate::Minute, "the bar needs the minute");
+        assert!(s.view_model().tick, "the bar needs the minute");
     }
 
     #[test]
@@ -1473,7 +1278,7 @@ mod tests {
         let mut config = Config::default();
         config.motion.decor_ms = 0;
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
-        let mut s = State::new(config, Defaults::default(), ClockTime::hms(10, 9, 30), date);
+        let mut s = State::new(config, ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (2560, 1440));
         let vm = s.view_model();
         assert!(!vm.motion && vm.bars["DP-2"].rise == 0.0 && vm.bars["DP-2"].wide == 0.0);
@@ -1633,7 +1438,7 @@ mod tests {
         let gone = s.view_model();
         assert!(gone.bars.is_empty());
         assert!(!gone.motion);
-        assert_eq!(gone.tick, TickRate::Off);
+        assert!(!gone.tick);
     }
 
     #[test]
@@ -1978,7 +1783,7 @@ mod tests {
         let hidden = s.view_model();
         assert!(hidden.walls.is_empty());
         s.now = Duration::from_secs(6);
-        assert_eq!(s.view_model().tick, TickRate::Off);
+        assert!(!s.view_model().tick);
     }
 
     #[test]
@@ -2369,8 +2174,8 @@ mod tests {
         let vm = s.view_model();
         assert!(vm.bars.is_empty() && vm.walls.is_empty() && vm.sides.is_empty() && vm.snips.is_empty());
         assert_eq!((vm.run, vm.quit, vm.game, vm.toasts), (None, None, None, None));
-        assert_eq!((vm.tick, vm.paint, vm.wake, vm.sample, vm.countdown), (TickRate::Off, None, None, None, None));
-        assert_eq!([vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 7]);
+        assert_eq!((vm.paint, vm.wake, vm.sample, vm.countdown), (None, None, None, None));
+        assert_eq!([vm.tick, vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 8]);
     }
 
     #[test]

@@ -449,7 +449,6 @@ mod tests {
     use crate::Side;
     use crate::clock::ClockTime;
     use crate::config::Config;
-    use crate::hypr::Defaults;
     use crate::net::Link;
     use crate::sysbus::Objects;
     use crate::sysbus::tests::{path, paths};
@@ -496,7 +495,7 @@ mod tests {
 
     fn state() -> State {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
-        let mut s = State::new(Config::default(), Defaults::default(), ClockTime::hms(10, 9, 30), date);
+        let mut s = State::new(Config::default(), ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (1920, 1080));
         s.open_side(Side::Right, "DP-2");
         s.advance(ms(5000));

@@ -5,7 +5,6 @@ use hyprshell_core::hypr;
 
 fn main() {
     println!("instance dir: {:?}", hypr::instance_dir());
-    println!("defaults:     {:?}", hypr::Defaults::fetch());
     let monitors = hypr::monitors().expect("monitors");
     for m in &monitors {
         println!(

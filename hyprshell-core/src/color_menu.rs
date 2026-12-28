@@ -195,7 +195,7 @@ mod tests {
 
     fn open() -> State {
         let time = ClockTime { hour: 9, minute: 0, second: 0, nanos: 0 };
-        let mut s = State::new(Config::default(), Default::default(), time, Default::default());
+        let mut s = State::new(Config::default(), time, Default::default());
         s.monitor_added("H1", (1920, 1080));
         s.open_side(Side::Right, "H1");
         s.advance(Duration::from_secs(2));

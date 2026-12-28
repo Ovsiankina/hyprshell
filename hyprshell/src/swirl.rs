@@ -1,8 +1,8 @@
 //! The paint swirl as an iced `shader` widget, cut to a window with elliptical
-//! corners. Same structure as `clock.rs`, with one difference that matters:
-//! a surface shows several swirls, and iced shares one `Pipeline` between all
-//! of them. A single uniform buffer would give every window the values of the
-//! last one, so each window has its own slot, found by `Swirl::slot`.
+//! corners. A surface shows several swirls, and iced shares one `Pipeline`
+//! between all of them. A single uniform buffer would give every window the
+//! values of the last one, so each window has its own slot, found by
+//! `Swirl::slot`.
 
 use hyprshell_core::color::Rgba;
 use iced::wgpu;

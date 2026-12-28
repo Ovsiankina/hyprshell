@@ -45,7 +45,7 @@ pub use color::Rgba;
 pub use config::Config;
 pub use state::State;
 pub use side::Side;
-pub use view::{ClockView, SideView, TickRate, ViewModel};
+pub use view::{SideView, ViewModel};
 pub use vitals::{Level, Reading, Sampler, Vital};
 pub use window::FocusedWindow;
 pub use workspaces::{WorkspaceDot, WorkspaceState};
