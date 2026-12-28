@@ -8,9 +8,17 @@ license.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
+toml_edit.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 chrono.workspace = true
 nvml-wrapper.workspace = true
 zbus.workspace = true
 freedesktop-icons.workspace = true
+minreq.workspace = true
+rustix.workspace = true
+png.workspace = true
+
+[dev-dependencies]
+# A fake logind at the other end of a socket pair, for the test of `awake`.
+zbus = { workspace = true, features = ["p2p"] }

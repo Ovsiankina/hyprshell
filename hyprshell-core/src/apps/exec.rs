@@ -86,9 +86,22 @@ pub fn launch(app: &App, terminal: &str) -> Result<(), LaunchError> {
     spawn(&command_line(app, terminal)?)
 }
 
-/// Run what was typed with `sh -c`, so that it outlives the shell.
-pub fn run_command(text: &str) -> Result<(), LaunchError> {
-    spawn(&["sh".into(), "-c".into(), text.into()])
+/// The argv that runs what was typed with `sh -c`. `sudo` asks for a password,
+/// so it gets `terminal`, which stays open on its output.
+fn shell_line(text: &str, terminal: &str) -> Result<Vec<String>, ExecError> {
+    let typed = ["sh".into(), "-c".into()];
+    if text.split_whitespace().next() != Some("sudo") {
+        return Ok(typed.into_iter().chain([text.into()]).collect());
+    }
+    let mut line = argv(terminal)?;
+    line.extend(typed);
+    line.push(format!("{text}\nexec \"${{SHELL:-sh}}\""));
+    Ok(line)
+}
+
+/// Run what was typed so that it outlives the shell.
+pub fn run_command(text: &str, terminal: &str) -> Result<(), LaunchError> {
+    spawn(&shell_line(text, terminal)?)
 }
 
 /// Start `argv` with no terminal and in a process group of its own, so that
@@ -133,6 +146,12 @@ mod tests {
         let vim = App { exec: "vim".into(), terminal: true, ..Default::default() };
         assert_eq!(command_line(&vim, ""), Err(ExecError::Empty));
         assert_eq!(command_line(&App::default(), "kitty --"), Err(ExecError::Empty));
+    }
+
+    #[test]
+    fn a_typed_command_runs_in_sh_and_sudo_in_a_terminal() {
+        assert_eq!(shell_line("sudoku --easy | wc", "kitty --").unwrap(), ["sh", "-c", "sudoku --easy | wc"]);
+        assert_eq!(shell_line("sudo pacman -Syu", "kitty --").unwrap(), ["kitty", "--", "sh", "-c", "sudo pacman -Syu\nexec \"${SHELL:-sh}\""]);
     }
 
     // Nothing is started here: both calls fail before a program runs.

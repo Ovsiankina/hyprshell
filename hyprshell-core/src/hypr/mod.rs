@@ -10,6 +10,7 @@ pub mod event;
 
 use crate::color::Rgba;
 use serde::Deserialize;
+use std::collections::BTreeMap;
 use std::io::{Read, Write};
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -166,6 +167,9 @@ pub struct Monitor {
     pub dpms_status: bool,
     #[serde(rename = "activeWorkspace")]
     pub active_workspace: WorkspaceRef,
+    /// The open special workspace; id 0 when none is.
+    #[serde(rename = "specialWorkspace")]
+    pub special_workspace: WorkspaceRef,
 }
 
 #[derive(Clone, PartialEq, Debug, Default, Deserialize)]
@@ -248,6 +252,54 @@ pub fn config_provider() -> ConfigProvider {
 
 pub fn clients() -> Result<Vec<Client>, HyprError> {
     request_json("j/clients")
+}
+
+/// One layer surface of `hyprctl -j layers`.
+#[derive(Clone, PartialEq, Debug, Deserialize)]
+#[serde(default)]
+pub struct Layer {
+    /// The output's name. Filled in from the reply's own structure, as is
+    /// `level`.
+    pub monitor: String,
+    /// 0 background, 1 bottom, 2 top, 3 overlay.
+    pub level: u8,
+    pub namespace: String,
+    /// Counted from the layout's origin, like a client's `at`.
+    pub x: i32,
+    pub y: i32,
+    pub w: i32,
+    pub h: i32,
+    pub alpha: f32,
+    pub pid: i64,
+}
+
+impl Default for Layer {
+    fn default() -> Self {
+        // A Hyprland that does not report the alpha has the layer in sight.
+        Self { monitor: String::new(), level: 0, namespace: String::new(), x: 0, y: 0, w: 0, h: 0, alpha: 1.0, pid: 0 }
+    }
+}
+
+fn layers_from(reply: &str) -> Result<Vec<Layer>, serde_json::Error> {
+    #[derive(Default, Deserialize)]
+    #[serde(default)]
+    struct Output {
+        levels: BTreeMap<u8, Vec<Layer>>,
+    }
+    let outputs: BTreeMap<String, Output> = serde_json::from_str(reply)?;
+    let mut all = Vec::new();
+    for (monitor, output) in outputs {
+        for (level, layers) in output.levels {
+            all.extend(layers.into_iter().map(|l| Layer { monitor: monitor.clone(), level, ..l }));
+        }
+    }
+    Ok(all)
+}
+
+/// Every mapped layer surface: by output, then from the lowest level up.
+pub fn layers() -> Result<Vec<Layer>, HyprError> {
+    let cmd = "j/layers";
+    layers_from(&request(cmd)?).map_err(|source| HyprError::Json { request: cmd.to_string(), source })
 }
 
 /// `{}` is Hyprland's answer when nothing is focused.
@@ -371,6 +423,29 @@ mod tests {
         );
         assert!(cs[1].floating);
         assert_eq!(cs[1].at, (468, 1446));
+    }
+
+    #[test]
+    fn layers_are_flattened_with_their_monitor_and_level() {
+        // The shape of `j/layers` on 0.57.2, trimmed.
+        let ls = layers_from(
+            r#"{"DP-2": {"levels": {"0": [], "2": [{"address": "0x56551f0f1030", "x": 462, "y": 2817, "w": 2560, "h": 63,
+                 "alpha": 1, "namespace": "quickshell:bar", "pid": 1068}]}}, "DP-3": {"levels": {"3": [{"namespace": "x"}]}}}"#,
+        )
+        .unwrap();
+        let bar = Layer {
+            monitor: "DP-2".into(),
+            level: 2,
+            namespace: "quickshell:bar".into(),
+            x: 462,
+            y: 2817,
+            w: 2560,
+            h: 63,
+            alpha: 1.0,
+            pid: 1068,
+        };
+        assert_eq!(ls[0], bar);
+        assert_eq!((ls[1].monitor.as_str(), ls[1].level, ls[1].alpha), ("DP-3", 3, 1.0));
     }
 
     #[test]

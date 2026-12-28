@@ -8,7 +8,7 @@
 
 use crate::apps::{self, App, Row};
 use crate::hypr::{Client, Monitor};
-use crate::motion::{Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
+use crate::motion::{EASE, Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
 use std::time::Duration;
 
 // shortcut: the engine and the terminal Quickshell uses, as constants; the
@@ -22,8 +22,6 @@ pub const TERMINAL: &str = "kitty --";
 /// How many workspaces the row shows.
 pub const CELLS: usize = 5;
 
-/// CSS `ease`, which the field's fade uses.
-const EASE: Ease = Ease(0.25, 0.1, 0.25, 1.0);
 /// The previews folding away under the matches.
 const FOLD: Ease = Ease(0.4, 0.0, 0.8, 0.6);
 /// A cell dropping in, the ring sliding over, an icon popping: all overshoot.
@@ -109,12 +107,10 @@ pub fn cells(first: u32, monitors: &[Monitor], clients: &[Client]) -> Vec<Cell> 
 /// What the keyboard or the pointer asks of run.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Do {
-    Up,
-    Down,
-    Left,
-    Right,
-    Tab,
-    BackTab,
+    /// Up or down a match: -1 or 1.
+    Step(isize),
+    /// Tab, left or right to the next workspace: -1 or 1.
+    Across(isize),
     Enter,
     /// The pointer is over workspace or match `n`, whichever shows.
     Hover(usize),
@@ -168,6 +164,11 @@ pub struct Run {
     /// When the previews and the matches last started to cascade.
     played_at: Duration,
     listed_at: Duration,
+}
+
+/// `by` places from `at` among `n`, around the ends.
+fn around(at: usize, by: isize, n: usize) -> usize {
+    (at as isize + by).rem_euclid(n as isize) as usize
 }
 
 /// A part of a cascade that started at `at`: 1 before its turn, 0 home.
@@ -280,8 +281,7 @@ impl Run {
         if self.listing {
             let n = self.rows.len();
             match what {
-                Do::Down => self.selected = (self.selected + 1) % n,
-                Do::Up => self.selected = (self.selected + n - 1) % n,
+                Do::Step(by) => self.selected = around(self.selected, by, n),
                 Do::Hover(i) if i < n => self.selected = i,
                 Do::Enter => return self.chosen_row(self.selected),
                 Do::Press(i) => return self.chosen_row(i),
@@ -293,8 +293,7 @@ impl Run {
         // prototype leaves them to the field unless its whole text is
         // selected, which is how the last search stands in it.
         match what {
-            Do::Tab | Do::Right => self.choose((self.chosen + 1) % CELLS, now),
-            Do::BackTab | Do::Left => self.choose((self.chosen + CELLS - 1) % CELLS, now),
+            Do::Across(by) => self.choose(around(self.chosen, by, CELLS), now),
             Do::Hover(i) if i < CELLS => self.choose(i, now),
             Do::Press(i) if i < CELLS => return Some(Action::Workspace(self.first + i as u32)),
             Do::Enter => {
@@ -306,7 +305,7 @@ impl Run {
                 self.search(apps, now);
                 return self.chosen_row(0);
             }
-            Do::Down => self.search(apps, now),
+            Do::Step(1) => self.search(apps, now),
             _ => {}
         }
         None
@@ -537,10 +536,10 @@ mod tests {
             other => format!("{other:?}"),
         };
         assert_eq!(names(&r), "kitty");
-        assert_eq!(r.act(Do::Down, &apps(), ms(0)), None);
+        assert_eq!(r.act(Do::Step(1), &apps(), ms(0)), None);
         assert_eq!(names(&r), "kiwix");
-        r.act(Do::Up, &apps(), ms(0));
-        r.act(Do::Up, &apps(), ms(0));
+        r.act(Do::Step(-1), &apps(), ms(0));
+        r.act(Do::Step(-1), &apps(), ms(0));
         assert_eq!(r.rows[r.selected], Row::Search { text: "ki".into(), url: "https://duckduckgo.com/?q=ki".into() });
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Open("https://duckduckgo.com/?q=ki".into())));
         r.act(Do::Hover(2), &apps(), ms(0));
@@ -548,7 +547,7 @@ mod tests {
         assert_eq!(r.act(Do::Press(0), &apps(), ms(0)), Some(Action::Launch(apps()[0].clone())));
         assert_eq!(r.act(Do::Press(9), &apps(), ms(0)), None);
         // Left and right belong to the field while it holds a search.
-        assert_eq!((r.act(Do::Left, &apps(), ms(0)), r.chosen), (None, 0));
+        assert_eq!((r.act(Do::Across(-1), &apps(), ms(0)), r.chosen), (None, 0));
     }
 
     #[test]
@@ -564,18 +563,18 @@ mod tests {
         let mut r = run("", 2);
         assert_eq!(r.chosen, 1);
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), None, "already there, nothing typed");
-        r.act(Do::Tab, &apps(), ms(1000));
+        r.act(Do::Across(1), &apps(), ms(1000));
         assert_eq!(r.chosen, 2);
         // The ring slides over; it does not jump.
         assert_eq!(r.ring.value(ms(1000)), 1.0);
         assert_eq!(r.ring.value(ms(1240)), 2.0);
         assert_eq!(r.act(Do::Enter, &apps(), ms(1300)), Some(Action::Workspace(3)));
-        for key in [Do::Right, Do::Right, Do::Right] {
+        for key in [Do::Across(1), Do::Across(1), Do::Across(1)] {
             r.act(key, &apps(), ms(1300));
         }
         assert_eq!(r.chosen, 0, "it wraps");
-        r.act(Do::BackTab, &apps(), ms(1300));
-        r.act(Do::Left, &apps(), ms(1300));
+        r.act(Do::Across(-1), &apps(), ms(1300));
+        r.act(Do::Across(-1), &apps(), ms(1300));
         assert_eq!(r.chosen, 3);
         r.act(Do::Hover(1), &apps(), ms(1300));
         assert_eq!(r.chosen, 1);
@@ -588,7 +587,7 @@ mod tests {
         assert!(!r.listing);
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Launch(apps()[1].clone())));
         let mut r = run("zen", 1);
-        assert_eq!(r.act(Do::Down, &apps(), ms(0)), None);
+        assert_eq!(r.act(Do::Step(1), &apps(), ms(0)), None);
         assert!(r.listing);
         assert_eq!(r.selected, 0);
     }

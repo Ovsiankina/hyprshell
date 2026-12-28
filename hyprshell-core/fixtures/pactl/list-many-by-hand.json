@@ -1,0 +1,231 @@
+{
+ "modules": [],
+ "sinks": [
+  {
+   "index": 54,
+   "state": "SUSPENDED",
+   "name": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+   "description": "GB205 High Definition Audio Controller Digital Stereo (HDMI) [AG276QZD2]",
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 53082,
+     "value_percent": "81%",
+     "db": "-5.49 dB"
+    },
+    "front-right": {
+     "value": 53082,
+     "value_percent": "81%",
+     "db": "-5.49 dB"
+    }
+   },
+   "balance": 0.0,
+   "monitor_source": "alsa_output.pci-0000_01_00.1.hdmi-stereo.monitor",
+   "properties": {
+    "node.nick": "AG276QZD2",
+    "device.description": "GB205 High Definition Audio Controller",
+    "media.class": "Audio/Sink"
+   }
+  },
+  {
+   "index": 90,
+   "name": "bluez_output.00_00_00_00_00_00.1",
+   "description": "WH-1000XM6",
+   "mute": true,
+   "volume": {
+    "front-left": {
+     "value": 32768,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 32768,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "monitor_source": "bluez_output.00_00_00_00_00_00.1.monitor",
+   "properties": {
+    "device.description": "WH-1000XM6"
+   }
+  },
+  {
+   "index": 91,
+   "name": "alsa_output.usb.analog",
+   "description": "USB Audio analog",
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 65536,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 65536,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "monitor_source": "x",
+   "properties": {
+    "node.nick": "USB Audio",
+    "device.description": "USB Audio"
+   }
+  },
+  {
+   "index": 92,
+   "name": "alsa_output.usb.digital",
+   "description": "USB Audio digital",
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 65536,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 65536,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "monitor_source": "x",
+   "properties": {
+    "node.nick": "USB Audio",
+    "device.description": "USB Audio"
+   }
+  }
+ ],
+ "sources": [
+  {
+   "index": 54,
+   "name": "alsa_output.pci-0000_01_00.1.hdmi-stereo.monitor",
+   "description": "Monitor of GB205 High Definition Audio Controller Digital Stereo (HDMI) [AG276QZD2]",
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 65536,
+     "value_percent": "100%",
+     "db": "0.00 dB"
+    },
+    "front-right": {
+     "value": 65536,
+     "value_percent": "100%",
+     "db": "0.00 dB"
+    }
+   },
+   "monitor_source": "alsa_output.pci-0000_01_00.1.hdmi-stereo",
+   "properties": {
+    "node.nick": "AG276QZD2",
+    "device.description": "GB205 High Definition Audio Controller",
+    "device.class": "monitor"
+   }
+  },
+  {
+   "index": 95,
+   "name": "webcam",
+   "description": "webcam mic Mono",
+   "mute": true,
+   "volume": {
+    "mono": {
+     "value": 49152
+    }
+   },
+   "monitor_source": "",
+   "properties": {
+    "device.description": "webcam mic"
+   }
+  }
+ ],
+ "sink_inputs": [
+  {
+   "index": 272,
+   "sink": 54,
+   "corked": true,
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 62080,
+     "value_percent": "95%",
+     "db": "-1.41 dB"
+    },
+    "front-right": {
+     "value": 62080,
+     "value_percent": "95%",
+     "db": "-1.41 dB"
+    }
+   },
+   "properties": {
+    "application.name": "Zen",
+    "node.name": "Zen",
+    "media.class": "Stream/Output/Audio"
+   }
+  },
+  {
+   "index": 300,
+   "sink": 54,
+   "corked": true,
+   "mute": true,
+   "volume": {
+    "front-left": {
+     "value": 16384,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 16384,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "properties": {
+    "application.name": "Zen",
+    "node.name": "Zen",
+    "media.class": "Stream/Output/Audio"
+   }
+  },
+  {
+   "index": 301,
+   "sink": 54,
+   "corked": true,
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 0,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 0,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "properties": {
+    "node.name": "mpv"
+   }
+  }
+ ],
+ "source_outputs": [
+  {
+   "index": 310,
+   "source": 95,
+   "mute": false,
+   "volume": {
+    "front-left": {
+     "value": 52428,
+     "value_percent": "x",
+     "db": "x"
+    },
+    "front-right": {
+     "value": 52428,
+     "value_percent": "x",
+     "db": "x"
+    }
+   },
+   "properties": {
+    "application.name": "discord"
+   }
+  }
+ ]
+}

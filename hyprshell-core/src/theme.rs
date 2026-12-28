@@ -1,7 +1,12 @@
-//! Slate design tokens. Generated from `tokens/tokens.json`; do not edit by hand.
+//! Slate design tokens, and the user's own colors on top of them. The token
+//! values are generated from `tokens/tokens.json`; do not edit those by hand.
 //! Lives in `hyprshell-core`: plain data, no iced, no wgpu.
+//!
+//! Wiring: every view takes its palette from [`Palette::of`] with
+//! `config.colors`, or with `Wheel::colors` while the color menu is open.
 
 use crate::color::Rgba;
+use crate::config::{Colors, Mode};
 
 /// Every color of one mode. Fields carry the token's name.
 #[derive(Clone, PartialEq, Debug)]
@@ -46,6 +51,37 @@ pub struct Palette {
     pub swirl: [Rgba; 4],
     /// 1.0 by day, 0.8 at night.
     pub swirl_dim: f32,
+}
+
+/// Contrast custom text has on every ground, and accent and secondary text.
+const TEXT_RATIO: f64 = 7.0;
+const ACCENT_RATIO: f64 = 4.6;
+
+impl Palette {
+    /// The palette of the mode with the user's colors on it. Text and accent
+    /// are corrected in lightness until they read; fills keep the exact color.
+    pub fn of(colors: &Colors) -> Self {
+        let mut p = match colors.mode {
+            Mode::Day => DAY,
+            Mode::Night => NIGHT,
+        };
+        let grounds = [p.plate, p.ground, p.plate_hi];
+        if let Some(swirl) = colors.swirl {
+            p.swirl = swirl;
+            p.on_swirl_2 = swirl[1].letters();
+            p.on_swirl_3 = swirl[2].letters();
+        }
+        if let Some(text) = colors.text {
+            p.ink = text.readable(&grounds, TEXT_RATIO);
+            p.ink_2 = p.ink.mix(p.plate, 0.36).readable(&grounds, ACCENT_RATIO);
+        }
+        if let Some(accent) = colors.accent {
+            p.accent = accent.readable(&grounds, ACCENT_RATIO);
+            p.accent_fill = accent;
+            p.on_accent = accent.letters();
+        }
+        p
+    }
 }
 
 pub const DAY: Palette = Palette {
@@ -196,6 +232,7 @@ pub mod motion {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::config::Mode;
 
     fn luminance(c: Rgba) -> f32 {
         let f = |v: f32| if v <= 0.040_45 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
@@ -227,5 +264,74 @@ mod tests {
         assert_eq!(DAY.ground, Rgba::new(0.874_51, 0.870_588, 0.752_941, 1.0));
         assert!((DAY.scrim.a - 0.5).abs() < 1e-6);
         assert_eq!(DAY.swirl, NIGHT.swirl);
+    }
+
+    fn hex(s: &str) -> Rgba {
+        Rgba::parse_hex(s).unwrap()
+    }
+
+    #[test]
+    fn no_custom_color_is_the_stock_palette() {
+        assert_eq!(Palette::of(&Colors::default()), DAY);
+        assert_eq!(Palette::of(&Colors { mode: Mode::Night, ..Colors::default() }), NIGHT);
+    }
+
+    #[test]
+    fn custom_inks_paint_the_swirl_and_switch_their_letters() {
+        let swirl = ["#FFFFFF", "#104060", "#D3203A", "#000000"].map(hex);
+        for (mode, stock) in [(Mode::Day, DAY), (Mode::Night, NIGHT)] {
+            let p = Palette::of(&Colors { mode, swirl: Some(swirl), ..Colors::default() });
+            let white = hex("#FFFFFF");
+            assert_eq!(p, Palette { swirl, on_swirl_2: white, on_swirl_3: white, ..stock });
+        }
+    }
+
+    // Expected values from the prototype's `readable` and `mix` under node,
+    // with plate-hi added to its two grounds.
+    #[test]
+    fn custom_text_keeps_its_hue_and_reads_in_both_modes() {
+        for (mode, text, ink, ink_2) in [
+            (Mode::Day, "#12B5CE", "#074A54", "#446562"),
+            (Mode::Day, "#104060", "#104060", "#4C636C"),
+            (Mode::Night, "#12B5CE", "#14CEEA", "#1EA5C1"),
+            (Mode::Night, "#104060", "#84C2EB", "#7999B5"),
+        ] {
+            let p = Palette::of(&Colors { mode, text: Some(hex(text)), ..Colors::default() });
+            assert_eq!((p.ink.hex(), p.ink_2.hex()), (ink.into(), ink_2.into()), "{text} in {mode:?}");
+            let stock = if mode == Mode::Day { DAY } else { NIGHT };
+            assert_eq!(p, Palette { ink: p.ink, ink_2: p.ink_2, ..stock });
+        }
+    }
+
+    #[test]
+    fn a_custom_accent_is_corrected_as_text_and_exact_as_a_fill() {
+        for (mode, accent, out, letters) in [
+            (Mode::Day, "#FFD91F", "#715D00", "#15101A"),
+            (Mode::Day, "#D3203A", "#B81C33", "#FFFFFF"),
+            (Mode::Night, "#FFD91F", "#FFD91F", "#15101A"),
+            (Mode::Night, "#104060", "#3A9DDE", "#FFFFFF"),
+        ] {
+            let p = Palette::of(&Colors { mode, accent: Some(hex(accent)), ..Colors::default() });
+            assert_eq!(
+                (p.accent.hex(), p.accent_fill.hex(), p.on_accent.hex()),
+                (out.into(), accent.into(), letters.into()),
+                "{accent} in {mode:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn any_custom_color_passes_on_every_ground() {
+        for mode in [Mode::Day, Mode::Night] {
+            for i in 0..216u8 {
+                let c = Rgba::from_rgba8(i / 36 * 51, i / 6 % 6 * 51, i % 6 * 51, 255);
+                let p = Palette::of(&Colors { mode, text: Some(c), accent: Some(c), ..Colors::default() });
+                for ground in [p.ground, p.plate, p.plate_hi] {
+                    assert!(p.ink.contrast(ground) >= 7.0, "{c} in {mode:?}");
+                    assert!(p.ink_2.contrast(ground) >= 4.6, "{c} in {mode:?}");
+                    assert!(p.accent.contrast(ground) >= 4.6, "{c} in {mode:?}");
+                }
+            }
+        }
     }
 }

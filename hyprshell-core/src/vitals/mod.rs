@@ -6,7 +6,7 @@
 //! `docs/design/reference/src/2-dots-vitals.js` and `5-panels-run-bar.js`.
 
 pub mod cpu;
-mod gpu;
+pub(crate) mod gpu;
 pub mod sysfs;
 pub mod trace;
 

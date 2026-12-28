@@ -19,6 +19,8 @@ pub const OUT: Ease = Ease(0.5, 0.0, 0.9, 0.5);
 /// Swirl and frames leaving.
 pub const SHUT: Ease = Ease(0.5, 0.0, 0.6, 1.0);
 pub const LINEAR: Ease = Ease(0.0, 0.0, 1.0, 1.0);
+/// CSS `ease`, which a title's fade uses.
+pub const EASE: Ease = Ease(0.25, 0.1, 0.25, 1.0);
 
 impl Ease {
     pub fn at(self, x: f32) -> f32 {

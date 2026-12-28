@@ -2,21 +2,35 @@
 //!
 //! No iced, no wgpu, no display needed. Everything here is unit-testable.
 
+pub mod agenda;
 pub mod apps;
+pub mod ask;
+pub mod bluetooth;
 pub mod clock;
 pub mod color;
 pub mod config;
+pub mod dots;
+pub mod control;
 pub mod ctl;
 pub mod hypr;
 pub mod media;
 pub mod motion;
 pub mod run;
+pub mod quit;
+pub mod session;
+pub mod net;
+pub mod notify;
 pub mod side;
+pub mod snip;
 pub mod state;
+pub mod system;
+pub mod sysbus;
 pub mod theme;
 pub mod updates;
 pub mod view;
+pub mod wall;
 pub mod vitals;
+pub mod wheel;
 pub mod window;
 pub mod workspaces;
 

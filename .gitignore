@@ -2,3 +2,6 @@
 
 # Worktrees of agents working in parallel.
 /.claude/worktrees/
+
+# The shell keeps to do and timer next to its config, which may be this folder.
+/agenda.toml*

@@ -8,11 +8,13 @@ use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
+use crate::quit::Parts;
 use crate::state::State;
 use crate::theme::{self, Palette};
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
+use crate::wall::{Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::BTreeMap;
@@ -31,6 +33,10 @@ pub struct ViewModel {
     pub run: Option<RunView>,
     /// The bar, by monitor name. Empty while hidden.
     pub bars: BTreeMap<String, BarView>,
+    /// The wallpaper, by monitor name. Empty while hidden.
+    pub walls: BTreeMap<String, WallView>,
+    /// The quit menu, on one monitor, until it has left.
+    pub quit: Option<QuitView>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -83,6 +89,44 @@ pub struct BarView {
     pub wide: f32,
     /// How far below their place the windows are, as a part of the bar's height.
     pub drop: f32,
+}
+
+/// The wallpaper of one monitor.
+#[derive(Clone, PartialEq, Debug)]
+pub struct WallView {
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    pub mode: Wallpaper,
+    /// Paint time times speed. It stands still while a fullscreen window
+    /// covers the monitor.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub output: (u32, u32),
+    /// `monday` and `28 december`, the two lines in the column's notch.
+    pub day: String,
+    pub date: String,
+    /// `11:39`, for the ghost clock.
+    pub time: String,
+    pub arrival: Arrival<f32>,
+}
+
+/// The quit menu: each part where it is right now, 1 away and 0 home.
+#[derive(Clone, PartialEq, Debug)]
+pub struct QuitView {
+    pub output: String,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed. The window adds its own seed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    pub parts: Parts<f32>,
+    /// How far each entry still is above its place.
+    pub rows: Vec<f32>,
+    pub selected: usize,
+    /// False once it was told to close: it is still on screen, leaving, and
+    /// must hold neither the keyboard nor the pointer.
+    pub open: bool,
 }
 
 /// Run: the search bar and what hangs under it, each part where it is right
@@ -361,6 +405,40 @@ impl ViewModel {
                 );
             }
         }
+        let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
+        let mut walls = BTreeMap::new();
+        if state.visible {
+            for (name, monitor) in &state.monitors {
+                walls.insert(
+                    name.clone(),
+                    WallView {
+                        palette: palette.clone(),
+                        swirl: state.config.swirl.mode,
+                        mode: state.wallpaper,
+                        // Nobody sees a covered wallpaper: its paint stands still.
+                        phase: if monitor.fullscreen { 0.0 } else { phase },
+                        output: monitor.size,
+                        day: state.date.format("%A").to_string().to_lowercase(),
+                        date: state.date.format("%-d %B").to_string().to_lowercase(),
+                        time: time.clone(),
+                        arrival: state.wall.at(now),
+                    },
+                );
+            }
+        }
+        let quit = state.quit.as_ref().filter(|q| !q.gone(now)).and_then(|q| {
+            Some(QuitView {
+                output: q.output.clone(),
+                palette: palette.clone(),
+                swirl: state.config.swirl.mode,
+                phase,
+                size: state.monitors.get(&q.output)?.size,
+                parts: q.parts_at(now),
+                rows: q.rows.iter().map(|r| r.value(now)).collect(),
+                selected: q.selected,
+                open: q.open,
+            })
+        });
         let fps = state.config.swirl.fps;
         let run = state.run.as_ref().filter(|r| !r.gone(now)).and_then(|r| {
             let monitor = state.monitors.get(&r.output)?;
@@ -418,7 +496,10 @@ impl ViewModel {
                 matches,
             })
         });
-        let painted = !sides.is_empty() || run.is_some() || bars.values().zip(state.monitors.values()).any(|(b, m)| b.swirl.is_some() && !m.fullscreen);
+        let painted = !sides.is_empty()
+            || run.is_some()
+            || quit.is_some()
+            || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
@@ -426,19 +507,22 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
-        let tick = if surfaces.is_empty() && bars.is_empty() {
+        let tick = if surfaces.is_empty() && bars.is_empty() && walls.is_empty() {
             TickRate::Off
         } else if any_seconds {
             TickRate::Second
         } else {
             TickRate::Minute
         };
-        let motion = (!bars.is_empty() && state.bar.running(now)) || state.sides.values().any(|p| p.running(now))
+        let motion = (!bars.is_empty() && state.bar.running(now))
+            || state.sides.values().any(|p| p.running(now))
+            || (!walls.is_empty() && state.wall.running(now))
+            || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        Self { surfaces, tick, sides, paint, run, bars, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, motion, sample, trace }
     }
 }
 
@@ -679,6 +763,8 @@ mod tests {
     fn run_asks_for_frames_and_paint_only_while_it_needs_them() {
         let mut s = state();
         s.config.bar.swirl = false;
+        // Covered, so that no wallpaper paints.
+        s.set_fullscreen_monitors(&["DP-2".into(), "DP-3".into()]);
         s.now = Duration::from_secs(10);
         assert_eq!((s.view_model().motion, s.view_model().paint), (false, None));
         s.open_run(&focus_on("DP-3", 1), &[]);
@@ -710,7 +796,7 @@ mod tests {
         assert_eq!((matches.rows[1].icon.clone(), matches.selected), (None, 0));
         s.now = Duration::from_secs(3);
         assert_eq!(s.view_model().run.unwrap().previews, None);
-        s.run_act(crate::run::Do::Down);
+        s.run_act(crate::run::Do::Step(1));
         assert_eq!(s.view_model().run.unwrap().matches.unwrap().selected, 1);
     }
 
@@ -1076,5 +1162,114 @@ mod tests {
         s.now = Duration::from_secs(1);
         let vm = s.view_model();
         assert!(!vm.trace && vm.sample.is_none());
+    }
+
+    #[test]
+    fn every_monitor_gets_a_wallpaper_that_changes_once_per_minute() {
+        let mut s = state();
+        s.config.swirl.mode = SwirlMode::Still;
+        s.now = Duration::from_secs(5);
+        let a = s.view_model();
+        let wall = &a.walls["DP-3"];
+        assert_eq!((wall.day.as_str(), wall.date.as_str(), wall.time.as_str()), ("monday", "28 december", "10:09"));
+        assert_eq!((wall.mode, wall.output), (Wallpaper::Slate, (3440, 1440)));
+        assert_eq!(wall.arrival.bottom, 0.0, "it has arrived");
+        assert!(!a.motion);
+        s.tick(ClockTime::hms(10, 9, 31));
+        assert_eq!(a.walls, s.view_model().walls);
+        s.tick(ClockTime::hms(10, 10, 0));
+        assert_eq!(s.view_model().walls["DP-3"].time, "10:10");
+
+        s.toggle();
+        let hidden = s.view_model();
+        assert!(hidden.walls.is_empty());
+        s.now = Duration::from_secs(6);
+        assert_eq!(s.view_model().tick, TickRate::Off);
+    }
+
+    #[test]
+    fn the_wallpapers_paint_stops_under_a_fullscreen_window_and_in_still_mode() {
+        let mut s = state();
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        s.paint_tick(Duration::from_secs(3));
+        let a = s.view_model();
+        assert_eq!(a.paint, Some(24));
+        s.paint_tick(Duration::from_secs(4));
+        let b = s.view_model();
+        assert_eq!(a.walls["DP-2"], b.walls["DP-2"], "a covered wallpaper is not redrawn");
+        assert_ne!(a.walls["DP-3"], b.walls["DP-3"]);
+
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        assert_eq!(s.view_model().paint, None, "nobody can see any paint");
+        s.set_fullscreen_monitors(&[]);
+        s.config.swirl.mode = SwirlMode::Still;
+        assert_eq!(s.view_model().paint, None, "still costs nothing");
+    }
+
+    #[test]
+    fn the_other_wallpaper_arrives_from_the_start() {
+        let mut s = state();
+        s.now = Duration::from_secs(5);
+        s.switch_wallpaper();
+        let vm = s.view_model();
+        assert_eq!(vm.walls["DP-2"].mode, Wallpaper::Swirl);
+        assert_eq!(vm.walls["DP-2"].arrival.full, 1.0);
+        assert!(vm.motion);
+        s.now = Duration::from_secs(7);
+        let vm = s.view_model();
+        assert_eq!(vm.walls["DP-2"].arrival.full, 0.0);
+        assert!(!vm.motion);
+        s.switch_wallpaper();
+        assert_eq!(s.view_model().walls["DP-2"].mode, Wallpaper::Slate);
+    }
+
+    #[test]
+    fn the_quit_menu_opens_on_one_monitor_and_enter_picks_what_is_selected() {
+        use crate::session::Action;
+        let mut s = state();
+        s.config.swirl.mode = SwirlMode::Still;
+        s.now = Duration::from_secs(5);
+        s.open_quit("HDMI-9");
+        assert!(s.view_model().quit.is_none(), "an unknown monitor gets none");
+        assert_eq!(s.quit_pick(), None);
+
+        s.open_quit("DP-3");
+        let vm = s.view_model();
+        let quit = vm.quit.as_ref().unwrap();
+        assert_eq!((quit.output.as_str(), quit.size, quit.selected, quit.open), ("DP-3", (3440, 1440), 0, true));
+        assert_eq!(quit.rows, vec![1.0; 5]);
+        assert!(vm.motion);
+
+        s.open_quit_mut().unwrap().step(1);
+        s.open_quit_mut().unwrap().step(1);
+        assert_eq!(s.view_model().quit.unwrap().selected, 2);
+        assert_eq!(s.quit_pick(), Some(Action::LogOut));
+        assert!(!s.quit_open());
+        assert_eq!(s.quit_pick(), None, "a leaving menu takes no input");
+        assert!(!s.view_model().quit.unwrap().open);
+        s.now = Duration::from_millis(5500);
+        let vm = s.view_model();
+        assert!(vm.quit.is_none() && !vm.motion);
+    }
+
+    #[test]
+    fn the_quit_menu_turns_around_and_goes_with_its_monitor() {
+        let mut s = state();
+        s.open_quit("DP-3");
+        s.open_quit_mut().unwrap().step(1);
+        s.close_quit();
+        s.now = Duration::from_millis(50);
+        s.open_quit("DP-3");
+        assert!(s.quit_open());
+        assert_eq!(s.view_model().quit.unwrap().selected, 1, "the same menu came back");
+        assert_eq!(s.view_model().paint, Some(24), "its swirl is painted");
+
+        s.monitor_removed("DP-3");
+        assert!(s.view_model().quit.is_none());
+        s.open_quit("DP-2");
+        s.toggle();
+        assert!(s.quit.is_none());
+        s.open_quit("DP-2");
+        assert!(s.quit.is_none(), "a hidden shell opens nothing");
     }
 }

@@ -5,11 +5,9 @@
 //! the view's business: a slide, a fall, a shutter, a fade. Durations, delays
 //! and easings are `motion.json`'s.
 
-use crate::motion::{Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
+use crate::motion::{EASE, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
 use std::time::Duration;
 
-/// CSS `ease`, which the title's fade uses.
-const EASE: Ease = Ease(0.25, 0.1, 0.25, 1.0);
 /// How far `hs-out-x` and the `hs-out-*` falls go: past the edge.
 const OUT_X: f32 = 1.3;
 const OUT_Y: f32 = 1.01;
