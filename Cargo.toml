@@ -35,6 +35,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Gpu load for the vitals. Opens libnvidia-ml.so.1 at run time, so it builds
 # and runs on a machine without NVIDIA.
 nvml-wrapper = "0.13"
+# Signals by descriptor, nice and disk space for the system panel. zbus
+# already builds it.
+rustix = { version = "1.1", features = ["fs", "param", "process"] }
 
 [profile.release]
 opt-level = 2

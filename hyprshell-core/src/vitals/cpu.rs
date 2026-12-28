@@ -13,7 +13,20 @@ impl CpuTimes {
     /// Parse the whole of `/proc/stat`. `None` when it has no `cpu` line with
     /// at least user, nice, system and idle.
     pub fn parse(stat: &str) -> Option<CpuTimes> {
-        let line = stat.lines().find_map(|l| l.strip_prefix("cpu "))?;
+        CpuTimes::parse_fields(stat.lines().find_map(|l| l.strip_prefix("cpu "))?)
+    }
+
+    /// The `cpu0`, `cpu1`, ... lines: one per thread that is online.
+    pub fn parse_threads(stat: &str) -> Vec<(usize, CpuTimes)> {
+        let thread = |line: &str| {
+            let (id, fields) = line.strip_prefix("cpu")?.split_once(' ')?;
+            Some((id.parse().ok()?, CpuTimes::parse_fields(fields)?))
+        };
+        // They are at the top; the interrupts below are most of the file.
+        stat.lines().take_while(|l| l.starts_with("cpu")).filter_map(thread).collect()
+    }
+
+    fn parse_fields(line: &str) -> Option<CpuTimes> {
         let fields: Vec<u64> = line.split_whitespace().map(|f| f.parse().ok()).collect::<Option<_>>()?;
         if fields.len() < 4 {
             return None;
@@ -43,6 +56,15 @@ mod tests {
                      cpu0 89443 12848 29898 2318837 2241 2875 5392 0 0 0\n\
                      intr 1 2 3\nctxt 5\n";
     const B: &str = "cpu  1285045 143883 400480 57806777 35592 142033 19283 0 0 0\n";
+
+    #[test]
+    fn parses_a_line_per_thread() {
+        let threads = CpuTimes::parse_threads(A);
+        assert_eq!(threads.len(), 1);
+        assert_eq!(threads[0].0, 0);
+        assert_eq!(threads[0].1.total, 89443 + 12848 + 29898 + 2318837 + 2241 + 2875 + 5392);
+        assert_eq!(CpuTimes::parse_threads(""), []);
+    }
 
     #[test]
     fn parses_the_aggregate_line() {

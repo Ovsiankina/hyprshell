@@ -12,6 +12,7 @@ pub mod media;
 pub mod motion;
 pub mod side;
 pub mod state;
+pub mod system;
 pub mod theme;
 pub mod updates;
 pub mod view;
