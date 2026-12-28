@@ -19,6 +19,7 @@ use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
+use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::vitals::{Sampler, Vital};
@@ -490,6 +491,45 @@ pub fn notifications(attempt: u32) -> Subscription<Message> {
                     }
                 })
                 .expect("spawn notifications thread");
+            while let Some(message) = rx.next().await {
+                if out.send(message).await.is_err() {
+                    break;
+                }
+            }
+        })
+    })
+}
+
+/// The polkit agent of the session, on a thread of its own: it blocks until
+/// polkit or a helper says something. Another agent that has the session
+/// keeps it; a new `attempt` asks again. It ends when the shell drops the
+/// door it was handed.
+// shortcut: does not end when the system bus itself dies, which ends the
+// session anyway.
+pub fn polkit(attempt: u32) -> Subscription<Message> {
+    Subscription::run_with(attempt, |_| {
+        stream::channel(8, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel(8);
+            std::thread::Builder::new()
+                .name("polkit-events".into())
+                .spawn(move || {
+                    let mut send = move |message| iced::futures::executor::block_on(tx.send(message));
+                    let events = match polkit::Door::open() {
+                        Ok((door, events)) => {
+                            tracing::info!("polkit: this shell is the agent of session {}", door.session());
+                            let _ = send(Message::PolkitDoor(Some(door)));
+                            events
+                        }
+                        Err(e) => return tracing::warn!("no polkit agent: {e}; `hyprshellctl reload` tries again"),
+                    };
+                    for event in events {
+                        if send(Message::Polkit(event)).is_err() {
+                            return;
+                        }
+                    }
+                    let _ = send(Message::PolkitDoor(None));
+                })
+                .expect("spawn polkit thread");
             while let Some(message) = rx.next().await {
                 if out.send(message).await.is_err() {
                     break;

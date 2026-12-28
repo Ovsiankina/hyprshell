@@ -1,0 +1,14 @@
+#!/bin/sh
+# A stand-in for polkit's helper, for `HYPRSHELL_FAKES`: it asks for a
+# password as PAM does and takes `right`. `slow` thinks for three seconds,
+# `die` ends without a verdict. It tells no polkit anything.
+read -r cookie
+echo "PAM_TEXT_INFO a stand-in for PAM asks $1"
+echo "PAM_PROMPT_ECHO_OFF Password: "
+read -r answer
+case "$answer" in
+    right) echo SUCCESS ;;
+    slow) sleep 3; echo SUCCESS ;;
+    die) exit 1 ;;
+    *) echo "PAM_ERROR_MSG a stand-in says no"; echo FAILURE ;;
+esac

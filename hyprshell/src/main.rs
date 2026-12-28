@@ -51,6 +51,7 @@ use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::media;
 use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
+use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
@@ -233,6 +234,13 @@ pub enum Message {
     Audio(Option<Audio>),
     /// Take a picture or a video of an area or a screen. Snip answers it.
     Capture(Kind, Extent),
+    /// The shell is the polkit agent of the session, or `None`: no more.
+    PolkitDoor(Option<polkit::Door>),
+    /// From polkit or from the helper that asks PAM.
+    Polkit(polkit::Event),
+    /// A hand on the card that asks for a password.
+    #[allow(dead_code)] // No widget sends it: the card waits for its design.
+    PolkitHand(polkit::Hand),
     /// The shell got the name: notifications come to it from here on.
     NotesServer(Arc<notify::Server>),
     /// A notification, and the monitor that has the focus.
@@ -473,6 +481,10 @@ struct App {
     chat_keeping: bool,
     /// The way to the tray's host, while it runs.
     tray: Option<tray::Orders>,
+    /// The polkit agent, while the shell is one.
+    polkit: Option<polkit::Door>,
+    /// Counts the tries to become it.
+    polkit_attempt: u32,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -546,6 +558,8 @@ impl App {
             chat_kept: 0,
             chat_keeping: false,
             tray: None,
+            polkit: None,
+            polkit_attempt: 0,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             own_notes: BTreeMap::new(),
@@ -832,6 +846,9 @@ impl App {
                 }
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
+                }
+                if self.polkit.is_none() {
+                    self.polkit_attempt += 1;
                 }
                 self.set_config(result)
             }
@@ -1143,6 +1160,21 @@ impl App {
             Message::SideClose(side) => {
                 self.state.close_side(side);
                 self.reconcile()
+            }
+            Message::PolkitDoor(door) => {
+                if door.is_none() {
+                    self.state.polkit.lost();
+                }
+                self.polkit = door;
+                self.reconcile()
+            }
+            Message::Polkit(event) => {
+                let orders = self.state.polkit.take(event);
+                self.polkit_obey(orders)
+            }
+            Message::PolkitHand(hand) => {
+                let orders = self.state.polkit.hand(hand);
+                self.polkit_obey(orders)
             }
             Message::NotesServer(server) => {
                 self.notes_server = Some(server);
@@ -1988,6 +2020,14 @@ impl App {
 
     /// Re-derive the view-model and turn the difference into surface actions:
     /// open, close, re-layout, or redraw exactly the surfaces that changed.
+    /// The helper and polkit hear what the state decided.
+    fn polkit_obey(&mut self, orders: Vec<polkit::Order>) -> Task<Message> {
+        if let Some(door) = &self.polkit {
+            door.obey(orders);
+        }
+        self.reconcile()
+    }
+
     fn reconcile(&mut self) -> Task<Message> {
         // Their pictures are freed with them.
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
@@ -1995,6 +2035,12 @@ impl App {
         }
         self.state.end_quit_warning();
         let mut new = self.state.view_model();
+        // An agent that may show no card is none: polkit hears a dismissal
+        // for what waits, and the next agent of the session gets the rest.
+        if !new.polkit && self.polkit.take().is_some() {
+            self.state.polkit.lost();
+            new.auth = None;
+        }
         if new.run.is_none() {
             self.pictures.clear();
         }
@@ -2214,6 +2260,10 @@ impl App {
             subscriptions::notifications(self.notes_attempt),
             match self.vm.tray {
                 true => subscriptions::tray(),
+                false => Subscription::none(),
+            },
+            match self.vm.polkit {
+                true => subscriptions::polkit(self.polkit_attempt),
                 false => Subscription::none(),
             },
             Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
