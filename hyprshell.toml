@@ -7,6 +7,13 @@ mode = "day"           # day | night
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]  # the four inks, most to least
 # text = "#15101A"     # moved in lightness, never in hue, until it reads
 # accent = "#6F1FD0"   # the same as lettering; exact as a fill
+# "save as preset" in the color menu adds these at the end of the file, 32 at most. Rename or
+# delete them there; a color that is left out is the design's.
+# [[colors.preset]]
+# name = "preset 1"
+# swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
+# text = "#15101A"
+# accent = "#6F1FD0"
 
 [swirl]
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
