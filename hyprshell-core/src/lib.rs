@@ -14,6 +14,7 @@ pub mod control;
 pub mod ctl;
 pub mod game;
 pub mod hypr;
+pub mod mark;
 pub mod media;
 pub mod motion;
 pub mod run;
