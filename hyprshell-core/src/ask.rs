@@ -8,7 +8,7 @@
 //!   opens again.
 //! - Typing writes `ask.field`; [`Ask::can_send`] says whether `send` shows.
 //!   Enter and the button call [`Ask::send`], a picked question calls
-//!   [`Ask::say`]. Both return the [`Request`] to run, or `None`.
+//!   [`Ask::put`]. Both return the [`Job`] to run, or `None`.
 //! - Run it on a thread of its own, one per question, since it blocks for as
 //!   long as the answer takes:
 //!   `std::thread::spawn(move || ask::run(&ollama, request, |reply| ..send..))`.
@@ -19,7 +19,8 @@
 //!   its error as one line. The antenna shows while the thread is empty.
 //!
 //! What leaves the shell: a fixed instruction, the questions and the earlier
-//! answers, to `url` only. No window title, notification or sensor value.
+//! answers, to `url` only. No window title, notification or sensor value: what
+//! needs those is answered by the shell and marked [`Exchange::private`].
 
 use serde::{Deserialize, Serialize};
 use std::io::{BufRead, BufReader, Read};
@@ -76,6 +77,8 @@ pub struct Exchange {
     pub question: String,
     pub answer: String,
     pub status: Status,
+    /// Answered by the shell. The assistant is never told of it.
+    pub private: bool,
 }
 
 /// One question to run, see [`run`].
@@ -99,11 +102,31 @@ pub enum Event {
     Failed(AskError),
 }
 
+/// What has to run for an answer. Its replies come back as [`Reply`]s.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Job {
+    /// [`run`] it with the backend.
+    Assistant(Request),
+    /// Measure, write [`fan`] and send it for this exchange.
+    Fan(usize),
+}
+
+pub const FAN: &str = "why is the fan loud?";
+pub const NOTES: &str = "summarise my notifications";
+pub const FLOAT: &str = "how do i float a window?";
+/// The questions to pick from. The first two need sensor values and
+/// notifications: the shell answers those itself, picked or typed.
+pub const QUESTIONS: [&str; 3] = [FAN, NOTES, FLOAT];
+/// Typed instead of a question, it starts the conversation over.
+pub const CLEAR: &str = "/clear";
+
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Ask {
     /// What stands in the field.
     pub field: String,
     thread: Vec<Exchange>,
+    /// How many exchanges were cleared: the id of the first one there is.
+    first: usize,
 }
 
 impl Exchange {
@@ -123,31 +146,61 @@ impl Ask {
     }
 
     /// Ask what stands in the field and empty it.
-    pub fn send(&mut self) -> Option<Request> {
+    pub fn send(&mut self, notes: &[(&str, &str)]) -> Option<Job> {
         let question = std::mem::take(&mut self.field);
-        self.say(&question)
+        self.put(&question, notes)
     }
 
-    /// Ask `question`. Allowed while an earlier answer is still on its way;
+    /// Ask the assistant. Allowed while an earlier answer is still on its way;
     /// that exchange is then not part of what the assistant is told.
-    pub fn say(&mut self, question: &str) -> Option<Request> {
+    fn say(&mut self, question: &str) -> Option<Request> {
         let question = question.trim();
         if question.is_empty() {
             return None;
         }
         let message = |role, content: &str| Message { role, content: content.into() };
         let mut messages = vec![message(Role::System, INSTRUCTION)];
-        for e in self.thread.iter().filter(|e| e.status == Status::Done) {
+        for e in self.thread.iter().filter(|e| e.status == Status::Done && !e.private) {
             messages.push(message(Role::User, &e.question));
             messages.push(message(Role::Assistant, &e.answer));
         }
         messages.push(message(Role::User, question));
-        self.thread.push(Exchange { question: question.into(), answer: String::new(), status: Status::Pending });
-        Some(Request { id: self.thread.len() - 1, messages })
+        self.thread.push(Exchange { question: question.into(), answer: String::new(), status: Status::Pending, private: false });
+        Some(Request { id: self.first + self.thread.len() - 1, messages })
+    }
+
+    /// Ask the shell or the assistant. `notes` is the app and the title of
+    /// every notification that waits.
+    pub fn put(&mut self, question: &str, notes: &[(&str, &str)]) -> Option<Job> {
+        match question.trim() {
+            CLEAR => {
+                self.first += self.thread.len();
+                self.thread.clear();
+                None
+            }
+            asked @ (FAN | NOTES) => {
+                let id = self.say(asked)?.id;
+                let e = self.thread.last_mut()?;
+                e.private = true;
+                if asked == FAN {
+                    return Some(Job::Fan(id));
+                }
+                e.status = Status::Done;
+                e.answer = match notes {
+                    [] => "nothing is waiting.".into(),
+                    _ => {
+                        let list: Vec<String> = notes.iter().map(|(app, title)| format!("{app}: {title}")).collect();
+                        format!("{} waiting. {}.", notes.len(), list.join(". "))
+                    }
+                };
+                None
+            }
+            asked => self.say(asked).map(Job::Assistant),
+        }
     }
 
     pub fn apply(&mut self, reply: Reply) {
-        let Some(e) = self.thread.get_mut(reply.id).filter(|e| e.status == Status::Pending) else { return };
+        let Some(e) = reply.id.checked_sub(self.first).and_then(|i| self.thread.get_mut(i)).filter(|e| e.status == Status::Pending) else { return };
         match reply.event {
             Event::Piece(text) if e.answer.is_empty() => e.answer.push_str(text.trim_start()),
             Event::Piece(text) => e.answer.push_str(&text),
@@ -156,6 +209,27 @@ impl Ask {
             Event::Failed(error) => e.status = Status::Failed(error),
         }
     }
+}
+
+/// Why the fan is loud, from what was measured. Loads in percent of the
+/// whole machine.
+pub fn fan(cpu: Option<f32>, degrees: Option<f32>, busiest: Option<(&str, f32)>) -> String {
+    let mut said = match (cpu, degrees) {
+        (Some(cpu), Some(degrees)) => format!("cpu is at {cpu:.0}% and {degrees:.0} °C."),
+        (Some(cpu), None) => format!("cpu is at {cpu:.0}%."),
+        (None, Some(degrees)) => format!("the cpu is at {degrees:.0} °C."),
+        (None, None) => String::new(),
+    };
+    if let Some((name, load)) = busiest {
+        said += &format!(" the busiest process is {name} with {load:.0}%.");
+    }
+    said += match degrees {
+        Some(d) if d > 70.0 && busiest.is_some() => " that is warm enough for the fan to ramp up. closing it would help first.",
+        Some(d) if d > 70.0 => " that is warm enough for the fan to ramp up.",
+        Some(_) => " that is a normal range, so the fan should settle on its own.",
+        None => " it has no temperature sensor to read.",
+    };
+    said
 }
 
 /// The pieces of one answer as they arrive. The end means the answer is
@@ -195,7 +269,10 @@ impl Backend for Canned {
 /// and undoes the chunked encoding, which is the part not worth writing here.
 // shortcut: no tls, so no https address; turn on minreq's `https-rustls` when
 // somebody has an Ollama behind one.
-#[derive(Clone, PartialEq, Eq, Debug)]
+///
+/// It is also the config's `[ask]`.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
 pub struct Ollama {
     pub url: String,
     /// Empty: the first one `/api/tags` lists.
@@ -366,7 +443,7 @@ mod tests {
     #[test]
     fn sending_empties_the_field_and_the_answer_is_loading() {
         let mut ask = typed("  why? ");
-        let request = ask.send().unwrap();
+        let Some(Job::Assistant(request)) = ask.send(&[]) else { panic!() };
         assert_eq!(ask.field, "");
         assert_eq!(ask.thread().len(), 1);
         assert_eq!(ask.thread()[0].question, "why?");
@@ -377,7 +454,7 @@ mod tests {
     #[test]
     fn nothing_to_send_is_no_request() {
         let mut ask = typed(" ");
-        assert_eq!(ask.send(), None);
+        assert_eq!(ask.send(&[]), None);
         assert_eq!(ask.say("  "), None);
         assert!(ask.thread().is_empty());
     }
@@ -451,6 +528,61 @@ mod tests {
             sent[1..].iter().map(|m| (m.role, m.content.as_str())).collect::<Vec<_>>(),
             [(Role::User, "one?"), (Role::Assistant, "1"), (Role::User, "four?")]
         );
+    }
+
+    // What the shell answers by itself.
+
+    fn put(ask: &mut Ask, question: &str) -> Option<Job> {
+        ask.put(question, &[("discord", "test"), ("mail", "hello")])
+    }
+
+    #[test]
+    fn the_notifications_are_summed_up_here_and_told_to_nobody() {
+        let mut ask = Ask::default();
+        assert_eq!(put(&mut ask, " summarise my notifications "), None);
+        assert_eq!(ask.thread()[0].answer, "2 waiting. discord: test. mail: hello.");
+        assert_eq!(ask.thread()[0].status, Status::Done);
+        ask.put(NOTES, &[]);
+        assert_eq!(ask.thread()[1].answer, "nothing is waiting.");
+
+        let Some(Job::Assistant(request)) = put(&mut ask, "why?") else { panic!() };
+        assert_eq!(request.messages.len(), 2, "the instruction and the question, nothing of the notifications");
+    }
+
+    #[test]
+    fn the_fan_is_measured_and_the_answer_stays_here() {
+        let mut ask = Ask::default();
+        assert_eq!(put(&mut ask, FAN), Some(Job::Fan(0)));
+        assert!(ask.thread()[0].loading());
+        ask.apply(piece(0, "cpu is at 9%."));
+        ask.apply(done(0));
+        let Some(Job::Assistant(request)) = put(&mut ask, FLOAT) else { panic!() };
+        assert_eq!(request.messages.len(), 2);
+    }
+
+    #[test]
+    fn the_fan_answer_says_only_what_was_measured() {
+        assert_eq!(
+            fan(Some(36.4), Some(58.2), Some(("firefox", 12.0))),
+            "cpu is at 36% and 58 °C. the busiest process is firefox with 12%. that is a normal range, so the fan should settle on its own."
+        );
+        assert_eq!(
+            fan(Some(93.0), Some(81.0), Some(("rustc", 80.6))),
+            "cpu is at 93% and 81 °C. the busiest process is rustc with 81%. that is warm enough for the fan to ramp up. closing it would help first."
+        );
+        assert_eq!(fan(Some(36.0), None, None), "cpu is at 36%. it has no temperature sensor to read.");
+    }
+
+    #[test]
+    fn clear_starts_over_and_a_late_answer_finds_no_place() {
+        let mut ask = Ask::default();
+        let Some(Job::Assistant(old)) = put(&mut ask, "one?") else { panic!() };
+        assert_eq!(put(&mut ask, "/clear"), None);
+        assert!(ask.thread().is_empty());
+        let Some(Job::Assistant(new)) = put(&mut ask, "two?") else { panic!() };
+        ask.apply(piece(old.id, "1"));
+        ask.apply(piece(new.id, "2"));
+        assert_eq!(ask.thread()[0].answer, "2");
     }
 
     // Running a request.

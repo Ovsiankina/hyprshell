@@ -19,6 +19,8 @@ iced_wgpu = { version = "0.14.0", default-features = false }
 # App icons that are not SVG are PNG; iced brings every other codec with its
 # own `image` feature, an AV1 encoder among them.
 image = { version = "0.25", default-features = false, features = ["png"] }
+# Draws a mark into its mask. The version iced's svg renderer already pulls in.
+resvg = { version = "0.45", default-features = false }
 # default features off: drops linux-theme-detection (mundy), which forces a
 # redraw of every surface whenever the desktop theme signal fires.
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }

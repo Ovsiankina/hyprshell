@@ -9,6 +9,7 @@
 use crate::apps::{self, App, Row};
 use crate::hypr::{Client, Monitor};
 use crate::motion::{EASE, Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
+use std::collections::BTreeMap;
 use std::time::Duration;
 
 // shortcut: the engine and the terminal Quickshell uses, as constants; the
@@ -42,7 +43,7 @@ pub fn first(active: u32, count: u32) -> u32 {
 }
 
 /// A window in a preview, in parts of its monitor.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, Default)]
 pub struct Mini {
     pub x: f32,
     pub y: f32,
@@ -50,6 +51,11 @@ pub struct Mini {
     pub h: f32,
     /// The first letter of the app, when it has one.
     pub letter: Option<char>,
+    /// What to capture it by.
+    pub id: String,
+    /// Its workspace is on a monitor, so what it shows can change. The others
+    /// get no frame callbacks and stand still.
+    pub live: bool,
 }
 
 impl Mini {
@@ -94,7 +100,15 @@ pub fn cells(first: u32, monitors: &[Monitor], clients: &[Client]) -> Vec<Cell> 
         let name = if c.class.is_empty() { &c.title } else { &c.class };
         // `org.kde.dolphin` is dolphin.
         let letter = name.rsplit('.').next().and_then(|n| n.chars().find(|c| c.is_alphanumeric())).and_then(|c| c.to_lowercase().next());
-        (w > 0.0 && h > 0.0).then_some(Mini { x, y, w, h, letter })
+        (w > 0.0 && h > 0.0).then(|| Mini {
+            x,
+            y,
+            w,
+            h,
+            letter,
+            id: c.stable_id.clone(),
+            live: monitors.iter().any(|m| m.active_workspace.id == c.workspace.id),
+        })
     };
     (first..first + CELLS as u32)
         .map(|number| Cell {
@@ -149,6 +163,8 @@ pub struct Run {
     /// Which of the cells the ring is on.
     pub chosen: usize,
     pub cells: Vec<Cell>,
+    /// How many pictures came of each window, by its `id`.
+    pub pictures: BTreeMap<String, u32>,
     /// The search bar, falling from above the screen.
     pub top: Tween,
     /// Its two swirl windows, opening downward.
@@ -199,6 +215,7 @@ impl Run {
             active,
             chosen,
             cells: cells(first),
+            pictures: BTreeMap::new(),
             top: away,
             swirl: away,
             field: away,
@@ -431,28 +448,41 @@ mod tests {
         assert_eq!(
             cells[0].windows,
             [
-                Mini { x: 0.0, y: 0.0, w: 0.5, h: 1.0, letter: Some('k') },
-                Mini { x: 0.5, y: 0.5, w: 0.5, h: 0.5, letter: Some('d') },
+                Mini { x: 0.0, y: 0.0, w: 0.5, h: 1.0, letter: Some('k'), ..Default::default() },
+                Mini { x: 0.5, y: 0.5, w: 0.5, h: 0.5, letter: Some('d'), ..Default::default() },
             ]
         );
         assert!(cells[1].windows.is_empty());
-        assert_eq!(cells[2].windows, [Mini { x: 0.5, y: 0.0, w: 0.5, h: 1.0, letter: Some('c') }]);
+        assert_eq!(cells[2].windows, [Mini { x: 0.5, y: 0.0, w: 0.5, h: 1.0, letter: Some('c'), ..Default::default() }]);
+    }
+
+    #[test]
+    fn only_a_window_on_a_workspace_in_sight_is_live() {
+        let mut left = monitor(0, 0, 1000, 1000, 1.0, 0);
+        left.active_workspace.id = 2;
+        let mut right = monitor(1, 1000, 1000, 1000, 1.0, 0);
+        right.active_workspace.id = 3;
+        let mut clients = [1, 2, 3].map(|n| client("a", n, i64::from(n == 3), (n as i32 / 3 * 1000, 0), (500, 500)));
+        clients[0].stable_id = "18000002".into();
+        let cells = cells(1, &[left, right], &clients);
+        assert_eq!(cells[0].windows[0].id, "18000002");
+        assert_eq!([0, 1, 2].map(|i| cells[i].windows[0].live), [false, true, true]);
     }
 
     #[test]
     fn a_window_is_cut_to_its_monitor_and_a_turned_monitor_is_tall() {
         let turned = [monitor(0, 0, 1920, 1080, 1.0, 1)];
         let half = cells(1, &turned, &[client("a", 1, 0, (0, 960), (1080, 960))]);
-        assert_eq!(half[0].windows, [Mini { x: 0.0, y: 0.5, w: 1.0, h: 0.5, letter: Some('a') }]);
+        assert_eq!(half[0].windows, [Mini { x: 0.0, y: 0.5, w: 1.0, h: 0.5, letter: Some('a'), ..Default::default() }]);
         let off = cells(1, &[monitor(0, 0, 1000, 1000, 1.0, 0)], &[client("", 1, 0, (-500, 500), (1000, 1000))]);
-        assert_eq!(off[0].windows, [Mini { x: 0.0, y: 0.5, w: 0.5, h: 0.5, letter: None }]);
+        assert_eq!(off[0].windows, [Mini { x: 0.0, y: 0.5, w: 0.5, h: 0.5, letter: None, ..Default::default() }]);
         // No monitor to measure against: no picture rather than a wrong one.
         assert!(cells(1, &[], &[client("a", 1, 7, (0, 0), (10, 10))])[0].windows.is_empty());
     }
 
     #[test]
     fn a_window_enters_from_the_side_it_is_tiled_on() {
-        let mini = |x, y, w, h| Mini { x, y, w, h, letter: None };
+        let mini = |x, y, w, h| Mini { x, y, w, h, ..Default::default() };
         assert_eq!(mini(0.0, 0.0, 0.5, 1.0).enters(), (-1.15, 0.0));
         assert_eq!(mini(0.5, 0.0, 0.5, 0.5).enters(), (1.15, 0.0));
         assert_eq!(mini(0.0, 0.0, 1.0, 0.5).enters(), (0.0, -1.15));

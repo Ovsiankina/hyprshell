@@ -3,6 +3,8 @@
 //! defaults; config values always win.
 
 use crate::apps::Row;
+use crate::ask::Exchange;
+use crate::mark::{Mark, MarkView};
 use crate::run::Mini;
 use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
@@ -14,6 +16,7 @@ use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION};
 use crate::quit::Parts;
+use crate::snip::Sight;
 use crate::state::State;
 use crate::theme::Palette;
 use std::sync::Arc;
@@ -54,8 +57,10 @@ pub struct ViewModel {
     pub audio: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
-    /// When the notifications or the dots of a scan next change by
-    /// themselves, in shell time. `None` while nothing is counting.
+    /// Snip and record, by monitor name.
+    pub snips: BTreeMap<String, SnipView>,
+    /// When the notifications, snip, a mark or the dots of a scan next change by
+    /// themselves, in shell time. `None` while nothing is counting and every mark stands.
     pub wake: Option<Duration>,
     /// The control menu is open: its backends report what changes.
     pub control: bool,
@@ -106,6 +111,8 @@ pub struct BarView {
     /// How many notifications are on the list, and whether one is urgent.
     /// `None` for an empty list.
     pub notes: Option<(usize, bool)>,
+    /// How long a recording has been running.
+    pub recording: Option<String>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -157,6 +164,18 @@ pub struct QuitView {
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+}
+
+/// Snip or record on one monitor.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SnipView {
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed, 0 while nothing here is painted.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    pub sight: Sight,
 }
 
 /// The game menu: each part where it is right now, 1 away and 0 home.
@@ -228,6 +247,8 @@ pub enum Body {
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct RecorderView {
     pub running: Option<(Extent, String)>,
+    /// Where the videos go.
+    pub folder: String,
 }
 
 /// The notifications on screen, top to bottom.
@@ -319,6 +340,8 @@ pub struct CellView {
 #[derive(Clone, PartialEq, Debug)]
 pub struct MiniView {
     pub mini: Mini,
+    /// Which picture of it to show, 0 for none yet. The shell has the pixels.
+    pub picture: u32,
     /// How far it still is from its place, toward `mini.enters()`.
     pub slide: f32,
     /// How much its letter still lacks of its full size.
@@ -356,6 +379,10 @@ pub struct SideView {
     pub output: (u32, u32),
     pub frame: Frame<f32>,
     pub plates: Vec<PlateView>,
+    /// What stands in the ask panel; `None` on the right.
+    pub ask: Option<AskView>,
+    /// The mark in the panel, torn or whole. It does not move with it.
+    pub mark: Option<MarkView>,
     /// What the control menu shows; `None` for ask.
     pub control: Option<ControlView>,
     /// False once it was told to close: it is still on screen, leaving, and
@@ -363,6 +390,14 @@ pub struct SideView {
     pub open: bool,
     /// A field on it has the keyboard, and nothing else gets it.
     pub typing: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct AskView {
+    pub field: String,
+    /// There is something to send.
+    pub send: bool,
+    pub thread: Vec<Exchange>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -532,6 +567,12 @@ impl ViewModel {
                     output: monitor.size,
                     open: panel.open,
                     typing: *side == Side::Right && (state.typing || state.controls.menu.as_ref().is_some_and(|m| m.typing())),
+                    ask: (*side == Side::Left).then(|| AskView {
+                        field: state.ask.field.clone(),
+                        send: state.ask.can_send(),
+                        thread: state.ask.thread().to_vec(),
+                    }),
+                    mark: panel.mark.as_ref().and_then(Mark::view),
                     control: (*side == Side::Right).then(|| control(state, &panel.output)),
                     frame: panel.frame_at(now),
                     plates: panel
@@ -543,6 +584,7 @@ impl ViewModel {
                 },
             );
         }
+        let recording = state.snip.as_ref().and_then(|s| s.video()).map(|v| v.time(now));
         let mut bars = BTreeMap::new();
         // A hidden bar stays mapped for the 60 ms it takes to leave.
         if state.visible || state.bar.rise.running(state.now) {
@@ -571,6 +613,7 @@ impl ViewModel {
                         workspaces: dots.remove(name).unwrap_or_default(),
                         updates,
                         notes,
+                        recording: recording.clone(),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         cells: state.visible,
@@ -670,7 +713,12 @@ impl ViewModel {
                             .windows
                             .iter()
                             .enumerate()
-                            .map(|(j, mini)| MiniView { mini: mini.clone(), slide: r.mini_slide(i, j, now), pop: r.tile_pop(i, j, now) })
+                            .map(|(j, mini)| MiniView {
+                                mini: mini.clone(),
+                                picture: r.pictures.get(&mini.id).copied().unwrap_or(0),
+                                slide: r.mini_slide(i, j, now),
+                                pop: r.tile_pop(i, j, now),
+                            })
                             .collect(),
                     })
                     .collect(),
@@ -707,11 +755,32 @@ impl ViewModel {
                 matches,
             })
         });
+        let mut snips = BTreeMap::new();
+        for (name, monitor) in &state.monitors {
+            let Some(sight) = state.snip.as_ref().and_then(|s| s.sight(name, now)) else { continue };
+            let painted = match &sight {
+                Sight::Pick { look, .. } => look.own.is_some(),
+                Sight::Flash { .. } => false,
+                Sight::Record { .. } => true,
+            };
+            snips.insert(
+                name.clone(),
+                SnipView {
+                    palette: palette.clone(),
+                    swirl: state.config.swirl.mode,
+                    phase: if painted { phase } else { 0.0 },
+                    size: monitor.size,
+                    sight,
+                },
+            );
+        }
+        let wake = [state.notes.next_deadline(now), state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
             || run.is_some()
             || toasts.is_some()
             || quit.is_some()
+            || state.snip.as_ref().is_some_and(|s| s.painted())
             || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
@@ -734,18 +803,21 @@ impl ViewModel {
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
+            || state.snip.as_ref().is_some_and(|s| s.moving(now))
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
+        let marks = state.sides.values().filter_map(|p| p.mark.as_ref()?.next_deadline());
+        let wake = wake.into_iter().chain(marks).min();
         let (machine, audio) = (state.game_shows(Tool::System), state.game_shows(Tool::Mixer));
         let control = state.side_open(Side::Right);
         let menu = state.controls.menu.as_ref();
-        let wake = state.notes.next_deadline(now).into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
+        let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let timer = &state.agenda.timer;
         let countdown = timer.running().then(|| (timer.clone(), control && state.tab == Tab::Timer));
-        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, wake, control, scanning, countdown, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, run, bars, walls, quit, game, machine, audio, toasts, snips, wake, control, scanning, countdown, motion, sample, trace }
     }
 }
 
@@ -780,6 +852,14 @@ fn control(state: &State, output: &str) -> ControlView {
     }
 }
 
+fn recorder_view(state: &State) -> RecorderView {
+    let running = state.snip.as_ref().and_then(|s| s.video()).map(|v| {
+        let whole = state.monitors.get(&v.output).is_some_and(|m| (v.rect.w, v.rect.h) == (m.size.0 as i32, m.size.1 as i32));
+        (if whole { Extent::Screen } else { Extent::Area }, v.time(state.now))
+    });
+    RecorderView { running, folder: state.config.snip.videos.to_lowercase() }
+}
+
 fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str) -> Option<GameView> {
     let (now, kept, tools) = (state.now, &state.kept, &state.config.game.tools);
     if g.gone(tools, kept, now) {
@@ -787,7 +867,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
     }
     let body = |tool| match tool {
         Tool::Crosshair => Body::Crosshair { shape: kept.shape, size: kept.size },
-        Tool::Recorder => Body::Recorder(RecorderView::default()),
+        Tool::Recorder => Body::Recorder(recorder_view(state)),
         Tool::Mixer => {
             let used = state.audio.as_ref().and_then(|a| if g.inputs { a.input() } else { a.output() });
             let apps = g.apps(state.audio.as_ref()).iter();
@@ -839,6 +919,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
 
 #[cfg(test)]
 mod tests {
+    use crate::mark::Which;
     use super::*;
     use crate::config::Mode;
     use crate::theme;
@@ -1096,6 +1177,7 @@ mod tests {
             class: "kitty".into(),
             workspace: crate::hypr::WorkspaceRef { id: 2, ..Default::default() },
             size: (1720, 1440),
+            stable_id: "18000002".into(),
             ..Default::default()
         };
         s.open_run(&focus_on("DP-3", 2), &[kitty]);
@@ -1115,6 +1197,27 @@ mod tests {
         assert_eq!(previews.cells[1].windows[0].mini.w, 0.5);
         // Every part starts away.
         assert_eq!((run.top, run.shutter, run.field, previews.away), (1.0, 1.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_new_picture_of_a_window_is_a_new_view_of_run() {
+        let mut s = state();
+        // Late, from a run that is gone.
+        s.run_picture("18000002");
+        let kitty = crate::hypr::Client {
+            workspace: crate::hypr::WorkspaceRef { id: 2, ..Default::default() },
+            size: (1720, 1440),
+            stable_id: "18000002".into(),
+            ..Default::default()
+        };
+        s.open_run(&focus_on("DP-3", 2), &[kitty]);
+        let picture = |s: &State| s.view_model().run.unwrap().previews.unwrap().cells[1].windows[0].picture;
+        assert_eq!(picture(&s), 0);
+        s.run_picture("18000002");
+        assert_eq!(picture(&s), 1);
+        s.run_picture("18000002");
+        s.run_picture("another");
+        assert_eq!(picture(&s), 2);
     }
 
     #[test]
@@ -1303,6 +1406,70 @@ mod tests {
         s.monitor_added("DP-2", (2560, 1440));
         let vm = s.view_model();
         assert!(!vm.motion && vm.bars["DP-2"].rise == 0.0 && vm.bars["DP-2"].wide == 0.0);
+    }
+
+    #[test]
+    fn the_antenna_arrives_and_leaves_with_the_first_message() {
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        s.advance(Duration::from_millis(1000));
+        s.open_side(Side::Left, "DP-2");
+        assert_eq!(s.view_model().wake, Some(Duration::from_millis(1200)));
+        assert_eq!(s.view_model().sides[&key].mark, None, "not before its first frame");
+        s.advance(Duration::from_millis(1200));
+        assert_eq!(s.view_model().sides[&key].mark.as_ref().unwrap().beats.len(), 2);
+        s.advance(Duration::from_secs(4));
+        let vm = s.view_model();
+        assert_eq!(vm.sides[&key].mark.as_ref().unwrap().beats, []);
+        assert_eq!((vm.wake, vm.motion), (None, false), "it stands and costs nothing");
+
+        assert!(s.ask(Some("why?")).is_some());
+        assert!(!s.view_model().sides[&key].mark.as_ref().unwrap().beats.is_empty());
+        s.advance(Duration::from_secs(5));
+        assert_eq!(s.view_model().sides[&key].mark, None);
+        s.close_side(Side::Left);
+        s.open_side(Side::Left, "DP-2");
+        s.advance(Duration::from_secs(8));
+        assert_eq!(s.view_model().sides[&key].mark, None, "the thread is not empty");
+    }
+
+    #[test]
+    fn the_emblem_arrives_with_every_opening_of_the_control_menu() {
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Right);
+        for start in [1, 11] {
+            s.advance(Duration::from_secs(start));
+            s.open_side(Side::Right, "DP-2");
+            assert_eq!(s.view_model().sides[&key].mark, None);
+            s.advance(Duration::from_secs(start + 5));
+            let mark = s.view_model().sides[&key].mark.clone().unwrap();
+            assert_eq!((mark.which, mark.beats), (Which::Emblem, vec![]));
+            s.close_side(Side::Right);
+            assert_eq!(s.view_model().sides[&key].mark.as_ref().unwrap().beats.len(), 2, "it breaks up where it stands");
+        }
+    }
+
+    #[test]
+    fn an_answer_goes_on_while_the_panel_is_closed() {
+        use crate::ask::{Event, Job, Reply, Status};
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        s.open_side(Side::Left, "DP-2");
+        s.ask.field = "why".into();
+        assert!(s.view_model().sides[&key].ask.as_ref().unwrap().send);
+        let Some(Job::Assistant(request)) = s.ask(None) else { panic!() };
+        let ask = s.view_model().sides[&key].ask.clone().unwrap();
+        assert!(!ask.send && ask.field.is_empty() && ask.thread[0].loading());
+        s.close_side(Side::Left);
+        s.advance(Duration::from_secs(4));
+        assert!(s.view_model().sides.is_empty());
+        s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) });
+        s.ask_reply(Reply { id: request.id, event: Event::Done });
+        s.open_side(Side::Left, "DP-2");
+        let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
+        assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));
+        s.open_side(Side::Right, "DP-2");
+        assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Right)].ask, None);
     }
 
     #[test]
@@ -1579,6 +1746,71 @@ mod tests {
         assert!(!vm.motion);
         s.switch_wallpaper();
         assert_eq!(s.view_model().walls["DP-2"].mode, Wallpaper::Slate);
+    }
+
+    fn snipping(kind: crate::snip::Kind) -> State {
+        use crate::snip::{Rect, Screen, Target};
+        let mut s = state();
+        s.advance(Duration::from_secs(10));
+        let screen = |name: &str, x, w: u32| Screen {
+            name: name.into(),
+            origin: (x, 0),
+            size: (w as i32, 1440),
+            pixels: (w, 1440),
+            targets: vec![Target { name: "kitty".into(), rect: Rect { x: 0, y: 0, w: 500, h: 500 }, kids: Vec::new(), offered: true }],
+        };
+        s.open_snip(kind, vec![screen("DP-2", 0, 2560), screen("DP-3", 2560, 3440)], (100, 100));
+        s
+    }
+
+    #[test]
+    fn snip_covers_every_monitor_and_leaves_at_once() {
+        use crate::snip::{Act, Key, Kind, Sight};
+        let mut s = snipping(Kind::Picture);
+        let vm = s.view_model();
+        assert_eq!(vm.snips.len(), 2);
+        assert_eq!(vm.wake, Some(Duration::from_millis(11_400)));
+        let lit = |name: &str| match &vm.snips[name].sight {
+            Sight::Pick { look, size, .. } => (look.lit.is_some(), size.clone()),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(lit("DP-2"), (true, "500 × 500".into()));
+        assert_eq!(lit("DP-3"), (false, String::new()));
+        // Drawing a box moves nothing on the other monitor.
+        s.snip_do(|sel, _| {
+            sel.press((100, 100), crate::snip::How::Copy);
+            sel.moved("DP-2", (300, 200));
+            Act::None
+        });
+        assert_eq!(vm.snips["DP-3"], s.view_model().snips["DP-3"]);
+        assert_eq!(s.snip_do(|sel, now| sel.key(Key::Escape, now)), None);
+        assert!(s.view_model().snips.is_empty());
+        assert_eq!(s.view_model().wake, None);
+    }
+
+    #[test]
+    fn a_picture_leaves_a_flash_on_its_own_monitor_only() {
+        use crate::snip::{Job, Key, Kind};
+        let mut s = snipping(Kind::Picture);
+        let job = s.snip_do(|sel, now| sel.key(Key::Enter, now));
+        assert!(matches!(job, Some(Job::Shot { .. })));
+        let vm = s.view_model();
+        assert!(vm.motion && vm.snips.contains_key("DP-2") && vm.snips.len() == 1);
+        s.advance(Duration::from_millis(10_200));
+        assert!(s.view_model().snips.is_empty());
+    }
+
+    #[test]
+    fn a_recording_that_was_stopped_before_it_ran_is_over() {
+        use crate::snip::{Key, Kind};
+        let mut s = snipping(Kind::Video);
+        assert!(s.snip_do(|sel, now| sel.key(Key::Enter, now)).is_some());
+        assert_eq!(s.view_model().snips.len(), 1);
+        // A hidden shell still records.
+        s.toggle();
+        assert_eq!(s.view_model().snips.len(), 1);
+        assert_eq!(s.snip_stop(), None, "no recorder to tell yet");
+        assert!(s.snip.is_none());
     }
 
     #[test]

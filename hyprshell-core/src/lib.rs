@@ -16,6 +16,7 @@ pub mod ctl;
 pub mod game;
 pub mod hypr;
 pub mod little;
+pub mod mark;
 pub mod media;
 pub mod motion;
 pub mod run;

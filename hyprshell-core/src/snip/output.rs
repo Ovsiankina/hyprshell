@@ -7,6 +7,7 @@ use std::fmt::Debug;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdout, Command, ExitStatus, Stdio};
+use std::time::Duration;
 use std::sync::Mutex;
 
 /// Where the pictures go when the config does not say: where the shell before
@@ -57,7 +58,7 @@ pub trait Runner: Send + Sync {
 
 /// A running program. One thread waits while another may interrupt.
 pub trait Process: Send + Sync + Debug {
-    /// SIGINT. Does nothing when it has already ended.
+    /// SIGINT, and blocks until it has ended. Does nothing when it already has.
     fn interrupt(&self) -> io::Result<()>;
     fn wait(&self) -> io::Result<()>;
 }
@@ -105,6 +106,10 @@ impl Runner for System {
     }
 }
 
+/// Ten seconds for a recorder to finish its file.
+const TRIES: u32 = 50;
+const AGAIN: Duration = Duration::from_millis(200);
+
 #[derive(Debug)]
 struct Running {
     child: Mutex<Child>,
@@ -117,12 +122,24 @@ fn held<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 
 impl Process for Running {
     fn interrupt(&self) -> io::Result<()> {
-        // While the lock is held nobody reaps the child, so the pid is its own.
-        let mut child = held(&self.child);
-        if child.try_wait()?.is_some() {
-            return Ok(());
+        // Again and again: wf-recorder is deaf to it in its first moments, and
+        // one that goes on records a screen that no longer says so. For the
+        // same reason it is killed in the end, whatever becomes of the file.
+        for again in 0..=TRIES {
+            {
+                // While the lock is held nobody reaps the child, so the pid is its own.
+                let mut child = held(&self.child);
+                if child.try_wait()?.is_some() {
+                    return Ok(());
+                }
+                if again == TRIES {
+                    return child.kill();
+                }
+                ended(Command::new("kill").args(["-INT", &child.id().to_string()]).status()?)?;
+            }
+            std::thread::sleep(AGAIN);
         }
-        ended(Command::new("kill").args(["-INT", &child.id().to_string()]).status()?)
+        Ok(())
     }
 
     fn wait(&self) -> io::Result<()> {
@@ -147,8 +164,18 @@ pub(super) fn ran<T>(argv: &[String], result: io::Result<T>) -> Result<T, SnipEr
 
 /// One output as it is now. Do this before the snip surfaces are mapped.
 pub fn capture(runner: &dyn Runner, output: &str) -> Result<Frame, SnipError> {
-    let argv = line(&["grim", "-o", output, "-t", "ppm", "-"]);
-    Frame::ppm(&ran(&argv, runner.read(&argv))?).ok_or_else(|| SnipError::Frame(output.to_string()))
+    grim(runner, "-o", output)
+}
+
+/// One window as it last drew itself, by its `stable_id`. Also one that is
+/// covered or on a workspace nobody sees.
+pub fn capture_window(runner: &dyn Runner, id: &str) -> Result<Frame, SnipError> {
+    grim(runner, "-T", id)
+}
+
+fn grim(runner: &dyn Runner, of: &str, name: &str) -> Result<Frame, SnipError> {
+    let argv = line(&["grim", of, name, "-t", "ppm", "-"]);
+    Frame::ppm(&ran(&argv, runner.read(&argv))?).ok_or_else(|| SnipError::Frame(name.to_string()))
 }
 
 /// A folder from the config: a leading `~/` is `home`.

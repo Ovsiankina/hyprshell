@@ -5,19 +5,21 @@
 use crate::agenda;
 use crate::buttons::{self, Button, Under, buttons};
 use crate::face::Face;
-use crate::lettering::{self, CROSS_SIZE, chip, faded, icon, ink, words};
+use crate::lettering::{self, CROSS_SIZE, chip, icon, ink, words};
+use crate::mark;
 use crate::options::slider;
 use crate::plate::Plate;
 use crate::toasts::Click;
 use hyprshell_core::agenda::Hand as Paper;
 use hyprshell_core::controls::{Slider, Tile, TileView};
 use hyprshell_core::little::Hand;
+use hyprshell_core::mark::{MARGIN, MarkView};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{ControlView, NoteView, SideView};
 use iced::alignment::Vertical;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Space, column, container, responsive, row, scrollable, text};
+use iced::widget::{Space, column, container, pin, responsive, row, scrollable, text};
 use iced::{Element, Font, Length, Padding};
 
 /// What a hand did.
@@ -60,11 +62,6 @@ const CROSS: f32 = 30.0;
 /// Lines of a note.
 const TITLE: (f32, f32) = (type_::OPTION.0, 24.0);
 const NOTE_PAD: f32 = 7.0;
-/// The emblem, in what the list leaves.
-const MARK: (f32, f32) = (118.0, 49.0);
-
-const EMBLEM: &[u8] = include_bytes!("../assets/marks/emblem.svg");
-
 /// Slots of the plates on this surface; the frame of the panel has 10.
 const BUTTON_SLOT: u32 = 20;
 const SLIDER_SLOT: u32 = 60;
@@ -73,13 +70,15 @@ const NOTE_SLOT: u32 = 100;
 const NOTE_SLOTS: u32 = 4;
 
 /// The plates top to bottom, as `Side::rows` counts them: how far down each
-/// one is in a body of this height, and what it is.
+/// one is in a body of this height, and what it is. The list is `strayed`
+/// right of its place, which the mark under it must not be.
 pub fn plates<'a, Message: Clone + 'a>(
     v: &SideView,
     c: &ControlView,
     width: f32,
     body: f32,
     top: f32,
+    strayed: f32,
     on_touch: fn(Touch) -> Message,
 ) -> [(f32, Element<'a, Message>); 5] {
     let p = &v.palette;
@@ -117,7 +116,7 @@ pub fn plates<'a, Message: Clone + 'a>(
             .width(width);
         Face::new(container(notes).max_height(list_h)).plate(plate(3))
     });
-    let mark = v.open.then(|| mark(p, v.frame.title));
+    let mark = v.mark.clone().map(|m| emblem(p, m, strayed));
     let list = Face::new(column![list, mark].width(width).height(list_h));
 
     let page = agenda::view(p, &c.page, &v.plates[5].rows, move |hand| on_touch(Touch::Agenda(hand)));
@@ -234,18 +233,17 @@ fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32,
     column![slit, row].width(INNER).into()
 }
 
-/// The emblem, when there is room for it. It is a fixture: it comes with the
-/// title, once the plates stand, and is gone before they leave.
-// shortcut: it fades in; the design's marks arrive datamoshed, which needs a
-// shader of its own for all three of them.
-fn mark<'a, Message: 'a>(p: &Palette, away: f32) -> Element<'a, Message> {
-    let color = faded(p.accent, 1.0 - away);
+/// The emblem, when there is room for it. It is a fixture: it stays where it
+/// is while the list around it slides.
+fn emblem<'a, Message: 'a>(p: &Palette, mark: MarkView, strayed: f32) -> Element<'a, Message> {
+    let p = p.clone();
     responsive(move |size| {
-        if size.height < MARK.1 {
+        let height = mark.which.size().1;
+        if size.height < height {
             return Space::new().into();
         }
-        let mark = icon(EMBLEM, MARK.0, color).height(MARK.1);
-        container(mark).padding(Padding::ZERO.left(PAD)).center_y(size.height).into()
+        let y = ((size.height - height) / 2.0).round();
+        pin(mark::view(&mark, &p)).x(PAD - MARGIN - strayed).y(y - MARGIN).into()
     })
     .into()
 }

@@ -222,7 +222,7 @@ fn key(tool: Tool, part: usize) -> u32 {
     (tool as u32 + 1) * 32 + part as u32
 }
 
-fn height(card: &CardView) -> f32 {
+pub fn height(card: &CardView) -> f32 {
     BODY + PAD
         + match &card.body {
             Body::Crosshair { .. } => 164.0,
@@ -410,7 +410,7 @@ fn recorder(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut V
     sheets.extend(part(2, 80.0).map(|mut page| {
         pen.control(&mut page, (0.0, 0.0, 356.0, ROW), Spot::Recordings);
         page.left(PAD, 1.0, "open recordings", OPTION, p.ink);
-        page.left(210.0, 6.0, hyprshell_core::snip::VIDEOS.to_lowercase(), SMALL, p.ink_2);
+        page.left(210.0, 6.0, fit(&r.folder, SMALL, 146.0), SMALL, p.ink_2);
         page
     }));
     sheets.extend(part(3, 112.0).map(|mut page| {

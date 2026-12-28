@@ -5,6 +5,7 @@
 //! the view's business: a slide, a fall, a shutter, a fade. Durations, delays
 //! and easings are `motion.json`'s.
 
+use crate::mark::Mark;
 use crate::motion::{EASE, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
 use std::time::Duration;
 
@@ -31,8 +32,8 @@ impl Side {
     /// notifications on the list.
     pub fn rows(self, notes: usize) -> Vec<usize> {
         match self {
-            // shortcut: stand-ins for the cascade; step 8 puts the real controls here.
-            Side::Left => vec![3, 1],
+            // The caption, the questions, the thread, the field.
+            Side::Left => vec![1, crate::ask::QUESTIONS.len(), 0, 1],
             // Sliders, buttons, the line above the list, the list, the mark
             // in what is left, the agenda. No more notes fit than ten.
             Side::Right => vec![3, 11, 1, notes.min(10), 0, 11],
@@ -84,6 +85,8 @@ pub struct Panel {
     pub plates: Vec<Tween>,
     /// The controls on each plate, each dropping into place.
     pub rows: Vec<Vec<Tween>>,
+    /// The mark that stands on it. It has its own way to come and go.
+    pub mark: Option<Mark>,
 }
 
 impl Panel {
@@ -108,6 +111,7 @@ impl Panel {
             },
             plates: vec![away; rows.len()],
             rows: rows.iter().map(|&n| vec![away; n]).collect(),
+            mark: None,
         };
         panel.open(now, pace);
         panel
@@ -156,6 +160,9 @@ impl Panel {
         f.swirl.retarget(1.0, now, 0, d(300), SHUT);
         f.frame.retarget(OUT_Y, now, d(200), d(300), SHUT);
         f.body.retarget(OUT_X, now, 0, c(100), OUT);
+        if let Some(mark) = &mut self.mark {
+            mark.leave(now, pace);
+        }
     }
 
     /// Gone: closed, and every part has left.

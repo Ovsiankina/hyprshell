@@ -683,9 +683,10 @@ recorded at normal speed and six times slower. Not run on David's own monitors.
   `nice` act at once, as in the reference. `send` was not pressed.
 - **`HYPRSHELL_DRY_RUN`** lets only commands that read run, logs every other and
   refuses a signal or nice value to anything not named `sleep`.
-- **The recorder has nobody to hand over to yet:** `Message::Capture(Kind,
-  Extent)` in `main.rs` closes the menu and logs. Snip answers it when it
-  lands; `RecorderView::running` is there for its `stop` and its counter.
+- **The recorder hands over to snip:** the menu leaves first, then the screen
+  is captured (`App::asked`). `screen` takes the monitor with the pointer at
+  once, `area` opens the picking. While a video runs, its word says `stop` and
+  the line below counts.
 - **Lettering sits 1px off the browser's,** up or down by its size: `raise` in
   `sheet.rs`, measured. The outline of lit words is copies of the word.
 - **Cost, release build,** H1 only, swirl in `panel` mode, 30 s per row, CPU as
@@ -747,8 +748,128 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
 - **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
   closed (bench, two outputs, `panel` mode, release build, with a game running
   on the machine). After closing, the frames per second are those from before.
-- **Not built:** the datamosh of the emblem (it fades in), and keeping the
-  wallpaper choice in the config.
+- **Not built:** keeping the wallpaper choice in the config.
+
+## The ask panel and the marks: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 beside `reference/screens/ask-day.png`, in
+day and night, and on a headless output at scale 1.25; typed at with `wtype`,
+clicked and scrolled with `wlpointer`, recorded at 60 fps. The caption, the
+ring and the questions are where the reference has them to the pixel. **No
+real Ollama ever answered:** none runs here. A loopback server that streams a
+reply in pieces stood in for it.
+
+- **The assistant is a local Ollama:** `[ask] url` and `model` (empty: the
+  first one installed). `tokens/slate.toml` had no key for it. When nobody
+  listens the thread says `no assistant answers at http://127.0.0.1:11434`.
+- **Two of the three questions are answered by the shell,** picked or typed:
+  `why is the fan loud?` measures cpu, temperature and the busiest process for
+  0.7 s, `summarise my notifications` lists app and title. Those exchanges are
+  `private`: they are left out of what the assistant is told later. Only
+  `how do i float a window?` goes to it.
+- **The conversation is in the state** (`State::ask`), not in the panel:
+  closing cancels nothing. One thread per question, gone with its answer
+  (seen in `/proc/<pid>/task`). A restart forgets the conversation. `/clear`
+  starts over, as in Quickshell, and the antenna comes back.
+- **The first key:** three keys sent 10 ms after `hyprshellctl ask` all land.
+  With no wait at all the first two went elsewhere.
+- **The field keeps the keyboard:** a click that no widget took focuses it
+  again (`Message::Pressed`). Up and down scroll the thread. It is held to its
+  end, so a piece that arrives is in sight; iced counts `scroll_by` from there.
+- **A mark** is a list of beats in `hyprshell-core/src/mark.rs`, 34 ms apart to
+  arrive (30 of them) and 25 to leave (4). What a beat does is a function of
+  the seed and its number. `hyprshell/src/mark.rs` draws the SVG once into a
+  mask (`resvg`, the one iced has already) and applies each beat once to a
+  picture of its own, in `mark.wgsl`. Leaving halfway and coming back go on
+  from the torn picture: seen frame by frame.
+- **To hang another mark:** `Panel::mark`, or a `Mark` of your own that gets
+  `advance` and `leave`, its `next_deadline` in `ViewModel::wake`, and
+  `mark::view` at `MARGIN` up and left of its place. The brain is there and
+  hangs nowhere yet: it belongs to the color menu.
+- **The emblem of the control menu** arrives the same way. What flies off its
+  left side is cut by the edge of the surface, 20px away.
+- **A mark that stands asks for no frame.** With `still` the open panel is
+  drawn twice a second: that is the caret of iced's `text_input`.
+- **Cost with the panel open:** 52 ms of CPU per second against 43 closed, in
+  `panel` mode, with a game running on the machine.
+
+## Step 7 of the slate plan, snip and record: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, and on a second
+headless output at scale 1.25, driven with `wlpointer` and `wtype`. Not run on
+David's own monitors.
+
+- **The layer** (`snip/` in the core, `snip.rs` and `freeze.rs` in the shell,
+  roles `Snip` and `Snipped`): `hyprshellctl snip` and `hyprshellctl record`
+  open it, turn it into the other kind, or close it; while a video runs both
+  end it. `snip::Snip` carries it from picking to the flash or the recording.
+- **The picture is exact.** A window's file had 0 pixels different from the same
+  window cropped out of a full `grim`, on H1 (1878 x 1006) and at 1.25
+  (1868 x 988). It is cut from the frozen frame, so no dim, line or tag can be
+  in it.
+- **`grim` puts the pointer in the picture** on a headless output, where
+  Hyprland draws the pointer itself. Not checked on a monitor with a hardware
+  pointer.
+- **Capture first:** `grim -t ppm`, 8 ms an output (png: 121 ms). Each frame is
+  uploaded once; an open snip that nobody touches draws no frame. The content
+  boxes arrive about 25 ms after the surfaces open.
+- **Esc unmaps the surface 12 ms after the key,** `wtype`'s own start included.
+- **`wf-recorder` needs `--no-damage`:** without it a still screen gave an empty
+  file and it did not hear SIGINT. **It needs `-p color_range=tv`:** without it
+  the file says full range and black plays as dark grey.
+- **`wf-recorder` is deaf to SIGINT in its first moments.** `interrupt` says it
+  every 200 ms until it has ended, and kills it after ten seconds.
+- **A recorder ends with the shell,** also after `kill -9`, through
+  `setpriv --pdeathsig INT`; the file still plays. The signal comes when the
+  thread that started it ends, so that thread waits for it.
+- **A recording has a surface of its own** (`Snipped`): the window below gets
+  the keyboard back only when the surface that had it is gone.
+- **Hyprland gives the keyboard to the window when snip goes, also when run or
+  another menu lies between.** `App::regrab` asks again for that menu, once
+  snip's surfaces are closed; asking before that did nothing.
+- **At 1.25 a shader's viewport and a snapped quad round differently.** The
+  paint goes one pixel under the lines, or a dark line shows between them.
+- **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
+  376 x 377: yuv420p has even sizes only.
+- **Never with sound:** the design has no place to ask for it. `Video::start`
+  can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
+  installed; it is not, so its arguments are not tried either.
+
+## Live previews in run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 (1920 x 1080) in stills and in a 60 fps
+recording, with a playing video, a scrolling terminal and windows on hidden
+workspaces. Not run on David's own monitors.
+
+- **`grim -T <identifier>` takes one window,** also on a workspace nobody sees.
+  The identifier is `stableId` in `j/clients`. 9 to 17 ms a window as `ppm`
+  (`png` 40 to 70, `-s 0.2` 32), so no capture crate was added.
+- **A window on a hidden workspace stands still:** Hyprland sends it no frame
+  callbacks, and a capture does not change that (two pictures of a ticking
+  terminal, a second apart, were the same). So `Mini::live` is true only for
+  windows on a workspace some monitor shows; the others are taken once per
+  opening, and again when the field is cleared.
+- **`subscriptions::pictures`** takes them one at a time, off the UI thread. A
+  round starts 100 ms after the last one, or later: it rests for as long as it
+  worked. A picture equal to the last is not sent. `run::wants` is empty while
+  run is closed, leaving or listing matches, and that ends it.
+- **The picture is cut, not squeezed,** to the shape of its place in the row,
+  and shrunk to two pixels for each logical one. The row is measured when run
+  opens; a window that closes or changes size later keeps its old place.
+- **grim 1.5 crashes (SIGSEGV, a core dump) on a window that is changing
+  size,** most of a second when its neighbour opens or closes. A window that
+  gives no picture is tried again after 500 ms, three times, and keeps what it
+  has. Without grim the flat tiles stay.
+- **A `stack!` is as large as its first layer.** An empty `Space` first made
+  the letters vanish.
+- **Cost,** release build, two live windows, CPU per second: with pictures the
+  shell 103 ms, grim 48, Hyprland 83; without grim the shell 52, Hyprland 37.
+  Two windows of 1693 x 1366: shell 144, grim 87, Hyprland 153. The first round
+  of nine windows took 147 ms, over before the windows slide in.
+- **Closed, nothing of it is left:** no child, no thread, 0 captures in 3 s, and
+  the CPU and the wakeups of before.
+- **Every capture is a `screencast>>1` and `>>0` on socket2.** The shell drops
+  them in the reader thread; Quickshell ignores them too.
 
 ## The little menus and the agenda: facts verified (2026-12-28)
 

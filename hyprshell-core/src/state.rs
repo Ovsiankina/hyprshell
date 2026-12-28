@@ -3,6 +3,8 @@
 
 use crate::agenda::{Agenda, Month, Tab};
 use crate::apps::App;
+use crate::ask::{self, Ask, Reply};
+use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
@@ -16,6 +18,7 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
 use crate::session::Action;
+use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Reading, Vital};
@@ -74,8 +77,14 @@ pub struct State {
     pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
+    /// The conversation. It goes on while the panel is closed.
+    pub ask: Ask,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
+    /// Snip or record, from the first frame to the last.
+    pub snip: Option<Snip>,
+    /// How many tips snip has shown: each time has another one.
+    pub snip_tips: usize,
     /// The game menu, while it is open, leaving, or has something pinned.
     pub game: Option<Game>,
     /// What the game menu remembers. Loaded and saved by the shell.
@@ -146,6 +155,9 @@ impl BarMotion {
     }
 }
 
+/// A mark comes once its panel stands.
+const MARK_WAIT_MS: u64 = 200;
+
 /// The prototype's `surge(14)`: fifteen times the speed at first.
 const SURGE: f32 = 14.0;
 /// Per second; the surge is down to a quarter after half a second.
@@ -187,7 +199,10 @@ impl State {
             apps: Vec::new(),
             icons: HashMap::new(),
             sides: BTreeMap::new(),
+            ask: Ask::default(),
             quit: None,
+            snip: None,
+            snip_tips: 0,
             game: None,
             kept: Kept::default(),
             audio: None,
@@ -218,6 +233,57 @@ impl State {
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
         self.controls.catch_up();
+        for mark in self.sides.values_mut().filter_map(|p| p.mark.as_mut()) {
+            mark.advance(now);
+        }
+        let pace = self.config.motion.pace();
+        if let Some(snip) = &mut self.snip {
+            snip.settle(now, pace);
+        }
+        self.snip.take_if(|s| s.gone(now));
+    }
+
+    /// The screens were captured: show them, and pick from them. Not over
+    /// one that is there already.
+    pub fn open_snip(&mut self, kind: Kind, screens: Vec<Screen>, pointer: (i32, i32)) {
+        if screens.is_empty() || self.snip.is_some() {
+            return;
+        }
+        let tip = Duration::from_millis(self.config.snip.tip_ms.into());
+        let selection = Selection::new(kind, screens, pointer, tip, self.snip_tips, self.now);
+        self.snip_tips = selection.tips();
+        self.snip = Some(Snip::picking(selection, self.now));
+    }
+
+    /// Input for the selection. What comes back is to be done.
+    pub fn snip_do(&mut self, input: impl FnOnce(&mut Selection, Duration) -> Act) -> Option<Job> {
+        let (now, pace) = (self.now, self.config.motion.pace());
+        let snip = self.snip.as_mut()?;
+        let act = input(snip.selection()?, now);
+        if act == Act::Close {
+            self.snip = None;
+            return None;
+        }
+        snip.follow(act, now, pace)
+    }
+
+    /// The recorder runs. It comes back when nobody wants it any more.
+    pub fn snip_started(&mut self, video: Video) -> Option<Video> {
+        match &mut self.snip {
+            Some(snip) => snip.started(video),
+            None => Some(video),
+        }
+    }
+
+    /// End a recording, or one that is about to start. The recorder comes
+    /// back, to be told.
+    pub fn snip_stop(&mut self) -> Option<Video> {
+        self.snip.take_if(|s| s.is_recording())?.video().cloned()
+    }
+
+    /// The recorder is gone, whoever ended it.
+    pub fn snip_over(&mut self, video: &Video) {
+        self.snip.take_if(|s| s.video() == Some(video));
     }
 
     /// A notification, and the monitor that has the focus. All cards hang on
@@ -261,6 +327,8 @@ impl State {
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
+        // The frames no longer fit the outputs. A recorder ends by itself.
+        self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.game.take_if(|g| g.output == name);
         self.hush_notes();
     }
@@ -370,7 +438,43 @@ impl State {
                 }
             }
         }
+        match side {
+            Side::Left => self.mark_ask(),
+            Side::Right => {
+                if let Some(panel) = self.sides.get_mut(&side) {
+                    panel.mark.get_or_insert_with(|| Mark::new(Which::Emblem)).arrive(self.now, MARK_WAIT_MS, pace);
+                }
+            }
+        }
         self.hush_notes();
+    }
+
+    /// The antenna stands in the thread until there is a message.
+    fn mark_ask(&mut self) {
+        let pace = self.config.motion.pace();
+        let Some(panel) = self.sides.get_mut(&Side::Left).filter(|p| p.open) else { return };
+        if self.ask.thread().is_empty() {
+            panel.mark.get_or_insert_with(|| Mark::new(Which::Antenna)).arrive(self.now, MARK_WAIT_MS, pace);
+        } else if let Some(mark) = &mut panel.mark {
+            mark.leave(self.now, pace);
+        }
+    }
+
+    /// Ask a question, or what stands in the field. What comes back is to be
+    /// run; its replies go to `ask_reply`.
+    #[must_use = "nothing answers unless it runs"]
+    pub fn ask(&mut self, question: Option<&str>) -> Option<ask::Job> {
+        let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
+        let job = match question {
+            Some(question) => self.ask.put(question, &notes),
+            None => self.ask.send(&notes),
+        };
+        self.mark_ask();
+        job
+    }
+
+    pub fn ask_reply(&mut self, reply: Reply) {
+        self.ask.apply(reply);
     }
 
     pub fn close_side(&mut self, side: Side) {
@@ -422,6 +526,13 @@ impl State {
 
     pub fn run_open(&self) -> bool {
         self.run.as_ref().is_some_and(|r| r.open)
+    }
+
+    /// The shell has a new picture of a window.
+    pub fn run_picture(&mut self, id: &str) {
+        if let Some(run) = &mut self.run {
+            *run.pictures.entry(id.to_string()).or_default() += 1;
+        }
     }
 
     pub fn run_input(&mut self, text: &str) {
@@ -569,6 +680,7 @@ impl State {
         self.run = None;
         self.sides.clear();
         self.quit = None;
+        self.snip.take_if(|s| s.is_picking());
         self.game = None;
         self.hush_notes();
     }

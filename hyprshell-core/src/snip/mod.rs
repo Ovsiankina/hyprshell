@@ -23,29 +23,29 @@
 //! The command again while it is open is [`Selection::again`]; while a video
 //! is running it is [`Video::stop`].
 //!
-//! **Input** goes to `moved`, `press`, `release`, `scroll` and `key`. They
-//! answer with an [`Act`]: unmap on every one but `None`, then
-//! - `Shot`: [`Screen::picture`] and [`save_shot`] on a worker; notify with
-//!   `Shot::title`. The box flashes with `snip-line` from [`FLASH_ALPHA`] to 0
-//!   in [`FLASH_MS`], ease out.
-//! - `Record`: [`Video::start`] on a worker, then [`Video::wait`] on a thread
-//!   of its own, at once: it returns when the file is finished, or when the
-//!   recorder died. Keep the surface mapped, with [`Border::recording`] drawn
-//!   as snapped quads and an input region of only [`time_plate`]. `stop`, the
-//!   bar's cell and both commands call [`Video::stop`]. Unmap right after it:
-//!   wf-recorder sees the signal only with the next change on the screen.
-//!   Call it as well when the shell ends, or the recorder goes on without it.
+//! **From then on** the shell talks to [`Snip`], which goes from picking to
+//! the flash or to the recording. Input goes to [`Snip::selection`]: `moved`,
+//! `press`, `release`, `scroll` and `key`. What they answer goes through
+//! [`Snip::follow`], which says what is to be done:
+//! - [`Job::Shot`]: [`Screen::picture`] and [`save_shot`] on a worker; notify
+//!   with `Shot::title`.
+//! - [`Job::Record`]: [`Video::start`], [`Snip::started`] and [`Video::wait`],
+//!   the first and the last on one thread that does nothing else: it returns
+//!   when the file is finished, or when the recorder died, and the recorder is
+//!   told to stop when that thread or the whole shell ends. `stop`, the bar's
+//!   cell and both commands call [`Video::stop`].
 //!
-//! **View:** [`Selection::look`] per output is the view-model. The only timers
-//! are [`Selection::wake`] for the tag and [`Video::wake`] for the time. The
-//! tag folds in [`FOLD_MS`] with `motion::FAST`. Text widths are the view's to
-//! measure: [`name_tab`], [`tag_place`] and [`time_plate`] take them.
+//! **View:** [`Snip::sight`] per output is the view-model, and
+//! [`Snip::deadline`] the only timer: the tag, and the time of a recording.
+//! Text widths are the view's to measure: [`name_tab`], [`tag_place`] and
+//! [`time_plate`] take them.
 
 mod content;
 mod frame;
 mod output;
 mod place;
 mod select;
+mod stage;
 mod target;
 #[cfg(test)]
 mod tests;
@@ -55,9 +55,10 @@ pub use content::content;
 #[cfg(test)]
 use content::without_twins;
 pub use frame::{Frame, cut};
-pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, edit, folder, save_shot};
+pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, save_shot};
 pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate};
 pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};
+pub use stage::{Job, Sight, Snip};
 pub use target::{Pick, Screen, Target, Way};
 pub use video::{VIDEOS, Video};
 
