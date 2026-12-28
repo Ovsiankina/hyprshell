@@ -143,6 +143,10 @@ pub struct Host {
     /// The keys of `entries`, for the watcher's property.
     listed: Arc<Mutex<Vec<String>>>,
     menu: Option<Menu>,
+    /// The keys of the items that said they changed, and whether the open
+    /// menu did: read once, when nothing else waits.
+    stale: Vec<String>,
+    stale_menu: bool,
     reported: Option<Tray>,
 }
 
@@ -198,6 +202,8 @@ impl Host {
             entries: Vec::new(),
             listed,
             menu: None,
+            stale: Vec::new(),
+            stale_menu: false,
             reported: None,
         })
     }
@@ -388,15 +394,13 @@ impl Host {
             }
             (ITEM, _) => {
                 let known = self.entries.iter().find(|e| e.owner == sender && e.path == path);
-                if let Some(key) = known.map(|e| e.item.key.clone()) {
-                    self.fetch(&key);
+                if let Some(key) = known.map(|e| e.item.key.clone()).filter(|key| !self.stale.contains(key)) {
+                    self.stale.push(key);
                 }
             }
             (MENU, "LayoutUpdated" | "ItemsPropertiesUpdated") => {
                 let open = self.menu.as_ref().and_then(|menu| self.entry(&menu.item));
-                if open.is_some_and(|e| e.owner == sender && e.menu.as_deref() == Some(path)) {
-                    self.load();
-                }
+                self.stale_menu |= open.is_some_and(|e| e.owner == sender && e.menu.as_deref() == Some(path));
             }
             _ => {}
         }
@@ -522,12 +526,24 @@ impl Iterator for Host {
             return Some(Ok(Update::Ready(orders)));
         }
         loop {
-            let now = self.tray();
-            if self.reported.as_ref() != Some(&now) {
-                self.reported = Some(now.clone());
-                return Some(Ok(Update::Now(now)));
-            }
-            match self.events.recv().ok()? {
+            let event = match self.events.try_recv() {
+                Ok(event) => event,
+                Err(mpsc::TryRecvError::Disconnected) => return None,
+                Err(mpsc::TryRecvError::Empty) => {
+                    // A program says several things at once about one icon.
+                    std::mem::take(&mut self.stale).iter().for_each(|key| self.fetch(key));
+                    if std::mem::take(&mut self.stale_menu) {
+                        self.load();
+                    }
+                    let now = self.tray();
+                    if self.reported.as_ref() != Some(&now) {
+                        self.reported = Some(now.clone());
+                        return Some(Ok(Update::Now(now)));
+                    }
+                    self.events.recv().ok()?
+                }
+            };
+            match event {
                 Event::Bus(message) => self.hear(&message),
                 Event::Register(entry, sender) => self.add(&entry, &sender),
                 Event::Order(order) => self.obey(order),
@@ -757,7 +773,11 @@ mod tests {
     }
 
     fn host(bus: &Bus, dry: bool) -> Running {
-        let host = Host::at(bus.address.parse().unwrap(), dry).unwrap();
+        host_at(&bus.address, dry)
+    }
+
+    fn host_at(address: &str, dry: bool) -> Running {
+        let host = Host::at(address.parse().unwrap(), dry).unwrap();
         let (name, stop) = (host.me.clone(), host.stop());
         let (sender, updates) = mpsc::channel();
         std::thread::spawn(move || host.map_while(Result::ok).try_for_each(|update| sender.send(update)));
@@ -946,11 +966,13 @@ mod tests {
     /// Not a test: the stand-in for a shell on the bench.
     /// `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core a_stand_in_for_the_bench -- --ignored`
     /// keeps it for `HYPRSHELL_TEST_SECONDS` (60), registering with whatever watcher comes.
+    /// With `HYPRSHELL_TEST_WATCH` it brings a host of its own, as the watcher.
     #[test]
     #[ignore = "serves a tray item on the bus named in HYPRSHELL_TEST_BUS"]
     fn a_stand_in_for_the_bench() {
         let Ok(address) = std::env::var("HYPRSHELL_TEST_BUS") else { return };
         let seconds = std::env::var("HYPRSHELL_TEST_SECONDS").ok().and_then(|s| s.parse().ok()).unwrap_or(60);
+        let _host = std::env::var_os("HYPRSHELL_TEST_WATCH").map(|_| host_at(&address, false));
         let (conn, heard, _item) = stand_in(&address);
         let mut watcher = None;
         for _ in 0..seconds * 5 {

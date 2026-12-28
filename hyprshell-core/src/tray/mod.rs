@@ -35,6 +35,8 @@ const MAX_TIP: usize = 500;
 const MAX_SIDE: i32 = 1024;
 /// How deep an item's own folder of icons is looked into: `hicolor/48x48/apps`.
 const THEME_DEPTH: u8 = 3;
+/// And how many files and folders are looked at there, at most.
+const MAX_FILES: u32 = 2000;
 
 /// Everything a tray shows.
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -221,7 +223,7 @@ pub(crate) fn named(name: &str, dir: &str, theme: &str) -> Option<PathBuf> {
     }
     let mut own = Vec::new();
     if dir.starts_with('/') && !name.contains('/') {
-        within(Path::new(dir), name, THEME_DEPTH, &mut own);
+        within(Path::new(dir), name, THEME_DEPTH, &mut MAX_FILES.clone(), &mut own);
     }
     // An svg, else the heaviest png: that is the largest picture.
     let weight = |path: &PathBuf| (path.extension().is_some_and(|e| e == "svg"), path.metadata().map_or(0, |m| m.len()));
@@ -230,12 +232,15 @@ pub(crate) fn named(name: &str, dir: &str, theme: &str) -> Option<PathBuf> {
 
 /// Every `name.svg` and `name.png` in `dir`: the folder is flat, or laid out
 /// as an icon theme.
-fn within(dir: &Path, name: &str, depth: u8, found: &mut Vec<PathBuf>) {
+fn within(dir: &Path, name: &str, depth: u8, left: &mut u32, found: &mut Vec<PathBuf>) {
     for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        // A program that names `/usr/share/icons` as its own gets the theme's lookup instead.
+        let Some(less) = left.checked_sub(1) else { return };
+        *left = less;
         let path = entry.path();
         if path.is_dir() {
             if depth > 0 {
-                within(&path, name, depth - 1, found);
+                within(&path, name, depth - 1, left, found);
             }
         } else if path.file_stem().is_some_and(|s| s == name) && path.extension().is_some_and(|e| e == "svg" || e == "png") {
             found.push(path);
@@ -381,6 +386,10 @@ mod tests {
         assert_eq!(named("flat", folder, "hicolor"), Some(dir.join("flat.svg")));
         assert_eq!(named("hyprshell-test-no-such-icon", folder, "hicolor"), None);
         assert_eq!(named("", folder, "hicolor"), None);
+        // A folder without end is given up, not searched to its end.
+        let mut found = Vec::new();
+        within(&dir, "mail", THEME_DEPTH, &mut 3, &mut found);
+        assert!(found.len() < 2);
         // A name is never a way out of the folder.
         assert_eq!(named("../flat", &format!("{folder}/hicolor"), "hicolor"), None);
         // Without a folder, a path is the icon itself, as for an app.
