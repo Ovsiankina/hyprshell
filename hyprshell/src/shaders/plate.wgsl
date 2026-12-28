@@ -15,7 +15,8 @@ struct Uniforms {
     inset: vec4<f32>,
     // Slits: x and width of the first, x and width of the second, logical px.
     slits: vec4<f32>,
-    // Physical px per logical px, then unused.
+    // Physical px per logical px; the width of the outline in logical px, or
+    // 0 for a filled plate; then unused.
     scale: vec4<f32>,
 };
 
@@ -57,5 +58,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     }
     let cut = min(min(p.y - u.inset.x, size.x - u.inset.y - p.x), min(size.y - u.inset.z - p.y, p.x - u.inset.w));
     let open = 1.0 - max(slit(p.x, u.slits.x, u.slits.y, s), slit(p.x, u.slits.z, u.slits.w, s));
-    return u.color * clamp(d * s + 0.5, 0.0, 1.0) * clamp(cut * s + 0.5, 0.0, 1.0) * open;
+    // An outline keeps only what is this close to the edge.
+    let ring = select(1.0, clamp((u.scale.y - d) * s + 0.5, 0.0, 1.0), u.scale.y > 0.0);
+    return u.color * clamp(d * s + 0.5, 0.0, 1.0) * clamp(cut * s + 0.5, 0.0, 1.0) * open * ring;
 }

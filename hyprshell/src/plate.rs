@@ -20,6 +20,9 @@ pub struct Plate {
     pub inset: [f32; 4],
     /// x and width of each slit; width 0 for none.
     pub slits: [[f32; 2]; 2],
+    /// The width of the outline, for a plate that is only its edge; 0 for a
+    /// filled one.
+    pub ring: f32,
 }
 
 impl<Message> shader::Program<Message> for Plate {
@@ -100,7 +103,7 @@ impl shader::Primitive for Plate {
             radii_y: self.radii.map(|r| r[1]),
             inset: self.inset,
             slits: [a[0], a[1], c[0], c[1]],
-            scale: [s, 0.0, 0.0, 0.0],
+            scale: [s, self.ring, 0.0, 0.0],
         };
         let layout = &p.layout;
         let (buffer, _) = p.slots.entry(self.slot).or_insert_with(|| slot::<Uniforms>(device, layout));

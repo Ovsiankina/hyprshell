@@ -6,9 +6,21 @@
 
 use super::{RunError, Runner, System};
 use std::path::PathBuf;
+use std::sync::Arc;
 
 pub fn dry_run() -> bool {
     std::env::var_os("HYPRSHELL_DRY_RUN").is_some()
+}
+
+/// The calls to the system bus have no stand-in here: a dry run makes them
+/// only on a bus of its own.
+pub fn bus_allowed() -> bool {
+    !dry_run() || std::env::var_os("DBUS_SYSTEM_BUS_ADDRESS").is_some()
+}
+
+/// The machine, or in a dry run what may be done to it.
+pub fn runner() -> Arc<dyn Runner> {
+    if dry_run() { Arc::new(Dry::from_env()) } else { Arc::new(System) }
 }
 
 pub struct Dry {

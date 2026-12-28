@@ -56,7 +56,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &QuitView, on_pointer: fn(usize, (i32, i
     let big = [size::CORNER_X, size::CORNER_Y];
     let framed = [size::CORNER_X + FRAME.1, size::CORNER_Y + FRAME.1];
     let none = [0.0; 2];
-    let plate = |slot, color, radii, inset, slits| Plate { slot, color, radii, inset, slits };
+    let plate = |slot, color, radii, inset, slits| Plate { slot, color, radii, inset, slits, ring: 0.0 };
     let no_slits = [[0.0; 2]; 2];
 
     // The plate with the menu slides out from under the column: it moves

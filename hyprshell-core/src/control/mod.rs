@@ -48,7 +48,7 @@ mod tests;
 
 pub use audio::{Audio, AudioReader, Channel, Node};
 pub use awake::Awake;
-pub use dry::{Dry, dry_run};
+pub use dry::{Dry, bus_allowed, dry_run, runner};
 pub use light::Light;
 pub use night::Night;
 
@@ -73,6 +73,16 @@ pub trait Runner: Send + Sync {
     fn run(&self, argv: &[&str]) -> Result<String, RunError>;
     /// Start a program that stays.
     fn start(&self, argv: &[&str]) -> Result<(), RunError>;
+}
+
+impl Runner for Arc<dyn Runner> {
+    fn run(&self, argv: &[&str]) -> Result<String, RunError> {
+        (**self).run(argv)
+    }
+
+    fn start(&self, argv: &[&str]) -> Result<(), RunError> {
+        (**self).start(argv)
+    }
 }
 
 /// The real machine.
