@@ -530,3 +530,14 @@ fn faillocks_tally_is_counted_as_faillock_counts_it() {
     // Half a record at the end is not one.
     assert_eq!(Tally::parse(&bytes[..bytes.len() - 10], &RULES), Tally { failures: 1, latest: 1000 });
 }
+
+#[test]
+fn the_lock_sleeps_when_every_monitor_does() {
+    use crate::hypr::Monitor;
+    let monitor = |on: bool, disabled: bool| Monitor { dpms_status: on, disabled, ..Monitor::default() };
+    assert!(asleep(&[monitor(false, false), monitor(false, false)]));
+    assert!(!asleep(&[monitor(false, false), monitor(true, false)]));
+    // One that is switched off in the config does not count, and nobody asked is nobody asleep.
+    assert!(asleep(&[monitor(false, false), monitor(true, true)]));
+    assert!(!asleep(&[]) && !asleep(&[monitor(true, true)]));
+}

@@ -267,7 +267,7 @@ impl Lock {
         parts.field.retarget(0.0, now, d(560), d(420), LINEAR);
         parts.swirl_top.retarget(0.0, now, d(640), d(460), SLOW);
         parts.swirl_bottom.retarget(0.0, now, d(650), d(620), SLOW);
-        let mut emblem = Mark::new(Which::Emblem);
+        let mut emblem = Mark::new(Which::Lock);
         emblem.arrive(now, 560, pace);
         Lock {
             pace,
@@ -598,6 +598,13 @@ impl Lock {
             leaving: self.left.is_some(),
         }
     }
+}
+
+/// Nobody can see the lock: every monitor that is in use is switched off
+/// (dpms). Hyprland 0.57 has no event for it, so the shell asks once a minute.
+pub fn asleep(monitors: &[crate::hypr::Monitor]) -> bool {
+    let mut used = monitors.iter().filter(|m| !m.disabled).peekable();
+    used.peek().is_some() && used.all(|m| !m.dpms_status)
 }
 
 /// The day and night button: the other mode. The shell writes the config as

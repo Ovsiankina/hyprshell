@@ -79,13 +79,19 @@ impl Vitals {
         self.readings = readings;
     }
 
-    /// Every pen moves one column. `widths`: the columns each surface shows.
-    pub fn step(&mut self, widths: impl IntoIterator<Item = usize>) {
+    /// The widths the surfaces show: a heartbeat for each, and for no other.
+    pub fn want(&mut self, widths: impl IntoIterator<Item = usize>) {
         let widths: Vec<usize> = widths.into_iter().collect();
         self.traces.retain(|cols, _| widths.contains(cols));
         for cols in widths {
             let primed = |r: &Reading| Trace::primed(Grid { cols, rows: ROWS, pitch: 6 }, r.gauge, r.percent);
-            let traces = self.traces.entry(cols).or_insert_with(|| self.readings.iter().map(primed).collect());
+            self.traces.entry(cols).or_insert_with(|| self.readings.iter().map(primed).collect());
+        }
+    }
+
+    /// Every pen moves one column.
+    pub fn step(&mut self) {
+        for traces in self.traces.values_mut() {
             for (trace, r) in traces.iter_mut().zip(&self.readings) {
                 trace.step(r.gauge, r.percent);
             }
@@ -163,10 +169,11 @@ mod tests {
         let mut v = Vitals::default();
         v.set(readings(&machine()));
         assert!(v.trace(35, 0).is_none());
-        v.step([35, 48]);
+        v.want([35, 48]);
         let pen = v.trace(35, 3).unwrap().pen();
         assert_eq!((v.trace(35, 0).unwrap().cols(), v.trace(48, 0).unwrap().cols(), v.trace(35, 0).unwrap().rows()), (35, 48, 7));
-        v.step([35]);
+        v.want([35]);
+        v.step();
         assert!(v.trace(48, 0).is_none());
         assert_eq!(v.trace(35, 3).unwrap().pen(), (pen + 1) % 35);
         // The same cells with other values: the pens go on.
