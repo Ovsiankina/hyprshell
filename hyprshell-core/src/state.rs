@@ -8,6 +8,7 @@ use crate::control::Audio;
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Media;
+use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
 use crate::session::Action;
@@ -67,6 +68,10 @@ pub struct State {
     pub kept: Kept,
     /// The sound server's state. Known only while something shows it.
     pub audio: Option<Audio>,
+    /// The notifications: the cards on screen and the list of all of them.
+    pub notes: Notes,
+    /// The monitor the cards on screen hang on.
+    pub notes_output: Option<String>,
     /// Which picture the wallpaper shows.
     // shortcut: not kept across a restart, the design's config has no key
     // for it; give it one when David says where it belongs.
@@ -141,6 +146,8 @@ pub struct MonitorState {
 impl State {
     pub fn new(config: Config, hypr: hypr::Defaults, time: ClockTime, date: chrono::NaiveDate) -> Self {
         let pace = config.motion.pace();
+        let mut notes = Notes::default();
+        notes.limits = Limits::of(&config);
         Self {
             config,
             config_error: None,
@@ -163,6 +170,8 @@ impl State {
             game: None,
             kept: Kept::default(),
             audio: None,
+            notes,
+            notes_output: None,
             wallpaper: Wallpaper::default(),
             wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
@@ -174,6 +183,35 @@ impl State {
             vitals: Vec::new(),
             traces: Vec::new(),
         }
+    }
+
+    /// It is `now`: what has run out by itself is over.
+    pub fn advance(&mut self, now: Duration) {
+        self.now = now;
+        self.notes.advance(now);
+    }
+
+    /// A notification, and the monitor that has the focus. All cards hang on
+    /// one monitor: the one that had it when the first of them came.
+    #[must_use = "the senders must be told"]
+    pub fn note_arrived(&mut self, note: Note, focused: Option<String>) -> Vec<Signal> {
+        if self.notes.popups().is_empty() {
+            self.notes_output = focused;
+        }
+        self.notes.arrive(note, self.now)
+    }
+
+    /// The monitor the cards hang on; any other when that one is gone.
+    pub fn notes_monitor(&self) -> Option<(&String, &MonitorState)> {
+        let named = self.notes_output.as_ref().and_then(|name| self.monitors.get_key_value(name));
+        named.or_else(|| self.monitors.first_key_value())
+    }
+
+    /// Nothing pops up over the control menu, which lists them all, nor
+    /// while the shell is hidden.
+    fn hush_notes(&mut self) {
+        let hush = !self.visible || self.side_open(Side::Right);
+        self.notes.set_menu_open(hush, self.now);
     }
 
     /// Also called when a known monitor changes its mode or scale.
@@ -190,6 +228,7 @@ impl State {
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
         self.game.take_if(|g| g.output == name);
+        self.hush_notes();
     }
 
     /// Everything that happens to the game menu goes through here: it needs
@@ -293,6 +332,7 @@ impl State {
                 self.sides.insert(side, Panel::opening(output, side.rows(), self.now, pace));
             }
         }
+        self.hush_notes();
     }
 
     pub fn close_side(&mut self, side: Side) {
@@ -300,6 +340,7 @@ impl State {
         if let Some(panel) = self.sides.get_mut(&side).filter(|p| p.open) {
             panel.close(self.now, pace);
         }
+        self.hush_notes();
     }
 
     pub fn side_open(&self, side: Side) -> bool {
@@ -376,6 +417,7 @@ impl State {
                     self.vitals.clear();
                     self.traces.clear();
                 }
+                self.notes.limits = Limits::of(&config);
                 self.config = config;
                 self.config_error = None;
                 self.with_game(|_, _| ());
@@ -452,6 +494,7 @@ impl State {
         self.sides.clear();
         self.quit = None;
         self.game = None;
+        self.hush_notes();
     }
 
     pub fn view_model(&self) -> ViewModel {

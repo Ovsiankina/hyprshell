@@ -13,7 +13,7 @@ use zbus::blocking::connection::Builder;
 use zbus::fdo::RequestNameFlags;
 use zbus::zvariant::Value;
 
-use super::{Action, DEFAULT_ACTION, Note, Signal, clean};
+use super::{Action, CardText, DEFAULT_ACTION, Note, Signal, clean};
 
 const NAME: &str = "org.freedesktop.Notifications";
 const PATH: &str = "/org/freedesktop/Notifications";
@@ -97,6 +97,7 @@ impl Call<'_> {
             resident: matches!(self.hints.get("resident"), Some(Value::Bool(true))),
             timeout: u64::try_from(self.timeout).ok().map(Duration::from_millis),
             icon: self.hint_str("image-path").and_then(clean::icon).or_else(|| clean::icon(self.icon)),
+            card: CardText::default(),
         }
     }
 }

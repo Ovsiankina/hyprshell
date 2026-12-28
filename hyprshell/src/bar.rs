@@ -101,7 +101,17 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
                 .align_y(Vertical::Center),
         )
     });
-    let status = cell(p.ground, icon(BELL, p.ink));
+    let count = v.notes.map(|(n, urgent)| {
+        let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
+        let fill = ink(fill);
+        let number = text(n.to_string()).font(bold()).size(13.0).line_height(LineHeight::Absolute(13.0.into())).color(ink(on));
+        container(number).padding([0.0, 5.0]).center_y(16.0).style(move |_| container::Style {
+            background: Some(Background::Color(fill)),
+            border: Border { radius: 3.0.into(), ..Default::default() },
+            ..Default::default()
+        })
+    });
+    let status = cell(p.ground, row![icon(BELL, p.ink), count].spacing(GAP).align_y(Vertical::Center));
 
     // The cells are there from the first frame and gone at once; only the
     // sheet and the windows move.

@@ -22,6 +22,7 @@ pub struct Config {
     pub motion: Motion,
     pub bar: Bar,
     pub game: Game,
+    pub notifications: Notifications,
 }
 
 /// The game menu.
@@ -83,6 +84,22 @@ impl Default for Bar {
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
         }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Notifications {
+    /// How long a card stays when its sender does not say. Urgent ones stay
+    /// until someone deals with them.
+    pub life_ms: u32,
+    /// At most this many cards at once; the next ones wait.
+    pub max: u32,
+}
+
+impl Default for Notifications {
+    fn default() -> Self {
+        Self { life_ms: crate::theme::motion::NOTIFICATION_LIFE as u32, max: 3 }
     }
 }
 
@@ -359,6 +376,14 @@ impl Config {
         if b.updates_minutes == 0 {
             p.push("bar.updates_minutes must be at least 1".to_string());
         }
+        let n = &self.notifications;
+        if !(500..=600_000).contains(&n.life_ms) {
+            p.push(format!("notifications.life_ms must be between 500 and 600000, got {}", n.life_ms));
+        }
+        // Six of the tallest cards fit on 1080 lines.
+        if !(1..=6).contains(&n.max) {
+            p.push(format!("notifications.max must be between 1 and 6, got {}", n.max));
+        }
         if !(16..=4096).contains(&c.size) {
             p.push(format!("clock.size must be between 16 and 4096, got {}", c.size));
         }
@@ -608,6 +633,19 @@ mod tests {
         let Err(ParseError::Invalid(problems)) = Config::parse("[game]\ntools = [\"mixer\", \"mixer\"]") else { panic!() };
         assert_eq!(problems, ["game.tools lists mixer twice"]);
         assert!(Config::parse("[game]\ntools = [\"fps\"]").is_err());
+    }
+
+    #[test]
+    fn the_notifications_section_parses_and_is_bounded() {
+        let c = Config::parse("").unwrap();
+        assert_eq!((c.notifications.life_ms, c.notifications.max), (6000, 3));
+        let c = Config::parse("[notifications]\nlife_ms = 9000\nmax = 5\n").unwrap();
+        assert_eq!((c.notifications.life_ms, c.notifications.max), (9000, 5));
+        for bad in [(100, 0), (900_000, 7)] {
+            let err = Config::parse(&format!("[notifications]\nlife_ms = {}\nmax = {}\n", bad.0, bad.1)).unwrap_err();
+            let ParseError::Invalid(p) = err else { panic!("{err}") };
+            assert_eq!(p.len(), 2, "{p:?}");
+        }
     }
 
     #[test]

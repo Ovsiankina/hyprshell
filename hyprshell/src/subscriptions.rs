@@ -11,6 +11,7 @@ use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
 use hyprshell_core::media::MediaReader;
 use hyprshell_core::system as machine;
+use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::updates::Updates;
 use hyprshell_core::view::TickRate;
 use hyprshell_core::vitals::{Sampler, Vital};
@@ -23,7 +24,7 @@ use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Editors write in bursts (truncate, write, close; or write-temp, rename).
 /// Reload once the file has been quiet this long.
@@ -326,6 +327,60 @@ pub fn media() -> Subscription<Message> {
                     break;
                 }
             }
+        })
+    })
+}
+
+/// The notification server, on a thread of its own: it blocks until a
+/// program asks for something. Another daemon that has the name keeps it;
+/// a new `attempt` asks again.
+pub fn notifications(attempt: u32) -> Subscription<Message> {
+    Subscription::run_with(attempt, |_| {
+        stream::channel(32, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel(32);
+            std::thread::Builder::new()
+                .name("notifications".into())
+                .spawn(move || {
+                    let mut send = move |message| iced::futures::executor::block_on(tx.send(message));
+                    let events = match Server::start() {
+                        Ok((server, events)) => {
+                            tracing::info!("notifications: this shell shows them");
+                            let _ = send(Message::NotesServer(Arc::new(server)));
+                            events
+                        }
+                        Err(e) => return tracing::warn!("no notifications: {e}; `hyprshellctl reload` tries again"),
+                    };
+                    for event in events {
+                        let message = match event {
+                            Event::Arrived(mut note) => {
+                                tracing::debug!("notification {} arrived", note.id);
+                                crate::toasts::cut(&mut note);
+                                // Asked here, so that notes stay in order.
+                                Message::NoteArrived(note, hypr::ask_focused_monitor())
+                            }
+                            Event::Close(id) => Message::NoteWithdrawn(id),
+                        };
+                        if send(message).is_err() {
+                            return;
+                        }
+                    }
+                })
+                .expect("spawn notifications thread");
+            while let Some(message) = rx.next().await {
+                if out.send(message).await.is_err() {
+                    break;
+                }
+            }
+        })
+    })
+}
+
+/// One message when the shell's own time, counted from `epoch`, is `at`.
+pub fn wake(epoch: Instant, at: Duration) -> Subscription<Message> {
+    Subscription::run_with((epoch, at), |&(epoch, at)| {
+        stream::channel(1, async move |mut out| {
+            tokio::time::sleep_until((epoch + at).into()).await;
+            let _ = out.send(Message::Wake).await;
         })
     })
 }
