@@ -5,6 +5,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use super::{Note, Reason, Signal, card};
+use crate::config::Config;
 use crate::motion::{FAST, Pace, Tween};
 use crate::theme::motion::NOTIFICATION_LIFE;
 
@@ -22,6 +23,11 @@ pub struct Limits {
 }
 
 impl Limits {
+    pub fn of(config: &Config) -> Self {
+        let n = &config.notifications;
+        Self { max: n.max as usize, life: Duration::from_millis(n.life_ms.into()), pace: config.motion.pace() }
+    }
+
     /// How long a card takes to leave. It keeps its place until then.
     fn leave(&self) -> Duration {
         Duration::from_millis(self.pace.control(100).max(self.pace.decor(380)))
@@ -313,6 +319,10 @@ impl Notes {
                 let slot = (0..).find(|s| !self.popups.iter().any(|p| p.slot == *s)).unwrap_or_default();
                 self.popups.push(Popup { note, since: now, leaving: None, slot, shift: Tween::still(0.0), life });
             }
+        }
+        if self.popups.is_empty() {
+            // Their surface goes, and nobody will say that the pointer left.
+            self.pointer = None;
         }
         self.follow_pointer(now);
     }
@@ -706,5 +716,15 @@ mod tests {
         assert_eq!((at(130).text, at(130).rows.as_slice(), at(130).swirl), (0.0, &[0.0; 3][..], 1.0));
         assert_eq!((at(780).frame, at(780).swirl), (0.0, 0.0));
         assert!(!n.popups()[0].moving(ms(780), Pace::DESIGN), "a card that stands asks for no frames");
+    }
+
+    #[test]
+    fn a_pointer_that_was_over_the_last_card_is_forgotten_with_it() {
+        let mut n = filled(1);
+        n.point(Some(20.0), ms(100));
+        n.dismiss(1, ms(100));
+        n.advance(ms(480));
+        n.arrive(note(2), ms(1000));
+        assert!(n.next_deadline(ms(1000)).is_some(), "the surface was gone, so nobody said the pointer left");
     }
 }

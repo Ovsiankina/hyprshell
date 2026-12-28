@@ -6,6 +6,7 @@ use crate::side::{Frame, Side};
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
+use crate::notify::{Action, CardParts};
 use crate::quit::Parts;
 use crate::state::State;
 use crate::theme::{self, Palette};
@@ -16,6 +17,7 @@ use crate::wall::{Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ViewModel {
@@ -34,6 +36,11 @@ pub struct ViewModel {
     pub walls: BTreeMap<String, WallView>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
+    /// The notifications on screen, on one monitor, until the last has left.
+    pub toasts: Option<ToastsView>,
+    /// When the notifications next change by themselves, in shell time.
+    /// `None` while no card is counting.
+    pub wake: Option<Duration>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -73,6 +80,9 @@ pub struct BarView {
     pub workspaces: Vec<WorkspaceDot>,
     /// `None` until one of the two counts is known.
     pub updates: Option<Updates>,
+    /// How many notifications are on the list, and whether one is urgent.
+    /// `None` for an empty list.
+    pub notes: Option<(usize, bool)>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -123,6 +133,44 @@ pub struct QuitView {
     pub selected: usize,
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
+    pub open: bool,
+}
+
+/// The notifications on screen, top to bottom.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ToastsView {
+    pub output: String,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed. Each card adds its own seed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// How many there can be: the surface has room for all of them.
+    pub max: u32,
+    pub cards: Vec<ToastView>,
+}
+
+/// One card, each part where it is right now. The texts fit.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ToastView {
+    pub id: u32,
+    /// Its own among the cards on screen, for as long as it is there.
+    pub slot: usize,
+    pub y: f32,
+    pub height: f32,
+    pub app: String,
+    /// `now`, then the time it came.
+    pub when: String,
+    pub title: String,
+    pub body: Vec<String>,
+    /// The one action a card has room for, with the label cut to fit.
+    pub action: Option<Action>,
+    pub urgent: bool,
+    /// How many dots of its time are left. `None` for one that stays.
+    pub dots: Option<u32>,
+    pub parts: CardParts,
+    /// False once it is leaving: it takes no more input.
     pub open: bool,
 }
 
@@ -310,6 +358,7 @@ impl ViewModel {
                 .zip(&state.traces)
                 .map(|(r, trace)| VitalView { name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone() })
                 .collect();
+            let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
             for (name, monitor) in &state.monitors {
                 bars.insert(
@@ -325,6 +374,7 @@ impl ViewModel {
                         vitals: if monitor.fullscreen { Vec::new() } else { vitals.clone() },
                         workspaces: dots.remove(name).unwrap_or_default(),
                         updates,
+                        notes,
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         cells: state.visible,
@@ -369,8 +419,43 @@ impl ViewModel {
                 open: q.open,
             })
         });
+        let pace = state.config.motion.pace();
+        let toasts = state.notes_monitor().filter(|_| state.visible && !state.notes.popups().is_empty()).map(|(output, monitor)| ToastsView {
+            output: output.clone(),
+            palette: palette.clone(),
+            swirl: state.config.swirl.mode,
+            phase,
+            size: monitor.size,
+            max: state.config.notifications.max,
+            cards: state
+                .notes
+                .places(now)
+                .map(|(popup, y)| {
+                    let note = &popup.note;
+                    // shortcut: the minute is noticed when something else
+                    // changes the view, at the latest on the next tick.
+                    let fresh = now.saturating_sub(popup.since) < Duration::from_secs(60);
+                    ToastView {
+                        id: note.id,
+                        slot: popup.slot,
+                        y,
+                        height: note.card_height(),
+                        app: note.card.app.clone(),
+                        when: if fresh { "now".into() } else { note.time.format("%H:%M").to_string() },
+                        title: note.card.title.clone(),
+                        body: note.card.body.clone(),
+                        action: note.button().map(|a| Action { key: a.key.clone(), label: note.card.action.clone() }),
+                        urgent: note.urgent,
+                        dots: popup.dots(now),
+                        parts: popup.parts(now, pace),
+                        open: popup.leaving.is_none(),
+                    }
+                })
+                .collect(),
+        });
         let fps = state.config.swirl.fps;
         let painted = !sides.is_empty()
+            || toasts.is_some()
             || quit.is_some()
             || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
@@ -395,11 +480,12 @@ impl ViewModel {
         let motion = (!bars.is_empty() && state.bar.running(now))
             || state.sides.values().any(|p| p.running(now))
             || (!walls.is_empty() && state.wall.running(now))
-            || state.quit.as_ref().is_some_and(|q| q.running(now));
+            || state.quit.as_ref().is_some_and(|q| q.running(now))
+            || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace));
         let seen = state.visible && state.monitors.values().any(|m| !m.fullscreen);
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
-        Self { surfaces, tick, sides, paint, field, bars, walls, quit, motion, sample, trace }
+        Self { surfaces, tick, sides, paint, field, bars, walls, quit, toasts, wake: state.notes.next_deadline(now), motion, sample, trace }
     }
 }
 
@@ -1049,5 +1135,148 @@ mod tests {
         assert!(s.quit.is_none());
         s.open_quit("DP-2");
         assert!(s.quit.is_none(), "a hidden shell opens nothing");
+    }
+
+    fn note(id: u32) -> crate::notify::Note {
+        crate::notify::Note {
+            id,
+            app: "kitty".into(),
+            time: chrono::DateTime::UNIX_EPOCH.into(),
+            title: "build finished".into(),
+            body: "0 errors".into(),
+            urgent: false,
+            actions: vec![],
+            resident: false,
+            timeout: None,
+            icon: None,
+            card: crate::notify::CardText::default(),
+        }
+    }
+
+    fn urgent(id: u32) -> crate::notify::Note {
+        crate::notify::Note { urgent: true, ..note(id) }
+    }
+
+    fn cards(s: &State) -> Vec<u32> {
+        s.view_model().toasts.map_or(vec![], |t| t.cards.iter().filter(|c| c.open).map(|c| c.id).collect())
+    }
+
+    #[test]
+    fn cards_hang_on_the_monitor_that_had_the_focus_when_the_first_came() {
+        let mut s = state();
+        s.config.swirl.mode = SwirlMode::Still;
+        assert_eq!((s.view_model().toasts, s.view_model().wake), (None, None));
+        s.advance(ms(5000));
+        let _ = s.note_arrived(note(1), Some("DP-3".into()));
+        let _ = s.note_arrived(urgent(2), Some("DP-2".into()));
+        let vm = s.view_model();
+        let toasts = vm.toasts.unwrap();
+        assert_eq!((toasts.output.as_str(), toasts.size, toasts.max), ("DP-3", (3440, 1440), 3));
+        assert_eq!((toasts.cards[0].dots, toasts.cards[1].dots), (Some(42), None));
+        assert_eq!((toasts.cards[0].when.as_str(), toasts.cards[1].y), ("now", 102.0));
+        assert!(vm.motion);
+        assert_eq!(vm.wake, Some(ms(5000) + Duration::from_nanos(142_857_143)));
+
+        // It stands: no frames, and one wake per dot.
+        s.advance(ms(5900));
+        assert!(!s.view_model().motion);
+        // Gone, and the next one goes where the focus is then.
+        s.notes.clear(ms(6000));
+        s.advance(ms(6380));
+        assert_eq!((s.view_model().toasts, s.view_model().wake), (None, None));
+        let _ = s.note_arrived(note(3), Some("DP-2".into()));
+        assert_eq!(s.view_model().toasts.unwrap().output, "DP-2");
+    }
+
+    #[test]
+    fn a_card_paints_even_when_nothing_else_does() {
+        let mut s = state();
+        s.set_fullscreen_monitors(&["DP-2".into(), "DP-3".into()]);
+        assert_eq!(s.view_model().paint, None);
+        let _ = s.note_arrived(note(1), None);
+        assert_eq!(s.view_model().paint, Some(24));
+    }
+
+    #[test]
+    fn a_card_that_stays_says_when_it_came() {
+        let mut s = state();
+        let _ = s.note_arrived(urgent(1), None);
+        s.advance(ms(60_000));
+        let when = s.view_model().toasts.unwrap().cards[0].when.clone();
+        assert_eq!(when, note(1).time.format("%H:%M").to_string());
+    }
+
+    #[test]
+    fn nothing_pops_up_while_the_control_menu_is_open() {
+        let mut s = state();
+        let _ = s.note_arrived(note(1), None);
+        s.open_side(Side::Left, "DP-2");
+        assert_eq!(cards(&s), [1], "ask is not the control menu");
+        s.open_side(Side::Right, "DP-2");
+        let _ = s.note_arrived(urgent(2), None);
+        assert!(cards(&s).is_empty());
+        s.advance(ms(1000));
+        assert_eq!(s.view_model().toasts, None);
+        s.close_side(Side::Right);
+        let _ = s.note_arrived(note(3), None);
+        assert_eq!(cards(&s), [3]);
+        assert_eq!(s.notes.history().len(), 3);
+        // The menu also goes with its monitor.
+        s.open_side(Side::Right, "DP-2");
+        s.monitor_removed("DP-2");
+        let _ = s.note_arrived(note(4), None);
+        assert_eq!(cards(&s), [4]);
+    }
+
+    #[test]
+    fn quiet_lets_urgent_ones_through_and_the_list_has_all() {
+        let mut s = state();
+        s.notes.set_quiet(true);
+        let _ = s.note_arrived(note(1), None);
+        let _ = s.note_arrived(urgent(2), None);
+        assert_eq!(cards(&s), [2]);
+        assert_eq!(s.notes.history().len(), 2);
+    }
+
+    #[test]
+    fn cards_outlive_their_monitor_and_stay_away_while_the_shell_is_hidden() {
+        let mut s = state();
+        let _ = s.note_arrived(urgent(1), Some("DP-2".into()));
+        s.monitor_removed("DP-2");
+        assert_eq!(s.view_model().toasts.unwrap().output, "DP-3");
+        s.toggle();
+        let _ = s.note_arrived(urgent(2), None);
+        assert_eq!(s.view_model().toasts, None);
+        s.toggle();
+        s.advance(ms(1000));
+        assert!(cards(&s).is_empty());
+        let _ = s.note_arrived(urgent(3), None);
+        assert_eq!((cards(&s), s.notes.history().len()), (vec![3], 3));
+    }
+
+    #[test]
+    fn the_config_decides_how_many_cards_and_how_long() {
+        let mut s = state();
+        let mut config = Config::default();
+        config.notifications = crate::config::Notifications { life_ms: 1000, max: 1 };
+        s.set_config(Ok(config));
+        let _ = s.note_arrived(note(1), None);
+        let _ = s.note_arrived(note(2), None);
+        assert_eq!(cards(&s), [1]);
+        s.advance(ms(1000));
+        assert!(cards(&s).is_empty());
+        s.advance(ms(1380));
+        assert_eq!(cards(&s), [2]);
+    }
+
+    #[test]
+    fn the_bell_counts_the_list() {
+        let mut s = state();
+        let count = |s: &State| s.view_model().bars["DP-2"].notes;
+        assert_eq!(count(&s), None);
+        let _ = s.note_arrived(note(1), None);
+        assert_eq!(count(&s), Some((1, false)));
+        let _ = s.note_arrived(urgent(2), None);
+        assert_eq!(count(&s), Some((2, true)));
     }
 }
