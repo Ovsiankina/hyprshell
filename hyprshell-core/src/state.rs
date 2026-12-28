@@ -1,10 +1,14 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
+use crate::apps::App;
+use crate::run::{self, Run};
 use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
+use crate::control::Audio;
 use crate::controls::Controls;
+use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Media;
 use crate::notify::{Limits, Note, Notes, Signal};
@@ -17,7 +21,8 @@ use crate::vitals::{Reading, Vital};
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use crate::wall::{Arrival, Wallpaper};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
 use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -55,12 +60,24 @@ pub struct State {
     /// Connected outputs by Wayland output name (matches Hyprland's monitor
     /// name). Fed by the compositor, not by Hyprland events.
     pub monitors: BTreeMap<String, MonitorState>,
-    /// The test field of step 1, while it is open.
-    pub field: Option<Field>,
+    /// Run, while it is open or still leaving.
+    pub run: Option<Run>,
+    /// The last search typed into run: the field holds it next time.
+    pub run_last: String,
+    /// The installed apps, as of the last scan of the desktop files.
+    pub apps: Vec<App>,
+    /// The icon file of each `App::icon` the icon theme knows.
+    pub icons: HashMap<String, PathBuf>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
+    /// The game menu, while it is open, leaving, or has something pinned.
+    pub game: Option<Game>,
+    /// What the game menu remembers. Loaded and saved by the shell.
+    pub kept: Kept,
+    /// The sound server's state. Known only while something shows it.
+    pub audio: Option<Audio>,
     /// The notifications: the cards on screen and the list of all of them.
     pub notes: Notes,
     /// The monitor the cards on screen hang on.
@@ -88,14 +105,6 @@ pub struct State {
     pub vitals: Vec<Reading>,
     /// The heartbeat of each vital, in the same order.
     pub traces: Vec<Trace>,
-}
-
-/// A text field that holds the keyboard.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Field {
-    /// The monitor it opened on.
-    pub output: String,
-    pub text: String,
 }
 
 /// The moving parts of the bar: the sheet and the two windows. The cells
@@ -159,9 +168,15 @@ impl State {
             surge_phase: 0.0,
             paint: Duration::ZERO,
             monitors: BTreeMap::new(),
-            field: None,
+            run: None,
+            run_last: String::new(),
+            apps: Vec::new(),
+            icons: HashMap::new(),
             sides: BTreeMap::new(),
             quit: None,
+            game: None,
+            kept: Kept::default(),
+            audio: None,
             notes,
             notes_output: None,
             controls: Controls::default(),
@@ -210,16 +225,63 @@ impl State {
     /// Also called when a known monitor changes its mode or scale.
     pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
         self.monitors.entry(name.to_string()).or_default().size = size;
+        self.with_game(|_, _| ());
     }
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
-        if self.field.as_ref().is_some_and(|f| f.output == name) {
-            self.field = None;
+        if self.run.as_ref().is_some_and(|r| r.output == name) {
+            self.run = None;
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
+        self.game.take_if(|g| g.output == name);
         self.hush_notes();
+    }
+
+    /// Everything that happens to the game menu goes through here: it needs
+    /// a look at most of the state. `None` without a menu.
+    pub fn with_game<T>(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> T) -> Option<T> {
+        let game = self.game.as_mut()?;
+        let mut around = Around {
+            tools: &self.config.game.tools,
+            kept: &mut self.kept,
+            audio: self.audio.as_ref(),
+            now: self.now,
+            paint: self.paint,
+            pace: self.config.motion.pace(),
+        };
+        if let Some(monitor) = self.monitors.get(&game.output) {
+            game.changed(monitor.size, &mut around);
+        }
+        let out = f(game, &mut around);
+        self.game.take_if(|g| g.gone(&self.config.game.tools, &self.kept, self.now));
+        Some(out)
+    }
+
+    /// Open the game menu on a monitor. What is pinned on another one comes
+    /// along. An unknown monitor gets none.
+    pub fn open_game(&mut self, output: &str) {
+        let Some(monitor) = self.monitors.get(output).filter(|_| self.visible) else { return };
+        self.game = Some(match self.game.take() {
+            Some(game) if game.output == output => game,
+            Some(game) => game.moved_to(output, monitor.size),
+            None => Game::new(output, monitor.size),
+        });
+        self.with_game(|g, a| g.open(a));
+    }
+
+    pub fn close_game(&mut self) {
+        self.with_game(|g, a| g.close(a));
+    }
+
+    pub fn game_open(&self) -> bool {
+        self.game.as_ref().is_some_and(|g| g.open)
+    }
+
+    /// A tool's card is on screen, in the menu or pinned.
+    pub fn game_shows(&self, tool: Tool) -> bool {
+        self.visible && self.game.as_ref().is_some_and(|g| g.shows(tool))
     }
 
     /// Open the quit menu on a monitor, or turn a leaving one around. An
@@ -297,22 +359,53 @@ impl State {
         self.sides.get(&side).is_some_and(|p| p.open)
     }
 
-    /// Open the field on a monitor, empty. An unknown monitor gets none.
-    pub fn open_field(&mut self, output: &str) {
-        self.field = self
-            .monitors
-            .contains_key(output)
-            .then(|| Field { output: output.to_string(), text: String::new() });
-    }
-
-    pub fn close_field(&mut self) {
-        self.field = None;
-    }
-
-    pub fn field_input(&mut self, text: &str) {
-        if let Some(field) = &mut self.field {
-            field.text = text.to_string();
+    /// Open run on the focused monitor, or turn a leaving one around. The
+    /// previews show the windows `j/clients` just reported.
+    pub fn open_run(&mut self, monitors: &[hypr::Monitor], clients: &[hypr::Client]) {
+        let Some(focused) = monitors.iter().find(|m| m.focused).filter(|m| self.visible && self.monitors.contains_key(&m.name)) else {
+            return;
+        };
+        match &mut self.run {
+            Some(run) if run.output == focused.name && !run.gone(self.now) => run.open(self.now),
+            _ => {
+                self.run = Some(Run::opening(
+                    &focused.name,
+                    &self.run_last,
+                    u32::try_from(focused.active_workspace.id).unwrap_or(0),
+                    self.config.bar.workspaces,
+                    |first| run::cells(first, monitors, clients),
+                    self.now,
+                    self.config.motion.pace(),
+                ));
+            }
         }
+    }
+
+    pub fn close_run(&mut self) {
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.close(self.now);
+        }
+    }
+
+    pub fn run_open(&self) -> bool {
+        self.run.as_ref().is_some_and(|r| r.open)
+    }
+
+    pub fn run_input(&mut self, text: &str) {
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.input(text, &self.apps, self.now);
+            if !text.trim().is_empty() {
+                self.run_last = text.trim().to_string();
+            }
+        }
+    }
+
+    /// A key or the pointer on run. What comes back is to be done; run is
+    /// already closing.
+    pub fn run_act(&mut self, what: run::Do) -> Option<run::Action> {
+        let action = self.run.as_mut().filter(|r| r.open)?.act(what, &self.apps, self.now)?;
+        self.close_run();
+        Some(action)
     }
 
     /// Replace the fullscreen flags from a fresh Hyprland query.
@@ -370,6 +463,7 @@ impl State {
                 self.notes.limits = Limits::of(&config);
                 self.config = config;
                 self.config_error = None;
+                self.with_game(|_, _| ());
             }
             Err(e) => self.config_error = Some(e),
         }
@@ -439,9 +533,10 @@ impl State {
             bar.drop.retarget(1.0, now, 0, 60, LINEAR);
         }
         // Whatever held the keyboard lets go and does not come back by itself.
-        self.field = None;
+        self.run = None;
         self.sides.clear();
         self.quit = None;
+        self.game = None;
         self.hush_notes();
     }
 

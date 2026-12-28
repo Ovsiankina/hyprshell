@@ -12,26 +12,29 @@ pub enum Command {
     Reload,
     /// Show or hide every surface.
     Toggle,
-    /// Open the test field of step 1 on the focused monitor, or close it.
-    Field,
+    /// Open run on the focused monitor, or close it.
+    Run,
     /// Open the ask panel on the focused monitor, or close it.
     Ask,
     /// Open the control panel on the focused monitor, or close it.
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
+    /// Open the game menu on the focused monitor, or close it.
+    Game,
     /// Switch the wallpaper between its two pictures, slate and swirl.
     Wallpaper,
 }
 
 impl Command {
-    pub const ALL: [Command; 7] = [
+    pub const ALL: [Command; 8] = [
         Command::Reload,
         Command::Toggle,
-        Command::Field,
+        Command::Run,
         Command::Ask,
         Command::Control,
         Command::Quit,
+        Command::Game,
         Command::Wallpaper,
     ];
 
@@ -39,10 +42,11 @@ impl Command {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
-            Command::Field => "field",
+            Command::Run => "run",
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
+            Command::Game => "game",
             Command::Wallpaper => "wallpaper",
         }
     }
@@ -89,7 +93,7 @@ mod tests {
             assert_eq!(c.as_str().parse::<Command>().unwrap(), c);
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
-        assert_eq!("field".parse::<Command>().unwrap(), Command::Field);
+        assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert!("hide".parse::<Command>().is_err());
     }
 }

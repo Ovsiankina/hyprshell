@@ -4,14 +4,16 @@
 //! next wall-clock boundary.
 
 use crate::Message;
+use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::bluetooth::BluetoothReader;
 use hyprshell_core::config::Config;
-use hyprshell_core::control::{self, AudioReader, Runner, light};
+use hyprshell_core::control::{self, AudioReader, light};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
 use hyprshell_core::media::MediaReader;
 use hyprshell_core::net::NetReader;
+use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::sysbus::Stop;
 use hyprshell_core::updates::Updates;
@@ -21,15 +23,19 @@ use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::{Subscription, stream};
 use std::collections::BTreeSet;
+use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant};
 
 /// Editors write in bursts (truncate, write, close; or write-temp, rename).
 /// Reload once the file has been quiet this long.
 const CONFIG_QUIET: Duration = Duration::from_millis(100);
+/// Index the apps again once their folders have been quiet this long.
+const APPS_QUIET: Duration = Duration::from_millis(500);
 const MAX_EVENT_RECONNECTS: u32 = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
@@ -38,6 +44,7 @@ const EVENT_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 const LIGHTS_QUIET: Duration = Duration::from_millis(500);
 const READER_RETRY: Duration = Duration::from_secs(3);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
+const MACHINE_FIRST: Duration = Duration::from_millis(200);
 
 /// Re-read the config whenever its file changes. Watches the parent directory
 /// so atomic-replace saves (a new inode under the same name) are seen.
@@ -85,6 +92,46 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
                 }
             }
             drop(watcher);
+        })
+    })
+}
+
+/// The installed apps and their icons: once at start, and again whenever a
+/// folder of desktop files changes.
+pub fn apps() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel::<()>(1);
+            let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                // Reading a file is an event too; only a change counts.
+                if res.is_ok_and(|ev| !matches!(ev.kind, notify::EventKind::Access(_))) {
+                    let _ = tx.try_send(());
+                }
+            });
+            let dirs = apps::application_dirs(|key| std::env::var(key).ok());
+            // shortcut: a folder that does not exist yet is not watched; the
+            // apps put there later show after a restart.
+            let _watcher = watcher.map_err(|e| tracing::warn!("cannot watch the apps: {e}")).ok().map(|mut w| {
+                for dir in dirs.iter().filter(|dir| dir.is_dir()) {
+                    if let Err(e) = notify::Watcher::watch(&mut w, dir, notify::RecursiveMode::Recursive) {
+                        tracing::warn!("cannot watch {}: {e}", dir.display());
+                    }
+                }
+                w
+            });
+            loop {
+                let scan = tokio::task::spawn_blocking(|| {
+                    let apps = apps::installed();
+                    let icons = apps::icons(&apps);
+                    (apps, icons)
+                });
+                let Ok((apps, icons)) = scan.await else { return };
+                if out.send(Message::Apps(apps, icons)).await.is_err() || rx.next().await.is_none() {
+                    return;
+                }
+                // A package brings its files in a burst.
+                while tokio::time::timeout(APPS_QUIET, rx.next()).await.is_ok_and(|e| e.is_some()) {}
+            }
         })
     })
 }
@@ -199,6 +246,45 @@ pub fn vitals(shown: Vec<Vital>) -> Subscription<Message> {
     })
 }
 
+/// Which process the system panel wants to know more about: 0 for none. The
+/// sampler reads it with every sample, so a new choice needs no new one.
+#[derive(Clone, Debug, Default)]
+pub struct Selected(pub Arc<AtomicI32>);
+
+impl Hash for Selected {
+    /// One subscription, whatever is selected.
+    fn hash<H: Hasher>(&self, _: &mut H) {}
+}
+
+/// Everything the system panel shows, once a second while it is on screen.
+/// Dropping this drops the sampler: closed, the panel has no thread.
+pub fn machine(selected: Selected) -> Subscription<Message> {
+    Subscription::run_with(selected, |selected| {
+        let selected = selected.0.clone();
+        stream::channel(1, async move |mut out| {
+            // Loads and rates need two samples: the second one comes early.
+            let mut wait = MACHINE_FIRST;
+            let Ok(mut sampler) = tokio::task::spawn_blocking(machine::Sampler::new).await else { return };
+            loop {
+                let pid = Some(selected.load(Ordering::Relaxed)).filter(|p| *p != 0);
+                let Ok((back, sample)) = tokio::task::spawn_blocking(move || {
+                    let sample = sampler.sample(pid);
+                    (sampler, sample)
+                })
+                .await
+                else {
+                    return;
+                };
+                sampler = back;
+                if out.send(Message::Machine(sample.into())).await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(std::mem::replace(&mut wait, VITALS_EVERY)).await;
+            }
+        })
+    })
+}
+
 /// What is playing, from MPRIS. The reader blocks on the session bus.
 pub fn media() -> Subscription<Message> {
     Subscription::run(|| {
@@ -244,29 +330,23 @@ pub fn media() -> Subscription<Message> {
 
 /// Which outputs can be dimmed, looked up again when one comes or goes. Not
 /// at once: they come one by one.
-pub fn lights(runner: Arc<dyn Runner>, outputs: BTreeSet<String>) -> Subscription<Message> {
-    struct Search(Arc<dyn Runner>, BTreeSet<String>);
-    impl std::hash::Hash for Search {
-        fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-            self.1.hash(state);
-        }
-    }
+pub fn lights(outputs: BTreeSet<String>) -> Subscription<Message> {
     if outputs.is_empty() {
         return Subscription::none();
     }
-    Subscription::run_with(Search(runner, outputs), |Search(runner, outputs)| {
-        let (runner, outputs) = (runner.clone(), Vec::from_iter(outputs.clone()));
+    Subscription::run_with(outputs, |outputs| {
+        let outputs = Vec::from_iter(outputs.clone());
         stream::channel(1, async move |mut out| {
             tokio::time::sleep(LIGHTS_QUIET).await;
-            if let Ok(lights) = tokio::task::spawn_blocking(move || light::find(&*runner, &outputs)).await {
+            if let Ok(lights) = tokio::task::spawn_blocking(move || light::find(&*control::runner(), &outputs)).await {
                 let _ = out.send(Message::Lights(lights)).await;
             }
         })
     })
 }
 
-/// A backend of the control menu, read on a thread of its own while the menu
-/// is open. The thread blocks until something changes, so it hands over what
+/// A part of the machine, read on a thread of its own while something shows
+/// it. The thread blocks until something changes, so it hands over what
 /// ends it before it starts: that goes when the subscription does.
 fn reader<R, T, E>(
     name: &'static str,

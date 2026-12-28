@@ -326,7 +326,7 @@ Tested in a nested Hyprland 0.57.2 (a window on DP-3, layout `us_qwerty-fr`)
 with `wtype`, so that David's keyboard was never taken. Not yet tried with a
 real keyboard or from a real bind.
 
-- **The test field** (`field.rs`, role `Field`, `overlay`, exclusive keyboard,
+- **The test field** (`field.rs`, gone since step 4; role `Field`, `overlay`, exclusive keyboard,
   on the focused monitor): `hyprshellctl field` opens and closes it. Step 4
   replaces it.
 - **Keyboard input works.** Plain text, accents sent as keysyms, dead keys
@@ -367,8 +367,8 @@ real keyboard or from a real bind.
     both ways, a right button held over two moves.
   - A kitty may open maximized and cover the others: check
     `hyprctl clients` before blaming a click.
-- **The clipboard is still off** (`disable_clipboard()`), so nothing can be
-  pasted. The launcher will want it.
+- **The clipboard was off** in this step (`disable_clipboard()`). Step 4 turned
+  it on.
 
 ## Step 2 of the slate plan: facts verified (2026-12-28)
 
@@ -553,6 +553,53 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   a whole output: stills are enough to follow motion slowed six times.
 - **No mark in the quit menu:** the reference's card has none.
 
+## Step 4 of the slate plan, run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on the headless 1920 x 1080 output beside
+`reference/screens/run-day.png` and `run-search-day.png`, in day and night, in
+stills and in a 60 fps recording. Not yet run on David's real monitors, with a
+real keyboard or from a real bind.
+
+- **Run** (`run.rs` in both crates, role `Run`, `overlay`, 1040 wide, top,
+  exclusive keyboard): `hyprshellctl run` opens it on the focused monitor and
+  closes it, Esc closes. It replaces the test field of step 1. Three keys sent
+  10 ms after the command all land in the field.
+- **Every part is a number in `core/run.rs`,** as in the side panels. The
+  previews' cascade is a function of the time since it started.
+- **Switch workspace only after run let go of the keyboard.** Hyprland then
+  focuses the last window, on whatever workspace that is; a dispatch sent
+  before that is undone at once. Seen in the event log, three times in four.
+  The dispatch waits 30 ms now: eight times in eight it holds. Anything else
+  that dispatches while it closes an exclusive layer has the same problem.
+- **Never let the last layer of a clipped part be empty.** iced 0.14
+  (`iced_graphics` `Stack::merge`) is off by one: when it skips an empty layer
+  it merges what lies above into that layer and cuts it to its bounds. During
+  the cascade the bar, its swirls and the later cells were not drawn, because
+  an empty cell had no dots yet. Each cell ends with a transparent quad. A
+  `clip(true)` around a `stack!`, or any stack with a smaller viewport, needs
+  the same care. It shows in motion only: record, stills miss it.
+- **A `stack!` drops a `None`** and the parts after it move up a place, and
+  their state with them: the field lost its focus. `held` keeps the place.
+- **Input region:** the bar, and the previews or the list, following them as
+  they move; an empty rectangle while run leaves. Seen in `WAYLAND_DEBUG`.
+- **The clipboard is on.** Ctrl+v pastes into the field, and enter or a click
+  on a sum copies its value, seen through `wl-paste`. The cost is one more
+  thread, which sleeps on the display.
+- **Apps** are indexed at start and when a folder of desktop files changes
+  (`notify`), with their icons (`freedesktop-icons`, SVG or PNG): 100 apps, 94
+  with an icon here. The others get a letter.
+- **What starts:** an app or a command goes through `apps/exec.rs` in a process
+  group of its own (a test runs one), `sudo` and terminal apps in `kitty --`;
+  a search goes to DuckDuckGo through `xdg-open`, as in Quickshell, and only
+  into the log under `HYPRSHELL_DRY_RUN`. **No app, command or search was ever
+  started from run on a screen.**
+- **Not carried over from Quickshell:** clipboard history, emoji, the `/`
+  commands, unit conversion, excluded sites in a search, dragging or closing a
+  window in a preview. The design's run has no place for them; the functions
+  are still wanted.
+- **Cost:** open and at rest it adds about 3 ms of CPU per second to the
+  shell. Nothing of it runs while it is closed but the folder watch.
+
 ## Step 5 of the slate plan, notifications: facts verified (2026-12-28)
 
 Seen on the bench's 1920 x 1080 output beside
@@ -598,6 +645,65 @@ private D-Bus. Not yet run on David's session bus: Quickshell owns the name.
   `dbus-test-tool echo --name=org.freedesktop.Notifications` plays the other
   daemon.
 
+## The game menu and the system panel: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1, 1920 x 1080, day and night, beside
+`reference/screens/game-day.png`, clicked with `wlpointer`, typed with `wtype`,
+recorded at normal speed and six times slower. Not run on David's own monitors.
+
+- **The menu** (`game.rs`, role `Game`, `overlay`, all edges, zone -1):
+  `hyprshellctl game` opens it on the focused monitor and closes it. The state
+  is `hyprshell-core/src/game`, the panel's own is `game/panel.rs`, the machine
+  is read by `system`.
+- **One widget draws it all.** `sheet.rs` takes plates, swirls, graphs, marks
+  and labels as data and finds what the pointer hits. It is drawn again only
+  when `Arc<GameView>` is another one; the shell keeps the old `Arc` while the
+  view is equal. `graph.rs` draws a whole dot matrix in one call.
+- **`game.toml` beside the config** holds which tools are on, where the cards
+  were dragged, the crosshair's shape and size. The shell writes it, never while
+  something is held. The config has `[game] tools`: which tabs, in which order.
+- **Pinned and closed:** the surface stays, without a keyboard, and its input
+  region holds the pinned cards. The crosshair adds nothing to it: a click on it
+  reached the window below. Nothing pinned: unmapped, and the sampler, the
+  `pactl subscribe` child and the writer are gone. A click on the pin of a
+  closed menu's last card unmaps it.
+- **24 threads and 5 disks:** threads in four columns of `ceil(n / 4)` rows that
+  share the 112px of the design. Five disks lie 51px apart; more than five lose
+  their second line, and at most seven are shown.
+- **The user column is 16px wider than the design's,** taken from the program:
+  `ovsiankina` was cut.
+- **Watts of the cpu are missing:** RAPL is readable by root only. The line then
+  leaves them out.
+- **The first second has no load per process,** because a load needs two
+  samples: the list is by pid until then. The graphs start empty at every
+  opening; nothing is sampled while the panel is not on screen.
+- **Terminate and kill ask twice:** one press turned the button into `sure?`, the
+  process was alive 3 s later and the button calm again; two presses ended it.
+  Seen with keys and with the pointer, on a `sleep` started for it. `send` and
+  `nice` act at once, as in the reference. `send` was not pressed.
+- **`HYPRSHELL_DRY_RUN`** lets only commands that read run, logs every other and
+  refuses a signal or nice value to anything not named `sleep`.
+- **The recorder has nobody to hand over to yet:** `Message::Capture(Kind,
+  Extent)` in `main.rs` closes the menu and logs. Snip answers it when it
+  lands; `RecorderView::running` is there for its `stop` and its counter.
+- **Lettering sits 1px off the browser's,** up or down by its size: `raise` in
+  `sheet.rs`, measured. The outline of lit words is copies of the word.
+- **Cost, release build,** H1 only, swirl in `panel` mode, 30 s per row, CPU as
+  utime + stime of the whole shell, wallpaper and bar included:
+
+  | state | `panel` | `still` |
+  |---|---|---|
+  | menu closed | 37 ms/s | 14 ms/s |
+  | open, system card only | 50 ms/s | 21 ms/s |
+  | closed, system card pinned | 43 ms/s | - |
+  | closed again | 37 ms/s | - |
+
+  The open panel adds 13 ms/s, 1.3% of a core, under the design's 2%. The whole
+  shell is at 5% then, most of it the wallpaper and the bar.
+- **Not measured: a fullscreen game's frame rate** with and without a pinned
+  tool. No game can run in the nested compositor. A pinned tool is a mapped
+  `overlay` surface, so expect no direct scanout while it is there.
+
 ## The control menu: facts verified (2026-12-28)
 
 The right panel's sliders, buttons and list of notifications, seen in the
@@ -613,7 +719,8 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
   `lettering.rs` text and icons. The little menus and the color menu hook in at
   `Order::Menu(tile)` in `obey()`, which only logs today.
 - **Readers run only while the panel is open** (`vm.control`): `pactl
-  subscribe`, NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
+  subscribe` (the game menu's mixer shares it, and the two writer threads),
+  NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
   the subscription, so dropping that ends a thread that blocks. After closing,
   the list in `/proc/<pid>/task` and the child processes are those from before.
 - **One write at a time.** A 1.5 s drag of light gave 13 orders and 7 writes to
@@ -633,11 +740,13 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
 - **`pin` lays its content out in the room that is left,** so a plate sliding
   over the right edge wrapped its text anew. `Face` keeps a fixed width.
 - **iced's svg color filter ignores alpha;** `lettering::icon` sets `opacity`.
-- **The keyboard goes with the pointer.** The panel takes the keyboard on
-  demand; when the pointer leaves it for the desktop, Hyprland takes the
-  focus away and Esc no longer reaches the panel. The command and the cross do.
-- **Cost with the panel open:** 46 ms of CPU per second against 34 closed
-  (bench, two outputs, `panel` mode, release build).
+- **Esc needs the keyboard on the panel,** which has it on demand. With the
+  pointer moved out onto the desktop, Esc closed the panel in two runs and did
+  not in two others, where Hyprland had moved the focus. The command and the
+  cross always close it.
+- **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
+  closed (bench, two outputs, `panel` mode, release build, with a game running
+  on the machine). After closing, the frames per second are those from before.
 - **Not built:** the datamosh of the emblem (it fades in), and keeping the
   wallpaper choice in the config.
 

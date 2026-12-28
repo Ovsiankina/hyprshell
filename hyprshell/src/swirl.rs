@@ -72,7 +72,8 @@ impl Uniforms {
             radii_x: s.radii.map(|r| r[0]),
             radii_y: s.radii.map(|r| r[1]),
             inset: s.inset,
-            inks: s.inks.map(|c| [c.r * s.dim, c.g * s.dim, c.b * s.dim, 1.0]),
+            // Premultiplied: inks are opaque except in a card that fades.
+            inks: s.inks.map(|c| [c.r * s.dim * c.a, c.g * s.dim * c.a, c.b * s.dim * c.a, c.a]),
         }
     }
 }

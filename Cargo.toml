@@ -12,7 +12,13 @@ hyprshell-core = { path = "hyprshell-core" }
 
 # UI
 # "tokio" gives iced an async runtime so timers can sleep instead of poll.
-iced = { version = "0.14.0", features = ["tokio", "svg", "advanced"] }
+iced = { version = "0.14.0", features = ["tokio", "svg", "image-without-codecs", "advanced", "canvas"] }
+# iced's renderer, for one trait iced does not pass on: drawing a shader
+# primitive from a widget of our own. No code of its own is added.
+iced_wgpu = { version = "0.14.0", default-features = false }
+# App icons that are not SVG are PNG; iced brings every other codec with its
+# own `image` feature, an AV1 encoder among them.
+image = { version = "0.25", default-features = false, features = ["png"] }
 # default features off: drops linux-theme-detection (mundy), which forces a
 # redraw of every surface whenever the desktop theme signal fires.
 iced_exwlshell = { version = "0.21.4", default-features = false, features = ["macros"] }
@@ -29,6 +35,8 @@ toml_edit = "0.25"
 notify = "8"
 chrono = "0.4"
 thiserror = "2"
+# Where an app's icon is, by the icon theme specification.
+freedesktop-icons = "0.4"
 tracing = "0.1"
 # Session D-Bus (MPRIS). 5.x has the blocking API that 6 removed, and iced's
 # mundy already builds it with async-io, so this adds no crate.

@@ -6,6 +6,7 @@
 
 pub mod entry;
 pub mod exec;
+pub mod icon;
 pub mod rank;
 pub mod sum;
 
@@ -13,6 +14,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 pub use entry::App;
+pub use icon::icons;
 pub use exec::{ExecError, LaunchError, command_line, launch, run_command, spawn};
 pub use rank::{MAX_APPS, Match, rank};
 pub use sum::sum;
