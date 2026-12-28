@@ -52,6 +52,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+S | `regionScreenshot`, and a second line with `hyprshot` | `hyprshellctl snip` |
 | Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: switches between the two pictures, there is no picker |
+| Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
 
 ```lua
@@ -69,6 +70,7 @@ hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Sh
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprshellctl snip"), { description = "Picture of a part of the screen" })
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = true, description = "Video of a part of the screen, again to stop" })
 hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description = "What song is this" })
 ```
 
 Binds that call a program and not Quickshell keep working without a change:
@@ -151,7 +153,7 @@ Quickshell goes.
 |---|---|
 | lock screen | **NO REPLACEMENT.** `hyprlock` is installed; see above |
 | polkit agent | **NO REPLACEMENT** |
-| clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste` and `/wipeclipboard`: **NO REPLACEMENT**, `cliphist wipe` works in a terminal |
+| clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | **NO REPLACEMENT** |
 | volume and brightness popup, brightness keys for external monitors | **NO REPLACEMENT.** The sliders in the control menu do both by hand |
 | system tray | **NO REPLACEMENT** |
@@ -161,7 +163,11 @@ Quickshell goes.
 | wallpaper picker, random wallpaper, pictures as wallpaper | **NO REPLACEMENT** |
 | colors for GTK, Qt, kitty, VS Code | **NO REPLACEMENT.** The color menu colors the shell only |
 | cheatsheet, on-screen keyboard, settings and welcome apps | **NO REPLACEMENT.** The settings are `hyprshell.toml` |
-| unit conversion, the `/` actions, sub-actions of apps, music recognition | **NO REPLACEMENT** |
+| unit conversion, functions | works in run, through `qalc`: `10 cm to inch`, `=sqrt(2)`. Without `=` a line has to start like a number |
+| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the other of the two), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
+| sub-actions of apps | work: rows of run, found by their own name or the app's |
+| music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
+| a web search without some sites | works: `[run] excluded_sites` |
 | low battery warning, suspend at 5%, plug sounds | **NO REPLACEMENT** |
 | power profile, game mode, anti-flashbang | **NO REPLACEMENT** |
 | keep awake, on by default | partly: the button is there and starts off |
@@ -169,7 +175,7 @@ Quickshell goes.
 | bar: hide by itself, scroll for volume and brightness, hover popups, keyboard layout, click on updates | **NO REPLACEMENT** |
 | hot corners | **NO REPLACEMENT** |
 | the assistant's tools, model list, saved chats, attachments, markdown | **NO REPLACEMENT.** Ask is a plain chat with a local Ollama |
-| windows in the overview: drag to another workspace, close | **NO REPLACEMENT.** The previews in run only show and switch |
+| windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | **NO REPLACEMENT** |
 | notifications: grouped by app, swipe, copy, a history that survives a restart | **NO REPLACEMENT** |
 | warnings in the session menu (package manager running, download in progress), hibernate, reboot to firmware | **NO REPLACEMENT** |
