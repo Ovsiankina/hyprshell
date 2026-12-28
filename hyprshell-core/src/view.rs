@@ -1900,6 +1900,40 @@ mod tests {
     }
 
     #[test]
+    fn what_takes_the_keyboard_ends_the_typing_in_the_control_menu() {
+        use crate::{agenda, color_menu, controls::Tile};
+        let open: [fn(&mut State); 4] = [
+            |s| s.open_run(&focus_on("DP-2", 1), &[]),
+            |s| s.open_side(Side::Left, "DP-2"),
+            |s| s.open_quit("DP-2"),
+            |s| s.open_game("DP-2"),
+        ];
+        let types: [fn(&mut State); 2] = [
+            |s| {
+                s.agenda(agenda::Hand::Turn(agenda::Tab::ToDo));
+                s.agenda(agenda::Hand::Type);
+            },
+            |s| {
+                s.press_tile(Tile::Colors);
+                s.colors(color_menu::Hand::Type);
+                s.colors(color_menu::Hand::Typed("#fa0".into()));
+            },
+        ];
+        for (i, open) in open.iter().enumerate() {
+            for (field, typed) in types.iter().enumerate() {
+                let mut s = state();
+                s.open_side(Side::Right, "DP-2");
+                typed(&mut s);
+                let of = |s: &State| s.view_model().sides[&("DP-2".to_string(), Side::Right)].typing;
+                assert!(of(&s));
+                open(&mut s);
+                assert!(!of(&s) && s.side_open(Side::Right), "menu {i} over field {field}");
+                assert_eq!(s.config.colors, Config::default().colors, "a half-typed color is no color");
+            }
+        }
+    }
+
+    #[test]
     fn snip_lies_over_what_is_open_and_yields_to_what_opens() {
         let mut s = snipping(crate::snip::Kind::Picture);
         let snip = s.snip.take();

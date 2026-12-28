@@ -263,6 +263,17 @@ impl State {
         if who != Keys::Game {
             self.close_game();
         }
+        // The control menu stays, but nobody types in it: as after esc, what
+        // was not entered is not taken.
+        if who != Keys::Control {
+            self.typing = false;
+            if let Some(menu) = &mut self.controls.menu {
+                menu.end_typing();
+            }
+            if let Some(color) = &mut self.color {
+                color.end_typing();
+            }
+        }
     }
 
     /// The screens were captured: show them, and pick from them. Not over

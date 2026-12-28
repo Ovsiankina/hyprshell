@@ -127,6 +127,10 @@ impl Little {
     pub fn typing(&self) -> bool {
         self.open && self.password.is_some()
     }
+
+    pub(crate) fn end_typing(&mut self) {
+        self.password = None;
+    }
 }
 
 fn steps(since: Duration) -> u128 {
@@ -647,6 +651,22 @@ mod tests {
         assert_eq!(row(&s, "upstairs").line, "did not connect");
         s.advance(ms(5010));
         assert_eq!(view(&s).quiet, Some("no adapter"));
+    }
+
+    #[test]
+    fn a_menu_that_takes_the_keyboard_drops_the_password() {
+        let mut s = state();
+        let _ = s.controls.set_net(net(), ms(5000));
+        let _ = s.open_little(Tile::Internet);
+        press(&mut s, "upstairs");
+        let _ = act(&mut s, "upstairs", "connect");
+        s.little(Hand::Password(Secret("correct".into())));
+        let output = s.sides[&Side::Right].output.clone();
+        s.open_quit(&output);
+        assert_eq!(row(&s, "upstairs").password, None);
+        assert!(s.view_model().sides.values().all(|v| !v.typing));
+        assert_eq!(s.controls.set_net(Net::default(), ms(5000)), Order::Nothing);
+        assert_eq!(view(&s).quiet, Some("no adapter"), "the list goes on");
     }
 
     #[test]
