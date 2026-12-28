@@ -350,6 +350,23 @@ real keyboard or from a real bind.
   `hyprctl -i` work against it. A runtime rule keeps it off the monitor in use:
   `hyprctl eval 'hl.window_rule({ name = "x", match = { class = "^aquamarine.*" },
   workspace = "2 silent", no_initial_focus = true })'`.
+- **`tools/wlpointer` clicks and drags in the nested Hyprland** without David's
+  pointer (`cargo build -p wlpointer`, then `target/debug/wlpointer`). First
+  export the nested instance's `WAYLAND_DISPLAY`: in a normal shell it names
+  David's session. The tool refuses to run without it, and refuses a compositor
+  with no `WAYLAND-*` output, so do not remove that output from the bench.
+  - `move X Y`, `click X Y [left|right|middle]`, `drag X1 Y1 X2 Y2 [steps] [ms]`
+    (20 steps in 300 ms), `scroll X Y NOTCHES` (positive is down, 15 px each),
+    `down [button]`, `up [button]`.
+  - Coordinates are logical pixels of the whole layout, so an output at
+    `3000x0` starts at x = 3000. A point on no output is an error.
+  - Hyprland releases a virtual pointer's buttons when its client leaves, so
+    `down` leaves a small process behind that holds the button; `up` ends it,
+    and it lets go by itself after 60 s.
+  - Seen in a kitty's `WAYLAND_DEBUG`: click focus, a six-step drag, scroll
+    both ways, a right button held over two moves.
+  - A kitty may open maximized and cover the others: check
+    `hyprctl clients` before blaming a click.
 - **The clipboard is still off** (`disable_clipboard()`), so nothing can be
   pasted. The launcher will want it.
 
