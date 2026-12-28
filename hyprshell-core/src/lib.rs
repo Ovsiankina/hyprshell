@@ -2,6 +2,7 @@
 //!
 //! No iced, no wgpu, no display needed. Everything here is unit-testable.
 
+pub mod agenda;
 pub mod apps;
 pub mod ask;
 pub mod clock;
@@ -23,6 +24,7 @@ pub mod updates;
 pub mod view;
 pub mod wall;
 pub mod vitals;
+pub mod wheel;
 pub mod window;
 pub mod workspaces;
 
