@@ -498,8 +498,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   swirl column in the middle with the date in its notch, the dot field, the
   ghost clock. The dot field, the ghost clock and the date have the
   reference's bounding boxes to the pixel. `hyprshellctl wallpaper` switches
-  to the swirl over the whole screen and back; the mode is state, not
-  config, and a restart forgets it: `tokens/slate.toml` has no key for it.
+  to the swirl over the whole screen and back. The kind is in the config since
+  pictures came: see "Pictures as wallpaper".
 - **The column is centred** on the output; the reference's `x: 800` is the
   centre of 1920.
 - **Dots are an SVG.** `hyprshell-core/src/dots.rs` is the prototype's
@@ -749,7 +749,6 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
 - **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
   closed (bench, two outputs, `panel` mode, release build, with a game running
   on the machine). After closing, the frames per second are those from before.
-- **Not built:** keeping the wallpaper choice in the config.
 
 ## The ask panel and the marks: facts verified (2026-12-28)
 
@@ -1672,6 +1671,41 @@ real volume, monitor, gamma or battery was ever told anything.
   /org/freedesktop/UPower/devices/DisplayDevice
   org.freedesktop.DBus.Properties.PropertiesChanged
   string:org.freedesktop.UPower.Device`.
+
+## Pictures as wallpaper, and colors for other programs: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 and on a headless 1920 x 1200 output at scale
+1.25, with generated images. Not run on David's own monitors, and none of his
+pictures was opened.
+
+- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` has the
+  kinds and what is to be decoded (`Want`); `freeze.rs`, snip's shader, draws it
+  one pixel for one; `picker.rs` is a picker without a surface; `apply.rs` runs
+  the command for the other programs.
+- **`[wallpaper] kind` and `picture`** are written by the shell with the colors
+  (`config::Look`). The tile, `/wallpaper` and `hyprshellctl wallpaper` go round
+  slate, swirl, picture; the picture only when there is one. It is there at
+  once, with nothing over it: the ghost clock and the date over it are David's
+  to design.
+- **The picture is exact:** a file of the output's size differed in 0 pixels
+  from the screen at scale 1.25, and on H1 only where `grim` put the pointer.
+- **Costs nothing once drawn:** 0 frames and one tick of CPU in 10 s with
+  `still`. Its view holds no time, date or phase, so no minute redraws it.
+  1920 x 1200 took 58 ms to decode and cut for three sizes, 6000 x 4000 768 ms,
+  off the loop. Eight times the large one left the memory at 63 MB after 57.
+- **`hyprshellctl` reads the file first** and says what is wrong with it; a path
+  is made whole there. A picture of the config that cannot be read gives way to
+  the slate wallpaper, with a card, and the config keeps it. `random` passes
+  over files that cannot be read.
+- **Read again under the same name** only when it is chosen again, or with
+  `hyprshellctl reload`: nothing watches the file.
+- **avif goes through `magick`,** which gets it on stdin; without it the file
+  counts as unreadable. Text in an SVG is not drawn. The other kinds are
+  decoders of the `image` crate; a photo is turned as its Exif says.
+- **`[colors] apply`** (off) runs after the file was written, when the user's
+  accent, the mode or the picture is another one than last time: `docs/colors.md`.
+  One at a time. Seen with a stand-in; the line for Quickshell's script was run
+  against a script that prints its arguments, never the real one.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

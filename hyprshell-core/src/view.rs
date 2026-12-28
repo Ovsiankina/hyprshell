@@ -26,7 +26,7 @@ use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
 use crate::weather;
 use crate::layout::{self, Layout};
-use crate::wall::{Arrival, Wallpaper};
+use crate::wall::{self, Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +47,8 @@ pub struct ViewModel {
     pub bars: BTreeMap<String, BarView>,
     /// The wallpaper, by monitor name. Empty while hidden.
     pub walls: BTreeMap<String, WallView>,
+    /// The picture they show, to be decoded once.
+    pub picture: Option<wall::Want>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
     /// The game menu, on one monitor, until it has left and nothing is pinned.
@@ -197,8 +199,10 @@ pub struct WallView {
     /// Paint time times speed. It stands still while a fullscreen window
     /// covers the monitor.
     pub phase: f32,
-    /// Logical size of the output.
+    /// Logical size of the output, and its pixels once they are known.
     pub output: (u32, u32),
+    pub pixels: Option<(u32, u32)>,
+    /// Empty over a picture, as the other two.
     /// `monday` and `28 december`, the two lines in the column's notch.
     pub day: String,
     pub date: String,
@@ -655,6 +659,10 @@ impl ViewModel {
         }
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
+        let kind = state.wall_kind();
+        let slate = kind != Wallpaper::Picture;
+        // Nothing of this is on a picture: its view does not change with it.
+        let word = |text: String| if slate { text.to_lowercase() } else { String::new() };
         if state.visible {
             for (name, monitor) in &state.monitors {
                 walls.insert(
@@ -662,14 +670,15 @@ impl ViewModel {
                     WallView {
                         palette: palette.clone(),
                         swirl: state.config.swirl.mode,
-                        mode: state.wallpaper,
+                        mode: kind,
                         // Nobody sees a covered wallpaper: its paint stands still.
-                        phase: if monitor.fullscreen { 0.0 } else { phase },
+                        phase: if monitor.fullscreen || !slate { 0.0 } else { phase },
                         output: monitor.size,
-                        day: state.date.format("%A").to_string().to_lowercase(),
-                        date: state.date.format("%-d %B").to_string().to_lowercase(),
-                        time: time.clone(),
-                        arrival: state.wall.at(now),
+                        pixels: state.pixels(name),
+                        day: word(state.date.format("%A").to_string()),
+                        date: word(state.date.format("%-d %B").to_string()),
+                        time: word(time.clone()),
+                        arrival: if slate { state.wall.at(now) } else { Arrival::HOME },
                     },
                 );
             }
@@ -814,7 +823,7 @@ impl ViewModel {
             || toasts.is_some()
             || quit.is_some()
             || state.snip.as_ref().is_some_and(|s| s.painted())
-            || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
+            || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
@@ -822,11 +831,11 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
-        let tick = !bars.is_empty() || !walls.is_empty();
+        let tick = !bars.is_empty() || !walls.is_empty() && slate;
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
-            || (!walls.is_empty() && state.wall.running(now))
+            || (!walls.is_empty() && slate && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
@@ -873,7 +882,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
     }
 }
 

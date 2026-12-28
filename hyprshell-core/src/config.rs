@@ -6,6 +6,7 @@
 use crate::color::Rgba;
 use crate::snip;
 use crate::vitals::Vital;
+use crate::wall::Wallpaper;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -19,6 +20,7 @@ pub const CONFIG_FILE: &str = "hyprshell.toml";
 pub struct Config {
     pub colors: Colors,
     pub swirl: Swirl,
+    pub wallpaper: Wall,
     pub motion: Motion,
     pub bar: Bar,
     pub corners: Corners,
@@ -36,6 +38,33 @@ pub struct Config {
     pub run: Run,
     pub song: Song,
     pub lock: Lock,
+}
+
+/// The wallpaper. The shell writes the first two.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Wall {
+    pub kind: Wallpaper,
+    /// The image file of the kind `picture`.
+    pub picture: String,
+    /// Where `hyprshellctl wallpaper random` and the picker look.
+    pub folder: String,
+}
+
+impl Default for Wall {
+    fn default() -> Self {
+        Self { kind: Wallpaper::Slate, picture: String::new(), folder: "~/Pictures/Wallpapers".into() }
+    }
+}
+
+impl Wall {
+    pub fn path(&self) -> PathBuf {
+        snip::folder(&self.picture, &std::env::home_dir().unwrap_or_default())
+    }
+
+    pub fn folder(&self) -> PathBuf {
+        snip::folder(&self.folder, &std::env::home_dir().unwrap_or_default())
+    }
 }
 
 /// The lock screen, `hyprshell lock`.
@@ -304,6 +333,8 @@ pub struct Colors {
     pub accent: Option<Rgba>,
     /// Kept by the color menu, renamed and deleted in the file only.
     pub preset: Vec<Preset>,
+    /// A command that colors other programs, see [`crate::apply`]. Empty: none.
+    pub apply: String,
 }
 
 /// The three things the color menu changes, under a name. `None` is the
@@ -461,6 +492,18 @@ impl Config {
                 p.push(format!("motion.{name} must be at most {max}, got {value}"));
             }
         }
+        let w = &self.wallpaper;
+        for (name, path) in [("picture", &w.picture), ("folder", &w.folder)] {
+            if !path.starts_with('/') && !path.starts_with("~/") && !(name == "picture" && path.is_empty()) {
+                p.push(format!("wallpaper.{name} must start with / or ~/, got {path:?}"));
+            }
+        }
+        if w.kind == Wallpaper::Picture && w.picture.is_empty() {
+            p.push("wallpaper.kind is picture, but wallpaper.picture names none".to_string());
+        }
+        if let Some(e) = Some(&self.colors.apply).filter(|a| !a.is_empty()).and_then(|a| crate::apps::exec::argv(a).err()) {
+            p.push(format!("colors.apply: {e}"));
+        }
         let own = [("colors.".to_string(), self.colors.own())];
         let presets = &self.colors.preset;
         for (of, (swirl, text, accent)) in own.into_iter().chain(presets.iter().map(|s| (format!("colors.preset {:?} ", s.name), s.own()))) {
@@ -601,27 +644,30 @@ pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
 
-/// What the shell itself changes in the file: the colors and how the swirl is
-/// painted. Same rules as [`write_colors`].
+/// What the shell itself changes in the file: the colors, how the swirl is
+/// painted and the wallpaper. Same rules as [`write_colors`].
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
     pub swirl: SwirlMode,
+    pub wallpaper: Wall,
 }
 
 impl Look {
     pub fn of(config: &Config) -> Self {
-        Self { colors: config.colors.clone(), swirl: config.swirl.mode }
+        Self { colors: config.colors.clone(), swirl: config.swirl.mode, wallpaper: config.wallpaper.clone() }
     }
 
     pub fn put(self, config: &mut Config) {
         config.colors = self.colors;
         config.swirl.mode = self.swirl;
+        config.wallpaper.kind = self.wallpaper.kind;
+        config.wallpaper.picture = self.wallpaper.picture;
     }
 }
 
 pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
-    edit(path, |text| edit_swirl(&edit_colors(text, &look.colors)?, look.swirl))
+    edit(path, |text| edit_wall(&edit_swirl(&edit_colors(text, &look.colors)?, look.swirl)?, &look.wallpaper))
 }
 
 fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
@@ -761,6 +807,24 @@ fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
     put(text, "swirl", "mode", mode.into())
 }
 
+fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
+    let now = Config::parse(text).map_err(|e| e.to_string())?.wallpaper;
+    let mut text = text.to_string();
+    // The picture first: the kind may need it.
+    if now.picture != wall.picture {
+        text = put(&text, "wallpaper", "picture", wall.picture.as_str().into())?;
+    }
+    if now.kind != wall.kind {
+        let kind = match wall.kind {
+            Wallpaper::Slate => "slate",
+            Wallpaper::Swirl => "swirl",
+            Wallpaper::Picture => "picture",
+        };
+        text = put(&text, "wallpaper", "kind", kind.into())?;
+    }
+    Ok(text)
+}
+
 /// The text with this value in the place of the old one, or as a new key.
 fn put(text: &str, section: &str, key: &str, mut value: toml_edit::Value) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
@@ -810,6 +874,13 @@ pub fn write_key(path: &Path, key: &str, value: &str) -> Result<(), ConfigError>
 pub fn state_dir() -> Option<PathBuf> {
     let named = std::env::var_os("XDG_STATE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
     let home = || std::env::home_dir().filter(|_| !crate::control::dry_run()).map(|h| h.join(".local/state"));
+    Some(named.or_else(home)?.join("hyprshell"))
+}
+
+/// Where the shell keeps what it can make again. The same rule for a dry run.
+pub fn cache_dir() -> Option<PathBuf> {
+    let named = std::env::var_os("XDG_CACHE_HOME").map(PathBuf::from).filter(|p| p.is_absolute());
+    let home = || std::env::home_dir().filter(|_| !crate::control::dry_run()).map(|h| h.join(".cache"));
     Some(named.or_else(home)?.join("hyprshell"))
 }
 
@@ -1056,6 +1127,24 @@ mod tests {
     }
 
     #[test]
+    fn the_wallpaper_is_checked_and_written() {
+        let problems = |text: &str| Config::parse(text).unwrap_err().to_string();
+        assert!(problems("[wallpaper]\nkind = \"picture\"\n").contains("names none"));
+        assert!(problems("[wallpaper]\npicture = \"a.png\"\n").contains("wallpaper.picture"));
+        assert!(problems("[wallpaper]\nfolder = \"\"\n").contains("wallpaper.folder"));
+        assert!(problems("[colors]\napply = \"sh -c 'x\"\n").contains("colors.apply"));
+
+        let file = "[wallpaper]\nkind = \"slate\"   # mine\nfolder = \"/w\"\n";
+        let mut wall = Config::parse(file).unwrap().wallpaper;
+        assert_eq!(edit_wall(file, &wall).unwrap(), file);
+        (wall.kind, wall.picture) = (Wallpaper::Picture, "/w/ü \"1\".png".into());
+        let new = edit_wall(file, &wall).unwrap();
+        assert!(new.starts_with("[wallpaper]\nkind = \"picture\"   # mine\nfolder = \"/w\"\npicture = "), "{new}");
+        assert_eq!(Config::parse(&new).unwrap().wallpaper, wall);
+        assert_eq!(Config::parse(&edit_wall("", &wall).unwrap()).unwrap().wallpaper.picture, wall.picture);
+    }
+
+    #[test]
     fn the_example_file_is_the_defaults() {
         assert_eq!(Config::parse(include_str!("../../hyprshell.toml")).unwrap(), Config::default());
     }
@@ -1180,7 +1269,7 @@ mod tests {
     #[test]
     fn a_file_the_shell_rejects_is_not_written() {
         let path = std::env::temp_dir().join(format!("hyprshell-rejected-{}.toml", std::process::id()));
-        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still };
+        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still, wallpaper: Wall::default() };
         for problem in ["[bar]\nworkspcaes = 5\n", "[bar]\nworkspaces = 0\n"] {
             let file = format!("[colors]\naccent = \"#222222\"\n{problem}");
             std::fs::write(&path, &file).unwrap();

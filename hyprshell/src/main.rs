@@ -39,6 +39,7 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::Chat;
+use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Config, Look};
 use hyprshell_core::battery::{self, Watch};
 use hyprshell_core::edges;
@@ -183,6 +184,14 @@ pub enum Message {
     /// With the one place to look in, when it opens on one.
     RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>, Vec<apps::slash::Script>)>),
     RunInput(String),
+    /// The wallpaper's picture, or why there is none.
+    WallPicture(hyprshell_core::wall::Want, Result<wall::Pictures, String>),
+    /// Another picture out of the folder.
+    WallChosen(PathBuf),
+    /// Why this file, or none in this folder, is the wallpaper.
+    NoPicture(PathBuf, String),
+    /// The other programs have the colors.
+    Applied,
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
     /// The clipboard history, read when run is to list it.
@@ -543,6 +552,13 @@ struct App {
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
     pictures: run::Pictures,
+    /// The wallpaper's, while a picture is it.
+    wall_pictures: wall::Pictures,
+    /// What the other programs were told last, and whether they are being told.
+    told: Told,
+    telling: bool,
+    /// What the file says since it was last written.
+    news: Told,
     /// The shell's own notes that have a button.
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
@@ -598,6 +614,7 @@ impl App {
         let agenda = state.agenda.clone();
         let vm = state.view_model();
         let epoch = state.epoch;
+        let told = Told::of(&Look::of(&state.config));
         let app = Self {
             state,
             vm,
@@ -619,6 +636,10 @@ impl App {
             tray: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
+            wall_pictures: wall::Pictures::new(),
+            news: told.clone(),
+            told,
+            telling: false,
             own_notes: BTreeMap::new(),
             asked: None,
             unfrozen: Default::default(),
@@ -948,6 +969,7 @@ impl App {
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
+                self.state.read_picture_again();
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
@@ -1208,7 +1230,48 @@ impl App {
             Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
-                self.reconcile()
+                Task::batch([self.reconcile(), self.keep_look()])
+            }
+            Message::Ctl(Command::WallpaperRandom) => {
+                let (folder, current) = (self.state.config.wallpaper.folder(), self.state.config.wallpaper.path());
+                worker(move || match hyprshell_core::pictures::random(&folder, &current) {
+                    Ok(picture) => Some(Message::WallChosen(picture)),
+                    Err(e) => Some(Message::NoPicture(folder, e)),
+                })
+            }
+            // Relative to what, or no text: the config could not hold it.
+            Message::Ctl(Command::WallpaperPicture(path)) | Message::WallChosen(path) => match path.to_str().filter(|_| path.is_absolute()) {
+                Some(path) => {
+                    self.state.choose_picture(path);
+                    Task::batch([self.reconcile(), self.keep_look()])
+                }
+                None => {
+                    tracing::error!("not a picture the config can name: {}", path.display());
+                    Task::none()
+                }
+            },
+            Message::NoPicture(path, why) => {
+                tracing::error!("wallpaper: {}: {why}", path.display());
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
+                // The next one takes its place.
+                say(Note { id: u32::MAX - 6, ..own_note("wallpaper", "no picture".into(), &format!("{name}: {why}"), None) })
+            }
+            Message::WallPicture(want, made) => {
+                // Another one was chosen meanwhile.
+                if self.vm.picture.as_ref() != Some(&want) {
+                    return Task::none();
+                }
+                match made {
+                    Ok(pictures) => {
+                        self.wall_pictures = pictures;
+                        let walls = self.windows.iter().filter(|((_, role), _)| *role == Role::Wall);
+                        Task::batch(walls.map(|(_, id)| Task::done(Message::Redraw(*id))))
+                    }
+                    Err(e) => {
+                        self.state.picture_unreadable();
+                        Task::batch([self.reconcile(), Task::done(Message::NoPicture(want.path, e))])
+                    }
+                }
             }
             Message::Ctl(command @ (Command::Ask | Command::Control)) => {
                 let side = if command == Command::Ask { Side::Left } else { Side::Right };
@@ -1479,8 +1542,15 @@ impl App {
             Message::Saved(look) => match self.saving.take() {
                 // It was changed again while the file was written.
                 Some(newer) if newer != look => self.save(newer),
-                _ => Task::none(),
+                _ => {
+                    self.news = Told::of(&look);
+                    self.tell_others()
+                }
             },
+            Message::Applied => {
+                self.telling = false;
+                self.tell_others()
+            }
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
@@ -1613,7 +1683,7 @@ impl App {
             }
             Slash::Wallpaper => {
                 self.state.switch_wallpaper();
-                Task::none()
+                self.keep_look()
             }
             Slash::WipeClipboard => worker(move || failed("clipboard", "not wiped", apps::clip::wipe(shots::runner()).err()?.to_string())),
             Slash::Script { path, args } => {
@@ -2024,6 +2094,26 @@ impl App {
         blocking(write).map(Message::Saved)
     }
 
+    /// Hand what the file says now to the command of the config, if it is
+    /// news to it: one at a time, and the last state always.
+    fn tell_others(&mut self) -> Task<Message> {
+        if self.telling {
+            return Task::none();
+        }
+        let told = self.news.clone();
+        let changed = told.changed(&std::mem::replace(&mut self.told, told.clone()));
+        let line = self.state.config.colors.apply.clone();
+        let Some(changed) = changed.filter(|_| !line.is_empty()) else { return Task::none() };
+        self.telling = true;
+        blocking(move || {
+            tracing::info!("colors: the other programs get the new {changed}");
+            if let Err(e) = told.tell(&line, changed) {
+                tracing::error!("colors.apply: {e}");
+            }
+        })
+        .map(|()| Message::Applied)
+    }
+
     /// Something happens to the game menu, and the shell does what follows.
     fn game(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> Option<Ask>) -> Task<Message> {
         let ask = self.state.with_game(f).flatten();
@@ -2176,6 +2266,9 @@ impl App {
         if new.run.is_none() {
             self.pictures.clear();
         }
+        if new.picture.is_none() {
+            self.wall_pictures.clear();
+        }
         if new.game == self.vm.game {
             new.game = self.vm.game.clone();
         }
@@ -2326,7 +2419,7 @@ impl App {
                 Some(edge::view(enter, None, wheel))
             }
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
-            Role::Wall => self.vm.walls.get(name).map(wall::view),
+            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
@@ -2386,6 +2479,7 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
+            self.vm.picture.clone().map_or_else(Subscription::none, subscriptions::wallpaper),
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::ctl_server(),

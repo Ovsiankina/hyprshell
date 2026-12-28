@@ -11,7 +11,7 @@ fn main() -> ExitCode {
         // Hyprland is asked from here: it works without the shell too.
         return print(hyprshell_core::keys::read().map(|sheet| sheet.filter(&args[1..].join(" ")).to_string()));
     }
-    let command = match args.join(" ").parse::<Command>() {
+    let mut command = match args.join(" ").parse::<Command>() {
         Ok(c) => c,
         Err(e) => return usage(&e),
     };
@@ -28,6 +28,17 @@ fn main() -> ExitCode {
         let error = std::process::Command::new(beside.unwrap_or_else(|| "hyprshell".into())).arg("lock").exec();
         eprintln!("hyprshellctl: cannot start hyprshell lock: {error}");
         return ExitCode::FAILURE;
+    }
+    if let Command::WallpaperPicture(path) = &mut command {
+        // Looked at here, so that whoever typed it hears what is wrong.
+        let whole = std::path::absolute(&path).map_err(|e| e.to_string());
+        match whole.and_then(|whole| hyprshell_core::pictures::decode(&whole, (1, 1)).map(|_| whole)) {
+            Ok(whole) => *path = whole,
+            Err(e) => {
+                eprintln!("hyprshellctl: {}: {e}", path.display());
+                return ExitCode::FAILURE;
+            }
+        }
     }
     match send(command) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
@@ -57,10 +68,11 @@ fn print(text: Result<String, impl std::fmt::Display>) -> ExitCode {
 }
 
 fn send(command: Command) -> Result<String, String> {
+    let line = command.line()?;
     let path = ctl::socket_path().map_err(|e| e.to_string())?;
     let mut stream = UnixStream::connect(&path)
         .map_err(|e| format!("cannot connect to {}: {e} (is hyprshell running?)", path.display()))?;
-    writeln!(stream, "{}", command.as_str()).map_err(|e| e.to_string())?;
+    writeln!(stream, "{line}").map_err(|e| e.to_string())?;
     let mut reply = String::new();
     BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
     Ok(reply.trim_end().to_string())

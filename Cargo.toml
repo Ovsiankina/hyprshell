@@ -16,10 +16,10 @@ iced = { version = "0.14.0", features = ["tokio", "svg", "image-without-codecs",
 # iced's renderer, for one trait iced does not pass on: drawing a shader
 # primitive from a widget of our own. No code of its own is added.
 iced_wgpu = { version = "0.14.0", default-features = false }
-# App icons that are not SVG are PNG; iced brings every other codec with its
-# own `image` feature, an AV1 encoder among them.
-image = { version = "0.25", default-features = false, features = ["png"] }
-# Draws a mark into its mask. The version iced's svg renderer already pulls in.
+# PNG for app icons, all four for a picture as wallpaper; iced brings every
+# other codec with its own `image` feature, an AV1 encoder among them.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+# Draws a mark into its mask, and an SVG as wallpaper. The version iced's svg renderer already pulls in.
 resvg = { version = "0.45", default-features = false }
 # default features off: drops linux-theme-detection (mundy), which forces a
 # redraw of every surface whenever the desktop theme signal fires.

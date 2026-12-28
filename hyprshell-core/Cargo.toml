@@ -18,6 +18,8 @@ freedesktop-icons.workspace = true
 minreq.workspace = true
 rustix.workspace = true
 png.workspace = true
+image.workspace = true
+resvg.workspace = true
 
 [dev-dependencies]
 # A fake logind at the other end of a socket pair, for the test of `awake`.

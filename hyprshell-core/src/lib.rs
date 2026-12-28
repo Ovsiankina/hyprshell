@@ -3,6 +3,7 @@
 //! No iced, no wgpu, no display needed. Everything here is unit-testable.
 
 pub mod agenda;
+pub mod apply;
 pub mod apps;
 pub mod ask;
 pub mod battery;
@@ -27,6 +28,8 @@ pub mod mark;
 pub mod media;
 pub mod motion;
 pub mod osd;
+pub mod picker;
+pub mod pictures;
 pub mod pomodoro;
 pub mod readout;
 pub mod run;

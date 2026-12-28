@@ -14,7 +14,7 @@ The Hyprcustom widget and shell system
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel |
 | `quit` | opens or closes the quit menu: lock, sleep, log out, restart, shut down |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
-| `wallpaper` | switches between the two wallpapers |
+| `wallpaper` | the next wallpaper: slate, swirl, your picture. `wallpaper FILE` shows a picture, `wallpaper random` one out of `[wallpaper] folder` |
 | `toggle` | hides or shows everything |
 | `reload` | reads the config and Hyprland's options again |
 
