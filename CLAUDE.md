@@ -1210,6 +1210,85 @@ new is drawn: every row is one of run's, every note one of the shell's cards.
 - **After run closes on an empty workspace** the focus can go to the monitor
   under the pointer, and the next `hyprshellctl run` opens there.
 
+## The system tray, without its pixels: facts verified (2026-12-28)
+
+Everything of a tray but what is drawn: David designs that. Tested against a
+stand-in program on a private session bus, in unit tests and once in a shell
+on the bench. Nothing was ever registered with, or asked of, a program on
+David's own bus; one property of Quickshell's watcher was read there.
+
+- **Files:** `hyprshell-core/src/tray/`. `mod.rs` is the model (`Tray`,
+  `Item`, `Icon`, `Order`) and reads an item from its properties; `menu.rs`
+  reads a `com.canonical.dbusmenu` layout into rows; `host.rs` is the D-Bus
+  end. The top comment of `mod.rs` says how a widget is wired.
+- **The shell is no host yet.** `view::hosts_tray` returns `false`, so
+  `ViewModel::tray` is false and `subscriptions::tray()` never runs: seen on
+  the bench, no `StatusNotifier` name on the bus and no thread. A host that
+  registers makes programs believe their icon is in sight, and some then
+  close their window to it. To turn it on, make that one function return
+  "a bar is on screen".
+- **With it on** (a build that was not committed, the function reading an
+  environment variable): the shell owned `org.kde.StatusNotifierWatcher` on a
+  bus where it was free, the stand-in's two items were in `State::tray`
+  within a moment, hiding the shell gave both names back and ended the three
+  kinds of thread it brings (`tray`, `tray-bus`, four of zbus), showing it
+  brought them and the items back. At rest those threads woke 0 or 1 times
+  in 5 s. The bar looked as before: nothing draws `State::tray`.
+- **The watcher's name is asked for with flags 0, in a `RequestName` of the
+  shell's own.** zbus has no way to pass no flag, and
+  `BitFlags::<RequestNameFlags>::default()` is allow-replacement, replace and
+  do-not-queue: with it a second host took the name from the first, in the
+  test that is there for it. With 0 the bus queues the shell and hands it the
+  name when the owner leaves; the icons it knew stay meanwhile, and a program
+  that registers again is not there twice.
+- **Beside another watcher the shell is a host only:** it registers with it by
+  its connection, never by the name (a call to a name can start a program),
+  reads `RegisteredStatusNotifierItems` and follows its two signals.
+- **An item is known by service and path.** Quickshell lists
+  `:1.44/org/ayatana/NotificationItem/x`; a program registers with a bus name
+  (the path is then `/StatusNotifierItem`) or with a path alone on its own
+  connection. It goes when its connection closes or when it gives up the name
+  it registered as, whoever the watcher is.
+- **One queue for everything:** a thread forwards whatever the connection
+  receives, the watcher's object forwards registrations, the shell sends
+  orders; the host takes them in turn and blocks in between. Several signals
+  of one item are one `GetAll`, read when the queue is empty.
+- **Items of libappindicator** (David's session has one item today, and it is
+  of this kind) have no `Activate`, no `ItemIsMenu` and no `ToolTip`. A plain
+  press that fails with a method error opens the menu instead.
+- **Icons:** a name is looked up in the item's `IconThemePath` first (flat or
+  laid out as a theme, at most 2000 files looked at), then as run finds the
+  icons of apps; a name that is found wins over the pixmap. Of several
+  pixmaps the largest is kept, as RGBA with alpha not multiplied in. A menu
+  row's `icon-data` is a png and is decoded.
+- **zvariant keeps the children of a layout (`av`) as a variant in a
+  variant** when built from a `Vec<Value>`, and as one on the wire: the reader
+  unwraps as many as there are.
+- **Menus:** read whole (`GetLayout(0, -1, [])`) when opened and again on
+  `LayoutUpdated` or `ItemsPropertiesUpdated`; submenus that were open stay
+  open if they are still there. Rows that are not visible are left out, and
+  separators that separate nothing. `AboutToShow` is sent before the first
+  read and for each submenu. A click sends `Event(id, "clicked", 0, 0)` and
+  closes the menu.
+- **The wheel** is sent as 120 a notch, negative for down: what Qt counts and
+  Plasma sends.
+- **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
+  context menu of its own, scroll, a click on a row) are only logged. Reading
+  items and menus, and `AboutToShow`, still happen.
+- **`hyprshellctl tray`** prints the items and every menu as text. It is
+  answered by `hyprshellctl` itself (`tray::snapshot`), which reads the
+  watcher's list and asks for no name, registers no host and sends no
+  `AboutToShow`. Without a watcher it says so.
+- **Testing:** `cargo test -p hyprshell-core tray -- --include-ignored` starts
+  a `dbus-daemon` of its own (`sysbus::testing::Bus`). For a shell on the
+  bench: `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
+  a_stand_in_for_the_bench -- --ignored` keeps the stand-in on that bus for a
+  minute; `HYPRSHELL_TEST_WATCH=1` gives it a host of its own, for
+  `hyprshellctl tray` without a shell.
+- **Not built:** which icons are shown and which wait behind a button
+  (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
+  is what a list in the config would name.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is
