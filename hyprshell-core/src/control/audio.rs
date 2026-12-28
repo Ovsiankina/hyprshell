@@ -3,10 +3,12 @@
 //! readable list and its numbers change when a device returns.
 
 use super::{RunError, Runner};
+use crate::sysbus::Stop;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
+use std::sync::{Arc, Mutex};
 
 /// What a volume belongs to.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -212,7 +214,7 @@ impl Node {
 pub struct AudioReader {
     runner: Box<dyn Runner>,
     events: BufReader<Box<dyn Read + Send>>,
-    child: Option<Child>,
+    child: Option<Arc<Mutex<Child>>>,
     last: Option<Audio>,
     started: bool,
     subscribed: bool,
@@ -228,8 +230,19 @@ impl AudioReader {
             .spawn()?;
         let events = child.stdout.take().expect("stdout is piped");
         let mut reader = Self::over(runner, Box::new(events));
-        reader.child = Some(child);
+        reader.child = Some(Arc::new(Mutex::new(child)));
         Ok(reader)
+    }
+
+    /// Drop it to end the reader.
+    pub fn stop(&self) -> Stop {
+        let child = self.child.clone();
+        Stop::new(move || {
+            // Its events end with it. The reader waits for it.
+            if let Some(child) = child {
+                let _ = child.lock().map(|mut c| c.kill());
+            }
+        })
     }
 
     pub(super) fn over(runner: Box<dyn Runner>, events: Box<dyn Read + Send>) -> Self {
@@ -239,7 +252,7 @@ impl AudioReader {
 
 impl Drop for AudioReader {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.child {
+        if let Some(Ok(mut child)) = self.child.as_ref().map(|c| c.lock()) {
             let _ = child.kill();
             let _ = child.wait();
         }

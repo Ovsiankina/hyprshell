@@ -30,17 +30,17 @@
 //!   [`Night::read`] when the panel opens; hyprsunset reports no change. The
 //!   gamma slider runs over [`Night::gamma_range`], `warmth` over
 //!   [`night::KELVIN`]. Night light on is `Write::Warmth(kelvin)` with the
-//!   last warmth the shell kept, off is [`night::off`].
+//!   last warmth the shell kept, off is `Write::NightOff`.
 //! - **Awake:** [`Awake::hold`] on the blocking pool; keep the value in the
 //!   state while the button is on, drop it to let go.
 //!
 //! **Testing the shell in a nested Hyprland:** only gamma and night light stay
-//! inside it. Light, audio and awake reach the real machine. For audio, start
-//! `pipewire` and `pipewire-pulse` with an `XDG_RUNTIME_DIR` of their own and
-//! give the shell that `PULSE_SERVER`.
+//! inside it. Light, audio and awake reach the real machine, so a bench sets
+//! `HYPRSHELL_DRY_RUN`, and [`Dry`] says what still runs then.
 
 pub mod audio;
 pub mod awake;
+mod dry;
 pub mod light;
 pub mod night;
 #[cfg(test)]
@@ -48,6 +48,7 @@ mod tests;
 
 pub use audio::{Audio, AudioReader, Channel, Node};
 pub use awake::Awake;
+pub use dry::{Dry, dry_run};
 pub use light::Light;
 pub use night::Night;
 
@@ -116,6 +117,8 @@ pub enum Write {
     Gamma(f32),
     /// Kelvin. Turns night light on.
     Warmth(u32),
+    /// Night light off; the gamma stays.
+    NightOff,
 }
 
 impl Write {
@@ -126,6 +129,7 @@ impl Write {
             Write::Volume(node, volume) => node.set_volume(runner, *volume),
             Write::Gamma(gamma) => night::set_gamma(runner, *gamma),
             Write::Warmth(kelvin) => night::set_warmth(runner, *kelvin),
+            Write::NightOff => night::off(runner),
         }
     }
 
@@ -134,7 +138,8 @@ impl Write {
         match (self, other) {
             (Write::Light { via: a, .. }, Write::Light { via: b, .. }) => a == b,
             (Write::Volume(a, _), Write::Volume(b, _)) => a == b,
-            (Write::Gamma(_), Write::Gamma(_)) | (Write::Warmth(_), Write::Warmth(_)) => true,
+            (Write::Gamma(_), Write::Gamma(_)) => true,
+            (Write::Warmth(_) | Write::NightOff, Write::Warmth(_) | Write::NightOff) => true,
             _ => false,
         }
     }
@@ -230,9 +235,11 @@ fn write_all(rx: &Receiver<Write>, runner: &dyn Runner) {
             rx.try_iter().for_each(|w| queue.push(w));
             match queue.next(Instant::now()) {
                 Next::Write(write) => {
+                    let start = Instant::now();
                     if let Err(e) = write.apply(runner) {
                         tracing::warn!("{e}");
                     }
+                    tracing::debug!("wrote {write:?} in {:?}", start.elapsed());
                 }
                 Next::Wait(left) => match rx.recv_timeout(left) {
                     Ok(write) => queue.push(write),
