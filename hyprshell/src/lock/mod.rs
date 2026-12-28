@@ -129,12 +129,20 @@ fn only_one() -> Option<Option<std::fs::File>> {
 /// Every output as it is now, in memory and nowhere else. Whatever is not
 /// there in time is left out: its dots then grow over nothing.
 fn stills() -> BTreeMap<String, Arc<Frozen>> {
+    use std::io::Read;
+    use std::process::{Command, Stdio};
     let (tx, rx) = std::sync::mpsc::channel();
+    let mut grims = Vec::new();
     for monitor in hypr::monitors().unwrap_or_default() {
-        let tx = tx.clone();
+        // grim only looks, so it runs in a dry run too.
+        let grim = Command::new("grim").args(["-o", &monitor.name, "-t", "ppm", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let Ok(mut grim) = grim else { continue };
+        let (Some(mut out), tx) = (grim.stdout.take(), tx.clone()) else { continue };
+        grims.push(grim);
         std::thread::spawn(move || {
-            let frame = snip::capture(snip::runner(), &monitor.name).map(Frozen::new);
-            let _ = tx.send((monitor.name, frame));
+            let mut bytes = Vec::new();
+            let _ = out.read_to_end(&mut bytes);
+            let _ = tx.send((monitor.name, snip::Frame::ppm(&bytes)));
         });
     }
     drop(tx);
@@ -142,9 +150,15 @@ fn stills() -> BTreeMap<String, Arc<Frozen>> {
     let mut stills = BTreeMap::new();
     while let Ok((name, frame)) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
         match frame {
-            Ok(frozen) => drop(stills.insert(name, Arc::new(frozen))),
-            Err(e) => tracing::warn!("lock: no still of {name}: {e}"),
+            Some(frame) => drop(stills.insert(name, Arc::new(Frozen::new(frame)))),
+            None => tracing::warn!("lock: no still of {name}"),
         }
+    }
+    // An output that draws no frame (a monitor that is off) never answers,
+    // and its grim would wait for ever.
+    for mut grim in grims {
+        let _ = grim.kill();
+        let _ = grim.wait();
     }
     stills
 }
@@ -270,6 +284,8 @@ enum Exit {
     Opening { until: Duration },
     /// `unlock_and_destroy` is sent. The exit plays.
     Playing,
+    /// The exit has played and the process was told to end.
+    Gone,
 }
 
 /// Everything a surface shows; a change is a redraw.
@@ -350,6 +366,7 @@ impl App {
                 if let Some(surface) = self.surfaces.get_mut(&id) {
                     surface.opened = Some(now);
                 }
+                self.shown = None;
                 Task::none()
             }
             Message::Closed(id) => {
@@ -419,12 +436,15 @@ impl App {
             }
             ShellEvent::NewShell(info) if info.shell == ShellType::SessionLock => {
                 self.surfaces.entry(info.window).or_insert(Surface { output: None, exit: false, opened: None });
+                // A surface that comes while all stands still is drawn too.
+                self.shown = None;
                 Task::none()
             }
             ShellEvent::WindowOutputChanged { window, output } => {
                 if let Some(surface) = self.surfaces.get_mut(&window) {
                     surface.output = output.and_then(|o| o.name.clone());
                     tracing::info!("lock: a surface on {:?}", surface.output);
+                    self.shown = None;
                 }
                 Task::none()
             }
@@ -436,7 +456,7 @@ impl App {
             ShellEvent::LockDenied => refuse("the compositor refused: another locker holds the session, or it has no session lock"),
             // After this process's own unlock nothing more comes. Before it,
             // the compositor has taken the lock away.
-            ShellEvent::LockedFinished if self.exit != Exit::Playing => refuse("the compositor ended the lock"),
+            ShellEvent::LockedFinished if !matches!(self.exit, Exit::Playing | Exit::Gone) => refuse("the compositor ended the lock"),
             _ => Task::none(),
         }
     }
@@ -514,7 +534,11 @@ impl App {
         // has played. `iced::exit` would unlock a session that is locked.
         if self.exit == Exit::Playing && self.lock.unlocked() && self.lock.gone(now) {
             tracing::info!("lock: gone");
+            self.exit = Exit::Gone;
             return iced::exit();
+        }
+        if self.exit == Exit::Gone {
+            return Task::none();
         }
         if now >= self.minute {
             self.minute = now + ClockTime::now().until_next_minute() + TICK_MARGIN;
@@ -546,7 +570,7 @@ impl App {
             return iced::widget::Space::new().into();
         };
         // A lock surface whose session is being unlocked is on its way out.
-        if !surface.exit && !self.preview && self.exit == Exit::Playing {
+        if !surface.exit && !self.preview && matches!(self.exit, Exit::Playing | Exit::Gone) {
             return iced::widget::Space::new().into();
         }
         let still = surface.output.as_ref().and_then(|name| self.stills.get(name));
