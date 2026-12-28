@@ -64,25 +64,26 @@ pub fn cut(note: &mut Note) {
     let one = |words: &str, width, font, size| {
         // Slate Grid has no `…`, and another font's would push the line down.
         let mark = if font == type_::LETTERING { "..." } else { "…" };
-        fit(words, width, 1, mark, |s| width_of(s, font, size)).pop().unwrap_or_default()
+        fit(words, width, 1, mark, |s| width_of(s, Font::with_name(font), size)).pop().unwrap_or_default()
     };
     let label = note.button().map(|a| a.label.to_lowercase()).unwrap_or_default();
     let title = if note.urgent { LINE - 2.0 * PILL } else { LINE };
     note.card = CardText {
         app: one(&note.app.to_lowercase(), APP_MAX, type_::LETTERING, type_::HEAD.0),
         title: one(&note.title, title, type_::TEXT, TITLE.0),
-        body: fit(&note.body, LINE, card::BODY_LINES, "…", |s| width_of(s, type_::TEXT, type_::SMALL.0)),
+        body: fit(&note.body, LINE, card::BODY_LINES, "…", |s| width_of(s, Font::with_name(type_::TEXT), type_::SMALL.0)),
         action: one(&label, LINE - 2.0 * ACTION_PAD, type_::LETTERING, ACTION.0),
     };
 }
 
-fn width_of(words: &str, font: &'static str, size: f32) -> f32 {
+/// How wide one line of text is.
+pub fn width_of(words: &str, font: Font, size: f32) -> f32 {
     Paragraph::with_text(Text {
         content: words,
         bounds: Size::INFINITE,
         size: size.into(),
         line_height: LineHeight::default(),
-        font: Font::with_name(font),
+        font,
         align_x: Default::default(),
         align_y: iced::alignment::Vertical::Top,
         shaping: Shaping::Auto,

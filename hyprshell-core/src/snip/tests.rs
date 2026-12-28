@@ -676,7 +676,7 @@ fn wf_recorder_gets_the_region_in_global_logical_pixels() {
     let (dir, fake) = (Dir::new("wf"), Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() }));
     let video = record(&fake, &dir.0, false).unwrap();
     assert_eq!(video.path, dir.0.join("recording_2026-12-28_11.40.05.mp4"));
-    let want = format!("start wf-recorder --no-damage --pixel-format yuv420p -g 1400,400 900x560 -f {}", video.path.display());
+    let want = format!("start wf-recorder --no-damage --pixel-format yuv420p -p color_range=tv -g 1400,400 900x560 -f {}", video.path.display());
     assert_eq!(*fake.log.lock().unwrap(), [want]);
 }
 

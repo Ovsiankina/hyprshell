@@ -64,7 +64,9 @@ impl Video {
             let region = format!("{x},{y} {w}x{h}");
             // Without `--no-damage` it waits for the screen to change: a still
             // one gives an empty file, and it sees no signal either.
-            let mut argv = line(&["wf-recorder", "--no-damage", "--pixel-format", "yuv420p", "-g", &region, "-f", &file]);
+            // It writes limited range and calls it full without `color_range`,
+            // so black would play as dark grey.
+            let mut argv = line(&["wf-recorder", "--no-damage", "--pixel-format", "yuv420p", "-p", "color_range=tv", "-g", &region, "-f", &file]);
             if sound {
                 let ask = line(&["pactl", "get-default-sink"]);
                 let sink = ran(&ask, runner.read(&ask))?;
