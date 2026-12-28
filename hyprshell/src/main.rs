@@ -651,7 +651,8 @@ impl App {
                     }
                     Err(e) => e,
                 };
-                say(own_note("power profile", title, "", None))
+                // The next one takes its place, as the pomodoro's do.
+                say(Note { id: u32::MAX - 3, ..own_note("power", title, "", None) })
             }
             Message::Jotter(text) => {
                 // Not over what was typed and is not in the file yet.
