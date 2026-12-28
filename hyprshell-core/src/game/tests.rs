@@ -242,6 +242,23 @@ fn the_filter_takes_the_letters_until_it_is_left() {
 }
 
 #[test]
+fn a_drag_stays_with_its_app_when_the_list_changes() {
+    let mut b = Bench::new().open();
+    let playing = |apps: &[(&[u32], &str)]| {
+        let mut audio = Audio::default();
+        audio.playing.extend(apps.iter().map(|(streams, name)| channel(Node::Playing(streams.to_vec()), name, 0.2)));
+        Some(audio)
+    };
+    b.audio = playing(&[(&[1], "firefox"), (&[2], "mpv"), (&[3], "game")]);
+    b.with(|g, a| g.press(Spot::App(1), (67.0, 5.0), (367.0, 500.0), a));
+    // The one above it ends, and mpv opens a second stream.
+    b.audio = playing(&[(&[2, 9], "mpv"), (&[3], "game")]);
+    assert_eq!(b.with(|g, a| g.drag((434.0, 0.0), a)), Some(Ask::Volume(Node::Playing(vec![2, 9]), 1.0)));
+    b.audio = playing(&[(&[1], "firefox"), (&[3], "game")]);
+    assert_eq!(b.with(|g, a| g.drag((320.0, 0.0), a)), None, "it is gone");
+}
+
+#[test]
 fn the_mixer_offers_the_next_device() {
     let mut b = Bench::new().open();
     assert_eq!(b.click(Spot::Device), None, "nothing known yet");

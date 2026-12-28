@@ -21,6 +21,17 @@ pub enum Node {
     Recording(Vec<u32>),
 }
 
+impl Node {
+    /// Still the same device or app: one that goes on playing may have opened
+    /// or ended a stream meanwhile.
+    pub fn is_still(&self, now: &Node) -> bool {
+        match (self, now) {
+            (Node::Playing(a), Node::Playing(b)) | (Node::Recording(a), Node::Recording(b)) => a.iter().any(|stream| b.contains(stream)),
+            _ => self == now,
+        }
+    }
+}
+
 /// One slider: a device, or an app.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Channel {

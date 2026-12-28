@@ -230,9 +230,11 @@ impl Card {
 }
 
 /// What the pointer holds.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 struct Held {
     spot: Spot,
+    /// Whose slider it is: an app's place in the list can become another's.
+    node: Option<Node>,
     /// The corner of the spot on the surface; for a header, how far the
     /// pointer is from the corner of the card.
     from: (f32, f32),
@@ -470,11 +472,15 @@ impl Game {
         match spot {
             Spot::Header(tool) => {
                 let (x, y) = self.place(tool, a.kept);
-                self.held = Some(Held { spot, from: (at.0 - x, at.1 - y) });
+                self.held = Some(Held { spot, node: None, from: (at.0 - x, at.1 - y) });
                 None
             }
             Spot::Size | Spot::App(_) => {
-                self.held = Some(Held { spot, from: corner });
+                let node = match spot {
+                    Spot::App(i) => Some(self.apps(a.audio).get(i)?.node.clone()),
+                    _ => None,
+                };
+                self.held = Some(Held { spot, node, from: corner });
                 self.slide(spot, on.0 / DASH, a)
             }
             _ => self.act(spot, 1, a),
@@ -483,7 +489,11 @@ impl Game {
 
     /// The pointer moved while it holds something.
     pub fn drag(&mut self, at: (f32, f32), a: &mut Around) -> Option<Ask> {
-        let Held { spot, from } = self.held?;
+        let Held { spot, node, from } = self.held.clone()?;
+        let spot = match node {
+            Some(node) => Spot::App(self.apps(a.audio).iter().position(|c| node.is_still(&c.node))?),
+            None => spot,
+        };
         match spot {
             Spot::Header(tool) => {
                 let place = self.inside(tool, (at.0 - from.0, at.1 - from.1));
