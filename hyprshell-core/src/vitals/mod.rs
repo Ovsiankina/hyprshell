@@ -6,6 +6,7 @@
 //! `docs/design/reference/src/2-dots-vitals.js` and `5-panels-run-bar.js`.
 
 pub mod cpu;
+pub mod sysfs;
 
 use serde::Deserialize;
 
