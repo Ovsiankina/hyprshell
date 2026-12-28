@@ -8,18 +8,29 @@ The Hyprcustom widget and shell system
 
 | Command | Does |
 |---|---|
-| `run` | opens or closes run: apps, commands, sums, web search, previews of the workspaces |
+| `run` | opens or closes run: apps, commands, sums, units, web search, `/` actions, previews of the workspaces |
+| `emoji`, `clipboard` | run on the emoji, or on the clipboard history |
 | `ask` | opens or closes the panel on the left: a chat with a local Ollama, or with Claude through the `claude` program; `/` lists what can be typed |
 | `control` | opens or closes the panel on the right: sliders, buttons, notifications, agenda, color menu |
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel |
 | `quit` | opens or closes the quit menu: lock, sleep, log out, restart, shut down |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
 | `wallpaper` | the next wallpaper: slate, swirl, your picture. `wallpaper FILE` shows a picture, `wallpaper random` one out of `[wallpaper] folder` |
+| `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, or a search for it |
+| `volume up\|down\|mute`, `mic mute`, `light up\|down`, `media play-pause\|next\|previous` | for the keys of the keyboard |
+| `pomodoro`, `stopwatch`, `profile`, `gamemode`, `flashbang`, `song` | work by command; their buttons and pages wait for a design |
+| `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown` | at once, without a question |
+| `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
+| `keys [words]`, `tray` | print the keybinds Hyprland has, and what a tray would show |
+| `peek on`, `peek off` | show a bar that hides by itself, while Super is held |
 | `toggle` | hides or shows everything |
 | `reload` | reads the config and Hyprland's options again |
 
 [`docs/binds.md`](docs/binds.md) has the binds to paste, how to move over from
-Quickshell part by part, and what has no replacement yet. The config is
+Quickshell part by part, and what has no replacement yet.
+[`docs/to-design.md`](docs/to-design.md) lists what is built and waits for its
+design, [`docs/review.md`](docs/review.md) what was decided and what nobody has
+seen. The config is
 `~/.config/hyprshell/hyprshell.toml`; [`hyprshell.toml`](hyprshell.toml) shows
 every key with its default, and saving the file applies it.
 

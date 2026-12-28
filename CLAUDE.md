@@ -1460,7 +1460,8 @@ real player was on the private one.
   message made another view, at 24 a second with the paint.
 - **Covers on the web** are fetched with `curl`, http and https only, 8 s and
   10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
-  logout. The shell decodes png only: jpeg needs the `jpeg` feature of `image`.
+  logout. `image` has jpeg, webp and bmp since the pictures
+  as wallpaper; no such cover was tried.
 - **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
   bench --skip session_bus`. For a shell on the bench:
   `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
@@ -1840,6 +1841,24 @@ Never on his session. No finger ever touched a key: nothing draws one.
   the file is good again.
 - **`ViewModel::answered` and `ClockCard`** wait for a design. The state of every
   function of Quickshell is the first table of `docs/quickshell-inventory.md`.
+
+## The second wave put together: facts verified (2026-12-28)
+
+- **`docs/to-design.md`** has a brief for everything that is built and not drawn.
+  A surface from it is built only once David has designed it.
+- **The look is that of before the wave.** The builds of 4853f32 and of the merged
+  master ran one after the other on H1 with `still`, and eleven pictures of each
+  were compared pixel by pixel. In `still` the paint stands at the same phase in both,
+  so only content differs; that is the way to check a change that must not be seen.
+  `awake` is lit, and the color menu has its preset rows.
+- **Cost, everything closed,** both builds in the same quarter of an hour: 9 and
+  11 ms of CPU per second in `still`, 25 and 26 in `panel`, the same threads. The
+  main thread woke 0 times in 30 s while hidden.
+- **What waits is off:** no name for a tray, no polkit call and no thread for either;
+  nothing in the log of a keyboard, a layout or the longer weather.
+- **What a dry run does for real** is listed in `docs/review.md`, "The second wave".
+- **A bench script that starts stand-ins with `&`** gives them an ignored SIGINT:
+  the song's answer then comes ten seconds late.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

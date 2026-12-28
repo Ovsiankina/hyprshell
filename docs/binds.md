@@ -215,8 +215,10 @@ Quickshell reads its files again when they are saved.
 
 ## 4. What has no replacement yet
 
-From `quickshell-inventory.md`, "Not in the design". Each of these is gone when
-Quickshell goes.
+From `quickshell-inventory.md`, "Not in the design". "Works" means you can use it
+today. **Built, waiting for its design** means the logic is there and nothing
+shows it: `to-design.md` has a brief for each. **NO REPLACEMENT** means it is gone
+when Quickshell goes.
 
 | Function | State |
 |---|---|
@@ -233,9 +235,9 @@ Quickshell goes.
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
 | wallpaper picker | **Built, waiting for its design** (`hyprshell-core/src/picker.rs`) |
 | colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. Colors of the shell itself out of a picture: **NO REPLACEMENT** |
-| cheatsheet | built, waiting for its design; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
+| cheatsheet | **Built, waiting for its design**; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
 | on-screen keyboard | **Built, waiting for its design** (`hyprshell-core/src/osk`): the keys of your own layout with what each types, modifiers that wait for the next key, and a virtual keyboard that types into the focused window. Nothing draws the keys |
-| settings and welcome apps | not built, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
+| settings and welcome apps | **NO REPLACEMENT**, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
 | ask in a window of its own, wider, pinned | **NO REPLACEMENT.** A window and a wider panel are a design. Pinned it is already: nothing but Esc, the cross and the command closes it |
 | a sign on the bar that an answer came | **Built, waiting for its design** (`ViewModel::answered`) |
 | a config that cannot be used | works: a card says what is wrong with it |
@@ -248,19 +250,20 @@ Quickshell goes.
 | power profile, game mode, anti-flashbang | work, by command. Their buttons are built and wait for their design |
 | keep awake, on by default | works: `[control] awake` |
 | pomodoro, stopwatch with laps | work, by command; what they say comes as cards. Their pages are built and wait for their design |
-| notes | built (a text file, `notes.txt` beside the config), waiting for its design: nothing shows it yet |
-| captive portal, "details" of internet, bluetooth and audio | built, waiting for a place in the little menus |
+| notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
+| captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
 | bar: keyboard layout | **Built, waiting for its design** (`layout.rs`); only for a keyboard with more than one layout, and yours has one |
-| bar: hover popups | the vitals have theirs; the others wait for their design |
+| bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
+| bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
 | the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |
 | the assistant's markdown, and buttons to copy, ask again, edit and delete | **NO REPLACEMENT.** They wait for their design |
-| the assistant's attachments, online models by key | left out: off in Quickshell's config. Claude is the online one |
+| the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
 | notifications: a history that survives a restart | works |
-| notifications: grouped by app, swipe, copy | built, waiting for their design |
+| notifications: grouped by app, swipe, copy | **Built, waiting for their design** |
 | warnings in the session menu (package manager running, download in progress) | work: a card while the quit menu is open. A line in the menu itself waits for its design |
 | hibernate, reboot to firmware | work, by command: `hyprshellctl session hibernate`, `session firmware`. Hibernating needs swap, and this machine has none. Entries in the quit menu wait for their design |
 
