@@ -4,7 +4,8 @@ Every step of `docs/design/PLAN.md` (0 to 8) is built and merged on `master`.
 Nothing was pushed and no remote exists. This file is for David's one overall
 review: what to try, what was decided for him, and what nobody has seen yet.
 What came after the design's own steps is in "The second wave"; what needs a
-design from him first is in `docs/to-design.md`.
+design from him first, and where the new design and the code differ, is in
+`docs/to-design.md`.
 
 ## State
 
@@ -99,7 +100,9 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
   wttr.in over plain http every 30 minutes. wttr.in itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
-  built; the rest waits for you in `docs/to-design.md`, the password card first.
+  built. For most of the rest your design of 2026-12-29 is there and not yet
+  drawn, the password card among it; 17 things still have none
+  (`docs/to-design.md`).
   Quickshell must stay until that card exists and the lock is tried. The table of
   all functions is in `docs/binds.md`, section 4.
 - **Slate Grid on fractional x:** vertical strokes have a grey column on both
@@ -159,7 +162,11 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 Everything of Quickshell that hyprshell lacked and that needs no look, built on
 the evening of 2026-12-28. What needs a look was built up to the point where a
-widget would draw it, and waits in `docs/to-design.md`, 41 entries.
+widget would draw it. That was 41 things. Your handoff "the missing parts of the
+shell" came when all of this was finished: it has 24 of them, and 17 are still
+open. `docs/to-design.md` has both lists. **Nothing of the new design is built,** and
+some of what is built decides otherwise than it does: the corners, the battery, the
+end of a pomodoro, anti-flash, a click on the bar's name.
 
 ### What works today
 
@@ -184,7 +191,7 @@ widget would draw it, and waits in `docs/to-design.md`, 41 entries.
 - **Also:** `song`, `keys`, `tray` (prints only), and a card when the config
   cannot be used.
 
-### What waits for your design, and is off
+### What is built, not drawn, and off
 
 The volume popup, media popup, password card, tray, cheatsheet, on-screen
 keyboard, wallpaper picker, translation card and the rest of

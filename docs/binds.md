@@ -217,7 +217,8 @@ Quickshell reads its files again when they are saved.
 
 From `quickshell-inventory.md`, "Not in the design". "Works" means you can use it
 today. **Built, waiting for its design** means the logic is there and nothing
-shows it: `to-design.md` has a brief for each. **NO REPLACEMENT** means it is gone
+draws it: for more than half of them the design came on 2026-12-29, and
+`to-design.md` says which are still open and where the code differs from it. **NO REPLACEMENT** means it is gone
 when Quickshell goes.
 
 | Function | State |

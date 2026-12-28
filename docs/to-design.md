@@ -1,71 +1,50 @@
 # What waits for a design
 
-Written 2026-12-28 for David. These are Quickshell's functions whose logic is
-built, or whose place is known, and whose look is not. Nothing in this file is
-on screen today unless a section says so.
+Written on 2026-12-29 for David. These are Quickshell's functions whose logic is
+built, or whose place is known, and whose look is not.
+
+**Your handoff of 2026-12-28, "the missing parts of the shell", answers 24 of the
+41 that were here.** So this file has two parts:
+
+- **Part 1, still open:** 17 things that no spec in `docs/design` mentions. Take
+  this part to your design tool.
+- **Part 2, designed:** the other 24. Nothing to draw, but the code was written
+  before the design and differs in places. **A few of those are questions for
+  you;** they are in bold. The rest is for whoever builds them.
 
 The lock screen is not here: it has its own design and is being built.
 
-**How to use it.** Take one row of the table at a time. "Shows" is all the data
-there is, with honest sizes: design for the longest one, not for the example.
-"Ready" is for the agent who builds it afterwards; you can skip it.
+**How to use part 1.** Take one row at a time. "Shows" is all the data there is,
+with honest sizes: design for the longest one, not for the example. "Ready" is for
+the agent who builds it afterwards; you can skip it.
 
-## All of them
+## Part 1: still open
 
 Most used first, as far as the binds of the Quickshell setup tell. "Part" means it
 goes into a surface that exists; "surface" means a new one.
 
 | # | What | Kind | Keys in Quickshell | Code |
 |---|---|---|---|---|
-| [1](#1-volume-and-light-popup) | volume and light popup | surface | volume, mute, mic and brightness keys, wheel on the bar | ready |
-| [2](#2-image-preview-in-the-clipboard-list) | image preview in the clipboard list | part of run | Super+V | mostly |
-| [3](#3-runs-list-emoji-long-lists-one-kind-actions) | run's list: emoji, long lists, one kind, actions | part of run | Super+V, Super+E, Super+P | works, plain |
-| [4](#4-dragging-a-window-to-another-workspace) | dragging a window to another workspace | part of run | Super+P, then the mouse | ready |
-| [5](#5-media-popup) | media popup | surface | Super+D, click on the bar's cell | ready |
-| [6](#6-the-password-card-polkit) | password card (polkit) | surface | none; it comes by itself | ready |
-| [7](#7-tray-icons) | tray: icons | part of the bar | mouse | ready |
-| [8](#8-tray-menu) | tray: menu | surface | mouse | ready |
-| [9](#9-tray-tooltip) | tray: tooltip | surface | mouse | ready |
-| [10](#10-translation-card) | translation card | surface | Super+Shift+U | mostly |
-| [11](#11-wallpaper-picker) | wallpaper picker | surface | Ctrl+Super+T | ready |
-| [12](#12-keybind-cheatsheet) | keybind cheatsheet | surface | Super+/ | ready |
-| [13](#13-on-screen-keyboard) | on-screen keyboard | surface | Super+K | ready |
-| [14](#14-notifications-grouped-by-app) | notifications grouped by app | part of the control menu | Super+N | ready |
-| [15](#15-copy-on-a-notification) | copy on a notification | part of card and list | mouse | mostly |
-| [16](#16-pulling-a-notification-aside) | pulling a notification aside | part of card and list | mouse | ready |
-| [17](#17-three-buttons-power-game-mode-anti-flash) | buttons: power, game mode, anti-flash | part of the control menu | Super+N | ready |
-| [18](#18-pomodoro-page) | pomodoro page | part of the agenda | Super+N | ready |
-| [19](#19-stopwatch-page) | stopwatch page | part of the agenda | Super+N | ready |
-| [20](#20-notes-page) | notes | part of the agenda or the game menu | Super+G | ready |
-| [21](#21-portal-and-details-in-the-little-menus) | portal and details | part of the little menus | Super+N | ready |
-| [22](#22-header-line-of-the-control-menu) | header line: uptime, reload, settings | part of the control menu | Super+N | not built |
-| [23](#23-editing-the-buttons-folding-the-agenda) | editing the buttons, folding the agenda | part of the control menu | Super+N | not built |
-| [24](#24-who-answers-backend-and-model) | ask: who answers, which model | part of ask | Super+A, B, O | ready |
-| [25](#25-approve-and-deny) | ask: approve and deny | part of ask | same | ready |
-| [26](#26-command-suggestions) | ask: suggestions after `/` | part of ask | same | ready |
-| [27](#27-kept-conversations) | ask: kept conversations | part of ask | same | ready |
-| [28](#28-markdown-in-answers) | ask: markdown in answers | part of ask | same | not built |
-| [29](#29-buttons-on-a-message) | ask: buttons on a message | part of ask | same | not built |
-| [30](#30-ask-in-a-window-and-wider) | ask in a window, and wider | surface | Super+Alt+A, ctrl+D, ctrl+O | not built |
-| [31](#31-sign-on-the-bar-that-an-answer-came) | bar: an answer came | part of the bar | none | ready |
-| [32](#32-popup-of-the-bars-clock) | bar: popup of the clock | surface | pointer over it | ready |
-| [33](#33-weather-popup) | bar: weather popup | surface | pointer over it | ready |
-| [34](#34-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | part of the bar | none | values only |
-| [35](#35-keyboard-layout-on-the-bar) | bar: keyboard layout | part of the bar | none | ready |
-| [36](#36-warning-line-in-the-quit-menu) | quit menu: warning line | part of the quit menu | Ctrl+Alt+Delete | ready |
-| [37](#37-hibernate-and-firmware-in-the-quit-menu) | quit menu: hibernate, firmware | part of the quit menu | Ctrl+Alt+Delete | ready |
-| [38](#38-sound-switch-in-the-recorder-card) | game menu: sound switch | part of the game menu | Super+G | mostly |
-| [39](#39-song-button-in-run) | song button | part of run | mouse | ready |
-| [40](#40-clock-and-date-over-a-picture) | clock and date over a picture | part of the wallpaper | none | question first |
-| [41](#41-colors-from-the-picture) | colors from the picture | part of the color menu | none; came with each wallpaper | not built |
+| [1](#1-image-preview-in-the-clipboard-list) | image preview in the clipboard list | part of run | Super+V | mostly |
+| [2](#2-runs-list-emoji-long-lists-one-kind-actions) | run's list: emoji, long lists, one kind, actions | part of run | Super+V, Super+E, Super+P | works, plain |
+| [3](#3-dragging-a-window-to-another-workspace) | dragging a window to another workspace | part of run | Super+P, then the mouse | ready |
+| [4](#4-command-suggestions) | ask: suggestions after `/` | part of ask | Super+A, B, O | ready |
+| [5](#5-translation-card) | translation card | surface | Super+Shift+U | mostly |
+| [6](#6-keybind-cheatsheet) | keybind cheatsheet | surface | Super+/ | ready |
+| [7](#7-copy-on-a-notification) | copy on a notification | part of card and list | mouse | mostly |
+| [8](#8-pulling-a-notification-aside) | pulling a notification aside | part of card and list | mouse | ready |
+| [9](#9-notes-page) | notes | part of the agenda or the game menu | Super+G | ready |
+| [10](#10-sound-switch-in-the-recorder-card) | game menu: sound switch | part of the game menu | Super+G | mostly |
+| [11](#11-popup-of-the-bars-clock) | bar: popup of the clock | surface | pointer over it | ready |
+| [12](#12-sign-on-the-bar-that-an-answer-came) | bar: an answer came | part of the bar | none | ready |
+| [13](#13-portal-and-details-in-the-little-menus) | portal and details | part of the little menus | Super+N | ready |
+| [14](#14-header-line-of-the-control-menu) | header line: uptime, reload, settings | part of the control menu | Super+N | not built |
+| [15](#15-editing-the-buttons) | editing the buttons | part of the control menu | Super+N | not built |
+| [16](#16-song-button-in-run) | song button | part of run | mouse | ready |
+| [17](#17-ask-in-a-window-and-wider) | ask in a window, and wider | surface | Super+Alt+A, ctrl+D, ctrl+O | not built |
 
-Three of them hold something back today:
-
-- **6, the password card.** Until it exists Quickshell has to keep running, or
-  programs that want root fail without a word.
-- **1, the volume popup.** The keys work and nothing shows what they did.
-- **7 to 9, the tray.** The shell does not ask programs for their icons before
-  something draws them.
+Some of them you may want to answer with a word instead of a drawing, such as
+"leave it out": 11, 12, 14, 15 and 17.
 
 ## What a design has to contain
 
@@ -120,34 +99,7 @@ They are left out of the sections unless they bite there. More of them are in
 
 ---
 
-## 1. Volume and light popup
-
-Replaces Quickshell's popup for the volume and brightness keys
-(`XF86AudioRaiseVolume` and its neighbours, `XF86MonBrightnessUp`, `Down`), and
-for the wheel on the bar and in the corners.
-
-- **Shows:** which of four things changed (volume, mic, light, gamma); its value,
-  0 to 1 (gamma 0.5 to 1.5, and a volume can be above 1 when another program set
-  it); muted or not, for volume and mic; the name of the monitor (`DP-2`).
-  Always one value at a time.
-- **Lets you:** nothing yet. Quickshell's closes when the pointer goes over it.
-- **States:** volume, mic, each of them muted, light, gamma. A new value takes
-  the place of the old one and starts the time again. It is gone 1000 ms after
-  the last change. Nothing appears for a monitor that takes no commands, or
-  without a sound server.
-- **Limits:** a held key changes the value many times a second, so nothing in it
-  should have to finish a motion first. Changes that another program makes are
-  seen only while the control menu or the mixer is open; seeing them always
-  means one more process (`pactl subscribe`) for as long as the shell runs. For
-  those changes the monitor it names can be out of date. Your call.
-- **Lives:** `overlay`, on the monitor named in the data, no keyboard. Quickshell
-  puts it in the middle of the edge where the bar is: the bottom, with your config.
-- **Nearest part:** a slider row of the control menu (`specs/options.md`).
-- **Ready:** `Osd`, `What`, `STAYS` and the switch `shown()` in
-  `hyprshell-core/src/osd.rs`; `ViewModel::osd`. The switch also sets the timer
-  that ends it. Missing: the role in `hyprshell/src/main.rs` and the widget.
-
-## 2. Image preview in the clipboard list
+## 1. Image preview in the clipboard list
 
 Super+V opens run on the clipboard history. An image is a line of text today:
 `png, 1568 x 138, 25 kib`.
@@ -172,7 +124,7 @@ Super+V opens run on the clipboard history. An image is a line of text today:
   called yet; all in `hyprshell-core/src/apps/clip.rs`. Missing: decoding in the
   shell, and the two lists of words for `hidden` in the config.
 
-## 3. Run's list: emoji, long lists, one kind, actions
+## 2. Run's list: emoji, long lists, one kind, actions
 
 These four work today with the rows run already had. Design them only if you
 want them better.
@@ -226,7 +178,7 @@ the word `command`.
 - **Ready:** `hyprshell-core/src/apps/slash.rs`, `found_row` in
   `hyprshell/src/run.rs`.
 
-## 4. Dragging a window to another workspace
+## 3. Dragging a window to another workspace
 
 In Quickshell's overview you drag a window's picture onto another workspace. In
 run's previews a click goes to the window and the middle button closes it; both
@@ -250,7 +202,358 @@ work. Dragging does not.
   `hyprshell-core/src/hypr/mod.rs`. Missing: the drawing and the mouse events in
   `hyprshell/src/run.rs`.
 
-## 5. Media popup
+## 4. Command suggestions
+
+- **Shows:** the commands that fit what is typed after `/`, 0 to 10, each with a
+  short description (the longest: `list the kept conversations, or go back to
+  one`).
+- **Lets you:** tab writes one out, today already. Quickshell also moves through
+  them with up and down, and offers the names after `/model` and `/load`.
+- **States:** none fits; one; all ten.
+- **Limits:** up and down scroll the thread today. Above the field, inside the
+  panel, without taking the field's place.
+- **Lives:** in ask. **Nearest part:** run's list, or ask's three questions.
+- **Ready:** `AskView::{commands, models, chats}`; `Ask::complete()` in
+  `hyprshell-core/src/ask/mod.rs`.
+
+## 5. Translation card
+
+Super+Shift+U: pick a box, and the English of a German text is copied. Today one
+of the shell's ordinary cards shows its first two lines.
+
+- **Shows:** the whole translation and the original. From one word to a full
+  screen of text, several thousand characters; paragraphs with an empty line
+  between them. Also which monitor it was taken on.
+- **Lets you:** rest the pointer on it to hold it, click or press the cross to
+  close it. The translation is on the clipboard before it shows. Quickshell:
+  the same, no keys.
+- **States:** the result; no text found; no translation came back (it names the
+  original); a program is missing. Between the click and the result nothing is
+  shown: do you want something there? A second one while the first shows:
+  Quickshell replaces it, our cards stack.
+- **Limits:** a game below must keep its input, so it takes the pointer only over
+  itself and never the keyboard. Its height follows the text and needs a limit or
+  a scroll.
+- **Lives:** `overlay`. Quickshell: top centre, at most 1100 wide, 8 to 30 s by
+  the length of the text.
+- **Nearest part:** a notification card (`specs/notifications.md`).
+- **Ready:** `Translation { from, to }` and `reading_time()` in
+  `hyprshell-core/src/snip/read.rs`; `read()` in `hyprshell/src/main.rs` makes
+  today's card. Missing: a field in `State` and `ViewModel`.
+
+## 6. Keybind cheatsheet
+
+Super+/. `hyprshellctl keys` prints it in a terminal today.
+
+- **Shows:** groups in a fixed order, each with a title and its binds. With your
+  config 8 groups and 217 binds: shell 50, windows 31, workspaces 91, sound and
+  light 18, programs 22, session 2, other 1, `in virtual-machine` 1. For each
+  bind: 1 to 5 keys of 1 to 15 letters (`super ctrl alt shift delete`,
+  `forward button`, `mute microphone`, `keypad 1`); on press, on release or
+  held; what it says, usually 5 to 40 letters, at worst a script of several
+  hundred on one line; the command; whether the text is a description of yours
+  (21 of 217) or only the command; whether it repeats, and works while locked.
+- **Lets you:** filter by typing. A bind is not run or changed from here.
+  Quickshell opens and closes it with Super+/ and closes it with Esc; its second
+  tab, a periodic table, is not carried over.
+- **States:** full; filtered, down to one row; no match; no binds at all;
+  Hyprland does not answer (one line of text); the commands cannot be read (rows
+  say `exec cmd`, `focus`). It takes 3 ms to read, so there is no loading state.
+  Rows can change while it is open.
+- **Limits:** 217 rows do not fit in one column of 1080px: columns, a scroll or
+  the filter. Two binds on one key are two rows. Workspaces 1 to 10 are about 60
+  rows: do they fold into one each? And are rows without a description shown,
+  dimmed or left out?
+- **Lives:** `overlay`, focused monitor; exclusive keyboard if it has a field, on
+  demand otherwise, for Esc.
+- **Nearest part:** the system panel's list of processes with its filter
+  (`specs/system.md`).
+- **Ready:** `keys::read()`, `Sheet`, `Group`, `Bind`, `Sheet::filter()`,
+  `Bind::chord()` in `hyprshell-core/src/keys.rs`. Missing: the field in the
+  state, a command that opens it.
+
+## 7. Copy on a notification
+
+- **Shows:** a mark for "copy", and for a moment that it was copied (Quickshell
+  swaps the icon for 1.5 s). The text is up to 500 characters.
+- **Lets you:** put the note's text on the clipboard, or its title when it has no
+  text. Quickshell: a button beside the actions, no key.
+- **States:** at rest, under the pointer, just copied. A note may also have one
+  action, and always has its cross.
+- **Limits:** a card has 298px for its lines, and its line for an action (32px)
+  is there only when it has one. Copying from a card, which never has the
+  keyboard, was not tried.
+- **Lives:** in the card and in the control menu's list.
+- **Nearest part:** the note's action word and its cross.
+- **Ready:** `Note::copy()` in `hyprshell-core/src/notify/mod.rs`, carried out by
+  `App::obey`. Missing: the moment "just copied", and a `Click` for it in
+  `hyprshell/src/toasts.rs`.
+
+## 8. Pulling a notification aside
+
+- **Shows:** how far the note is from its place, in pixels, to either side; in
+  practice up to 440.
+- **Lets you:** press, pull, let go. Beyond 70px it is dismissed; before that it
+  goes back in 110 ms and can be caught on the way. A card does not age while it
+  is held. Quickshell also moves the two neighbours, by 0.3 and 0.1 of the way.
+- **States:** at rest; held; past the point of no return (should it look
+  different?); going back; leaving. To decide: where a note pulled to the left
+  goes, as cards leave to the right; whether the neighbours follow; what happens
+  to its empty place in the list.
+- **Limits:** a card's frame and swirl are drawn over its text: does the whole
+  card move, or only the plate? The cards' surface is 404px wide at the right
+  edge, and nothing can be drawn left of it unless it grows.
+- **Lives:** in the card and in the control menu's list.
+- **Nearest part:** the card's own way in and out (`motion.json`).
+- **Ready:** `Notes::{grab, pull, let_go}`, `DRAG_OUT` in
+  `hyprshell-core/src/notify/model.rs`; `ToastView::pulled`, `NoteView::pulled`.
+  Missing: the mouse events, and telling a pull from a click.
+
+## 9. Notes page
+
+A text of your own, saved by itself in `notes.txt` beside the config. In Quickshell
+it is a card of the Super+G overlay. Nothing shows it today.
+
+- **Shows:** the whole text, from nothing to some hundred lines, and its bullets:
+  every line that starts with `- `, to copy one by one.
+- **Lets you:** write; copy one bullet.
+- **States:** empty (Quickshell shows a hint); with text; with bullets; one just
+  copied (a check for 0.7 s).
+- **Limits:** it takes the panel's whole keyboard while you write. What another
+  editor writes into the file while the panel is open is lost at the next letter
+  typed here.
+- **Lives:** in the agenda, or as a card of the game menu, which could be pinned
+  over a game. Your choice. The agenda has three tabs in
+  the design (days, to do, timer), and a fourth has no place there yet.
+- **Nearest part:** the to do page, or a card of the game menu (`specs/game.md`).
+- **Ready:** `Page::Notes { text, bullets }`, `Hand::Write`, `Hand::Copy` in
+  `hyprshell-core/src/agenda.rs`; the file in `hyprshell-core/src/jotter.rs`.
+
+## 10. Sound switch in the recorder card
+
+`hyprshellctl record sound` records with sound, and `[snip] sound = true` does it
+for every video.
+
+- **Shows:** one yes or no: has the next video sound?
+- **Lets you:** switch it. Quickshell's recorder card always records with sound.
+- **States:** off, on. While a video runs it changes nothing. Without a sound
+  server the recording fails, and a card says so.
+- **Limits:** the card has a fixed height; one more row changes it.
+- **Lives:** in the game menu. **Nearest part:** the system card's `tree` and
+  `reverse` switches.
+- **Ready:** `Kind::Sound` with `Ask::Capture` in `hyprshell-core/src/game/mod.rs`.
+  Missing: the yes or no in `RecorderView`, and in `game.toml` if it is to be
+  remembered.
+
+## 11. Popup of the bar's clock
+
+- **Shows:** the date (`wednesday 30 september 2026` is the longest), how long the
+  machine is up (`up 49 h 0 min`, empty in the first minute), up to five open
+  tasks as long as you typed them, and how many more there are.
+- **Lets you:** nothing; it shows while the pointer is there. A click on the clock
+  opens the control menu today.
+- **States:** no tasks (Quickshell: `No pending tasks`); one to five; more.
+- **Limits:** `specs/bar.md` gives the clock no readout: left out on purpose? A
+  surface of its own above the bar.
+- **Lives:** `top`, no keyboard, no input.
+- **Nearest part:** the readout of a vital (276px wide, `specs/vitals.md`). 
+- **Ready:** `ClockCard::of(date, seconds, tasks)` in
+  `hyprshell-core/src/clock.rs`; not in the view-model yet.
+
+## 12. Sign on the bar that an answer came
+
+- **Shows:** yes or no: an answer came while ask was closed. A failed one counts.
+- **Lets you:** nothing; opening ask clears it. Quickshell: a dot on the button of
+  the left panel.
+- **States:** on, off.
+- **Limits:** the bar has no button for ask, and `specs/bar.md` says that nothing in it
+  opens ask. It cannot blink or slide.
+- **Lives:** in the bar. **Nearest part:** the bell with its count.
+- **Ready:** `ViewModel::answered`; it has to be handed into `BarView`.
+
+## 13. Portal and details in the little menus
+
+- **Shows:** that the wifi in use is an open one and may want you to visit its page
+  first; and that internet, bluetooth and audio have a program with all the rest.
+- **Lets you:** open that page in the browser; open that program (KDE's network or
+  bluetooth settings, `pavucontrol-qt`). Both close the panel. No keys.
+- **States:** portal only on an open network. Details always, but not in night
+  light.
+- **Limits:** the new little menus have no word for either. It needs a word in a
+  row, or in the bottom row beside `scan`
+  and `done`.
+- **Lives:** in the control menu's little menus. **Nearest part:** that bottom row
+  (`reference/geometry/control-little-menu.txt`).
+- **Ready:** `little::Hand::{Portal, Details}`, `LittleView::portal` in
+  `hyprshell-core/src/little.rs`; `Tile::details()` in `controls.rs`.
+
+## 14. Header line of the control menu
+
+- **Shows:** in Quickshell, how long the machine is up. The system panel has it
+  (`13 h 46 min`).
+- **Lets you:** in Quickshell, reload Hyprland and the shell, open the settings,
+  open the session menu. `hyprshellctl reload` and `quit` do two of these; the
+  settings are the config file.
+- **States:** one line, always there.
+- **Limits:** the top of the panel is its title and the cross, in your new design
+  too. The system panel and the lock screen show the uptime.
+- **Lives:** in the control menu. **Nearest part:** its title.
+- **Ready:** not built. `Command::Reload`, `Command::Quit`,
+  `hypr::request("reload")` and `system::Machine::uptime` are there to call.
+
+## 15. Editing the buttons
+
+- **Shows and lets you:** in Quickshell, add, remove, resize and move the
+  buttons. (Folding the agenda is designed, `specs/agenda.md`.)
+- **States:** editing or not.
+- **Limits:** editing needs a mode of its own in the panel, with dragging. A list
+  in the config, as `[game] tools` is, does the same without a design. Do you
+  want more than that?
+- **Lives:** in the control menu. **Nearest part:** the game menu's cards, which
+  can be dragged.
+- **Ready:** not built; the rows are fixed in `Tile::ROWS`.
+
+## 16. Song button in run
+
+`hyprshellctl song` listens and says in a card what is playing.
+
+- **Shows:** whether it is listening. The answer comes as a card.
+- **Lets you:** start, or stop. Quickshell: a button in the search bar, no key.
+- **States:** at rest; listening, up to 16 s.
+- **Limits:** it has to fit in the bar beside the field and the two swirls, or the
+  design says what gives way. A motion while it listens is possible.
+- **Lives:** in run's bar. **Nearest part:** nothing there is a button today.
+  Quickshell also has one for the image search beside it, which here is
+  `hyprshellctl snip search`.
+- **Ready:** `RunView::song` in `hyprshell-core/src/view.rs`;
+  `Message::Ctl(Command::Song)`.
+
+## 17. Ask in a window, and wider
+
+Super+Alt+A or ctrl+D takes Quickshell's panel out into a window, ctrl+O makes it
+wide, ctrl+P pins it.
+
+- **Shows and lets you:** what ask does today, nothing new.
+- **States:** in its panel, in a window, wide.
+- **Limits:** Hyprland places a window, so the frame along the screen's edge makes
+  no sense there. Pinned it is already: only Esc, the cross and the command close
+  it.
+- **Lives:** an ordinary window, or the same panel wider.
+- **Nearest part:** ask (`specs/ask.md`).
+- **Ready:** not built; `AskView` has the data.
+
+## Not built, and mostly a question of looks
+
+Quickshell has these too. No core waits for them; say if you want one.
+
+- the icon of an app on its workspace in the bar;
+- pictures and links in notifications;
+- the game menu: a floating picture, cards that change size, cards that let the
+  pointer through;
+- the weather on the desktop, and a clock there that can be dragged;
+- the periodic table of the cheatsheet.
+
+---
+
+# Part 2: designed, and what the code has
+
+Each says where the design is, where the code differs from it, and what the core
+can show. **Where the two differ, the design wins,** unless David says otherwise.
+Nothing of this is drawn yet.
+
+| | What | Design |
+|---|---|---|
+| [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
+| [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
+| [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
+| [d](#d-tray-icons) | tray: icons | `specs/bar-popups.md` |
+| [e](#e-tray-menu) | tray: menu | `specs/bar-popups.md` |
+| [f](#f-tray-tooltip) | tray: tooltip | `specs/bar-popups.md` |
+| [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
+| [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
+| [i](#i-notifications-grouped-by-app) | notifications grouped by app | `specs/control.md` |
+| [j](#j-three-buttons-power-game-mode-anti-flash) | buttons: power, game mode, anti-flash | `specs/control.md` |
+| [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
+| [l](#l-stopwatch-page) | stopwatch page | `specs/agenda.md` |
+| [m](#m-who-answers-backend-and-model) | ask: who answers, which model | `specs/ask.md` |
+| [n](#n-approve-and-deny) | ask: approve and deny | `specs/ask.md` |
+| [o](#o-kept-conversations) | ask: kept conversations | `specs/ask.md` |
+| [p](#p-markdown-in-answers) | ask: markdown in answers | `specs/ask.md` |
+| [q](#q-buttons-on-a-message) | ask: buttons on a message | `specs/ask.md` |
+| [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
+| [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
+| [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
+| [u](#u-warning-line-in-the-quit-menu) | quit menu: warning line | `specs/quit.md` |
+| [v](#v-hibernate-and-firmware-in-the-quit-menu) | quit menu: hibernate, firmware | `specs/quit.md` |
+| [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
+| [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
+
+**Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
+VS Code (`specs/app-colors.md`), sliders made of dots (`specs/options.md`), the cut
+ends of the paint (`specs/swirl.md`), and updates as two counts with icons
+(`specs/bar.md`).
+
+**Works today, and the design wants it otherwise:**
+
+- the corners: hold for 220 ms and see the paint grow, instead of one pixel that
+  fires at once; only the two top ones (`specs/corners.md`);
+- the battery: warnings at 20% and 5%, a countdown and then hibernate, instead of
+  25 and 15% and a suspend at 5% (`specs/battery.md`);
+- a click on the window's name or the left swirl opens ask today; the design says
+  that nothing in the bar opens run or ask (`specs/bar.md`);
+- the wheel on the bar: five points a step, light on the left half and volume on
+  the right one, on the whole strip; and a hiding bar goes after 350 ms and stays
+  with an open panel (`specs/bar.md`).
+
+## a. Volume and light popup
+
+- **Design:** `specs/levels.md`: a bulge in the middle of the bar, called levels.
+- **Differs, or is not said:**
+  - it stays 1.2 s (`[levels] life_ms`), `STAYS` is 1 s; and as long as the pointer
+    is on it;
+  - a step is five points, the core's are 2% for volume (1% below 10%), and 5% for
+    light;
+  - the words are `volume +5` and `light -5`, the commands today are `volume up` and
+    `light down`;
+  - the dots can be dragged, and it also says layout, caps lock, charging, power and
+    game mode: `What` has the first four only;
+  - it stays away while the control menu is open.
+
+Replaces Quickshell's popup for the volume and brightness keys
+(`XF86AudioRaiseVolume` and its neighbours, `XF86MonBrightnessUp`, `Down`), and
+for the wheel on the bar and in the corners.
+
+- **Shows:** which of four things changed (volume, mic, light, gamma); its value,
+  0 to 1 (gamma 0.5 to 1.5, and a volume can be above 1 when another program set
+  it); muted or not, for volume and mic; the name of the monitor (`DP-2`).
+  Always one value at a time.
+- **Lets you:** nothing yet. Quickshell's closes when the pointer goes over it.
+- **States:** volume, mic, each of them muted, light, gamma. A new value takes
+  the place of the old one and starts the time again. It is gone 1000 ms after
+  the last change. Nothing appears for a monitor that takes no commands, or
+  without a sound server.
+- **Limits:** a held key changes the value many times a second, so nothing in it
+  should have to finish a motion first. Changes that another program makes are
+  seen only while the control menu or the mixer is open; seeing them always
+  means one more process (`pactl subscribe`) for as long as the shell runs. For
+  those changes the monitor it names can be out of date. Your call.
+- **Lives:** `overlay`, on the monitor named in the data, no keyboard. Quickshell
+  puts it in the middle of the edge where the bar is: the bottom, with your config.
+- **Nearest part:** a slider row of the control menu (`specs/options.md`).
+- **Ready:** `Osd`, `What`, `STAYS` and the switch `shown()` in
+  `hyprshell-core/src/osd.rs`; `ViewModel::osd`. The switch also sets the timer
+  that ends it. Missing: the role in `hyprshell/src/main.rs` and the widget.
+
+## b. Media popup
+
+- **Design:** `specs/bar-popups.md`: a readout above the cell, for one player.
+- **Differs, or is not said:**
+  - it opens under the pointer and a click pins it. Super+D is not mentioned: does
+    it keep a key?
+  - one player, the last that started to play. The core has all of them, so a paused
+    second one could not be reached. Is that meant?
+  - album, player's name and bringing its window to the front have no place;
+  - without a cover a piece of paint, always the same for the same title.
 
 Super+D, or a left click on what is playing in the bar. Neither does anything in
 hyprshell yet. The middle button (play or pause) and the right one (next) work.
@@ -287,7 +590,20 @@ hyprshell yet. The middle button (play or pause) and the right one (next) work.
   `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
   start with the switch.
 
-## 6. The password card (polkit)
+## c. The password card (polkit)
+
+- **Design:** `specs/permission.md`: hangs from the top edge, three parts.
+- **Differs, or is not said:**
+  - it counts the tries and goes after the last one; the core asks for as long as
+    PAM does, and has no count. The lock reads one from faillock
+    (`hyprshell-core/src/lock/faillock.rs`);
+  - each letter is a shape, as on the lock screen: the length is there (`typed`),
+    the shapes are the lock's;
+  - a request waits while the screen is locked: not built;
+  - it names the program and its parent, the core has one of them.
+  - **The design has no place yet for:** another user to choose; a second question,
+    or one whose answer may be read (a one-time code); a remark of PAM such as
+    `place your finger`; a helper that does not work. They can happen.
 
 A program asks for root, and this card asks you for the password. Quickshell is
 that agent today. **The most important one on this list:** without it Quickshell
@@ -339,7 +655,18 @@ cannot go.
   the widget. The first real password goes through it that day: it was only tried
   with stand-ins.
 
-## 7. Tray icons
+## d. Tray icons
+
+- **Design:** `specs/bar-popups.md`: icons in one ink, 24px apart; an arrow lists
+  every program.
+- **Differs, or is not said:**
+  - who has a place in the bar is `[bar] tray` and the pin in the list: neither is
+    in the core;
+  - a colored icon becomes one ink through its lightness, or a letter: not built,
+    iced tints SVGs only;
+  - with the list open each row says a name and a state, which is the tooltip's text
+    (see f).
+  - Not said: a mark laid over an icon.
 
 The icons programs put in a tray (Steam, a VPN, a chat). Quickshell has them in the
 bar.
@@ -368,8 +695,13 @@ bar.
   `hyprshell-core/src/tray/mod.rs`; `State::tray`; `Message::TrayOrder`. The
   switch is `hosts_tray` in `view.rs`.
 
-## 8. Tray menu
+## e. Tray menu
 
+- **Design:** `specs/bar-popups.md`: rows like those of the readout.
+- **Differs, or is not said:**
+  - the reference shows short menus of one level. **Not said:** a level inside a
+    level, a check or a radio mark, a row that is off, a menu longer than the
+    screen. The core has all four.
 - **Shows:** the rows of the open level. Usually 4 to 12, 20 to 30 in chat and VPN
   programs, up to three levels seen (the core allows 1000 rows and nine levels).
   For each: a label up to 120 characters, as the program wrote it, in any
@@ -396,8 +728,12 @@ bar.
   `hyprshell-core/src/tray/menu.rs`; `Order::{Click, Under, Back, Close}`;
   `State::tray.menu`.
 
-## 9. Tray tooltip
+## f. Tray tooltip
 
+- **Design:** `specs/bar-popups.md`: the pointer shows the name and what the program
+  says.
+- **Differs, or is not said:**
+  - Not said: how a text of up to 500 characters is cut.
 - **Shows:** a name (up to 120 characters: `Steam`) and a text (up to 500, one
   line, often empty). Quickshell writes `name • text`.
 - **Lets you:** nothing; it is there while the pointer rests on an icon.
@@ -409,34 +745,19 @@ bar.
 - **Nearest part:** the readout of a vital (`specs/vitals.md`).
 - **Ready:** `Item::name()`, `Item::tooltip` in `hyprshell-core/src/tray/mod.rs`.
 
-## 10. Translation card
+## g. Wallpaper picker
 
-Super+Shift+U: pick a box, and the English of a German text is copied. Today one
-of the shell's ordinary cards shows its first two lines.
+- **Design:** `specs/wallpaper-menu.md`: slats under a field.
+- **Differs, or is not said:**
+  - one folder, `[wallpaper] folder`. The core also walks through folders and takes
+    a path: not needed then;
+  - the first two slats are `slate` and `swirl`, and one of them stands open at 568
+    by 320: thumbnails are smaller today;
+  - `fit` (the picture in the slate column), `change` (every hour, day, at login),
+    `on` (one screen or both) and the slats a picture arrives in are not built.
 
-- **Shows:** the whole translation and the original. From one word to a full
-  screen of text, several thousand characters; paragraphs with an empty line
-  between them. Also which monitor it was taken on.
-- **Lets you:** rest the pointer on it to hold it, click or press the cross to
-  close it. The translation is on the clipboard before it shows. Quickshell:
-  the same, no keys.
-- **States:** the result; no text found; no translation came back (it names the
-  original); a program is missing. Between the click and the result nothing is
-  shown: do you want something there? A second one while the first shows:
-  Quickshell replaces it, our cards stack.
-- **Limits:** a game below must keep its input, so it takes the pointer only over
-  itself and never the keyboard. Its height follows the text and needs a limit or
-  a scroll.
-- **Lives:** `overlay`. Quickshell: top centre, at most 1100 wide, 8 to 30 s by
-  the length of the text.
-- **Nearest part:** a notification card (`specs/notifications.md`).
-- **Ready:** `Translation { from, to }` and `reading_time()` in
-  `hyprshell-core/src/snip/read.rs`; `read()` in `hyprshell/src/main.rs` makes
-  today's card. Missing: a field in `State` and `ViewModel`.
-
-## 11. Wallpaper picker
-
-Ctrl+Super+T. In Quickshell it is broken today. Until it exists that key goes to the next
+Ctrl+Super+T. In Quickshell it is broken today. Until it exists that key goes to the
+next
 kind of wallpaper, and `hyprshellctl wallpaper FILE` and `wallpaper random` work.
 
 - **Shows:** the folder's path (20 to 120 characters); the typed filter; 0 to
@@ -467,38 +788,15 @@ kind of wallpaper, and `hyprshellctl wallpaper FILE` and `wallpaper random` work
   `hyprshell-core/src/wall.rs`. Missing: the field in the state, the command, the
   messages.
 
-## 12. Keybind cheatsheet
+## h. On-screen keyboard
 
-Super+/. `hyprshellctl keys` prints it in a terminal today.
-
-- **Shows:** groups in a fixed order, each with a title and its binds. With your
-  config 8 groups and 217 binds: shell 50, windows 31, workspaces 91, sound and
-  light 18, programs 22, session 2, other 1, `in virtual-machine` 1. For each
-  bind: 1 to 5 keys of 1 to 15 letters (`super ctrl alt shift delete`,
-  `forward button`, `mute microphone`, `keypad 1`); on press, on release or
-  held; what it says, usually 5 to 40 letters, at worst a script of several
-  hundred on one line; the command; whether the text is a description of yours
-  (21 of 217) or only the command; whether it repeats, and works while locked.
-- **Lets you:** filter by typing. A bind is not run or changed from here.
-  Quickshell opens and closes it with Super+/ and closes it with Esc; its second
-  tab, a periodic table, is not carried over.
-- **States:** full; filtered, down to one row; no match; no binds at all;
-  Hyprland does not answer (one line of text); the commands cannot be read (rows
-  say `exec cmd`, `focus`). It takes 3 ms to read, so there is no loading state.
-  Rows can change while it is open.
-- **Limits:** 217 rows do not fit in one column of 1080px: columns, a scroll or
-  the filter. Two binds on one key are two rows. Workspaces 1 to 10 are about 60
-  rows: do they fold into one each? And are rows without a description shown,
-  dimmed or left out?
-- **Lives:** `overlay`, focused monitor; exclusive keyboard if it has a field, on
-  demand otherwise, for Esc.
-- **Nearest part:** the system panel's list of processes with its filter
-  (`specs/system.md`).
-- **Ready:** `keys::read()`, `Sheet`, `Group`, `Bind`, `Sheet::filter()`,
-  `Bind::chord()` in `hyprshell-core/src/keys.rs`. Missing: the field in the
-  state, a command that opens it.
-
-## 13. On-screen keyboard
+- **Design:** `specs/keyboard.md`: rises from the bar, the windows move up.
+- **Differs, or is not said:**
+  - it always reserves its height: the core's pin has no use then;
+  - a key also shows its third sign: `KeyView` has one label;
+  - `fn`, and a waiting dead key that stays lit, are not in the core;
+  - a second tap locks a modifier at any time, the core wants it within 300 ms;
+  - coming up by itself for a finger, and showing on the lock screen, are not built.
 
 Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 
@@ -526,8 +824,16 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
   `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
   are not in the data. Missing: the role and the widget.
 
-## 14. Notifications grouped by app
+## i. Notifications grouped by app
 
+- **Design:** `specs/control.md` for the list, `specs/notifications.md` for the cards.
+- **Differs, or is not said:**
+  - programs with something urgent come first, then the newest; the core sorts by
+    the newest only;
+  - a folded card shows the newest note in full, its cross takes all of them;
+  - 200 are kept, the core keeps 100;
+  - on screen a program that speaks again changes its own card, with a count: not
+    built.
 - **Shows:** one group per app, the one that spoke last on top. The app's name (up
   to 40 characters, cut to 160px); how many notes (1 to 100, and 100 in all
   groups together); whether one of them is urgent; open or folded. Each note as
@@ -547,44 +853,17 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
   `Notes::{groups, fold, dismiss_app}` in `hyprshell-core/src/notify/model.rs`.
   Missing: `note_groups` in `ControlView`, the touches, the drawing.
 
-## 15. Copy on a notification
+## j. Three buttons: power, game mode, anti-flash
 
-- **Shows:** a mark for "copy", and for a moment that it was copied (Quickshell
-  swaps the icon for 1.5 s). The text is up to 500 characters.
-- **Lets you:** put the note's text on the clipboard, or its title when it has no
-  text. Quickshell: a button beside the actions, no key.
-- **States:** at rest, under the pointer, just copied. A note may also have one
-  action, and always has its cross.
-- **Limits:** a card has 298px for its lines, and its line for an action (32px)
-  is there only when it has one. Copying from a card, which never has the
-  keyboard, was not tried.
-- **Lives:** in the card and in the control menu's list.
-- **Nearest part:** the note's action word and its cross.
-- **Ready:** `Note::copy()` in `hyprshell-core/src/notify/mod.rs`, carried out by
-  `App::obey`. Missing: the moment "just copied", and a `Click` for it in
-  `hyprshell/src/toasts.rs`.
-
-## 16. Pulling a notification aside
-
-- **Shows:** how far the note is from its place, in pixels, to either side; in
-  practice up to 440.
-- **Lets you:** press, pull, let go. Beyond 70px it is dismissed; before that it
-  goes back in 110 ms and can be caught on the way. A card does not age while it
-  is held. Quickshell also moves the two neighbours, by 0.3 and 0.1 of the way.
-- **States:** at rest; held; past the point of no return (should it look
-  different?); going back; leaving. To decide: where a note pulled to the left
-  goes, as cards leave to the right; whether the neighbours follow; what happens
-  to its empty place in the list.
-- **Limits:** a card's frame and swirl are drawn over its text: does the whole
-  card move, or only the plate? The cards' surface is 404px wide at the right
-  edge, and nothing can be drawn left of it unless it grows.
-- **Lives:** in the card and in the control menu's list.
-- **Nearest part:** the card's own way in and out (`motion.json`).
-- **Ready:** `Notes::{grab, pull, let_go}`, `DRAG_OUT` in
-  `hyprshell-core/src/notify/model.rs`; `ToastView::pulled`, `NoteView::pulled`.
-  Missing: the mouse events, and telling a pull from a click.
-
-## 17. Three buttons: power, game mode, anti-flash
+- **Design:** `specs/control.md`: six rows, with icons for all three.
+- **Differs, or is not said:**
+  - the first is called `saver`; `performance` alone fills the button; an arrow
+    opens the three with the time each would last, and `saver below 20%`: not built;
+  - **game mode is more than the core's:** also the paint at rest, quiet and the
+    performance profile, a menu of what belongs to it, and a start with a game;
+  - **anti-flash is another thing than the core's:** a shade over a bright window,
+    measured from a capture, not a shader of Hyprland. What is built has to be
+    replaced.
 
 Quickshell has them in its right sidebar. `hyprshellctl profile next`, `gamemode`
 and `flashbang` do them today.
@@ -607,7 +886,15 @@ and `flashbang` do them today.
   `hyprshell-core/src/controls.rs`: listed in `Tile::ROWS` they show and work.
   Icons go into `hyprshell/src/control.rs`.
 
-## 18. Pomodoro page
+## k. Pomodoro page
+
+- **Design:** `specs/agenda.md`: one `timer` tab for both clocks, days and to do
+  beside it.
+- **Differs, or is not said:**
+  - **a part that is over waits for you.** The core starts the next one by itself;
+  - the rhythm is chosen from three, `skip` is new, and the bar has a cell with its
+    own readout while it runs: not built;
+  - the agenda folds, and starts folded on a screen lower than 1200px: not built.
 
 `hyprshellctl pomodoro start`, `stop`, `reset` work, and cards say what happens.
 
@@ -619,15 +906,20 @@ and `flashbang` do them today.
 - **States:** fresh, running, paused, each in one of three parts. At the end of a
   part the next one starts by itself.
 - **Limits:** the agenda is 320px wide and its height is fixed. Three tabs at 20px
-  fill about 290px, so six do not fit on one line: **18, 19 and 20 need one answer
-  for the tabs.**
+  fill about 290px, so six do not fit on one line: The design
+  answers it: one `timer` tab.
 - **Lives:** in the agenda of the control menu. **Nearest part:** the timer page.
 - **Ready:** `PomodoroView` in `hyprshell-core/src/pomodoro.rs`,
   `agenda::Hand::Pomodoro(Go)`; add `Tab::Pomodoro` to `Tab::ALL` in
   `hyprshell-core/src/agenda.rs` and fill the empty arm in
   `hyprshell/src/agenda.rs`.
 
-## 19. Stopwatch page
+## l. Stopwatch page
+
+- **Design:** `specs/agenda.md`: in the same `timer` tab.
+- **Differs, or is not said:**
+  - tenths, the core gives hundredths and wakes for them;
+  - it runs beside the pomodoro, and the bar has its cell too.
 
 `hyprshellctl stopwatch start`, `lap`, `stop`, `reset` work.
 
@@ -640,71 +932,20 @@ and `flashbang` do them today.
 - **States:** zero, running, paused; without laps, with a few, with more than fit.
 - **Limits:** running hundredths redraw the whole panel 120 times a second while
   the page is in sight: are they needed? The laps have to scroll inside the fixed
-  plate. The tabs: see 18.
+  plate. 
 - **Lives:** in the agenda. **Nearest part:** the timer page.
 - **Ready:** `StopwatchView` in `hyprshell-core/src/stopwatch.rs`,
   `Hand::Stopwatch(Go)`, `Hand::Lap`; `Tab::Stopwatch` as above.
 
-## 20. Notes page
+## m. Who answers: backend and model
 
-A text of your own, saved by itself in `notes.txt` beside the config. In Quickshell
-it is a card of the Super+G overlay. Nothing shows it today.
-
-- **Shows:** the whole text, from nothing to some hundred lines, and its bullets:
-  every line that starts with `- `, to copy one by one.
-- **Lets you:** write; copy one bullet.
-- **States:** empty (Quickshell shows a hint); with text; with bullets; one just
-  copied (a check for 0.7 s).
-- **Limits:** it takes the panel's whole keyboard while you write. What another
-  editor writes into the file while the panel is open is lost at the next letter
-  typed here.
-- **Lives:** in the agenda, or as a card of the game menu, which could be pinned
-  over a game. Your choice; the tabs: see 18.
-- **Nearest part:** the to do page, or a card of the game menu (`specs/game.md`).
-- **Ready:** `Page::Notes { text, bullets }`, `Hand::Write`, `Hand::Copy` in
-  `hyprshell-core/src/agenda.rs`; the file in `hyprshell-core/src/jotter.rs`.
-
-## 21. Portal and details in the little menus
-
-- **Shows:** that the wifi in use is an open one and may want you to visit its page
-  first; and that internet, bluetooth and audio have a program with all the rest.
-- **Lets you:** open that page in the browser; open that program (KDE's network or
-  bluetooth settings, `pavucontrol-qt`). Both close the panel. No keys.
-- **States:** portal only on an open network. Details always, but not in night
-  light.
-- **Limits:** none. It needs a word in a row, or in the bottom row beside `scan`
-  and `done`.
-- **Lives:** in the control menu's little menus. **Nearest part:** that bottom row
-  (`reference/geometry/control-little-menu.txt`).
-- **Ready:** `little::Hand::{Portal, Details}`, `LittleView::portal` in
-  `hyprshell-core/src/little.rs`; `Tile::details()` in `controls.rs`.
-
-## 22. Header line of the control menu
-
-- **Shows:** in Quickshell, how long the machine is up. The system panel has it
-  (`13 h 46 min`).
-- **Lets you:** in Quickshell, reload Hyprland and the shell, open the settings,
-  open the session menu. `hyprshellctl reload` and `quit` do two of these; the
-  settings are the config file.
-- **States:** one line, always there.
-- **Limits:** the top of the panel is its title and the cross.
-- **Lives:** in the control menu. **Nearest part:** its title.
-- **Ready:** not built. `Command::Reload`, `Command::Quit`,
-  `hypr::request("reload")` and `system::Machine::uptime` are there to call.
-
-## 23. Editing the buttons, folding the agenda
-
-- **Shows and lets you:** in Quickshell, add, remove, resize and move the buttons,
-  and fold the agenda away.
-- **States:** editing or not; folded or not.
-- **Limits:** editing needs a mode of its own in the panel, with dragging. A list
-  in the config, as `[game] tools` is, does the same without a design. Do you
-  want more than that?
-- **Lives:** in the control menu. **Nearest part:** the game menu's cards, which
-  can be dragged.
-- **Ready:** not built; the rows are fixed in `Tile::ROWS`.
-
-## 24. Who answers: backend and model
+- **Design:** `specs/ask.md`: a small button under the field with a list above it.
+- **Differs, or is not said:**
+  - the list mixes models with a word on each. The core has a backend and a model
+    apart, Ollama's list and none for Claude;
+  - `effort`, and the tools as switches, are not in the core. Claude gets no tools
+    at all today;
+  - `docs/design/CLAUDE.md` still says that nobody decided who answers. Both are built.
 
 You type `/backend claude` and `/model NAME` today.
 
@@ -724,7 +965,14 @@ You type `/backend claude` and `/model NAME` today.
   `State::ask(Some("/backend claude"))`. It also leaves a line in the thread; a
   silent choice needs a small change.
 
-## 25. Approve and deny
+## n. Approve and deny
+
+- **Design:** `specs/ask.md`: a `wants to run` caption with `run`, `always` and `no`.
+- **Differs, or is not said:**
+  - `always` is not in the core;
+  - **a program is started from its list of arguments, without a shell.** The core
+    hands one line to `sh`, so pipes work;
+  - a change of the config also waits for a yes: the caption for it is not drawn.
 
 A local Ollama can propose a change of the shell's config or a command. You type
 `/approve` or `/deny` today.
@@ -742,21 +990,13 @@ A local Ollama can propose a change of the shell's config or a command. You type
 - **Ready:** `AskView::proposals` (`Proposal`, `What::Set`, `What::Run` in
   `hyprshell-core/src/ask/tools.rs`); `State::ask(Some("/approve 2"))`.
 
-## 26. Command suggestions
+## o. Kept conversations
 
-- **Shows:** the commands that fit what is typed after `/`, 0 to 10, each with a
-  short description (the longest: `list the kept conversations, or go back to
-  one`).
-- **Lets you:** tab writes one out, today already. Quickshell also moves through
-  them with up and down, and offers the names after `/model` and `/load`.
-- **States:** none fits; one; all ten.
-- **Limits:** up and down scroll the thread today. Above the field, inside the
-  panel, without taking the field's place.
-- **Lives:** in ask. **Nearest part:** run's list, or ask's three questions.
-- **Ready:** `AskView::{commands, models, chats}`; `Ask::complete()` in
-  `hyprshell-core/src/ask/mod.rs`.
-
-## 27. Kept conversations
+- **Design:** `specs/ask.md`.
+- **Differs, or is not said:**
+  - every conversation is a file of its own, named after its first question, and can
+    be searched. The core keeps the running one, and others only when you `/save`
+    them.
 
 `/save NAME`, `/load`, `/load NAME` today.
 
@@ -767,11 +1007,15 @@ A local Ollama can propose a change of the shell's config or a command. You type
   nor in Quickshell.
 - **States:** none kept; not read yet; one that cannot be read (`nothing is kept
   as X`).
-- **Limits:** as in 24. The list is read when it is asked for.
+- **Limits:** as for the model. The list is read when it is asked for.
 - **Lives:** in ask. **Nearest part:** the to do list, or a little menu.
 - **Ready:** `AskView::chats`; the typed commands through `State::ask`.
 
-## 28. Markdown in answers
+## p. Markdown in answers
+
+- **Design:** `specs/ask.md`, with code on `well`.
+- **Differs, or is not said:**
+  - `pulldown-cmark` instead of iced's own viewer; `run` on a block of code.
 
 The assistant is told to write plain text today.
 
@@ -788,8 +1032,12 @@ The assistant is told to write plain text today.
 - **Lives:** in ask's thread. **Nearest part:** an answer there (`specs/ask.md`).
 - **Ready:** not built; `Exchange::answer` is the plain text.
 
-## 29. Buttons on a message
+## q. Buttons on a message
 
+- **Design:** `specs/ask.md`: `copy` and `again` under the last answer.
+- **Differs, or is not said:**
+  - editing, deleting and showing the source are left out. `stop` in place of `send`
+    is new: the core stops an answer with `/clear` only.
 - **Shows:** each question and answer, and how it ended.
 - **Lets you:** in Quickshell: copy, ask again, edit, show the source, delete.
 - **States:** arriving; complete; failed; answered by the shell itself.
@@ -798,48 +1046,13 @@ The assistant is told to write plain text today.
 - **Ready:** the orders are not built. `Exchange` in
   `hyprshell-core/src/ask/mod.rs`; `controls::Order::Copy` can copy.
 
-## 30. Ask in a window, and wider
+## r. Weather popup
 
-Super+Alt+A or ctrl+D takes Quickshell's panel out into a window, ctrl+O makes it
-wide, ctrl+P pins it.
-
-- **Shows and lets you:** what ask does today, nothing new.
-- **States:** in its panel, in a window, wide.
-- **Limits:** Hyprland places a window, so the frame along the screen's edge makes
-  no sense there. Pinned it is already: only Esc, the cross and the command close
-  it.
-- **Lives:** an ordinary window, or the same panel wider.
-- **Nearest part:** ask (`specs/ask.md`).
-- **Ready:** not built; `AskView` has the data.
-
-## 31. Sign on the bar that an answer came
-
-- **Shows:** yes or no: an answer came while ask was closed. A failed one counts.
-- **Lets you:** nothing; opening ask clears it. Quickshell: a dot on the button of
-  the left panel.
-- **States:** on, off.
-- **Limits:** the bar has no button for ask: a click on the window's name or the
-  left swirl opens it. It cannot blink or slide.
-- **Lives:** in the bar. **Nearest part:** the bell with its count.
-- **Ready:** `ViewModel::answered`; it has to be handed into `BarView`.
-
-## 32. Popup of the bar's clock
-
-- **Shows:** the date (`wednesday 30 september 2026` is the longest), how long the
-  machine is up (`up 49 h 0 min`, empty in the first minute), up to five open
-  tasks as long as you typed them, and how many more there are.
-- **Lets you:** nothing; it shows while the pointer is there. A click on the clock
-  opens the control menu today.
-- **States:** no tasks (Quickshell: `No pending tasks`); one to five; more.
-- **Limits:** a surface of its own above the bar.
-- **Lives:** `top`, no keyboard, no input.
-- **Nearest part:** the readout of a vital (276px wide, `specs/vitals.md`). **1, 9,
-  32 and 33 could be one family with it.**
-- **Ready:** `ClockCard::of(date, seconds, tasks)` in
-  `hyprshell-core/src/clock.rs`; not in the view-model yet.
-
-## 33. Weather popup
-
+- **Design:** `specs/bar-popups.md`: now, 24 hours as dots, six facts, four days.
+- **Differs, or is not said:**
+  - the core has the present only: no hours, no chance of rain, no other days;
+  - the place is a latitude and a longitude, so another service than wttr.in; asked
+    once an hour; the last answer kept on the disk and shown with its time.
 - **Shows:** the place's name as the server writes it; degrees; feels like; uv
   index; humidity in %; wind with a direction of up to 3 letters and km/h; rain in
   mm; how far one sees in km; pressure in hPa; sunrise and sunset (`08:14`, or
@@ -856,18 +1069,26 @@ wide, ctrl+P pins it.
   `hyprshell-core/src/weather.rs`; `ViewModel::weather`. Missing: the pointer on
   the cell, the surface.
 
-## 34. Muted speaker and microphone on the bar
+## s. Muted speaker and microphone on the bar
 
+- **Design:** `specs/levels.md`: a level says it when it changes. The bar has no
+  sign for it.
+- **Differs, or is not said:**
+  - nothing to build in the bar.
 - **Shows:** two yes or no: the speaker is muted, the microphone is muted.
 - **Lets you:** nothing. In Quickshell the icons are there only when muted.
 - **States:** neither, one, both.
 - **Limits:** to know it always, one more process (`pactl subscribe`) runs as long
-  as a bar is there. The same question as in 1.
+  as a bar is there. 
 - **Lives:** in the bar. **Nearest part:** its status cell.
 - **Ready:** the values only, in `hyprshell-core/src/controls.rs`.
 
-## 35. Keyboard layout on the bar
+## t. Keyboard layout on the bar
 
+- **Design:** `specs/bar.md` and `specs/levels.md`: **no cell.** A level says it
+  when it changes.
+- **Differs, or is not said:**
+  - the switch `shown()` stays off for the bar; `Layout` can feed the level.
 - **Shows:** a short code of at most 4 letters (`us`), the full name
   (`English (US)`, at most 55 characters), which one is in use, how many there are.
 - **Lets you:** nothing.
@@ -878,7 +1099,12 @@ wide, ctrl+P pins it.
 - **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
   `ViewModel::layout`.
 
-## 36. Warning line in the quit menu
+## u. Warning line in the quit menu
+
+- **Design:** `specs/quit.md`: a caption on `swirl-3`, and the entry asks `sure?`.
+- **Differs, or is not said:**
+  - what runs comes from logind's inhibitors as well, by name; the core knows
+    package managers and downloads only.
 
 One of the shell's cards says it today while the menu is open.
 
@@ -895,7 +1121,13 @@ One of the shell's cards says it today while the menu is open.
   `hyprshell-core/src/session.rs`. When it is drawn, the card goes
   (`State::quit_warned`).
 
-## 37. Hibernate and firmware in the quit menu
+## v. Hibernate and firmware in the quit menu
+
+- **Design:** `specs/quit.md`: seven entries with icons, `hibernate` and `firmware`
+  among them.
+- **Differs, or is not said:**
+  - what the machine cannot do is left out: the core does not ask logind yet. Here
+    that is `hibernate`.
 
 `hyprshellctl session hibernate` and `session firmware` do them today.
 
@@ -912,38 +1144,13 @@ One of the shell's cards says it today while the menu is open.
   `hyprshell-core/src/session.rs`. The size of the card in
   `hyprshell/src/quit.rs` is fixed for five.
 
-## 38. Sound switch in the recorder card
+## w. Clock and date over a picture
 
-`hyprshellctl record sound` records with sound, and `[snip] sound = true` does it
-for every video.
-
-- **Shows:** one yes or no: has the next video sound?
-- **Lets you:** switch it. Quickshell's recorder card always records with sound.
-- **States:** off, on. While a video runs it changes nothing. Without a sound
-  server the recording fails, and a card says so.
-- **Limits:** the card has a fixed height; one more row changes it.
-- **Lives:** in the game menu. **Nearest part:** the system card's `tree` and
-  `reverse` switches.
-- **Ready:** `Kind::Sound` with `Ask::Capture` in `hyprshell-core/src/game/mod.rs`.
-  Missing: the yes or no in `RecorderView`, and in `game.toml` if it is to be
-  remembered.
-
-## 39. Song button in run
-
-`hyprshellctl song` listens and says in a card what is playing.
-
-- **Shows:** whether it is listening. The answer comes as a card.
-- **Lets you:** start, or stop. Quickshell: a button in the search bar, no key.
-- **States:** at rest; listening, up to 16 s.
-- **Limits:** it has to fit in the bar beside the field and the two swirls, or the
-  design says what gives way. A motion while it listens is possible.
-- **Lives:** in run's bar. **Nearest part:** nothing there is a button today.
-  Quickshell also has one for the image search beside it, which here is
-  `hyprshellctl snip search`.
-- **Ready:** `RunView::song` in `hyprshell-core/src/view.rs`;
-  `Message::Ctl(Command::Song)`.
-
-## 40. Clock and date over a picture
+- **Design:** `specs/wallpaper-menu.md`: **no clock and no dots over a picture.**
+  That is what is there today.
+- **Differs, or is not said:**
+  - with `fit = column` the picture stands in the slate wallpaper's column, date and
+    clock included: not built.
 
 A question first: with a picture as wallpaper there is nothing else on the desktop
 today. Keep it so, put the date in the swirl column over it, or draw a clock of its
@@ -961,7 +1168,12 @@ own?
 - **Ready:** `WallView` in `hyprshell-core/src/view.rs` leaves the three texts
   empty for a picture; `hyprshell/src/wall.rs` draws the picture only.
 
-## 41. Colors from the picture
+## x. Colors from the picture
+
+- **Design:** `specs/wallpaper-menu.md` (`its colors`, with the rule) and
+  `specs/color.md` (`take the picture's`).
+- **Differs, or is not said:**
+  - not built. The next picture brings its own colors until you move a dot by hand.
 
 Quickshell takes its colors from each new wallpaper (`matugen`, which you have on
 monochrome).
@@ -977,16 +1189,3 @@ monochrome).
   (`specs/color.md`).
 - **Ready:** the working out is not built. `pictures::decode` gives the pixels,
   `State::recolor` sets the colors, `Order::Save` keeps them.
-
----
-
-## Not built, and mostly a question of looks
-
-Quickshell has these too. No core waits for them; say if you want one.
-
-- the icon of an app on its workspace in the bar;
-- pictures and links in notifications;
-- the game menu: a floating picture, cards that change size, cards that let the
-  pointer through;
-- the weather on the desktop, and a clock there that can be dragged;
-- the periodic table of the cheatsheet.

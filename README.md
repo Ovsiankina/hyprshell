@@ -28,8 +28,8 @@ The Hyprcustom widget and shell system
 
 [`docs/binds.md`](docs/binds.md) has the binds to paste, how to move over from
 Quickshell part by part, and what has no replacement yet.
-[`docs/to-design.md`](docs/to-design.md) lists what is built and waits for its
-design, [`docs/review.md`](docs/review.md) what was decided and what nobody has
+[`docs/to-design.md`](docs/to-design.md) lists what is built and not drawn:
+what still needs a design, and where the design and the code differ, [`docs/review.md`](docs/review.md) what was decided and what nobody has
 seen. The config is
 `~/.config/hyprshell/hyprshell.toml`; [`hyprshell.toml`](hyprshell.toml) shows
 every key with its default, and saving the file applies it.

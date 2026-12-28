@@ -1844,8 +1844,9 @@ Never on his session. No finger ever touched a key: nothing draws one.
 
 ## The second wave put together: facts verified (2026-12-28)
 
-- **`docs/to-design.md`** has a brief for everything that is built and not drawn.
-  A surface from it is built only once David has designed it.
+- **`docs/to-design.md`** has everything that is built and not drawn. Part 1 has no
+  design: build none of it before David has designed it. Part 2 was designed in
+  746f53b, after the code was written: read there what differs before drawing it.
 - **The look is that of before the wave.** The builds of 4853f32 and of the merged
   master ran one after the other on H1 with `still`, and eleven pictures of each
   were compared pixel by pixel. In `still` the paint stands at the same phase in both,
