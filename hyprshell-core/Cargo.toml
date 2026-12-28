@@ -17,3 +17,7 @@ zbus.workspace = true
 minreq.workspace = true
 rustix.workspace = true
 png.workspace = true
+
+[dev-dependencies]
+# A fake logind at the other end of a socket pair, for the test of `awake`.
+zbus = { workspace = true, features = ["p2p"] }

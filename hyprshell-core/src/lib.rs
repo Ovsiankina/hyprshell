@@ -10,6 +10,7 @@ pub mod clock;
 pub mod color;
 pub mod config;
 pub mod dots;
+pub mod control;
 pub mod ctl;
 pub mod hypr;
 pub mod media;
