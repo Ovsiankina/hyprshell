@@ -706,7 +706,10 @@ impl App {
     /// Re-derive the view-model and turn the difference into surface actions:
     /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
-        let new = self.state.view_model();
+        let mut new = self.state.view_model();
+        if new.game == self.vm.game {
+            new.game = self.vm.game.clone();
+        }
         let wanted = places(&new);
         let before = places(&self.vm);
         let mut tasks = Vec::new();

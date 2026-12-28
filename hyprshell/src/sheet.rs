@@ -30,7 +30,7 @@ use iced_wgpu::primitive::Renderer as _;
 use iced_exwlshell::{InputRegionActions, IntoRegionAction};
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 /// A font and `(size, line height)`.
 pub type Type = (Font, (f32, f32));
@@ -79,8 +79,13 @@ impl<S> Sheet<S> {
     }
 
     fn label(&mut self, x: f32, y: f32, words: impl Into<String>, font: Type, color: Rgba, align: Horizontal) -> &mut Label {
-        // iced sets the lettering a pixel lower than the browser.
-        let raise = if font.0 == TEXT || font.0 == BOLD { 0.0 } else { 1.0 };
+        // iced rounds the baseline of the lettering another way than the
+        // browser, by its size. Measured against the reference.
+        let raise = match font.0 == LETTERING {
+            true if font.1 == type_::MENU_SM => -1.0,
+            true => 1.0,
+            false => 0.0,
+        };
         self.labels.push(Label { at: Point::new(x, y - raise), words: words.into(), font, color: ink(color), align, outline: None });
         self.labels.last_mut().expect("just pushed")
     }
@@ -183,10 +188,12 @@ fn write(frame: &mut canvas::Frame, l: &Label) {
             shaping: text::Shaping::Auto,
         });
     };
-    // iced has no text stroke: see `quit::entry`.
+    // iced has no text stroke: see `quit::entry`. Without the corners, which
+    // the browser cuts.
     if let Some(outline) = l.outline {
-        let steps = [-1.0, -1.0 / 3.0, 1.0 / 3.0, 1.0].map(|t| t * OUTLINE);
-        for (dx, dy) in steps.iter().flat_map(|dx| steps.iter().map(move |dy| (*dx, *dy))) {
+        let steps = [-1.0, -0.5, 0.0, 0.5, 1.0].map(|t| t * OUTLINE);
+        let all = steps.iter().flat_map(|dx| steps.iter().map(move |dy| (*dx, *dy)));
+        for (dx, dy) in all.filter(|(dx, dy)| dx.abs() + dy.abs() < 2.0 * OUTLINE) {
             word(dx, dy, outline);
         }
     }
@@ -212,18 +219,28 @@ pub enum Pointer<S> {
     Over(Option<S>),
 }
 
-/// The piles of one surface, the lowest first.
-pub struct Surface<S, Message> {
+/// A surface as it is drawn.
+pub struct Drawing<S> {
+    /// The lowest first.
     pub piles: Vec<Pile<S>>,
-    /// The pointer holds something: tell every move.
-    pub held: bool,
     /// Where the surface takes the pointer.
     pub region: Vec<Rectangle>,
+}
+
+/// iced builds the widgets of every surface again after every message of any
+/// of them. This one is drawn again only when `view` is another one.
+pub struct Surface<V, S, Message> {
+    pub view: Arc<V>,
+    pub draw: fn(&V) -> Drawing<S>,
+    /// The pointer holds something: tell every move.
+    pub held: bool,
     pub on_pointer: fn(Pointer<S>) -> Message,
     pub cursor: fn(S) -> Interaction,
 }
 
-struct State<S> {
+struct State<V, S> {
+    view: Arc<V>,
+    drawing: Drawing<S>,
     words: RefCell<HashMap<u32, Words>>,
     over: Option<S>,
     /// Parts of a step of the wheel, from a touchpad.
@@ -233,7 +250,7 @@ struct State<S> {
 /// Pixels of a touchpad that count as one step of a wheel.
 const STEP: f32 = 24.0;
 
-impl<S: Copy + PartialEq, Message> Surface<S, Message> {
+impl<S: Copy> Drawing<S> {
     /// The spot under a point, and its corner.
     fn find(&self, at: Point) -> Option<(S, Point)> {
         let sheets = self.piles.iter().rev().filter(|p| p.clip.contains(at)).flat_map(|p| p.sheets.iter().rev());
@@ -242,13 +259,22 @@ impl<S: Copy + PartialEq, Message> Surface<S, Message> {
     }
 }
 
-impl<S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced::Renderer> for Surface<S, Message> {
+impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced::Renderer> for Surface<V, S, Message> {
     fn tag(&self) -> tree::Tag {
-        tree::Tag::of::<State<S>>()
+        tree::Tag::of::<State<V, S>>()
     }
 
     fn state(&self) -> tree::State {
-        tree::State::new(State::<S> { words: RefCell::default(), over: None, wheel: 0.0 })
+        let drawing = (self.draw)(&self.view);
+        tree::State::new(State { view: self.view.clone(), drawing, words: RefCell::default(), over: None, wheel: 0.0 })
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        let state = tree.state.downcast_mut::<State<V, S>>();
+        if !Arc::ptr_eq(&state.view, &self.view) {
+            state.view = self.view.clone();
+            state.drawing = (self.draw)(&self.view);
+        }
     }
 
     fn size(&self) -> Size<Length> {
@@ -269,10 +295,11 @@ impl<S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced:
         _cursor: Cursor,
         _viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_ref::<State<S>>();
+        let state = tree.state.downcast_ref::<State<V, S>>();
+        let piles = &state.drawing.piles;
         let mut words = state.words.borrow_mut();
-        words.retain(|key, _| self.piles.iter().flat_map(|p| &p.sheets).any(|s| s.key == *key));
-        for pile in &self.piles {
+        words.retain(|key, _| piles.iter().flat_map(|p| &p.sheets).any(|s| s.key == *key));
+        for pile in piles {
             let Some(clip) = pile.clip.intersection(&layout.bounds()) else { continue };
             r.with_layer(clip, |r| pile.sheets.iter().for_each(|s| s.draw_paint(r)));
             r.with_layer(clip, |r| pile.sheets.iter().for_each(|s| s.draw_ink(r, words.entry(s.key).or_default(), clip)));
@@ -290,9 +317,9 @@ impl<S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced:
         shell: &mut Shell<'_, Message>,
         _viewport: &Rectangle,
     ) {
-        let state = tree.state.downcast_mut::<State<S>>();
+        let state = tree.state.downcast_mut::<State<V, S>>();
         let Event::Mouse(event) = event else { return };
-        let under = cursor.position().and_then(|at| Some((at, self.find(at)?)));
+        let under = cursor.position().and_then(|at| Some((at, state.drawing.find(at)?)));
         let mut tell = |what| shell.publish((self.on_pointer)(what));
         let pair = |p: Point| (p.x, p.y);
         match event {
@@ -327,8 +354,9 @@ impl<S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced:
         }
     }
 
-    fn mouse_interaction(&self, _tree: &Tree, _layout: Layout<'_>, cursor: Cursor, _viewport: &Rectangle, _renderer: &iced::Renderer) -> Interaction {
-        match cursor.position().and_then(|at| self.find(at)) {
+    fn mouse_interaction(&self, tree: &Tree, _layout: Layout<'_>, cursor: Cursor, _viewport: &Rectangle, _renderer: &iced::Renderer) -> Interaction {
+        let drawing = &tree.state.downcast_ref::<State<V, S>>().drawing;
+        match cursor.position().and_then(|at| drawing.find(at)) {
             Some((spot, _)) if !self.held => (self.cursor)(spot),
             Some(_) => Interaction::Grabbing,
             None => Interaction::None,
@@ -337,16 +365,17 @@ impl<S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, Theme, iced:
 
     /// See `hit.rs`. A region without a pixel is still a region: without one
     /// the surface would keep the last.
-    fn operate(&mut self, _tree: &mut Tree, layout: Layout<'_>, _renderer: &iced::Renderer, operation: &mut dyn Operation) {
+    fn operate(&mut self, tree: &mut Tree, layout: Layout<'_>, _renderer: &iced::Renderer, operation: &mut dyn Operation) {
         let nothing = [Rectangle::default()];
-        let region = if self.region.is_empty() { &nothing[..] } else { &self.region[..] };
+        let region = &tree.state.downcast_ref::<State<V, S>>().drawing.region;
+        let region = if region.is_empty() { &nothing[..] } else { &region[..] };
         let add = region.iter().filter_map(|r| r.to_add().ok()).collect();
         operation.custom(None, layout.bounds(), &mut InputRegionActions(add));
     }
 }
 
-impl<'a, S: Copy + PartialEq + 'static, Message: 'a, Theme> From<Surface<S, Message>> for Element<'a, Message, Theme, iced::Renderer> {
-    fn from(surface: Surface<S, Message>) -> Self {
+impl<'a, V: 'static, S: Copy + PartialEq + 'static, Message: 'a, Theme> From<Surface<V, S, Message>> for Element<'a, Message, Theme, iced::Renderer> {
+    fn from(surface: Surface<V, S, Message>) -> Self {
         Element::new(surface)
     }
 }

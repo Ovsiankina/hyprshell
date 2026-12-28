@@ -4,6 +4,7 @@
 
 use crate::game::{Page, Pen, SMALL, SMALL_BOLD, WORD_22};
 use crate::graph::{Graph, PITCH};
+use crate::plate::Plate;
 use crate::sheet::{BOLD, LETTERING, QUIET, TEXT, Type, fit, width};
 use hyprshell_core::Rgba;
 use hyprshell_core::game::{BarRow, CPU_DOTS, DOWN_DOTS, Dots, GPU_DOTS, MEMORY_DOTS, ROWS, Spot, SystemView, UP_DOTS};
@@ -74,12 +75,12 @@ fn meter(page: &mut Page, (x, y): (f32, f32), (dots, wide, step): (usize, f32, f
 
 fn cpu(page: &mut Page, p: &Palette, v: &SystemView) {
     head(page, p, "cpu", &v.cpu_sub);
-    page.right(1338.0, 11.0, v.cpu_load.as_str(), NUMBER, p.ink);
+    page.right(1338.0, 12.0, v.cpu_load.as_str(), NUMBER, p.ink);
     let mut x = 1338.0 - width(&v.cpu_load, NUMBER) - 14.0;
     for (name, value) in v.cpu_facts.iter().rev() {
-        page.right(x, 12.0, value.as_str(), SMALL, p.ink);
+        page.right(x, 14.0, value.as_str(), SMALL, p.ink);
         x -= width(value, SMALL) + 4.0;
-        page.right(x, 12.0, *name, SMALL, p.ink_2);
+        page.right(x, 14.0, *name, SMALL, p.ink_2);
         x -= width(name, SMALL) + 4.0;
     }
     graph(page, p, 0, (LEFT, 44.0), &v.cpu, CPU_DOTS);
@@ -102,7 +103,7 @@ fn cpu(page: &mut Page, p: &Palette, v: &SystemView) {
 
 fn gpu(page: &mut Page, p: &Palette, v: &SystemView) {
     head(page, p, "gpu", &v.gpu_sub);
-    page.right(1338.0, 11.0, v.gpu_load.as_str(), NUMBER, p.ink);
+    page.right(1338.0, 12.0, v.gpu_load.as_str(), NUMBER, p.ink);
     graph(page, p, 1, (LEFT, 44.0), &v.gpu, GPU_DOTS);
     for (i, (name, value)) in v.gpu_facts.iter().enumerate() {
         let (x, y) = (650.0 + (i % 2) as f32 * 358.0, 44.0 + (i / 2) as f32 * 20.0);
@@ -177,18 +178,20 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
     if !typing {
         page.block((534.0, 9.0, FILTER_SIZE.width, FILTER_SIZE.height), size::CELL, p.ground);
         match v.filter.is_empty() {
-            true => page.left(542.0, 9.0, "filter", (QUIET, (20.0, 28.0)), p.ink_2),
+            true => page.left(544.0, 12.0, "filter", (QUIET, (20.0, 28.0)), p.ink_2),
             false => page.left(542.0, 13.0, fit(&v.filter, SMALL, 94.0), SMALL, p.ink),
         }
     }
     page.spot((534.0, 9.0, FILTER_SIZE.width, FILTER_SIZE.height), Spot::Filter);
 
-    // Each column's name, its left edge, its width, and whether it ends there.
+    // Each column's name, its left edge, its width, and whether it ends
+    // there. The user has 16 more than in the reference, taken from the
+    // program: a name longer than `david` was cut.
     let columns = [
         (Column::Pid, "pid", 22.0, 46.0, false),
-        (Column::Program, "program", 76.0, 288.0, false),
-        (Column::Threads, "threads", 372.0, 52.0, true),
-        (Column::User, "user", 432.0, 48.0, false),
+        (Column::Program, "program", 76.0, 272.0, false),
+        (Column::Threads, "threads", 356.0, 52.0, true),
+        (Column::User, "user", 416.0, 64.0, false),
         (Column::Memory, "memory", 488.0, 66.0, true),
         (Column::Cpu, "cpu", 562.0, 74.0, true),
     ];
@@ -212,15 +215,18 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
             true => (p.on_accent, Rgba { a: 0.8 * p.on_accent.a, ..p.on_accent }, p.on_accent, Rgba { a: 0.28 * p.on_accent.a, ..p.on_accent }),
             false => (p.ink, p.ink_2, p.accent, p.slit),
         };
-        if row.selected {
-            page.block((LEFT, y, 630.0, 25.0), size::CELL, p.accent_fill);
-        } else if pen.over == Some(spot) {
-            page.block((LEFT, y, 630.0, 25.0), size::CELL, p.ground);
+        let fill = if row.selected { Some(p.accent_fill) } else { (pen.over == Some(spot)).then_some(p.ground) };
+        if let Some(color) = fill {
+            // The list has the corners of a row, so its first row shows them.
+            let (cell, corner) = ([size::CELL; 2], [size::CORNER_SM_X, size::CORNER_SM_Y]);
+            let top = if i == 0 { corner } else { cell };
+            let plate = Plate { slot: if row.selected { 92 } else { 93 }, color, radii: [top, top, cell, cell], inset: [0.0; 4], slits: [[0.0; 2]; 2] };
+            page.plates.push((Rectangle { x: LEFT, y, width: 630.0, height: 25.0 }, plate));
         }
         let line = y + 2.0;
         page.left(22.0, line, row.pid.to_string(), SMALL, ink);
         // A branch moves 14 to the right, up to where half the room is left.
-        let (mut x, end) = (76.0 + 14.0 * row.depth.min(10) as f32, 364.0);
+        let (mut x, end) = (76.0 + 14.0 * row.depth.min(10) as f32, 348.0);
         if row.depth > 0 {
             page.block((x, y + 6.0, 1.0, 8.0), 0.0, quiet);
             page.block((x, y + 13.0, 8.0, 1.0), 0.0, quiet);
@@ -232,8 +238,8 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
         if !row.command.is_empty() && end - x > 20.0 {
             page.left(x, line, fit(&row.command, SMALL, end - x), SMALL, quiet);
         }
-        page.right(424.0, line, row.threads.as_str(), SMALL, ink);
-        page.left(432.0, line, fit(&row.user, SMALL, 48.0), SMALL, ink);
+        page.right(408.0, line, row.threads.as_str(), SMALL, ink);
+        page.left(416.0, line, fit(&row.user, SMALL, 64.0), SMALL, ink);
         page.right(554.0, line, row.memory.as_str(), SMALL, ink);
         meter(page, (567.0, y + 10.0), (5, 5.0, 6.0), row.meter.into(), on, off);
         page.right(636.0, line, row.cpu.as_str(), SMALL, ink);

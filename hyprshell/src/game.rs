@@ -7,7 +7,7 @@
 //! Every part is moved by the numbers of its `GameView`, 1 away and 0 home.
 
 use crate::plate::Plate;
-use crate::sheet::{BOLD, LETTERING, Pile, Pointer, QUIET, Sheet, Surface, TEXT, Type, fit, ink, width};
+use crate::sheet::{BOLD, Drawing, LETTERING, Pile, Pointer, QUIET, Sheet, Surface, TEXT, Type, fit, ink, width};
 use crate::swirl::Swirl;
 use crate::system;
 use hyprshell_core::Rgba;
@@ -17,6 +17,7 @@ use hyprshell_core::snip::Kind;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{Body, CardView, GameFrame, GameView, RecorderView};
 use iced::mouse::Interaction;
+use std::sync::Arc;
 use iced::widget::{pin, stack, text_input};
 use iced::{Background, Border, Color, Element, Rectangle, Vector};
 
@@ -96,7 +97,7 @@ impl Pen<'_> {
         let label = fit(label, OPTION, 190.0 - width(&percent, SMALL));
         page.left(PAD, y + 1.0, label.as_str(), OPTION, p.ink);
         page.left(PAD + width(&label, OPTION) + 4.0, y + 7.0, percent, SMALL, p.ink_2);
-        let knob = value * (DASH - 10.0);
+        let knob = (value * (DASH - 10.0)).round();
         for i in 0..14 {
             let from = i as f32 * (DASH - 6.0) / 13.0;
             if from + 6.0 > knob - 1.0 && from < knob + 11.0 {
@@ -124,7 +125,35 @@ impl Pen<'_> {
 }
 
 /// `filter` is what typing in the filter sends.
-pub fn view<'a, Message: Clone + 'a>(v: &GameView, on_pointer: fn(Pointer<Spot>) -> Message, filter: fn(String) -> Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &Arc<GameView>, on_pointer: fn(Pointer<Spot>) -> Message, filter: fn(String) -> Message) -> Element<'a, Message> {
+    let surface = Surface { view: v.clone(), draw, held: v.held, on_pointer, cursor };
+    let field = v.cards.iter().filter(|_| v.typing).find_map(|((x, y), card)| match &card.body {
+        Body::System(view, _) => Some((Vector::new(x + PAD, y + BODY) + system::FILTER_AT, &view.filter)),
+        _ => None,
+    });
+    let Some((at, words)) = field else { return surface.into() };
+    let p = &v.palette;
+    let (ground, text, quiet, slit) = (ink(p.ground), ink(p.ink), ink(p.ink_2), ink(p.slit));
+    let input = text_input("filter", words)
+        .id(FILTER)
+        .on_input(filter)
+        .font(TEXT)
+        .size(type_::SMALL.0)
+        .padding([0.0, 8.0])
+        .line_height(iced::widget::text::LineHeight::Absolute(28.0.into()))
+        .width(system::FILTER_SIZE.width)
+        .style(move |_, _| text_input::Style {
+            background: Background::Color(ground),
+            border: Border { color: Color::TRANSPARENT, width: 0.0, radius: size::CELL.into() },
+            icon: text,
+            placeholder: quiet,
+            value: text,
+            selection: slit,
+        });
+    stack![surface, pin(input).x(at.x).y(at.y)].into()
+}
+
+fn draw(v: &GameView) -> Drawing<Spot> {
     let p = &v.palette;
     let (w, h) = (v.size.0 as f32, v.size.1 as f32);
     let whole = Rectangle { x: 0.0, y: 0.0, width: w, height: h };
@@ -140,7 +169,6 @@ pub fn view<'a, Message: Clone + 'a>(v: &GameView, on_pointer: fn(Pointer<Spot>)
     }
     piles.push(Pile { clip: whole, sheets: vec![back] });
 
-    let mut field = None;
     let mut region = Vec::new();
     for ((x, y), card) in &v.cards {
         let tall = height(card);
@@ -168,10 +196,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &GameView, on_pointer: fn(Pointer<Spot>)
             Body::Crosshair { shape, size } => crosshair(&pen, part, &mut sheets, *shape, *size),
             Body::Recorder(r) => recorder(&pen, part, &mut sheets, r),
             Body::Mixer { inputs, device, apps } => mixer(&pen, part, &mut sheets, *inputs, device, apps),
-            Body::System(view, joins) => {
-                system::panel(&pen, part, &mut sheets, view, *joins, v.typing);
-                field = v.typing.then(|| (at + Vector::new(PAD, BODY) + system::FILTER_AT, view.filter.clone()));
-            }
+            Body::System(view, joins) => system::panel(&pen, part, &mut sheets, view, *joins, v.typing),
         }
         piles.push(Pile { clip, sheets });
     }
@@ -180,26 +205,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &GameView, on_pointer: fn(Pointer<Spot>)
         piles.push(Pile { clip: whole, sheets: vec![tabs(v, frame)] });
     }
 
-    let surface = Surface { piles, held: v.held, region: if v.open { vec![whole] } else { region }, on_pointer, cursor };
-    let Some((at, words)) = field else { return surface.into() };
-    let (ground, text, quiet, slit) = (ink(p.ground), ink(p.ink), ink(p.ink_2), ink(p.slit));
-    let input = text_input("filter", &words)
-        .id(FILTER)
-        .on_input(filter)
-        .font(TEXT)
-        .size(type_::SMALL.0)
-        .padding([0.0, 8.0])
-        .line_height(iced::widget::text::LineHeight::Absolute(28.0.into()))
-        .width(system::FILTER_SIZE.width)
-        .style(move |_, _| text_input::Style {
-            background: Background::Color(ground),
-            border: Border { color: Color::TRANSPARENT, width: 0.0, radius: size::CELL.into() },
-            icon: text,
-            placeholder: quiet,
-            value: text,
-            selection: slit,
-        });
-    stack![surface, pin(input).x(at.x).y(at.y)].into()
+    Drawing { piles, region: if v.open { vec![whole] } else { region } }
 }
 
 fn cursor(spot: Spot) -> Interaction {
@@ -335,7 +341,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         let y = 14.0 - DROP * drop;
         pen.control(&mut page, (x, y, BUTTON, BUTTON), spot);
         let mark = |side: f32| {
-            let inset = (BUTTON - side) / 2.0;
+            let inset = ((BUTTON - side) / 2.0).ceil();
             Rectangle { x: x + inset, y: y + inset, width: side, height: side }
         };
         match (spot, card.pinned) {
@@ -370,7 +376,8 @@ fn crosshair(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut 
 /// The crosshair with its middle at a point, as `shape()` in the reference
 /// draws it: a dark edge, then the color.
 fn aim(page: &mut Page, p: &Palette, (x, y): (f32, f32), shape: Shape, much: f32) {
-    let s = 10.0 + much * 26.0;
+    // A whole number, so that the lines lie on whole pixels.
+    let s = (10.0 + much * 26.0).round();
     let (near, far) = (s * 0.3, s * 0.9);
     let layer = |color: Rgba, wide: f32, dot: f32| {
         let what = match shape {

@@ -9,6 +9,7 @@ use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::config::{Anchor, Hand, Mode, SwirlMode};
 use crate::quit::Parts;
 use crate::state::State;
+use std::sync::Arc;
 use crate::theme::{self, Palette};
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
@@ -36,7 +37,9 @@ pub struct ViewModel {
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
     /// The game menu, on one monitor, until it has left and nothing is pinned.
-    pub game: Option<GameView>,
+    /// Shared, and the same one while nothing in it changes: see the shell's
+    /// `sheet.rs`.
+    pub game: Option<Arc<GameView>>,
     /// The system card is on screen: sample the machine.
     pub machine: bool,
     /// The mixer is on screen: listen to the sound server.
@@ -195,7 +198,7 @@ pub enum Body {
     Recorder(RecorderView),
     Mixer { inputs: bool, device: String, apps: Vec<(String, f32)> },
     /// The switches tree, per core and reverse: 0 apart, 1 joined.
-    System(std::sync::Arc<SystemView>, [f32; 3]),
+    System(Arc<SystemView>, [f32; 3]),
 }
 
 /// The recorder: what is running, and for how long.
@@ -447,7 +450,7 @@ impl ViewModel {
                 open: q.open,
             })
         });
-        let game = state.game.as_ref().filter(|_| state.visible).and_then(|g| game_view(state, g, &palette, &time));
+        let game = state.game.as_ref().filter(|_| state.visible).and_then(|g| game_view(state, g, &palette, &time)).map(Arc::new);
         let fps = state.config.swirl.fps;
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
