@@ -46,6 +46,8 @@ pub struct State {
     /// The wall clock, as of the last message. Only the agenda's timer needs
     /// it: a countdown goes on while the machine sleeps.
     pub unix: SystemTime,
+    /// The minute of `time` and `date`, in unix time.
+    minute: u64,
     pub bar: BarMotion,
     /// Today, as of the last tick.
     pub date: chrono::NaiveDate,
@@ -190,6 +192,7 @@ impl State {
             time,
             now: Duration::ZERO,
             unix: SystemTime::UNIX_EPOCH,
+            minute: 0,
             bar: BarMotion::opening(Duration::ZERO, pace),
             date,
             surge: 0.0,
@@ -681,7 +684,21 @@ impl State {
         }
     }
 
-    pub fn tick(&mut self, now: ClockTime) {
+    /// The wall clock. `true` when it is in another minute than the last time,
+    /// after which the machine may have slept for a night.
+    pub fn set_clock(&mut self, now: SystemTime) -> bool {
+        self.unix = now;
+        let minute = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
+        if std::mem::replace(&mut self.minute, minute) == minute {
+            return false;
+        }
+        let local = chrono::DateTime::<chrono::Local>::from(now);
+        self.tick(local.time().into());
+        self.date = local.date_naive();
+        true
+    }
+
+    pub(crate) fn tick(&mut self, now: ClockTime) {
         self.time = ClockTime { nanos: 0, ..now };
     }
 

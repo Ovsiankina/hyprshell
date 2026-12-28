@@ -493,7 +493,7 @@ pub fn countdown(timer: Timer, seen: bool) -> Subscription<Message> {
                 let now = SystemTime::now();
                 let wait = if seen { timer.next_change(now).unwrap_or_default() } else { timer.left(now) };
                 // At its end it is another timer, and this one is over.
-                tokio::time::sleep(wait.max(TICK_MARGIN)).await;
+                until(now + wait.max(TICK_MARGIN)).await;
                 if out.send(Message::Countdown).await.is_err() {
                     return;
                 }
@@ -589,6 +589,31 @@ fn bind() -> std::io::Result<UnixListener> {
     }
 }
 
+/// Sleeps until the wall clock says `at`. Tokio's timers stand still while the
+/// machine sleeps; this one is over at once when `at` passed meanwhile. It is
+/// over early when somebody sets the clock: look at it again then.
+async fn until(at: SystemTime) {
+    use rustix::time::{Itimerspec, TimerfdClockId, TimerfdFlags, TimerfdTimerFlags, Timespec, timerfd_create, timerfd_settime};
+    let timer = || {
+        let fd = timerfd_create(TimerfdClockId::Realtime, TimerfdFlags::NONBLOCK | TimerfdFlags::CLOEXEC)?;
+        let since = at.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
+        let once = Itimerspec {
+            it_interval: Timespec { tv_sec: 0, tv_nsec: 0 },
+            it_value: Timespec { tv_sec: since.as_secs() as i64, tv_nsec: since.subsec_nanos().into() },
+        };
+        timerfd_settime(&fd, TimerfdTimerFlags::ABSTIME | TimerfdTimerFlags::CANCEL_ON_SET, &once)?;
+        tokio::io::unix::AsyncFd::with_interest(fd, tokio::io::Interest::READABLE)
+    };
+    let over = match timer() {
+        Ok(fd) => fd.readable().await.map(|_| ()),
+        Err(e) => Err(e),
+    };
+    if let Err(e) = over {
+        tracing::warn!("no timer on the wall clock: {e}");
+        tokio::time::sleep(at.duration_since(SystemTime::now()).unwrap_or_default().max(TICK_MARGIN)).await;
+    }
+}
+
 /// One message per wall-clock minute, on the boundary.
 pub fn ticks() -> Subscription<Message> {
     Subscription::run(|| {
@@ -596,7 +621,7 @@ pub fn ticks() -> Subscription<Message> {
             loop {
                 // A hair past the boundary so a timer that wakes exactly on
                 // time never reads the old minute.
-                tokio::time::sleep(ClockTime::now().until_next_minute() + TICK_MARGIN).await;
+                until(SystemTime::now() + ClockTime::now().until_next_minute() + TICK_MARGIN).await;
                 if out.send(Message::Tick).await.is_err() {
                     return;
                 }
@@ -608,6 +633,19 @@ pub fn ticks() -> Subscription<Message> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_sleeps_until_the_wall_clock_says_so() {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        for (ahead, least) in [(200, 200), (0, 0)] {
+            let start = Instant::now();
+            let at = SystemTime::now() + Duration::from_millis(ahead);
+            runtime.block_on(async { tokio::time::timeout(Duration::from_secs(2), until(at)).await }).expect("it ends");
+            let took = start.elapsed();
+            assert!(took >= Duration::from_millis(least) && took < Duration::from_millis(least + 100), "{took:?}");
+            assert!(SystemTime::now() >= at);
+        }
+    }
 
     #[test]
     fn an_edit_behind_a_linked_config_is_seen() {

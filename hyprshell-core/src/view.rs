@@ -1964,6 +1964,22 @@ mod tests {
     }
 
     #[test]
+    fn after_a_night_asleep_the_first_message_brings_the_time() {
+        use chrono::TimeZone;
+        let at = |day, h, m, s| std::time::SystemTime::from(chrono::Local.with_ymd_and_hms(2026, 12, day, h, m, s).unwrap());
+        let mut s = state();
+        s.set_clock(at(28, 23, 10, 5));
+        assert!(!s.set_clock(at(28, 23, 10, 59)), "the same minute");
+        assert!(s.set_clock(at(29, 7, 30, 20)));
+        let vm = s.view_model();
+        let (bar, wall) = (&vm.bars["DP-2"], &vm.walls["DP-2"]);
+        assert_eq!((bar.time.as_str(), bar.date.as_str()), ("07:30", "tue 29 dec"));
+        assert_eq!((wall.time.as_str(), wall.day.as_str()), ("07:30", "tuesday"));
+        // A clock that is put back counts too.
+        assert!(s.set_clock(at(28, 23, 10, 5)));
+    }
+
+    #[test]
     fn the_end_of_the_timer_is_a_card_also_in_quiet() {
         let mut s = state();
         s.notes.set_quiet(true);

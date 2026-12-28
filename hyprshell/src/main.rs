@@ -453,9 +453,12 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         self.state.advance(self.epoch.elapsed());
-        self.state.unix = std::time::SystemTime::now();
-        // Looked at with every message, not only when the timer says so: a
-        // timer does not count the time the machine slept.
+        // Looked at with every message, not only when the minute's timer says
+        // so: after a resume another one may be first.
+        if self.state.set_clock(std::time::SystemTime::now()) && !matches!(message, Message::Tick) {
+            return Task::batch([self.reconcile(), self.update(message)]);
+        }
+        // So is the end of the countdown.
         if let Some(mut note) = self.state.ring() {
             toasts::cut(&mut note);
             let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
@@ -599,15 +602,8 @@ impl App {
                 if !self.state.visible {
                     return self.reconcile();
                 }
-                self.state.tick(ClockTime::now());
-                // Neither a tick nor Hyprland's events came while hidden.
-                self.state.date = hyprshell_core::clock::today();
+                // Hyprland's events did not come while hidden.
                 Task::batch([self.reconcile(), hypr_start()])
-            }
-            Message::Tick => {
-                self.state.tick(ClockTime::now());
-                self.state.date = hyprshell_core::clock::today();
-                self.reconcile()
             }
             Message::Ctl(Command::Run) => {
                 if self.state.run_open() {
@@ -1060,7 +1056,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
+            Message::Tick | Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
