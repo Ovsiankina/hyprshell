@@ -2,7 +2,7 @@
 //! view-model is derived from it. No I/O here.
 
 use crate::agenda::{Agenda, Month, Tab};
-use crate::apps::App;
+use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
@@ -603,6 +603,29 @@ impl State {
         }
     }
 
+    /// The same, on one place to look in: `apps::CLIPS` or `apps::EMOJI`.
+    pub fn open_run_in(&mut self, place: char, monitors: &[hypr::Monitor], clients: &[hypr::Client]) {
+        self.open_run(monitors, clients);
+        if let Some(run) = self.run.as_mut().filter(|r| r.open) {
+            run.begin(place, &self.apps, self.now);
+        }
+    }
+
+    /// The place's own key while run is open: look there, or close when it
+    /// already does.
+    pub fn turn_run(&mut self, place: char) {
+        match self.run.as_mut().filter(|r| r.open) {
+            Some(run) if !run.looks_in(place) => run.look_in(place, &self.apps, self.now),
+            _ => self.close_run(),
+        }
+    }
+
+    pub fn run_clips(&mut self, clips: apps::Clips) {
+        if let Some(run) = &mut self.run {
+            run.clips_came(clips, &self.apps, self.now);
+        }
+    }
+
     pub fn close_run(&mut self) {
         if let Some(run) = self.run.as_mut().filter(|r| r.open) {
             run.close(self.now);
@@ -623,17 +646,21 @@ impl State {
     pub fn run_input(&mut self, text: &str) {
         if let Some(run) = self.run.as_mut().filter(|r| r.open) {
             run.input(text, &self.apps, self.now);
-            if !text.trim().is_empty() {
+            // Emoji and the clipboard have keys of their own, and enter on a
+            // last search must not copy something.
+            if !text.trim().is_empty() && !run.looks_in(apps::CLIPS) && !run.looks_in(apps::EMOJI) {
                 self.run_last = text.trim().to_string();
             }
         }
     }
 
     /// A key or the pointer on run. What comes back is to be done; run is
-    /// already closing.
+    /// already closing, unless an entry of the history goes.
     pub fn run_act(&mut self, what: run::Do) -> Option<run::Action> {
         let action = self.run.as_mut().filter(|r| r.open)?.act(what, &self.apps, self.now)?;
-        self.close_run();
+        if !matches!(action, run::Action::Forget(_)) {
+            self.close_run();
+        }
         Some(action)
     }
 

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Writes hyprshell-core/src/apps/emoji.tsv, the emoji run finds: one per line,
-the emoji, its name and its other keywords, in Unicode's order.
+the emoji, its name and its other keywords, in Unicode's order. One that is
+more than a single picture has a fourth part, what stands for it in a tile.
 
     tools/emoji.py [emoji-test.txt] > hyprshell-core/src/apps/emoji.tsv
 
@@ -11,28 +12,29 @@ crate unicode-width ships that file in its tests/.
 """
 import subprocess
 import sys
+import unicodedata
 
 from gi.repository import GLib
 
 LIB, DATA = "/usr/lib/libgtk-4.so.1", "/org/gtk/libgtk/emoji/en.data"
 SKIN = range(0x1F3FB, 0x1F400)
 
-# Not emoji, but Quickshell's emoji list has them, so they are looked for here.
+# Not single emoji, but Quickshell's emoji list has them, so they are looked for here.
 MORE = """\
 ¿?	question	upside down reversed spanish
 ←	left arrow
 ↑	up arrow
 →	right arrow
 ↓	down arrow
-←↑→↓	all directions	up down left right arrows
-AH↗️HA↘️HA↗️HA↘️	pekora	arrows hahaha rabbit
+←↑→↓	all directions	up down left right arrows	←
+AH↗️HA↘️HA↗️HA↘️	pekora	arrows hahaha rabbit	A
 •	dot	circle separator
-「」	japanese quote	square bracket
-¯\\_(ツ)_/¯	shrug	idk i dont know
+「」	japanese quote	square bracket	「
+¯\\_(ツ)_/¯	shrug	idk i dont know	ツ
 ↵	enter key	return
 𝕏	x logo	twitter
-👉👈	shy	etou ughhhhhhh
-👉👌	put it in	imagination perv
+👉👈	shy	etou ughhhhhhh	👉
+👉👌	put it in	imagination perv	👉
 """
 
 raw = subprocess.run(["gresource", "extract", LIB, DATA], capture_output=True, check=True).stdout
@@ -60,7 +62,14 @@ for codes, name, _, words, _, _ in table.unpack():
         continue
     seen.add(text)
     name = name.replace("’", "'").replace("“", "").replace("”", "").lower()
+    # The shell's lettering has no accents and none of these; what is typed
+    # with an accent is still found.
+    for sign, word in {"&": "and", "(": "", ")": "", "*": "asterisk", "#": "hash"}.items():
+        name = name.replace(sign, word)
+    plain = "".join(c for c in unicodedata.normalize("NFKD", name) if ord(c) < 128)
+    words = [*words, *(w for w in name.split() if not w.isascii())]
+    name = plain
     more = [w for w in dict.fromkeys(w.lower() for w in words) if w not in name.split()]
     print(text, name, " ".join(more), sep="\t")
 for line in MORE.splitlines():
-    print(line if line.count("\t") == 2 else line + "\t")
+    print(line if line.count("\t") >= 2 else line + "\t")

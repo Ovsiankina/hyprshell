@@ -137,10 +137,15 @@ pub enum Message {
     /// One frame of something moving, while anything moves.
     Motion,
     /// The monitors and the windows, asked for when run is to open.
-    RunAt(Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
+    /// With the one place to look in, when it opens on one.
+    RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
     RunInput(String),
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
+    /// The clipboard history, read when run is to list it.
+    RunClips(apps::Clips),
+    /// Shift and delete.
+    Delete(window::Id),
     /// A key or the pointer on run.
     RunDo(Do),
     /// The installed apps and their icons, at start and when they change.
@@ -652,27 +657,30 @@ impl App {
                     self.state.close_run();
                     self.reconcile()
                 } else {
-                    // The previews show the windows as they are right now.
-                    Task::perform(
-                        async {
-                            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?)))
-                                .await
-                                .ok()
-                                .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
-                        },
-                        Message::RunAt,
-                    )
+                    run_at(None)
                 }
             }
-            Message::RunAt(Some((monitors, clients))) => {
-                self.state.open_run(&monitors, &clients);
+            Message::Ctl(command @ (Command::Clipboard | Command::Emoji)) => {
+                let place = if command == Command::Clipboard { apps::CLIPS } else { apps::EMOJI };
+                if !self.state.run_open() {
+                    return run_at(Some(place));
+                }
+                self.state.turn_run(place);
+                let then = if self.state.run_open() { self.focus_run() } else { Task::none() };
+                Task::batch([self.reconcile(), then, self.read_clips()])
+            }
+            Message::RunAt(place, Some((monitors, clients))) => {
+                match place {
+                    Some(place) => self.state.open_run_in(place, &monitors, &clients),
+                    None => self.state.open_run(&monitors, &clients),
+                }
                 // One that turns around on its way out is not opened again. A
                 // new one waits for `Opened`: selecting twice would let the
                 // second key replace the first.
                 let there = self.windows.keys().any(|(_, role)| *role == Role::Run);
-                Task::batch([self.reconcile(), if there { focus_run() } else { Task::none() }])
+                Task::batch([self.reconcile(), if there { self.focus_run() } else { Task::none() }, self.read_clips()])
             }
-            Message::RunAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunAt(_, None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
             Message::RunPicture(id, picture) => {
                 self.state.run_picture(&id);
                 self.pictures.insert(id, picture);
@@ -680,12 +688,29 @@ impl App {
             }
             Message::RunInput(text) => {
                 self.state.run_input(&text);
+                Task::batch([self.reconcile(), self.read_clips()])
+            }
+            Message::RunClips(clips) => {
+                self.state.run_clips(clips);
                 self.reconcile()
             }
             Message::RunDo(what) => {
                 let action = self.state.run_act(what);
                 tracing::debug!("run: {what:?} -> {action:?}");
                 let done = match action {
+                    Some(Action::Clip(id)) => {
+                        let output = self.state.run.as_ref().map(|r| r.output.clone()).unwrap_or_default();
+                        worker(move || {
+                            let e = apps::clip::copy(shots::runner(), id).err()?;
+                            Some(Message::Tell(own_note("clipboard", "not copied".into(), &e.to_string(), None), output, None))
+                        })
+                    }
+                    // One that stays after all is listed again.
+                    Some(Action::Forget(id)) => worker(move || {
+                        let e = apps::clip::delete(shots::runner(), id).err()?;
+                        tracing::warn!("cannot delete entry {id} of the clipboard history: {e}");
+                        Some(Message::RunClips(apps::clip::list(shots::runner())))
+                    }),
                     Some(action) => act(action),
                     // Left and right moved the ring, and the field's caret
                     // with it: the last search stays selected.
@@ -773,6 +798,10 @@ impl App {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
                 Some((_, Role::Side(Side::Left))) => self.update(Message::Ask(ask::Touch::Send)),
+                _ => Task::none(),
+            },
+            Message::Delete(id) => match self.names.get(&id) {
+                Some((_, Role::Run)) => self.update(Message::RunDo(Do::Delete)),
                 _ => Task::none(),
             },
             Message::QuitPick(entry) => {
@@ -1103,7 +1132,7 @@ impl App {
             // Focus the field before the first key can arrive, with the last
             // search selected so that typing replaces it.
             Message::Opened(id) => match self.names.get(&id) {
-                Some((_, Role::Run)) => focus_run(),
+                Some((_, Role::Run)) => self.focus_run(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1116,6 +1145,22 @@ impl App {
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
         }
+    }
+
+    /// The clipboard history, when run lists it and has not got it.
+    fn read_clips(&mut self) -> Task<Message> {
+        match self.state.run.as_mut().is_some_and(|r| r.wants_clips()) {
+            true => blocking(|| apps::clip::list(shots::runner())).map(Message::RunClips),
+            false => Task::none(),
+        }
+    }
+
+    /// Put the keyboard in run's field. The last search is selected, so that
+    /// typing replaces it; what is typed after `:` or `;` goes on.
+    fn focus_run(&self) -> Task<Message> {
+        use iced::widget::operation::{focus, move_cursor_to_end, select_all};
+        let looks = self.state.run.as_ref().is_some_and(|r| r.looks_in(apps::CLIPS) || r.looks_in(apps::EMOJI));
+        focus(run::ID).chain(if looks { move_cursor_to_end(run::ID) } else { select_all(run::ID) })
     }
 
     /// Enter or a click in the quit menu: it closes, and the session does
@@ -1722,7 +1767,8 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use iced::keyboard::{Event::KeyPressed, Key, key::Named};
     let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
     match key.as_ref() {
-        Key::Named(Named::Escape | Named::Enter) if repeat => None,
+        Key::Named(Named::Escape | Named::Enter | Named::Delete) if repeat => None,
+        Key::Named(Named::Delete) if modifiers.shift() => Some(Message::Delete(id)),
         Key::Named(Named::Escape) => Some(Message::Escape(id)),
         Key::Named(Named::Enter) => Some(Message::Enter(id)),
         Key::Named(Named::ArrowDown) => Some(Message::Arrow(id, 1)),
@@ -1887,9 +1933,17 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
     note
 }
 
-/// Put the keyboard in run's field, its text selected.
-fn focus_run() -> Task<Message> {
-    iced::widget::operation::focus(run::ID).chain(iced::widget::operation::select_all(run::ID))
+/// The monitors, and the windows for the previews as they are right now.
+fn run_at(place: Option<char>) -> Task<Message> {
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::clients()?)))
+                .await
+                .ok()
+                .and_then(|r| r.map_err(|e| tracing::warn!("run: {e}")).ok())
+        },
+        move |seen| Message::RunAt(place, seen),
+    )
 }
 
 fn focus_ask() -> Task<Message> {
@@ -1953,6 +2007,8 @@ fn act(action: Action) -> Task<Message> {
         Action::Command(line) => start(Box::new(move || apps::run_command(&line, TERMINAL))),
         Action::Open(url) => start(Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
+        // The shell does these itself, off the loop.
+        Action::Clip(_) | Action::Forget(_) => Task::none(),
         // Letting go of the keyboard makes Hyprland focus the last window, on
         // whatever workspace that is. Sent before that, the switch is undone.
         // shortcut: a fixed wait, not an answer from the compositor, which

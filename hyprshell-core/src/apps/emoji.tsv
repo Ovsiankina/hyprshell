@@ -1133,7 +1133,7 @@
 🎲	game die	dice entertainment
 🧩	puzzle piece	clue interlocking jigsaw
 🧸	teddy bear	plaything plush stuffed toy
-🪅	piñata	candy celebrate celebration cinco de festive mayo party pinada pinata
+🪅	pinata	candy celebrate celebration cinco de festive mayo party pinada piñata
 🪩	mirror ball	dance disco glitter party
 🪆	nesting dolls	babooshka baboushka babushka doll matryoshka russia
 ♠️	spade suit	card game
@@ -1553,8 +1553,8 @@
 ®️	registered	r
 ™️	trade mark	tm trademark
 🫟	splatter	drip holi ink liquid mess paint spill stain
-#️⃣	keycap: #	keycap
-*️⃣	keycap: *	keycap
+#️⃣	keycap: hash	keycap
+*️⃣	keycap: asterisk	keycap
 0️⃣	keycap: 0	keycap
 1️⃣	keycap: 1	keycap
 2️⃣	keycap: 2	keycap
@@ -1571,9 +1571,9 @@
 🔢	input numbers	1234
 🔣	input symbols	% & ♪ 〒
 🔤	input latin letters	abc alphabet
-🅰️	a button (blood type)	blood type
-🆎	ab button (blood type)	blood type
-🅱️	b button (blood type)	blood type
+🅰️	a button blood type	
+🆎	ab button blood type	
+🅱️	b button blood type	
 🆑	cl button	
 🆒	cool button	
 🆓	free button	
@@ -1582,7 +1582,7 @@
 Ⓜ️	circled m	circle
 🆕	new button	
 🆖	ng button	
-🅾️	o button (blood type)	blood type
+🅾️	o button blood type	
 🆗	ok button	okay
 🅿️	p button	parking
 🆘	sos button	help
@@ -1651,7 +1651,7 @@
 🇦🇩	flag: andorra	ad flag
 🇦🇪	flag: united arab emirates	ae flag
 🇦🇫	flag: afghanistan	af flag
-🇦🇬	flag: antigua & barbuda	ag flag
+🇦🇬	flag: antigua and barbuda	ag flag
 🇦🇮	flag: anguilla	ai flag
 🇦🇱	flag: albania	al flag
 🇦🇲	flag: armenia	am flag
@@ -1662,9 +1662,9 @@
 🇦🇹	flag: austria	at flag
 🇦🇺	flag: australia	au flag
 🇦🇼	flag: aruba	aw flag
-🇦🇽	flag: åland islands	ax flag
+🇦🇽	flag: aland islands	ax flag åland
 🇦🇿	flag: azerbaijan	az flag
-🇧🇦	flag: bosnia & herzegovina	ba flag
+🇧🇦	flag: bosnia and herzegovina	ba flag
 🇧🇧	flag: barbados	bb flag
 🇧🇩	flag: bangladesh	bd flag
 🇧🇪	flag: belgium	be flag
@@ -1673,7 +1673,7 @@
 🇧🇭	flag: bahrain	bh flag
 🇧🇮	flag: burundi	bi flag
 🇧🇯	flag: benin	bj flag
-🇧🇱	flag: st. barthélemy	bl flag
+🇧🇱	flag: st. barthelemy	bl flag barthélemy
 🇧🇲	flag: bermuda	bm flag
 🇧🇳	flag: brunei	bn flag
 🇧🇴	flag: bolivia	bo flag
@@ -1686,12 +1686,12 @@
 🇧🇾	flag: belarus	by flag
 🇧🇿	flag: belize	bz flag
 🇨🇦	flag: canada	ca flag
-🇨🇨	flag: cocos (keeling) islands	cc flag
+🇨🇨	flag: cocos keeling islands	cc flag
 🇨🇩	flag: congo - kinshasa	cd flag
 🇨🇫	flag: central african republic	cf flag
 🇨🇬	flag: congo - brazzaville	cg flag
 🇨🇭	flag: switzerland	ch flag
-🇨🇮	flag: côte d'ivoire	ci flag
+🇨🇮	flag: cote d'ivoire	ci flag côte
 🇨🇰	flag: cook islands	ck flag
 🇨🇱	flag: chile	cl flag
 🇨🇲	flag: cameroon	cm flag
@@ -1702,7 +1702,7 @@
 🇨🇷	flag: costa rica	cr flag
 🇨🇺	flag: cuba	cu flag
 🇨🇻	flag: cape verde	cv flag
-🇨🇼	flag: curaçao	cw flag
+🇨🇼	flag: curacao	cw flag curaçao
 🇨🇽	flag: christmas island	cx flag
 🇨🇾	flag: cyprus	cy flag
 🇨🇿	flag: czechia	cz flag
@@ -1713,7 +1713,7 @@
 🇩🇲	flag: dominica	dm flag
 🇩🇴	flag: dominican republic	do flag
 🇩🇿	flag: algeria	dz flag
-🇪🇦	flag: ceuta & melilla	ea flag
+🇪🇦	flag: ceuta and melilla	ea flag
 🇪🇨	flag: ecuador	ec flag
 🇪🇪	flag: estonia	ee flag
 🇪🇬	flag: egypt	eg flag
@@ -1742,13 +1742,13 @@
 🇬🇵	flag: guadeloupe	gp flag
 🇬🇶	flag: equatorial guinea	gq flag
 🇬🇷	flag: greece	gr flag
-🇬🇸	flag: south georgia & south sandwich islands	gs flag
+🇬🇸	flag: south georgia and south sandwich islands	gs flag
 🇬🇹	flag: guatemala	gt flag
 🇬🇺	flag: guam	gu flag
 🇬🇼	flag: guinea-bissau	gw flag
 🇬🇾	flag: guyana	gy flag
 🇭🇰	flag: hong kong sar china	hk flag
-🇭🇲	flag: heard & mcdonald islands	hm flag
+🇭🇲	flag: heard and mcdonald islands	hm flag
 🇭🇳	flag: honduras	hn flag
 🇭🇷	flag: croatia	hr flag
 🇭🇹	flag: haiti	ht flag
@@ -1773,7 +1773,7 @@
 🇰🇭	flag: cambodia	kh flag
 🇰🇮	flag: kiribati	ki flag
 🇰🇲	flag: comoros	km flag
-🇰🇳	flag: st. kitts & nevis	kn flag
+🇰🇳	flag: st. kitts and nevis	kn flag
 🇰🇵	flag: north korea	kp flag
 🇰🇷	flag: south korea	kr flag
 🇰🇼	flag: kuwait	kw flag
@@ -1799,7 +1799,7 @@
 🇲🇭	flag: marshall islands	mh flag
 🇲🇰	flag: north macedonia	mk flag
 🇲🇱	flag: mali	ml flag
-🇲🇲	flag: myanmar (burma)	mm flag
+🇲🇲	flag: myanmar burma	mm flag
 🇲🇳	flag: mongolia	mn flag
 🇲🇴	flag: macao sar china	mo flag
 🇲🇵	flag: northern mariana islands	mp flag
@@ -1833,7 +1833,7 @@
 🇵🇭	flag: philippines	ph flag
 🇵🇰	flag: pakistan	pk flag
 🇵🇱	flag: poland	pl flag
-🇵🇲	flag: st. pierre & miquelon	pm flag
+🇵🇲	flag: st. pierre and miquelon	pm flag
 🇵🇳	flag: pitcairn islands	pn flag
 🇵🇷	flag: puerto rico	pr flag
 🇵🇸	flag: palestinian territories	ps flag
@@ -1841,7 +1841,7 @@
 🇵🇼	flag: palau	pw flag
 🇵🇾	flag: paraguay	py flag
 🇶🇦	flag: qatar	qa flag
-🇷🇪	flag: réunion	re flag
+🇷🇪	flag: reunion	re flag réunion
 🇷🇴	flag: romania	ro flag
 🇷🇸	flag: serbia	rs flag
 🇷🇺	flag: russia	ru flag
@@ -1854,7 +1854,7 @@
 🇸🇬	flag: singapore	sg flag
 🇸🇭	flag: st. helena	sh flag
 🇸🇮	flag: slovenia	si flag
-🇸🇯	flag: svalbard & jan mayen	sj flag
+🇸🇯	flag: svalbard and jan mayen	sj flag
 🇸🇰	flag: slovakia	sk flag
 🇸🇱	flag: sierra leone	sl flag
 🇸🇲	flag: san marino	sm flag
@@ -1862,13 +1862,13 @@
 🇸🇴	flag: somalia	so flag
 🇸🇷	flag: suriname	sr flag
 🇸🇸	flag: south sudan	ss flag
-🇸🇹	flag: são tomé & príncipe	st flag
+🇸🇹	flag: sao tome and principe	st flag são tomé príncipe
 🇸🇻	flag: el salvador	sv flag
 🇸🇽	flag: sint maarten	sx flag
 🇸🇾	flag: syria	sy flag
 🇸🇿	flag: eswatini	sz flag
 🇹🇦	flag: tristan da cunha	ta flag
-🇹🇨	flag: turks & caicos islands	tc flag
+🇹🇨	flag: turks and caicos islands	tc flag
 🇹🇩	flag: chad	td flag
 🇹🇫	flag: french southern territories	tf flag
 🇹🇬	flag: togo	tg flag
@@ -1879,8 +1879,8 @@
 🇹🇲	flag: turkmenistan	tm flag
 🇹🇳	flag: tunisia	tn flag
 🇹🇴	flag: tonga	to flag
-🇹🇷	flag: türkiye	tr flag
-🇹🇹	flag: trinidad & tobago	tt flag
+🇹🇷	flag: turkiye	tr flag türkiye
+🇹🇹	flag: trinidad and tobago	tt flag
 🇹🇻	flag: tuvalu	tv flag
 🇹🇼	flag: taiwan	tw flag
 🇹🇿	flag: tanzania	tz flag
@@ -1892,13 +1892,13 @@
 🇺🇾	flag: uruguay	uy flag
 🇺🇿	flag: uzbekistan	uz flag
 🇻🇦	flag: vatican city	va flag
-🇻🇨	flag: st. vincent & grenadines	vc flag
+🇻🇨	flag: st. vincent and grenadines	vc flag
 🇻🇪	flag: venezuela	ve flag
 🇻🇬	flag: british virgin islands	vg flag
 🇻🇮	flag: u.s. virgin islands	vi flag
 🇻🇳	flag: vietnam	vn flag
 🇻🇺	flag: vanuatu	vu flag
-🇼🇫	flag: wallis & futuna	wf flag
+🇼🇫	flag: wallis and futuna	wf flag
 🇼🇸	flag: samoa	ws flag
 🇽🇰	flag: kosovo	xk flag
 🇾🇪	flag: yemen	ye flag
@@ -1914,12 +1914,12 @@
 ↑	up arrow	
 →	right arrow	
 ↓	down arrow	
-←↑→↓	all directions	up down left right arrows
-AH↗️HA↘️HA↗️HA↘️	pekora	arrows hahaha rabbit
+←↑→↓	all directions	up down left right arrows	←
+AH↗️HA↘️HA↗️HA↘️	pekora	arrows hahaha rabbit	A
 •	dot	circle separator
-「」	japanese quote	square bracket
-¯\_(ツ)_/¯	shrug	idk i dont know
+「」	japanese quote	square bracket	「
+¯\_(ツ)_/¯	shrug	idk i dont know	ツ
 ↵	enter key	return
 𝕏	x logo	twitter
-👉👈	shy	etou ughhhhhhh
-👉👌	put it in	imagination perv
+👉👈	shy	etou ughhhhhhh	👉
+👉👌	put it in	imagination perv	👉

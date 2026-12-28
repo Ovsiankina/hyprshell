@@ -14,6 +14,10 @@ pub enum Command {
     Toggle,
     /// Open run on the focused monitor, or close it.
     Run,
+    /// Open run on the clipboard history, or close it.
+    Clipboard,
+    /// Open run on the emoji, or close it.
+    Emoji,
     /// Open the ask panel on the focused monitor, or close it.
     Ask,
     /// Open the control panel on the focused monitor, or close it.
@@ -31,10 +35,12 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 10] = [
+    pub const ALL: [Command; 12] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
+        Command::Clipboard,
+        Command::Emoji,
         Command::Ask,
         Command::Control,
         Command::Quit,
@@ -49,6 +55,8 @@ impl Command {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
             Command::Run => "run",
+            Command::Clipboard => "clipboard",
+            Command::Emoji => "emoji",
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",

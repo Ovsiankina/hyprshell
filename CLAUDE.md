@@ -598,7 +598,7 @@ real keyboard or from a real bind.
   a search goes to DuckDuckGo through `xdg-open`, as in Quickshell, and only
   into the log under `HYPRSHELL_DRY_RUN`. **No app, command or search was ever
   started from run on a screen.**
-- **Not carried over from Quickshell:** clipboard history, emoji, the `/`
+- **Not carried over from Quickshell:** the `/`
   commands, unit conversion, excluded sites in a search, dragging or closing a
   window in a preview. The design's run has no place for them; the functions
   are still wanted.
@@ -1087,6 +1087,45 @@ hidden and none has the focus; one silent client blocks the ctl socket; a press
 and release in one batch can leave the game menu holding a slider; `screen`
 mode never frees the half-size textures of old window sizes; `/clear` does not
 stop a running answer; a flood of notifications queues without a limit.
+
+## Emoji and clipboard history in run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1, typed with `wtype`, clicked and scrolled with
+`wlpointer`, with a `cliphist` database of the bench's own. David's history was
+never read. Not run on his session.
+
+- **The first character picks one place to look in** (`apps::only`). The characters are
+  Quickshell's: `:` emoji, `;` clipboard history, `>` apps, `=` a sum, `$` a
+  command, `?` the web. Quickshell only moves that kind to the top; here the
+  others are left out. Its `/` commands do not exist here.
+- **`hyprshellctl emoji` and `clipboard`** open run with the character typed and
+  the list instead of the previews; while run is open they change the place and
+  keep what is typed; the place's own command again closes. Neither text is kept
+  as the last search: enter on that would copy something.
+- **A list longer than eight rows** (`run::PAGE`, what the surface has room for)
+  follows the selected row; the wheel moves it three rows a notch. The view-model
+  carries only the rows in sight, never all 1924 emoji.
+- **The emoji table** is `apps/emoji.tsv`, written by `tools/emoji.py` from the
+  one inside GTK 4, plus Quickshell's few that are not single emoji. Names have
+  only signs that Slate Grid has: `&`, brackets, `*`, `#` and accents leave a
+  hole or another font's glyph.
+- **Emoji show in color, 192 of 1924 do not.** cosmic-text falls back to DejaVu
+  Sans Bold first, which has the smileys and the old symbols in black and white;
+  the rest comes from Twemoji. Naming a font for the tile would change that:
+  David's call.
+- **A colored glyph ignores the text's alpha,** so a row's emoji waits until its
+  row is half in sight.
+- **`cliphist list` runs once per opening,** when `;` is typed, off the loop.
+  `decode <id>` takes the number as an argument; `delete` wants a line on stdin
+  and reads the number up to the tab. An image came back byte for byte.
+  A list with nothing stored ends with an error.
+- **The dry run never starts the real `cliphist`,** not even to read: only one
+  in `HYPRSHELL_FAKES`. A script there that sets `CLIPHIST_DB_PATH` and execs the
+  real program is enough.
+- **`Clip`'s `Debug` prints its number only:** what was copied stays out of the
+  log.
+- **`>` and `=` alone leave run's second rule under the last row,** with nothing
+  below it. The list was not changed: David's call.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

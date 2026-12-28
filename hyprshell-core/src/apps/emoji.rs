@@ -9,13 +9,16 @@ pub struct Emoji {
     pub text: &'static str,
     pub name: &'static str,
     /// Its other keywords, a space between two.
-    words: &'static str,
+    pub words: &'static str,
+    /// What stands for it in a tile: all of it, unless it is too long for one.
+    pub tile: &'static str,
 }
 
 static ALL: LazyLock<Vec<Emoji>> = LazyLock::new(|| {
     let line = |line: &'static str| {
         let mut parts = line.split('\t');
-        Some(Emoji { text: parts.next()?, name: parts.next()?, words: parts.next()? })
+        let text = parts.next()?;
+        Some(Emoji { text, name: parts.next()?, words: parts.next()?, tile: parts.next().unwrap_or(text) })
     };
     // The remark in the first line has no tab.
     include_str!("emoji.tsv").lines().filter_map(line).collect()
@@ -32,7 +35,7 @@ pub fn find(query: &str) -> Vec<(Emoji, Option<&'static str>)> {
     let query = query.trim().trim_end_matches(':').to_lowercase();
     let typed: Vec<&str> = query.split([' ', '_']).filter(|w| !w.is_empty()).collect();
     let (phrase, run) = (typed.join(" "), typed.concat());
-    let starts = |text: &'static str, word: &str| text.split([' ', ':', '-', '(']).find(|w| w.starts_with(word));
+    let starts = |text: &'static str, word: &str| text.split([' ', ':', '-']).find(|w| w.starts_with(word));
     let mut found: Vec<_> = ALL
         .iter()
         .filter_map(|e| {
@@ -64,7 +67,11 @@ mod tests {
     #[test]
     fn the_table_is_whole() {
         assert!(ALL.len() > 1900, "{}", ALL.len());
-        assert!(ALL.iter().all(|e| !e.text.is_empty() && !e.name.is_empty()));
+        assert!(ALL.iter().all(|e| !e.text.is_empty() && !e.tile.is_empty()));
+        // The lettering has no other glyphs.
+        assert!(ALL.iter().all(|e| !e.name.is_empty() && e.name.is_ascii() && !e.name.contains(['&', '(', ')', '*', '#'])));
+        let shrug = find("shrug").into_iter().find(|(e, _)| e.text != e.tile).unwrap().0;
+        assert_eq!((shrug.text, shrug.tile), ("¯\\_(ツ)_/¯", "ツ"));
         assert_eq!(find("").len(), ALL.len());
         assert_eq!(first(""), "😀");
     }

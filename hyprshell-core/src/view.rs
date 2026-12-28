@@ -380,6 +380,7 @@ pub struct MiniView {
 pub struct MatchesView {
     /// How far above its place the list is, in its own heights.
     pub away: f32,
+    /// Among `rows`, which are the ones in sight.
     pub selected: usize,
     pub rows: Vec<MatchView>,
 }
@@ -676,9 +677,9 @@ impl ViewModel {
             });
             let matches = r.listing.then(|| MatchesView {
                 away: r.body.value(now),
-                selected: r.selected,
+                selected: r.selected - r.top_row,
                 rows: r
-                    .rows
+                    .page()
                     .iter()
                     .enumerate()
                     .map(|(i, row)| MatchView {
@@ -1158,6 +1159,27 @@ mod tests {
         s.open_run(&focus_on("DP-2", 1), &[]);
         let run = s.view_model().run.unwrap();
         assert_eq!((run.text.as_str(), run.open, run.top), ("k", true, 0.0));
+    }
+
+    #[test]
+    fn a_key_of_its_own_opens_turns_and_closes_the_emoji() {
+        use crate::apps::{CLIPS, EMOJI};
+        let mut s = state();
+        s.run_last = "kit".into();
+        s.open_run_in(EMOJI, &focus_on("DP-2", 1), &[]);
+        let run = s.view_model().run.unwrap();
+        assert_eq!((run.text.as_str(), run.previews), (":", None));
+        assert_eq!(run.matches.unwrap().rows.len(), crate::run::PAGE, "not all of them");
+        s.run_input(":fire");
+        s.turn_run(CLIPS);
+        assert!(s.run_open() && s.run.as_mut().unwrap().wants_clips());
+        let clip = |id| crate::apps::Clip { id, text: "fire".into(), image: false, hidden: false };
+        s.run_clips(Ok(vec![clip(2), clip(1)]));
+        assert_eq!(s.run_act(crate::run::Do::Delete), Some(crate::run::Action::Forget(2)));
+        assert!(s.run_open(), "deleting goes on");
+        s.turn_run(CLIPS);
+        assert!(!s.run_open());
+        assert_eq!(s.run_last, "kit", "neither is the last search");
     }
 
     #[test]

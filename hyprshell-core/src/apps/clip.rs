@@ -5,7 +5,6 @@
 //! Every function but `find` and `hide` blocks. What an entry says never goes
 //! into the log.
 
-use crate::control::dry_run;
 use crate::snip::Runner;
 use std::io;
 
@@ -35,9 +34,9 @@ fn words(argv: &[&str]) -> Vec<String> {
 pub fn list(runner: &dyn Runner) -> Result<Vec<Clip>, String> {
     let said = runner.read(&words(&["cliphist", "list"])).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => "cliphist is not installed".to_string(),
-        // It says so with an error when it never stored anything.
-        _ if !dry_run() => "cliphist has no history".to_string(),
-        _ => e.to_string(),
+        // It ends with an error when it never stored anything; what it said
+        // is in the log.
+        _ => "cliphist has no history".to_string(),
     })?;
     Ok(parse(&String::from_utf8_lossy(&said)))
 }
@@ -130,7 +129,7 @@ mod tests {
         assert_eq!(ids(&find("", &clips())), [3, 2, 1]);
         assert_eq!(ids(&find("LINES first", &clips())), [1]);
         assert_eq!(ids(&find("png", &clips())), [3]);
-        assert_eq!(ids(&find("first png", &clips())), []);
+        assert!(find("first png", &clips()).is_empty());
     }
 
     #[test]

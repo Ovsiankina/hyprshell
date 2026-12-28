@@ -6,18 +6,20 @@
 //! behind it.
 
 use crate::hit::Hit;
+use crate::options::NOTCH;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
 use hyprshell_core::config::SwirlMode;
-use hyprshell_core::run::Do;
+use hyprshell_core::run::{Do, PAGE};
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{CellView, MatchView, MatchesView, MiniView, PreviewsView, RunView};
 use iced::alignment::Vertical;
 use iced::font::{Family, Weight};
+use iced::mouse::ScrollDelta;
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Space, container, image, mouse_area, pin, row, shader, stack, svg, text, text_input};
 use std::collections::HashMap;
@@ -56,11 +58,10 @@ const CELL_SHRINK: f32 = 0.14;
 const RING: f32 = 3.0;
 const TILE: f32 = 28.0;
 const ICON: f32 = 24.0;
-/// The matches: a row, a rule with its margins, and the longest list
-/// (a sum, five apps, the command, the search).
+/// The matches: a row, a rule with its margins, and the longest list.
 const LINE: f32 = 44.0;
 const RULE: f32 = 15.0;
-const LIST_MAX: f32 = 2.0 * RULE + 8.0 * LINE + PAD;
+const LIST_MAX: f32 = 2.0 * RULE + PAGE as f32 * LINE + PAD;
 /// A picture has this many pixels for each one of its place, so that it
 /// stays sharp on a monitor at any scale.
 const SHARP: f32 = 2.0;
@@ -364,10 +365,19 @@ fn list<'a, Message: Clone + 'a>(v: &RunView, m: &MatchesView, tall: f32, on: fn
         }
         let pressed = mouse_area(found_row(p, r, selected, shown, wide))
             .on_move(hover(i, (BAR_X + PAD, list_top(m, tall) + y), on))
-            .on_press(on(Do::Press(i)));
+            .on_press(on(Do::Press(i)))
+            .on_scroll(move |delta| on(Do::Scroll(notches(delta))));
         layers = layers.push(pin(pressed).x(PAD).y(y));
     }
     layers.push(v.open.then(|| pin(hit(BAR_W, tall)).y(JOIN))).into()
+}
+
+/// Down is positive.
+fn notches(delta: ScrollDelta) -> f32 {
+    match delta {
+        ScrollDelta::Lines { y, .. } => -y,
+        ScrollDelta::Pixels { y, .. } => -y / NOTCH,
+    }
 }
 
 /// One match: what it is, the typed letters underlined, and on the
@@ -381,17 +391,25 @@ fn found_row<'a, Message: 'a>(p: &Palette, r: &MatchView, selected: bool, shown:
     let (does, what): (&str, Element<'a, Message>) = match &r.row {
         Row::Sum(value) => (
             "copy",
-            row![tile(p, None, Some('='), shown), gap(), line(value.clone(), bold(), type_::OPTION, ink(p.ink, shown))].align_y(Vertical::Center).into(),
+            row![tile(p, None, Some("=".into()), shown), gap(), line(value.clone(), bold(), type_::OPTION, ink(p.ink, shown))].align_y(Vertical::Center).into(),
         ),
         Row::App(m) => {
             let app = &m.app;
-            let letter = app.name.chars().find(|c| c.is_alphanumeric()).and_then(|c| c.to_lowercase().next());
+            let letter = app.name.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_lowercase().take(1).collect());
             let sub = app.generic_name.as_deref().unwrap_or_default().to_lowercase();
             // The name stands 4 inside its box, so the gaps beside it are 10.
             let named = name(p, &app.name, &m.hits, selected, shown);
             let parts = row![tile(p, r.icon.as_deref(), letter, shown), Space::new().width(10.0), named, Space::new().width(10.0), small(sub).wrapping(Wrapping::None)];
             ("open", parts.align_y(Vertical::Center).into())
         }
+        Row::Emoji { emoji, note } => {
+            // A colored glyph is drawn whole at any alpha: it waits for its row.
+            let glyph = (shown > 0.5).then(|| emoji.tile.into());
+            let parts = row![tile(p, None, glyph, shown), Space::new().width(10.0), name(p, emoji.name, &[], selected, shown), Space::new().width(10.0), small(note.to_string()).wrapping(Wrapping::None)];
+            ("copy", parts.align_y(Vertical::Center).into())
+        }
+        Row::Clip(clip) => ("copy", row![kind(if clip.image { "image" } else { "text" }), gap(), typed(&clip.text)].align_y(Vertical::Center).into()),
+        Row::Nothing { place, why } => ("", row![kind(place), gap(), typed(why)].align_y(Vertical::Center).into()),
         Row::Command(words) => ("run", row![kind("command"), gap(), typed(words)].align_y(Vertical::Center).into()),
         Row::Search { text: words, .. } => ("search", row![kind("web"), gap(), typed(words)].align_y(Vertical::Center).into()),
     };
@@ -446,13 +464,13 @@ fn name<'a, Message: 'a>(p: &Palette, name: &str, hits: &[usize], selected: bool
 }
 
 /// The small square in front of a match: the app's icon, or a letter.
-fn tile<'a, Message: 'a>(p: &Palette, icon: Option<&Path>, letter: Option<char>, shown: f32) -> Element<'a, Message> {
+fn tile<'a, Message: 'a>(p: &Palette, icon: Option<&Path>, letter: Option<String>, shown: f32) -> Element<'a, Message> {
     match (icon, icon.and_then(|path| path.extension()).and_then(|e| e.to_str())) {
         (Some(path), Some("svg")) => container(svg(svg::Handle::from_path(path)).width(ICON).height(ICON).opacity(shown)).center(TILE).into(),
         (Some(path), _) => container(image(image::Handle::from_path(path)).width(ICON).height(ICON).opacity(shown)).center(TILE).into(),
         _ => {
             let slit = ink(p.slit, shown);
-            container(letter.map(|c| line(c.to_string(), bold(), (19.0, TILE), ink(p.ink, shown))))
+            container(letter.map(|c| line(c, bold(), (19.0, TILE), ink(p.ink, shown))))
                 .center(TILE)
                 .style(move |_| container::Style {
                     background: Some(Background::Color(slit)),

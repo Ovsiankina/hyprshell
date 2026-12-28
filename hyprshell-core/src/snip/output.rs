@@ -132,7 +132,8 @@ impl Runner for Dry {
     }
 
     fn read(&self, argv: &[String]) -> io::Result<Vec<u8>> {
-        System.read(argv)
+        // What the user has copied is not for a bench to see.
+        if argv[0] == "cliphist" { System.read(&Self::stand_in(argv)?) } else { System.read(argv) }
     }
 
     fn feed(&self, argv: &[String], input: &[u8]) -> io::Result<()> {
