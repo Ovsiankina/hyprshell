@@ -3,5 +3,7 @@
 
 pub mod entry;
 pub mod exec;
+pub mod sum;
 
 pub use entry::App;
+pub use sum::sum;
