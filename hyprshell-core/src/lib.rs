@@ -22,6 +22,7 @@ pub mod little;
 pub mod mark;
 pub mod media;
 pub mod motion;
+pub mod polkit;
 pub mod pomodoro;
 pub mod readout;
 pub mod run;
