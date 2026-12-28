@@ -1,0 +1,129 @@
+//! Pending package updates for the bar: two counts, pacman and aur, never a
+//! sum. `checkupdates` (pacman-contrib) and `yay -Qua` print one package per
+//! line. Both fetch from the network, so the shell runs [`Updates::check`] on
+//! a long timer and on a worker thread, never at start.
+
+use std::process::{Command, Stdio};
+
+/// `None` means not known: the program is missing or it failed. Never shown
+/// as zero.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Updates {
+    pub pacman: Option<u32>,
+    pub aur: Option<u32>,
+}
+
+/// What `wc -l` would say, without counting blank lines.
+pub fn count_lines(output: &str) -> u32 {
+    output.lines().filter(|l| !l.trim().is_empty()).count() as u32
+}
+
+/// `checkupdates`: 0 with a package per line, 2 with nothing to update, 1
+/// when it could not fetch (pacman-contrib 1.13.1, read from the script).
+pub fn pacman_count(code: Option<i32>, stdout: &str) -> Option<u32> {
+    match code {
+        Some(0) => Some(count_lines(stdout)),
+        Some(2) => Some(0),
+        _ => None,
+    }
+}
+
+/// `yay -Qua`: 0 with a package per line. With nothing to update yay exits 1
+/// and prints nothing, like `pacman -Qu`; a failure also exits 1 but says why
+/// on stderr.
+pub fn aur_count(code: Option<i32>, stdout: &str, stderr: &str) -> Option<u32> {
+    match code {
+        Some(0) => Some(count_lines(stdout)),
+        Some(1) if stdout.trim().is_empty() && stderr.trim().is_empty() => Some(0),
+        _ => None,
+    }
+}
+
+/// What a finished command left: exit code, stdout, stderr. `None` when it
+/// could not be started.
+fn run(program: &str, args: &[&str]) -> Option<(Option<i32>, String, String)> {
+    match Command::new(program).args(args).stdin(Stdio::null()).output() {
+        Ok(out) => Some((
+            out.status.code(),
+            String::from_utf8_lossy(&out.stdout).into_owned(),
+            String::from_utf8_lossy(&out.stderr).into_owned(),
+        )),
+        Err(e) => {
+            tracing::debug!("cannot run {program}: {e}");
+            None
+        }
+    }
+}
+
+impl Updates {
+    /// Runs `checkupdates`, then `yay -Qua`, and waits for both: seconds, and
+    /// network. Blocking; call it from a worker thread.
+    // shortcut: no timeout of our own, a hung download blocks the caller's
+    // thread; add a kill-after if the shell ever sees one stuck.
+    pub fn check() -> Self {
+        Self {
+            pacman: run("checkupdates", &[]).and_then(|(code, out, _)| pacman_count(code, &out)),
+            aur: run("yay", &["-Qua"]).and_then(|(code, out, err)| aur_count(code, &out, &err)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // First lines of what the two commands printed here on 2026-12-28 (yay
+    // 13.1.1), package names replaced.
+    const CHECKUPDATES: &str = "alpha 1.6.6-2 -> 1.6.6-3\nbeta 1:2024.10.16-4 -> 1:2026.11.11-1\ngamma 3.3.22-1 -> 3.3.23-1\n";
+    const YAY: &str = "alpha-bin 2.2.1-1 -> 2.2.3-1 [1d8h]\nbeta-git 1:3.91.1-2 -> 1:3.91.1-3 [19h17m]\n";
+
+    #[test]
+    fn counts_one_package_per_line() {
+        assert_eq!(count_lines(CHECKUPDATES), 3);
+        assert_eq!(count_lines(YAY), 2);
+        assert_eq!(count_lines(""), 0);
+    }
+
+    #[test]
+    fn a_last_line_without_newline_counts_and_blank_lines_do_not() {
+        assert_eq!(count_lines("alpha 1 -> 2\n\nbeta 1 -> 2"), 2);
+    }
+
+    #[test]
+    fn checkupdates_counts_on_success() {
+        assert_eq!(pacman_count(Some(0), CHECKUPDATES), Some(3));
+    }
+
+    #[test]
+    fn checkupdates_exit_2_is_nothing_to_update() {
+        assert_eq!(pacman_count(Some(2), ""), Some(0));
+    }
+
+    #[test]
+    fn checkupdates_failure_is_unknown_not_zero() {
+        assert_eq!(pacman_count(Some(1), ""), None);
+        // Killed by a signal: no exit code.
+        assert_eq!(pacman_count(None, CHECKUPDATES), None);
+    }
+
+    #[test]
+    fn yay_counts_on_success() {
+        assert_eq!(aur_count(Some(0), YAY, ""), Some(2));
+    }
+
+    #[test]
+    fn yay_silent_exit_1_is_nothing_to_update() {
+        assert_eq!(aur_count(Some(1), "", ""), Some(0));
+    }
+
+    #[test]
+    fn yay_exit_1_with_a_message_is_unknown() {
+        assert_eq!(aur_count(Some(1), "", " -> request failed: dial tcp: lookup failed\n"), None);
+        assert_eq!(aur_count(None, "", ""), None);
+    }
+
+    #[test]
+    fn a_missing_program_is_unknown() {
+        assert_eq!(run("hyprshell-test-no-such-program", &[]), None);
+    }
+}
