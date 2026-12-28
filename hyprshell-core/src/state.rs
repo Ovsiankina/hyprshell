@@ -7,11 +7,14 @@ use crate::config::Config;
 use crate::hypr;
 use crate::media::Media;
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
+use crate::quit::Quit;
+use crate::session::Action;
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Reading, Vital};
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
+use crate::wall::{Arrival, Wallpaper};
 use std::collections::BTreeMap;
 use std::time::Duration;
 
@@ -54,6 +57,14 @@ pub struct State {
     pub field: Option<Field>,
     /// The side panels that are open or still leaving.
     pub sides: BTreeMap<Side, Panel>,
+    /// The quit menu, while it is open or still leaving.
+    pub quit: Option<Quit>,
+    /// Which picture the wallpaper shows.
+    // shortcut: not kept across a restart, the design's config has no key
+    // for it; give it one when David says where it belongs.
+    pub wallpaper: Wallpaper,
+    /// The wallpaper's slow parts, the same on every monitor.
+    pub wall: Arrival<Tween>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
     /// Hyprland has answered.
     pub hypr_monitors: Vec<hypr::Monitor>,
@@ -140,6 +151,9 @@ impl State {
             monitors: BTreeMap::new(),
             field: None,
             sides: BTreeMap::new(),
+            quit: None,
+            wallpaper: Wallpaper::default(),
+            wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),
@@ -162,6 +176,50 @@ impl State {
             self.field = None;
         }
         self.sides.retain(|_, panel| panel.output != name);
+        self.quit.take_if(|q| q.output == name);
+    }
+
+    /// Open the quit menu on a monitor, or turn a leaving one around. An
+    /// unknown monitor gets none.
+    pub fn open_quit(&mut self, output: &str) {
+        if !self.visible || !self.monitors.contains_key(output) {
+            return;
+        }
+        let pace = self.config.motion.pace();
+        match &mut self.quit {
+            Some(quit) if quit.output == output && !quit.gone(self.now) => quit.open(self.now, pace),
+            _ => self.quit = Some(Quit::opening(output, self.now, pace)),
+        }
+    }
+
+    pub fn close_quit(&mut self) {
+        let (now, pace) = (self.now, self.config.motion.pace());
+        if let Some(quit) = self.open_quit_mut() {
+            quit.close(now, pace);
+        }
+    }
+
+    pub fn quit_open(&self) -> bool {
+        self.quit.as_ref().is_some_and(|q| q.open)
+    }
+
+    /// The menu while it takes input. One that is leaving takes none.
+    pub fn open_quit_mut(&mut self) -> Option<&mut Quit> {
+        self.quit.as_mut().filter(|q| q.open)
+    }
+
+    /// Enter, or a click: the selected action, and the menu closes. Running
+    /// it is the caller's business.
+    pub fn quit_pick(&mut self) -> Option<Action> {
+        let action = self.open_quit_mut()?.action();
+        self.close_quit();
+        Some(action)
+    }
+
+    /// The other picture, arriving from the start.
+    pub fn switch_wallpaper(&mut self) {
+        self.wallpaper = self.wallpaper.other();
+        self.wall = Arrival::playing(self.now, self.config.motion.pace());
     }
 
     /// Open a side panel on a monitor, or turn a leaving one around. An
@@ -324,6 +382,7 @@ impl State {
             bar.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
             bar.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
             bar.drop.retarget(0.0, now, 0, 60, LINEAR);
+            self.wall = Arrival::playing(now, pace);
         } else {
             // The fastest motion in the shell.
             bar.rise.retarget(1.0, now, 0, 60, LINEAR);
@@ -332,6 +391,7 @@ impl State {
         // Whatever held the keyboard lets go and does not come back by itself.
         self.field = None;
         self.sides.clear();
+        self.quit = None;
     }
 
     pub fn view_model(&self) -> ViewModel {
