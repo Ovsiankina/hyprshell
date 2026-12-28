@@ -120,16 +120,25 @@ impl App {
 
     fn update(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::Shell(ShellEvent::OutputAdded(info)) => {
+            // An update is a new mode or scale: the size may have changed.
+            Message::Shell(ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info)) => {
                 let name = info.name.clone().unwrap_or_else(|| format!("output-{}", info.id));
                 tracing::info!(
-                    "output added: {name} (global {}) logical {:?} scale {}",
+                    "output: {name} (global {}) logical {:?} scale {}",
                     info.id,
                     info.logical_size,
                     info.scale_factor
                 );
+                let size = match info.logical_size {
+                    Some((w, h)) if w > 0 && h > 0 => (w as u32, h as u32),
+                    // Only the scale of the paint depends on it.
+                    _ => {
+                        tracing::warn!("{name} has no logical size yet; assuming 1920 x 1080");
+                        (1920, 1080)
+                    }
+                };
                 self.outputs.insert(info.id, name.clone());
-                self.state.monitor_added(&name);
+                self.state.monitor_added(&name, size);
                 Task::batch([self.reconcile(), query_fullscreen()])
             }
             Message::Shell(ShellEvent::OutputRemoved(info)) => {

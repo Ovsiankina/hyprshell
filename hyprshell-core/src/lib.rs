@@ -15,4 +15,4 @@ pub mod view;
 pub use color::Rgba;
 pub use config::Config;
 pub use state::State;
-pub use view::{ClockView, TickRate, ViewModel};
+pub use view::{ClockView, SheetView, TickRate, ViewModel};

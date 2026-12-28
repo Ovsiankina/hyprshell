@@ -4,8 +4,9 @@
 
 use crate::clock::{Angles, ClockTime};
 use crate::color::Rgba;
-use crate::config::{Anchor, Hand};
+use crate::config::{Anchor, Hand, Mode, SwirlMode};
 use crate::state::State;
+use crate::theme::{self, Palette};
 use std::collections::BTreeMap;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -13,7 +14,30 @@ pub struct ViewModel {
     /// Surfaces that should exist, by monitor name. Empty while hidden.
     pub surfaces: BTreeMap<String, ClockView>,
     pub tick: TickRate,
+    /// Step 0 test surfaces, by monitor name. Empty while hidden.
+    pub sheets: BTreeMap<String, SheetView>,
+    /// Frames per second of the paint timer. `None` means no timer at all.
+    pub paint: Option<u32>,
 }
+
+/// The test surface of step 0: the sheet and the paint.
+#[derive(Clone, PartialEq, Debug)]
+pub struct SheetView {
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed, wrapped on a whole period of the pattern.
+    /// Each window adds its own seed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub output: (u32, u32),
+}
+
+/// Phase per second of paint time.
+pub const PAINT_SPEED: f64 = 0.32;
+/// The pattern repeats exactly after this much phase: both of its time terms
+/// (0.131 and 0.113 of twice the phase) have made whole turns. Wrapping here
+/// keeps the phase small enough for an `f32` however long the shell runs.
+pub const PAINT_PERIOD: f64 = 1000.0 * std::f64::consts::PI;
 
 /// How often the state must be re-derived. `Off` means no timer at all.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -119,6 +143,33 @@ impl ViewModel {
             }
         }
 
+        let mut sheets = BTreeMap::new();
+        if state.visible {
+            let palette = match state.config.colors.mode {
+                Mode::Day => theme::DAY,
+                Mode::Night => theme::NIGHT,
+            };
+            let phase = ((state.paint.as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32;
+            for (name, monitor) in &state.monitors {
+                sheets.insert(
+                    name.clone(),
+                    SheetView {
+                        palette: palette.clone(),
+                        swirl: state.config.swirl.mode,
+                        phase,
+                        output: monitor.size,
+                    },
+                );
+            }
+        }
+        let fps = state.config.swirl.fps;
+        let paint = match state.config.swirl.mode {
+            _ if sheets.is_empty() => None,
+            SwirlMode::Panel => Some(fps),
+            SwirlMode::Screen => Some((fps / 2).max(1)),
+            SwirlMode::Still => None,
+        };
+
         let tick = if surfaces.is_empty() {
             TickRate::Off
         } else if any_seconds {
@@ -126,7 +177,7 @@ impl ViewModel {
         } else {
             TickRate::Minute
         };
-        Self { surfaces, tick }
+        Self { surfaces, tick, sheets, paint }
     }
 }
 
@@ -135,6 +186,7 @@ mod tests {
     use super::*;
     use crate::config::Config;
     use crate::hypr::Defaults;
+    use std::time::Duration;
 
     fn state() -> State {
         let hypr = Defaults {
@@ -143,8 +195,8 @@ mod tests {
             rounding: Some(18),
         };
         let mut s = State::new(Config::default(), hypr, ClockTime::hms(10, 9, 30));
-        s.monitor_added("DP-2");
-        s.monitor_added("DP-3");
+        s.monitor_added("DP-2", (2560, 1440));
+        s.monitor_added("DP-3", (3440, 1440));
         s
     }
 
@@ -262,6 +314,50 @@ mod tests {
         let b = s.view_model();
         assert_eq!(a.surfaces["DP-2"], b.surfaces["DP-2"]);
         assert_ne!(a.surfaces["DP-3"], b.surfaces["DP-3"]);
+    }
+
+    #[test]
+    fn every_monitor_gets_a_sheet_in_the_palette_of_the_mode() {
+        let mut s = state();
+        let vm = s.view_model();
+        assert_eq!(vm.sheets.keys().collect::<Vec<_>>(), vec!["DP-2", "DP-3"]);
+        assert_eq!(vm.sheets["DP-2"].palette, theme::DAY);
+        assert_eq!(vm.sheets["DP-3"].output, (3440, 1440));
+        s.config.colors.mode = Mode::Night;
+        assert_eq!(s.view_model().sheets["DP-2"].palette, theme::NIGHT);
+        s.toggle();
+        let hidden = s.view_model();
+        assert!(hidden.sheets.is_empty());
+        assert_eq!(hidden.paint, None, "nothing to paint, no timer");
+    }
+
+    #[test]
+    fn paint_timer_follows_the_swirl_mode() {
+        let mut s = state();
+        assert_eq!(s.view_model().paint, Some(24));
+        s.config.swirl.mode = SwirlMode::Screen;
+        assert_eq!(s.view_model().paint, Some(12), "screen mode paints at half the rate");
+        s.config.swirl.fps = 1;
+        assert_eq!(s.view_model().paint, Some(1));
+        s.config.swirl.mode = SwirlMode::Still;
+        assert_eq!(s.view_model().paint, None, "still means one frame, then nothing");
+    }
+
+    #[test]
+    fn paint_time_moves_the_phase_and_wraps_on_a_whole_period() {
+        let mut s = state();
+        let phase = |s: &State| s.view_model().sheets["DP-2"].phase;
+        let start = phase(&s);
+        s.paint = Duration::from_secs(1);
+        assert!((phase(&s) - start - 0.32).abs() < 1e-5);
+        // One whole period of the pattern later, the picture is the same.
+        s.paint = Duration::from_secs_f64(1.0 + PAINT_PERIOD / PAINT_SPEED);
+        assert!((phase(&s) - start - 0.32).abs() < 1e-3);
+        // Both time terms of swirl.wgsl (0.131 and 0.113 of twice the phase) are whole turns.
+        for k in [0.131, 0.113] {
+            let turns = k * 2.0 * PAINT_PERIOD / std::f64::consts::TAU;
+            assert!((turns - turns.round()).abs() < 1e-9, "{turns}");
+        }
     }
 
     #[test]

@@ -16,6 +16,48 @@ pub const CONFIG_FILE: &str = "hyprshell.toml";
 #[serde(default, deny_unknown_fields)]
 pub struct Config {
     pub clock: Clock,
+    pub colors: Colors,
+    pub swirl: Swirl,
+}
+
+#[derive(Clone, PartialEq, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Colors {
+    pub mode: Mode,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Mode {
+    #[default]
+    Day,
+    Night,
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Swirl {
+    pub mode: SwirlMode,
+    /// Frames per second of the paint. `screen` mode uses half.
+    pub fps: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SwirlMode {
+    /// Each panel has its own eye; full detail.
+    #[default]
+    Panel,
+    /// One eye in the middle of the output; the pattern is computed at half size.
+    Screen,
+    /// One frame, then nothing.
+    Still,
+}
+
+impl Default for Swirl {
+    fn default() -> Self {
+        Self { mode: SwirlMode::Panel, fps: 24 }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -210,6 +252,9 @@ impl Config {
     pub fn validate(&self) -> Vec<String> {
         let c = &self.clock;
         let mut p = Vec::new();
+        if !(1..=240).contains(&self.swirl.fps) {
+            p.push(format!("swirl.fps must be between 1 and 240, got {}", self.swirl.fps));
+        }
         if !(16..=4096).contains(&c.size) {
             p.push(format!("clock.size must be between 16 and 4096, got {}", c.size));
         }
@@ -299,6 +344,23 @@ mod tests {
         let err = Config::parse("[clock]\nsize = 8\n[clock.hands.hour]\nlength = 2.0\nwidth = 0\n").unwrap_err();
         let ParseError::Invalid(p) = err else { panic!("{err}") };
         assert_eq!(p.len(), 3, "{p:?}");
+    }
+
+    #[test]
+    fn colors_and_swirl_have_defaults_and_parse() {
+        let c = Config::parse("").unwrap();
+        assert_eq!((c.colors.mode, c.swirl.mode, c.swirl.fps), (Mode::Day, SwirlMode::Panel, 24));
+        let c = Config::parse("[colors]\nmode = \"night\"\n[swirl]\nmode = \"screen\"\nfps = 30\n").unwrap();
+        assert_eq!((c.colors.mode, c.swirl.mode, c.swirl.fps), (Mode::Night, SwirlMode::Screen, 30));
+        assert!(Config::parse("[colors]\nmode = \"dusk\"\n").is_err());
+    }
+
+    #[test]
+    fn swirl_fps_is_bounded() {
+        for fps in [0, 241] {
+            let err = Config::parse(&format!("[swirl]\nfps = {fps}\n")).unwrap_err();
+            assert!(matches!(err, ParseError::Invalid(_)), "{err}");
+        }
     }
 
     #[test]

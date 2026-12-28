@@ -6,6 +6,7 @@ use crate::config::Config;
 use crate::hypr;
 use crate::view::ViewModel;
 use std::collections::BTreeMap;
+use std::time::Duration;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct State {
@@ -25,6 +26,9 @@ pub struct State {
     pub ease: f32,
     /// Incremented by every tick; frames from an older burst are ignored.
     pub ease_generation: u64,
+    /// How long the paint has been running. Set by the paint timer, so it
+    /// stands still whenever nothing is painted.
+    pub paint: Duration,
     /// Connected outputs by Wayland output name (matches Hyprland's monitor
     /// name). Fed by the compositor, not by Hyprland events.
     pub monitors: BTreeMap<String, MonitorState>,
@@ -32,6 +36,8 @@ pub struct State {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub struct MonitorState {
+    /// Logical size of the output.
+    pub size: (u32, u32),
     /// The monitor's active workspace holds a fullscreen window: the clock is
     /// covered, so its second hand stops.
     pub fullscreen: bool,
@@ -48,12 +54,14 @@ impl State {
             prev_time: time,
             ease: 1.0,
             ease_generation: 0,
+            paint: Duration::ZERO,
             monitors: BTreeMap::new(),
         }
     }
 
-    pub fn monitor_added(&mut self, name: &str) {
-        self.monitors.entry(name.to_string()).or_default();
+    /// Also called when a known monitor changes its mode or scale.
+    pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
+        self.monitors.entry(name.to_string()).or_default().size = size;
     }
 
     pub fn monitor_removed(&mut self, name: &str) {
