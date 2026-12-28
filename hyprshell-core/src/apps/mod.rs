@@ -3,7 +3,9 @@
 
 pub mod entry;
 pub mod exec;
+pub mod rank;
 pub mod sum;
 
 pub use entry::App;
+pub use rank::{MAX_APPS, Match, rank};
 pub use sum::sum;
