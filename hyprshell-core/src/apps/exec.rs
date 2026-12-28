@@ -3,6 +3,10 @@
 //! Desktop Entry Specification 1.5, "The Exec key". Value escapes (`\s`, `\\`)
 //! are already undone by the entry parser; this is the second level.
 
+use super::App;
+use std::os::unix::process::CommandExt;
+use std::process::{Command, Stdio};
+
 #[derive(Clone, PartialEq, Eq, Debug, thiserror::Error)]
 pub enum ExecError {
     #[error("the command line is empty")]
@@ -52,9 +56,94 @@ pub fn argv(exec: &str) -> Result<Vec<String>, ExecError> {
     if args.is_empty() { Err(ExecError::Empty) } else { Ok(args) }
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum LaunchError {
+    #[error(transparent)]
+    Exec(#[from] ExecError),
+    #[error("cannot start {program:?}: {source}")]
+    Spawn {
+        program: String,
+        #[source]
+        source: std::io::Error,
+    },
+}
+
+/// The argv that starts `app`. An app that wants a terminal gets `terminal`
+/// in front: an `Exec` style line that runs what follows it, such as
+/// `kitty --`.
+pub fn command_line(app: &App, terminal: &str) -> Result<Vec<String>, ExecError> {
+    let own = argv(&app.exec)?;
+    if !app.terminal {
+        return Ok(own);
+    }
+    let mut line = argv(terminal)?;
+    line.extend(own);
+    Ok(line)
+}
+
+/// Start `app` so that it outlives the shell.
+pub fn launch(app: &App, terminal: &str) -> Result<(), LaunchError> {
+    spawn(&command_line(app, terminal)?)
+}
+
+/// Run what was typed with `sh -c`, so that it outlives the shell.
+pub fn run_command(text: &str) -> Result<(), LaunchError> {
+    spawn(&["sh".into(), "-c".into(), text.into()])
+}
+
+/// Start `argv` with no terminal and in a process group of its own, so that
+/// nothing sent to the shell reaches it and it lives on when the shell ends.
+pub fn spawn(argv: &[String]) -> Result<(), LaunchError> {
+    let (program, args) = argv.split_first().ok_or(ExecError::Empty)?;
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .map_err(|source| LaunchError::Spawn { program: program.clone(), source })?;
+    // Someone has to wait for it, or it stays a zombie until the shell ends.
+    // The thread sleeps in `waitpid` for as long as the app runs.
+    std::thread::spawn(move || {
+        let _ = child.wait();
+    });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_app_starts_with_its_own_argv() {
+        let mpv = App { exec: "mpv --player-operation-mode=pseudo-gui -- %U".into(), ..Default::default() };
+        assert_eq!(command_line(&mpv, "kitty --").unwrap(), ["mpv", "--player-operation-mode=pseudo-gui", "--"]);
+    }
+
+    #[test]
+    fn a_terminal_app_starts_inside_the_terminal() {
+        let vim = App { exec: "vim %F".into(), terminal: true, ..Default::default() };
+        assert_eq!(command_line(&vim, "kitty --").unwrap(), ["kitty", "--", "vim"]);
+        assert_eq!(command_line(&vim, r#"foot -T "a title""#).unwrap(), ["foot", "-T", "a title", "vim"]);
+    }
+
+    #[test]
+    fn a_terminal_app_without_a_terminal_is_an_error() {
+        let vim = App { exec: "vim".into(), terminal: true, ..Default::default() };
+        assert_eq!(command_line(&vim, ""), Err(ExecError::Empty));
+        assert_eq!(command_line(&App::default(), "kitty --"), Err(ExecError::Empty));
+    }
+
+    // Nothing is started here: both calls fail before a program runs.
+    #[test]
+    fn spawn_reports_what_cannot_start() {
+        assert!(matches!(spawn(&[]), Err(LaunchError::Exec(ExecError::Empty))));
+        let err = spawn(&["/nonexistent/hyprshell-test".into()]).unwrap_err();
+        assert!(matches!(&err, LaunchError::Spawn { program, source }
+            if program == "/nonexistent/hyprshell-test" && source.kind() == std::io::ErrorKind::NotFound));
+        assert!(err.to_string().starts_with("cannot start \"/nonexistent/hyprshell-test\""));
+    }
 
     fn ok(exec: &str) -> Vec<String> {
         argv(exec).unwrap()
