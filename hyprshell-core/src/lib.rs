@@ -11,8 +11,10 @@ pub mod motion;
 pub mod state;
 pub mod theme;
 pub mod view;
+pub mod vitals;
 
 pub use color::Rgba;
 pub use config::Config;
 pub use state::State;
 pub use view::{ClockView, SheetView, TickRate, ViewModel};
+pub use vitals::{Level, Reading, Sampler, Vital};
