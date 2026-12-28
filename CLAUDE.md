@@ -770,7 +770,7 @@ reply in pieces stood in for it.
   `how do i float a window?` goes to it.
 - **The conversation is in the state** (`State::ask`), not in the panel:
   closing cancels nothing. One thread per question, gone with its answer
-  (seen in `/proc/<pid>/task`). A restart forgets the conversation. `/clear`
+  (seen in `/proc/<pid>/task`). `/clear`
   starts over, as in Quickshell, and the antenna comes back.
 - **The first key:** three keys sent 10 ms after `hyprshellctl ask` all land.
   With no wait at all the first two went elsewhere.
@@ -1578,6 +1578,49 @@ build. PAM was never asked, not once: the real check is David's to try**
   controls, the torn look of shapes, the icon and slits of the plates, the
   emblem at 232 px, sizes for an output narrower than 1920 (the password plate
   runs over the right edge at 1536).
+
+## The assistant's functions: facts verified (2026-12-28)
+
+Typed at on H1 with a stand-in `claude` and a loopback Ollama that calls tools.
+No real Ollama answered. The real `claude` 2.1.358 was asked once, by hand with
+the shell's flags: "reply with the single word ok" gave `ok` after 1.9 s, and
+its stream is the one in `ask/claude.rs`'s tests. A real `--resume` was never
+tried.
+
+- **Files:** `hyprshell-core/src/ask/`: `mod.rs` the conversation, the typed
+  commands and `work` (does a `Job` on its own thread), `ollama.rs`,
+  `claude.rs`, `tools.rs`, `chats.rs`, `start.rs` (a program and its `Stop`).
+  The widgets did not change: a command is a question, its answer a line.
+- **Claude** (`[ask] backend = "claude"`; Ollama is the default) runs once per
+  question in `/tmp/hyprshell-claude` (mode 700, refused when somebody else
+  owns it), with no tools, MCP servers, settings, hooks or CLAUDE.md. The
+  question goes through its input, so `ps` does not show it.
+- **What the program adds by itself,** read in its own transcript: the account's
+  email address, the folder, platform, shell, kernel version and date. No
+  documented switch turns that off. It keeps every conversation under
+  `~/.claude/projects/-tmp-hyprshell-claude`; `/clear` does not delete it.
+- **Thread and memory agree:** `Session` lists the exchanges Claude has seen.
+  The same list as the thread's: `--resume`. Any other (a failure, Ollama in
+  between, `/load`, two questions at once): a new conversation that is told the
+  earlier turns. The same when it no longer has the old one.
+- **Never told to Claude:** the questions the shell answers, typed commands,
+  and what a tool gave Ollama. Ollama's own words about it are earlier turns.
+- **`/clear` ends the process,** with its whole group: 1 before, 0 after 0.3 s.
+  `kill -9` on the shell ends it too (`setpriv --pdeathsig KILL`). Closing the
+  panel does not. An Ollama is hung up on at its next piece, not before.
+- **Tools only for an Ollama on loopback:** the config and the output of
+  commands would cross the network otherwise. Reading the config is answered at
+  once, four times per question at most. A change is tried against the config's
+  rules before it is shown. A command with invisible characters is refused.
+- **Nothing is done without `/approve`,** in a dry run not even then.
+- **`config::write_key`** changes one key and nothing else in the file.
+- **`chat.json`** beside `notifications.json` is written with every question and
+  every end; proposals are not in it. `/save` writes to `chats/`.
+- **iced's `markdown`** (0.14, measured outside the repo): `Content::push_str`
+  takes 1 us a piece, 6 at worst, at 8 kB; letter by letter, five by five and
+  in one go gave the same picture, half a code block is a code block. Layout
+  costs about what plain text does. Colored code needs the `highlighter`
+  feature. The widget is not in the shell.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

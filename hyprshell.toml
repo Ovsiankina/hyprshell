@@ -37,8 +37,13 @@ life_ms = 6000         # how long a card stays, 500 to 600000; urgent ones stay 
 max = 3                # cards at once, 1 to 6; the next ones wait
 
 [ask]
-url = "http://127.0.0.1:11434"  # the Ollama that answers; questions and answers go there and nowhere else
-model = ""             # empty: the first one installed
+backend = "ollama"     # ollama | claude; with claude, questions go to Anthropic through your own Claude account
+url = "http://127.0.0.1:11434"  # the Ollama that answers
+model = ""             # Ollama's; empty: the first one installed
+claude_model = ""      # fable, opus, sonnet or a full name; empty: the claude program's own choice
+tools = true           # an Ollama on this machine may read this file, and propose changes and commands; nothing is done without /approve
+# temperature = 0.5    # Ollama's, 0 to 2; without it the model's own
+prompt = ""            # a text file with what the assistant is told first; empty: a fixed line
 
 [control]
 awake = true           # the machine does not go idle once Hyprland has started; the button's last word holds until Hyprland ends

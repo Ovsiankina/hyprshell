@@ -37,6 +37,7 @@ use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
+use hyprshell_core::ask::Chat;
 use hyprshell_core::config::{self, Boxes, Config, Look};
 use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
@@ -201,6 +202,13 @@ pub enum Message {
     Ask(ask::Touch),
     /// A piece of an answer, its end, or why there is none.
     AskReply(hyprshell_core::ask::Reply),
+    /// The conversation of before the restart.
+    ChatRead(hyprshell_core::ask::Chat),
+    ChatKept,
+    /// Page up and page down in the thread.
+    Page(window::Id, i32),
+    /// Start the conversation over.
+    Fresh(window::Id),
     /// A click that no widget of this surface took.
     Pressed(window::Id),
     /// A key went down or up on a surface, or the keyboard came or left.
@@ -473,6 +481,12 @@ struct App {
     /// is about to be written.
     notes_kept: u64,
     notes_keeping: bool,
+    /// What runs for the ask panel, by its exchange.
+    answers: BTreeMap<usize, hyprshell_core::ask::Stop>,
+    /// The same three for the conversation, by [`hyprshell_core::ask::Ask::changes`].
+    chat_read: bool,
+    chat_kept: u64,
+    chat_keeping: bool,
     /// The way to the tray's host, while it runs.
     tray: Option<tray::Orders>,
     /// The pictures under snip, while something is picked.
@@ -543,6 +557,10 @@ impl App {
             notes_asked: false,
             notes_kept: 0,
             notes_keeping: false,
+            answers: BTreeMap::new(),
+            chat_read: false,
+            chat_kept: 0,
+            chat_keeping: false,
             tray: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
@@ -973,10 +991,7 @@ impl App {
                     (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
                     (Some((_, Role::Quit)), Some(quit)) => quit.step(by),
                     (Some((_, Role::Side(Side::Left))), _) => {
-                        // Counted from the end, where the thread is held.
-                        let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: -by as f32 * ask::SCROLL };
-                        // The widgets are not drawn again by themselves.
-                        return Task::batch([iced::widget::operation::scroll_by(ask::THREAD, by), Task::done(Message::Redraw(id))]);
+                        return scroll_ask(id, by as f32 * ask::SCROLL);
                     }
                     _ => {}
                 }
@@ -985,6 +1000,10 @@ impl App {
             // It moves no slider.
             Message::Tab(id, by) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                Some((_, Role::Side(Side::Left))) => {
+                    self.state.ask.complete();
+                    Task::batch([self.reconcile(), focus_ask(), iced::widget::operation::move_cursor_to_end(ask::FIELD)])
+                }
                 _ => Task::none(),
             },
             Message::Across(id, by) => match self.names.get(&id) {
@@ -1118,12 +1137,30 @@ impl App {
                     ask::Touch::Pick(question) => self.state.ask(Some(question)),
                     ask::Touch::Send => self.state.ask(None),
                 };
-                let answer = job.map_or_else(Task::none, |job| answer(job, self.state.config.ask.clone()));
-                Task::batch([self.reconcile(), focus_ask(), answer])
+                let answer = self.answer(job);
+                // Back to the end, wherever the thread was scrolled to.
+                let end = iced::widget::operation::scroll_to(ask::THREAD, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 0.0 });
+                Task::batch([self.reconcile(), focus_ask(), end, answer])
             }
             Message::AskReply(reply) => {
-                self.state.ask_reply(reply);
+                let job = self.state.ask_reply(reply);
+                let answer = self.answer(job);
+                Task::batch([self.reconcile(), answer])
+            }
+            Message::ChatRead(chat) => {
+                self.state.ask_restore(chat);
+                self.chat_read = true;
                 self.reconcile()
+            }
+            Message::ChatKept => {
+                self.chat_keeping = false;
+                self.reconcile()
+            }
+            Message::Page(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => scroll_ask(id, by as f32 * ask::PAGE),
+            Message::Fresh(id) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => {
+                let job = self.state.ask(Some("/clear"));
+                let answer = self.answer(job);
+                Task::batch([self.reconcile(), answer])
             }
             // A click beside the field takes its focus; it is for typing.
             Message::Pressed(id) => match self.names.get(&id) {
@@ -1363,7 +1400,8 @@ impl App {
                     notes.iter_mut().for_each(toasts::cut);
                     notes
                 });
-                Task::batch([read.map(Message::NotesRead), self.update(message)])
+                let chat = blocking(|| Chat::path().map(|path| Chat::load(&path)).unwrap_or_default());
+                Task::batch([read.map(Message::NotesRead), chat.map(Message::ChatRead), self.update(message)])
             }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
@@ -1542,8 +1580,12 @@ impl App {
     fn session(&self, action: session::Action) -> Task<Message> {
         let provider = self.state.provider;
         let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
+        let chat = self.chat_read.then(|| self.state.ask.chat());
         let run = move || {
             if action.ends() {
+                if let (Some(chat), Some(path)) = (chat, Chat::path()) {
+                    keep_chat(&path, &chat);
+                }
                 if let (Some(notes), Some(path)) = (notes, history::path()) {
                     keep_notes(&path, &notes);
                 }
@@ -1780,6 +1822,31 @@ impl App {
             }
         };
         Task::batch([self.reconcile(), task])
+    }
+
+    /// Do what the ask panel wants on a thread of its own, which ends with it,
+    /// and stop what nobody waits for any more. The panel may close meanwhile:
+    /// this task belongs to the shell.
+    fn answer(&mut self, job: Option<hyprshell_core::ask::Job>) -> Task<Message> {
+        use iced::futures::{SinkExt, channel::mpsc, executor::block_on};
+        self.answers.retain(|id, stop| {
+            let waits = self.state.ask.pending(*id);
+            if !waits {
+                stop.now();
+            }
+            waits
+        });
+        let Some(job) = job else { return Task::none() };
+        let stop = hyprshell_core::ask::Stop::default();
+        self.answers.insert(job.id(), stop.clone());
+        let (mut tx, rx) = mpsc::channel(16);
+        let (config, path) = (self.state.config.clone(), self.config_path.clone());
+        std::thread::spawn(move || {
+            hyprshell_core::ask::work(job, &config, &path, &stop, |reply| {
+                let _ = block_on(tx.send(reply));
+            });
+        });
+        Task::run(rx, Message::AskReply)
     }
 
     fn in_colors(&self, id: window::Id) -> bool {
@@ -2062,6 +2129,12 @@ impl App {
             self.notes_keeping = true;
             tasks.push(Task::perform(tokio::time::sleep(KEEP_NOTES), |()| Message::NotesKeep));
         }
+        if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() && let Some(path) = Chat::path() {
+            self.chat_keeping = true;
+            self.chat_kept = self.state.ask.changes();
+            let chat = self.state.ask.chat();
+            tasks.push(blocking(move || keep_chat(&path, &chat)).map(|()| Message::ChatKept));
+        }
         // It went while a key or a button was still down.
         if self.vm.colors && !new.colors && self.state.colors_changed() {
             tasks.push(self.keep_look());
@@ -2270,6 +2343,9 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
         Key::Named(Named::ArrowUp) => Some(Message::Arrow(id, -1)),
         Key::Named(Named::ArrowRight) => Some(Message::Across(id, 1)),
         Key::Named(Named::ArrowLeft) => Some(Message::Across(id, -1)),
+        Key::Named(Named::PageDown) => Some(Message::Page(id, 1)),
+        Key::Named(Named::PageUp) => Some(Message::Page(id, -1)),
+        Key::Character("o" | "O") if modifiers.control() && modifiers.shift() && !repeat => Some(Message::Fresh(id)),
         Key::Named(Named::Tab) => Some(Message::Tab(id, if modifiers.shift() { -1 } else { 1 })),
         Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
@@ -2302,6 +2378,13 @@ fn say(note: Note) -> Task<Message> {
 /// Blocking.
 fn keep_notes(path: &std::path::Path, notes: &[Note]) {
     if let Err(e) = history::save(path, notes) {
+        tracing::error!("{}: {e}", path.display());
+    }
+}
+
+/// Blocking.
+fn keep_chat(path: &std::path::Path, chat: &Chat) {
+    if let Err(e) = chat.save(path) {
         tracing::error!("{}: {e}", path.display());
     }
 }
@@ -2507,33 +2590,12 @@ fn focus_ask() -> Task<Message> {
     iced::widget::operation::focus(ask::FIELD)
 }
 
-/// Get an answer on a thread of its own, which ends with it. The panel may
-/// close meanwhile: this task belongs to the shell.
-fn answer(job: hyprshell_core::ask::Job, assistant: hyprshell_core::ask::Ollama) -> Task<Message> {
-    use hyprshell_core::ask::{self, Event, Job, Reply};
-    use iced::futures::{SinkExt, channel::mpsc, executor::block_on};
-    let (mut tx, rx) = mpsc::channel(16);
-    std::thread::spawn(move || {
-        let mut emit = |reply| {
-            let _ = block_on(tx.send(reply));
-        };
-        match job {
-            Job::Assistant(request) => ask::run(&assistant, request, emit),
-            Job::Fan(id) => {
-                let mut sampler = hyprshell_core::system::Sampler::new();
-                // Loads need two samples.
-                sampler.sample(None);
-                std::thread::sleep(Duration::from_millis(700));
-                let sample = sampler.sample(None);
-                let load = |p: &hyprshell_core::system::Process| p.cpu.unwrap_or(0.0);
-                let busiest = sample.processes.iter().max_by(|a, b| load(a).total_cmp(&load(b))).map(|p| (&*p.name, load(p)));
-                let cpu = &sample.machine.cpu;
-                emit(Reply { id, event: Event::Piece(ask::fan(cpu.load, cpu.temperature, busiest)) });
-                emit(Reply { id, event: Event::Done });
-            }
-        }
-    });
-    Task::run(rx, Message::AskReply)
+/// Down the thread by this much.
+fn scroll_ask(id: window::Id, by: f32) -> Task<Message> {
+    // Counted from the end, where the thread is held.
+    let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: -by };
+    // The widgets are not drawn again by themselves.
+    Task::batch([iced::widget::operation::scroll_by(ask::THREAD, by), Task::done(Message::Redraw(id))])
 }
 
 /// What the log calls the thing run starts. Not what was typed: a command can

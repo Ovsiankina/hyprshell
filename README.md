@@ -9,7 +9,7 @@ The Hyprcustom widget and shell system
 | Command | Does |
 |---|---|
 | `run` | opens or closes run: apps, commands, sums, web search, previews of the workspaces |
-| `ask` | opens or closes the panel on the left: a chat with a local Ollama |
+| `ask` | opens or closes the panel on the left: a chat with a local Ollama, or with Claude through the `claude` program; `/` lists what can be typed |
 | `control` | opens or closes the panel on the right: sliders, buttons, notifications, agenda, color menu |
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel |
 | `quit` | opens or closes the quit menu: lock, sleep, log out, restart, shut down |

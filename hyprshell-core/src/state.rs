@@ -588,15 +588,32 @@ impl State {
     pub fn ask(&mut self, question: Option<&str>) -> Option<ask::Job> {
         let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
         let job = match question {
-            Some(question) => self.ask.put(question, &notes),
-            None => self.ask.send(&notes),
+            Some(question) => self.ask.put(question, &notes, &self.config),
+            None => self.ask.send(&notes, &self.config),
         };
         self.mark_ask();
         job
     }
 
-    pub fn ask_reply(&mut self, reply: Reply) {
-        self.ask.apply(reply);
+    /// What it returns is the next thing to do for the same answer.
+    #[must_use = "the answer stops here unless it is done"]
+    pub fn ask_reply(&mut self, reply: Reply) -> Option<ask::Job> {
+        // The next question must not wait for the config file's watcher.
+        if let ask::Event::Kept(settings) = &reply.event {
+            self.config.ask = settings.clone();
+        }
+        let loaded = matches!(reply.event, ask::Event::Loaded(_));
+        let job = self.ask.apply(reply, &self.config);
+        if loaded {
+            self.mark_ask();
+        }
+        job
+    }
+
+    /// The conversation of before the restart.
+    pub fn ask_restore(&mut self, chat: ask::Chat) {
+        self.ask.restore(chat);
+        self.mark_ask();
     }
 
     pub fn close_side(&mut self, side: Side) {
