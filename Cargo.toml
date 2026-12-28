@@ -35,6 +35,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 # Gpu load for the vitals. Opens libnvidia-ml.so.1 at run time, so it builds
 # and runs on a machine without NVIDIA.
 nvml-wrapper = "0.13"
+# The assistant (Ollama, plain http on loopback). No dependency of its own, and
+# without its "proxy" feature it never reads HTTP_PROXY.
+minreq = { version = "3", default-features = false }
 
 [profile.release]
 opt-level = 2

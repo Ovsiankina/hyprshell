@@ -3,6 +3,7 @@
 //! No iced, no wgpu, no display needed. Everything here is unit-testable.
 
 pub mod apps;
+pub mod ask;
 pub mod clock;
 pub mod color;
 pub mod config;
