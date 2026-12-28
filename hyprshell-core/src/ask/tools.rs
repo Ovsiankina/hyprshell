@@ -155,7 +155,7 @@ impl Ask {
         if !waits {
             return self.request(id, config);
         }
-        e.add("type /approve or /deny.");
+        e.add(if self.proposals.len() == 1 { "type /approve or /deny." } else { "type /approve or /deny, and the number." });
         e.status = Status::Done;
         self.changes += 1;
         None
@@ -283,6 +283,7 @@ mod tests {
         let calls = vec![call(SET, json!({ "key": "bar.workspaces", "value": 5 })), call(RUN, json!("{\"command\":\"ls\"}"))];
         assert_eq!(answer(&mut ask, id, "", calls), None);
         assert!(last(&ask).starts_with("1. set bar.workspaces in the shell's config to:\n5\nit is 8 now.\n\n2. run this"), "{}", last(&ask));
+        assert!(last(&ask).ends_with("type /approve or /deny, and the number."));
         assert_eq!(asked(&mut ask, "/approve"), None);
         assert_eq!(last(&ask), "say which one: /approve 1, /approve 2.");
         assert_eq!(asked(&mut ask, "/deny 2"), None);

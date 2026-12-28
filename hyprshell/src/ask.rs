@@ -19,6 +19,8 @@ pub const FIELD: &str = "ask";
 /// The thread, which the arrows scroll by this much.
 pub const THREAD: &str = "thread";
 pub const SCROLL: f32 = 2.0 * type_::BODY.1;
+/// Page up and down: about half of what is in sight.
+pub const PAGE: f32 = 8.0 * SCROLL;
 
 /// What a hand does here.
 #[derive(Clone, Debug)]

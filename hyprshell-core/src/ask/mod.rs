@@ -562,8 +562,8 @@ impl Ask {
             ("/load", _) => Some(Job::Load { id: self.wait(asked), name: rest.into() }),
             ("/approve" | "/deny", _) => self.decide(asked, name == "/approve", rest),
             _ => {
-                let names: Vec<&str> = COMMANDS.iter().map(|(name, _)| *name).collect();
-                self.line(asked, format!("there is no {name}. there are {}.", names.join(", ")))
+                let list: Vec<String> = COMMANDS.iter().map(|(name, does)| format!("{name}: {does}")).collect();
+                self.line(asked, format!("there is no {name}. there are:\n{}", list.join("\n")))
             }
         }
     }
@@ -1025,7 +1025,7 @@ mod tests {
         assert_eq!(kept(&mut ask, "/temp 1", &ollama), ("ask.temperature", "1.0".into()));
         assert_eq!(typed_to(&mut ask, "/temp nan", &ollama), "the temperature goes from 0 to 2.");
         assert_eq!(kept(&mut ask, "/prompt ~/my prompt.md", &ollama), ("ask.prompt", "~/my prompt.md".into()));
-        assert!(typed_to(&mut ask, "/key", &ollama).starts_with("there is no /key. there are /clear, "));
+        assert!(typed_to(&mut ask, "/key", &ollama).starts_with("there is no /key. there are:\n/clear: start over\n"));
         // None of it is told.
         let Some(Job::Assistant(request)) = put(&mut ask, "why?") else { panic!() };
         assert_eq!(request.messages.len(), 2);
