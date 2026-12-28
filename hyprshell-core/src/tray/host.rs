@@ -734,7 +734,8 @@ mod tests {
 
     /// The folder of the bare item's icon.
     fn icons() -> std::path::PathBuf {
-        let dir = std::env::temp_dir().join(format!("hyprshell-tray-stand-in-{}", std::process::id()));
+        // One folder for every run: the same file each time.
+        let dir = std::env::temp_dir().join("hyprshell-tray-stand-in");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("bare-tray.png"), picture()).unwrap();
         dir
