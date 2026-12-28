@@ -1,0 +1,8 @@
+system/applications: files of /usr/share/applications on the machine the
+shell is written on (2026-12-28), without their translated keys. mpv.desktop
+lost its MimeType and X-KDE-Protocols lines, systemsettings.desktop all but
+its first action.
+
+home/applications: written by hand, to test the rules no file on that machine
+shows: an earlier directory wins by id, and an id is the path below
+`applications` with `-` for `/`.

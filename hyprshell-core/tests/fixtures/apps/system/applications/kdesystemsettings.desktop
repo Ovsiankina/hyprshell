@@ -1,0 +1,20 @@
+[Desktop Entry]
+Exec=systemsettings
+Icon=preferences-system
+Type=Application
+SingleMainWindow=true
+StartupNotify=true
+NotShowIn=KDE;
+
+GenericName=KDE System Settings
+
+Name=KDE System Settings
+
+Comment=Configure KDE Plasma’s behavior and appearance
+X-DBUS-StartupType=Unique
+X-DBUS-ServiceName=org.kde.systemsettings
+# Otherwise AppStream generators create two entries because System Settings
+# ships two .desktop files
+X-AppStream-Ignore=true
+Categories=Qt;KDE;Settings;
+Keywords=systemsettings
