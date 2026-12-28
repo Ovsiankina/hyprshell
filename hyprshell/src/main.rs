@@ -1,5 +1,4 @@
-//! hyprshell: layer-shell surfaces per monitor, one per role. So far a
-//! shader-drawn clock and the test surface of the slate design.
+//! hyprshell: layer-shell surfaces per monitor, one per role.
 //!
 //! Data flow: events -> `State` -> `ViewModel` (plain data) -> per-surface
 //! diff -> only surfaces whose view changed are redrawn.
@@ -46,8 +45,8 @@ use hyprshell_core::hypr;
 use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
-use hyprshell_core::state::State;
-use hyprshell_core::view::{ClockView, ViewModel};
+use hyprshell_core::state::{Keys, State};
+use hyprshell_core::view::{ClockView, TickRate, ViewModel};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
 use hyprshell_core::vitals::trace;
@@ -620,12 +619,13 @@ impl App {
             Message::Ctl(Command::Toggle) => {
                 self.state.toggle();
                 tracing::info!("hyprshellctl toggle -> visible={}", self.state.visible);
-                if self.state.visible {
-                    self.state.snap(ClockTime::now());
-                    // No tick ran while hidden.
-                    self.state.date = hyprshell_core::clock::today();
+                if !self.state.visible {
+                    return self.reconcile();
                 }
-                self.reconcile()
+                self.state.snap(ClockTime::now());
+                // Neither a tick nor Hyprland's events came while hidden.
+                self.state.date = hyprshell_core::clock::today();
+                Task::batch([self.reconcile(), fetch_defaults(), hypr_start()])
             }
             Message::Tick => {
                 self.state.tick(ClockTime::now());
@@ -1156,6 +1156,9 @@ impl App {
         if order != Order::Nothing {
             tracing::debug!("control menu: {order:?}");
         }
+        if let Order::Type(_) = order {
+            self.state.take_keyboard(Keys::Control);
+        }
         let failed = |what: Result<(), String>| {
             if let Err(e) = what {
                 tracing::warn!("{e}");
@@ -1615,9 +1618,13 @@ impl App {
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
-            subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
-            subscriptions::ticks(self.vm.tick),
+            // Only the proof-of-concept clock had a second hand, and it is no
+            // longer mapped: the bar and the wallpaper change every minute.
+            subscriptions::ticks(match self.vm.tick {
+                TickRate::Second => TickRate::Minute,
+                rate => rate,
+            }),
             match &self.vm.sample {
                 Some(shown) => subscriptions::vitals(shown.clone()),
                 None => Subscription::none(),
@@ -1626,7 +1633,6 @@ impl App {
                 true => iced::time::every(Duration::from_millis(trace::STEP_MS)).map(|_| Message::Trace),
                 false => Subscription::none(),
             },
-            subscriptions::media(),
             subscriptions::notifications(self.notes_attempt),
             subscriptions::lights(self.outputs.values().cloned().collect()),
             match self.vm.control {
@@ -1641,9 +1647,13 @@ impl App {
                 Some(at) => subscriptions::wake(self.epoch, at),
                 None => Subscription::none(),
             },
-            // Nothing shows the count while the shell is hidden.
+            // Nothing shows any of it while the shell is hidden.
             match self.state.visible {
-                true => subscriptions::updates(self.state.config.bar.updates_minutes),
+                true => Subscription::batch([
+                    subscriptions::hyprland_events(),
+                    subscriptions::media(),
+                    subscriptions::updates(self.state.config.bar.updates_minutes),
+                ]),
                 false => Subscription::none(),
             },
             match self.vm.motion {

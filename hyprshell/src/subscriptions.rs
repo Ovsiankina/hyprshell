@@ -40,10 +40,8 @@ use std::time::{Duration, Instant, SystemTime};
 const CONFIG_QUIET: Duration = Duration::from_millis(100);
 /// Index the apps again once their folders have been quiet this long.
 const APPS_QUIET: Duration = Duration::from_millis(500);
-const MAX_EVENT_RECONNECTS: u32 = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
-const EVENT_RECONNECT_DELAY: Duration = Duration::from_secs(1);
 /// Outputs that come together are one search.
 const LIGHTS_QUIET: Duration = Duration::from_millis(500);
 const READER_RETRY: Duration = Duration::from_secs(3);
@@ -208,77 +206,24 @@ pub fn load(path: &Path) -> Result<Config, String> {
     Config::load(path).map_err(|e| e.to_string())
 }
 
-/// Hyprland's event stream, read on its own thread because the socket API is
-/// blocking. Ends with `HyprDisconnected` when Hyprland goes away.
+/// Hyprland's event stream. Hyprland drops a client that falls 64 events
+/// behind, so an EOF is not always Hyprland exiting.
 pub fn hyprland_events() -> Subscription<Message> {
     Subscription::run(|| {
-        stream::channel(32, async move |mut out| {
-            let (tx, mut rx) = mpsc::channel::<Option<hypr::Event>>(32);
-            std::thread::Builder::new()
-                .name("hypr-events".into())
-                .spawn(move || {
-                    let mut tx = tx;
-                    // Hyprland drops a client that falls 64 events behind, so
-                    // an EOF is not always Hyprland exiting: reconnect a few
-                    // times before giving up.
-                    let mut failures = 0;
-                    let mut connected = false;
-                    loop {
-                        let reader = match hypr::EventReader::connect() {
-                            Ok(r) => r,
-                            Err(e) => {
-                                failures += 1;
-                                tracing::error!("cannot connect to hyprland events ({failures}/{MAX_EVENT_RECONNECTS}): {e}");
-                                if failures >= MAX_EVENT_RECONNECTS {
-                                    break;
-                                }
-                                std::thread::sleep(EVENT_RECONNECT_DELAY);
-                                continue;
-                            }
-                        };
-                        failures = 0;
-                        // Whatever happened while the socket was down was
-                        // missed: any event that changes workspaces makes
-                        // the shell ask for the state again.
-                        if std::mem::replace(&mut connected, true)
-                            && iced::futures::executor::block_on(tx.send(Some(hypr::Event::Fullscreen(false)))).is_err()
-                        {
-                            return;
-                        }
-                        for ev in reader {
-                            match ev {
-                                // Events the shell does not react to stay on
-                                // this thread; crossing into the loop would
-                                // rebuild every surface's widget tree.
-                                // Nothing reacts to these: they stay in this thread.
-                                Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }) => continue,
-                                Ok(ev) => {
-                                    if iced::futures::executor::block_on(tx.send(Some(ev))).is_err() {
-                                        return;
-                                    }
-                                }
-                                Err(e) => {
-                                    tracing::error!("hyprland event socket: {e}");
-                                    break;
-                                }
-                            }
-                        }
-                        tracing::warn!("hyprland event socket closed; reconnecting");
-                        std::thread::sleep(EVENT_RECONNECT_DELAY);
-                    }
-                    let _ = iced::futures::executor::block_on(tx.send(None));
-                })
-                .expect("spawn hypr-events thread");
-            while let Some(item) = rx.next().await {
-                let msg = match item {
-                    Some(ev) => Message::Hypr(ev),
-                    None => Message::HyprDisconnected,
-                };
-                if out.send(msg).await.is_err() {
-                    break;
-                }
-            }
-        })
+        let connect = || {
+            let events = hypr::EventReader::connect().map_err(|e| e.to_string())?;
+            let stop = events.stop().map_err(|e| e.to_string())?;
+            // Whatever happened before was missed: any event that changes
+            // workspaces makes the shell ask for the state again.
+            let missed = std::iter::once(Ok(hypr::Event::Fullscreen(false)));
+            // Nothing reacts to these. They stay on the reader's thread:
+            // crossing into the loop would rebuild every widget tree.
+            let used = |event: &std::io::Result<hypr::Event>| {
+                !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
+            };
+            Ok((missed.chain(events.filter(used)), stop))
+        };
+        reader("hypr-events", connect, |event| event.map_or(Message::HyprDisconnected, Message::Hypr))
     })
 }
 
@@ -351,43 +296,12 @@ pub fn machine(selected: Selected) -> Subscription<Message> {
 /// What is playing, from MPRIS. The reader blocks on the session bus.
 pub fn media() -> Subscription<Message> {
     Subscription::run(|| {
-        stream::channel(4, async move |mut out| {
-            let (tx, mut rx) = mpsc::channel(4);
-            std::thread::Builder::new()
-                .name("mpris".into())
-                .spawn(move || {
-                    let mut tx = tx;
-                    // Failures in a row: a bus that answers again starts over.
-                    let mut failures = 0;
-                    while failures < MAX_EVENT_RECONNECTS {
-                        failures += 1;
-                        match MediaReader::connect() {
-                            Ok(reader) => {
-                                failures = 0;
-                                for item in reader {
-                                    let Ok(media) = item.map_err(|e| tracing::warn!("mpris: {e}")) else { break };
-                                    if iced::futures::executor::block_on(tx.send(media)).is_err() {
-                                        return;
-                                    }
-                                }
-                            }
-                            Err(e) => tracing::warn!("mpris: {e}"),
-                        }
-                        // The bus is gone: nothing is known to be playing.
-                        if iced::futures::executor::block_on(tx.send(None)).is_err() {
-                            return;
-                        }
-                        std::thread::sleep(EVENT_RECONNECT_DELAY);
-                    }
-                    tracing::error!("mpris: giving up on the session bus; the media cell stays empty");
-                })
-                .expect("spawn mpris thread");
-            while let Some(media) = rx.next().await {
-                if out.send(Message::Media(media)).await.is_err() {
-                    break;
-                }
-            }
-        })
+        let connect = || {
+            let reader = MediaReader::connect().map_err(|e| e.to_string())?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("mpris", connect, |media| Message::Media(media.flatten()))
     })
 }
 

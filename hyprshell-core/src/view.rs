@@ -2057,4 +2057,83 @@ mod tests {
         let _ = s.note_arrived(urgent(2), None);
         assert_eq!(count(&s), Some((2, true)));
     }
+
+    // ── the rules that cross surfaces ──
+
+    /// Which of the menus that type are open, in the order of `Keys`.
+    fn typing(s: &State) -> [bool; 4] {
+        [s.run_open(), s.side_open(Side::Left), s.quit_open(), s.game_open()]
+    }
+
+    #[test]
+    fn whoever_takes_the_keyboard_closes_the_others() {
+        let open: [fn(&mut State); 4] = [
+            |s| s.open_run(&focus_on("DP-2", 1), &[]),
+            |s| s.open_side(Side::Left, "DP-3"),
+            |s| s.open_quit("DP-2"),
+            |s| s.open_game("DP-2"),
+        ];
+        for first in 0..4 {
+            for second in (0..4).filter(|i| *i != first) {
+                let mut s = state();
+                s.open_side(Side::Right, "DP-2");
+                open[first](&mut s);
+                open[second](&mut s);
+                assert_eq!(typing(&s), std::array::from_fn(|i| i == second), "{first} then {second}");
+                assert!(s.side_open(Side::Right), "the control menu only listens: it stays");
+            }
+        }
+        // Until one of its fields is typed in.
+        let mut s = state();
+        s.open_side(Side::Left, "DP-2");
+        s.take_keyboard(crate::state::Keys::Control);
+        assert_eq!(typing(&s), [false; 4]);
+        // One that does not open closes nothing.
+        s.open_side(Side::Left, "DP-2");
+        s.open_quit("HDMI-9");
+        assert_eq!(typing(&s), [false, true, false, false]);
+    }
+
+    #[test]
+    fn snip_lies_over_what_is_open_and_yields_to_what_opens() {
+        let mut s = snipping(crate::snip::Kind::Picture);
+        let snip = s.snip.take();
+        s.open_run(&focus_on("DP-2", 1), &[]);
+        s.snip = snip.clone();
+        s.open_side(Side::Right, "DP-2");
+        assert_eq!((s.snip.is_none(), s.run_open()), (true, true));
+        s.snip = snip;
+        s.open_quit("DP-2");
+        assert_eq!((s.snip.is_none(), s.run_open()), (true, false));
+    }
+
+    #[test]
+    fn a_hidden_shell_has_nothing_on_screen_and_nothing_that_wakes_it() {
+        let mut s = state();
+        s.vitals = vec![Reading { vital: Vital::Cpu, value: Some(3.0), level: Level::Normal, charging: false }];
+        let _ = s.note_arrived(note(1), None);
+        s.open_side(Side::Right, "DP-2");
+        s.open_side(Side::Left, "DP-2");
+        s.open_game("DP-2");
+        s.toggle();
+        s.advance(ms(1000));
+        let vm = s.view_model();
+        assert!(vm.bars.is_empty() && vm.walls.is_empty() && vm.sides.is_empty() && vm.snips.is_empty());
+        assert_eq!((vm.run, vm.quit, vm.game, vm.toasts), (None, None, None, None));
+        assert_eq!((vm.tick, vm.paint, vm.wake, vm.sample, vm.countdown), (TickRate::Off, None, None, None, None));
+        assert_eq!([vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 7]);
+    }
+
+    #[test]
+    fn the_end_of_the_timer_is_a_card_also_in_quiet() {
+        let mut s = state();
+        s.notes.set_quiet(true);
+        s.agenda.timer.start(s.unix);
+        assert_eq!(s.ring(), None);
+        s.unix += Duration::from_secs(25 * 60);
+        let over = s.ring().expect("it rings");
+        let _ = s.note_arrived(over, None);
+        assert_eq!(s.view_model().toasts.unwrap().cards.len(), 1);
+        assert_eq!(s.ring(), None, "once");
+    }
 }

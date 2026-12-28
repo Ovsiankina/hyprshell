@@ -158,6 +158,17 @@ impl BarMotion {
     }
 }
 
+/// What types: it has the keyboard for itself while it is open. The control
+/// menu only while one of its fields is typed in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Keys {
+    Run,
+    Ask,
+    Quit,
+    Game,
+    Control,
+}
+
 /// A mark comes once its panel stands.
 const MARK_WAIT_MS: u64 = 200;
 
@@ -245,6 +256,25 @@ impl State {
             snip.settle(now, pace);
         }
         self.snip.take_if(|s| s.gone(now));
+    }
+
+    /// The one rule for the keyboard: whoever takes it closes the others that
+    /// had it. Snip is the exception on its way in, because it takes pictures
+    /// of them: it lies over what is open and gives the keyboard back.
+    pub fn take_keyboard(&mut self, who: Keys) {
+        self.snip.take_if(|s| s.is_picking());
+        if who != Keys::Run {
+            self.close_run();
+        }
+        if who != Keys::Ask {
+            self.close_side(Side::Left);
+        }
+        if who != Keys::Quit {
+            self.close_quit();
+        }
+        if who != Keys::Game {
+            self.close_game();
+        }
     }
 
     /// The screens were captured: show them, and pick from them. Not over
@@ -360,7 +390,8 @@ impl State {
     /// Open the game menu on a monitor. What is pinned on another one comes
     /// along. An unknown monitor gets none.
     pub fn open_game(&mut self, output: &str) {
-        let Some(monitor) = self.monitors.get(output).filter(|_| self.visible) else { return };
+        let Some(monitor) = self.monitors.get(output).copied().filter(|_| self.visible) else { return };
+        self.take_keyboard(Keys::Game);
         self.game = Some(match self.game.take() {
             Some(game) if game.output == output => game,
             Some(game) => game.moved_to(output, monitor.size),
@@ -388,6 +419,7 @@ impl State {
         if !self.visible || !self.monitors.contains_key(output) {
             return;
         }
+        self.take_keyboard(Keys::Quit);
         let pace = self.config.motion.pace();
         match &mut self.quit {
             Some(quit) if quit.output == output && !quit.gone(self.now) => quit.open(self.now, pace),
@@ -430,6 +462,11 @@ impl State {
     pub fn open_side(&mut self, side: Side, output: &str) {
         if !self.visible || !self.monitors.contains_key(output) {
             return;
+        }
+        match side {
+            Side::Left => self.take_keyboard(Keys::Ask),
+            // It takes no keys before it is clicked, but snip is in its way.
+            Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
         }
         let pace = self.config.motion.pace();
         let rows = side.rows(self.notes.history().len());
@@ -532,6 +569,7 @@ impl State {
         let Some(focused) = monitors.iter().find(|m| m.focused).filter(|m| self.visible && self.monitors.contains_key(&m.name)) else {
             return;
         };
+        self.take_keyboard(Keys::Run);
         match &mut self.run {
             Some(run) if run.output == focused.name && !run.gone(self.now) => run.open(self.now),
             _ => {

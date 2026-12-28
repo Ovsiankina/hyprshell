@@ -2,6 +2,7 @@
 //! D-Bus. Parsing and the choice of player are pure; [`MediaReader`] is the
 //! thin blocking layer over zbus.
 
+use crate::sysbus::Stop;
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
 use zbus::MatchRule;
@@ -227,6 +228,12 @@ impl MediaReader {
     pub fn connect() -> Result<Self, MediaError> {
         // A player that does not answer must not hang the reader for good.
         Self::over(Builder::session()?.method_timeout(Duration::from_secs(2)).build()?)
+    }
+
+    /// Dropping it ends the reader, also one that blocks.
+    pub fn stop(&self) -> Stop {
+        let conn = self.conn.clone();
+        Stop::new(move || drop(conn.close()))
     }
 
     fn over(conn: Connection) -> Result<Self, MediaError> {

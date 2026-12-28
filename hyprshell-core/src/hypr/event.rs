@@ -11,6 +11,7 @@
 //! switched workspace or closed a window while the stream was recorded.
 
 use super::HyprError;
+use crate::sysbus::Stop;
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
 
@@ -179,6 +180,12 @@ impl EventReader {
         let stream = UnixStream::connect(&path).map_err(|source| HyprError::Io { path, source })?;
         Ok(Self { stream: BufReader::new(stream) })
     }
+
+    /// Dropping it ends the reader, also one that blocks.
+    pub fn stop(&self) -> std::io::Result<Stop> {
+        let stream = self.stream.get_ref().try_clone()?;
+        Ok(Stop::new(move || drop(stream.shutdown(std::net::Shutdown::Both))))
+    }
 }
 
 impl Iterator for EventReader {
@@ -203,6 +210,16 @@ impl Iterator for EventReader {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn dropping_the_stop_ends_a_reader_that_blocks() {
+        let (ours, _hyprland) = UnixStream::pair().unwrap();
+        let mut reader = EventReader { stream: BufReader::new(ours) };
+        let stop = reader.stop().unwrap();
+        let blocked = std::thread::spawn(move || reader.next().is_none());
+        drop(stop);
+        assert!(blocked.join().unwrap());
+    }
 
     #[test]
     fn parses_the_events_we_use() {
