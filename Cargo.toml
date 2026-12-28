@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["hyprshell-core", "hyprshell", "hyprshellctl"]
+members = ["hyprshell-core", "hyprshell", "hyprshellctl", "tools/wlpointer"]
 
 [workspace.package]
 version = "0.1.0"

@@ -1,0 +1,10 @@
+[package]
+name = "wlpointer"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
