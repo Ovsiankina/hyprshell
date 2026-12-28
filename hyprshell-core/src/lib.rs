@@ -16,6 +16,7 @@ pub mod theme;
 pub mod updates;
 pub mod view;
 pub mod vitals;
+pub mod wheel;
 pub mod window;
 pub mod workspaces;
 
