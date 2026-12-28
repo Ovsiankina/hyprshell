@@ -131,6 +131,8 @@ pub enum Message {
     /// The monitors and the windows, asked for when run is to open.
     RunAt(Option<(Vec<hypr::Monitor>, Vec<hypr::Client>)>),
     RunInput(String),
+    /// A window as it is now, by its id.
+    RunPicture(String, iced::widget::image::Handle),
     /// A key or the pointer on run.
     RunDo(Do),
     /// The installed apps and their icons, at start and when they change.
@@ -367,6 +369,8 @@ struct App {
     notes_attempt: u32,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
+    /// The windows in run's row, while run is there.
+    pictures: run::Pictures,
     /// The shell's own notes that have a button.
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
@@ -412,6 +416,7 @@ impl App {
             notes_server: None,
             notes_attempt: 0,
             frozen: BTreeMap::new(),
+            pictures: run::Pictures::new(),
             own_notes: BTreeMap::new(),
             asked: None,
             unfrozen: Default::default(),
@@ -616,6 +621,11 @@ impl App {
                 Task::batch([self.reconcile(), if there { focus_run() } else { Task::none() }])
             }
             Message::RunAt(None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunPicture(id, picture) => {
+                self.state.run_picture(&id);
+                self.pictures.insert(id, picture);
+                self.reconcile()
+            }
             Message::RunInput(text) => {
                 self.state.run_input(&text);
                 self.reconcile()
@@ -1216,6 +1226,9 @@ impl App {
             self.frozen.clear();
         }
         let mut new = self.state.view_model();
+        if new.run.is_none() {
+            self.pictures.clear();
+        }
         if new.game == self.vm.game {
             new.game = self.vm.game.clone();
         }
@@ -1332,7 +1345,7 @@ impl App {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Touch)),
-            Role::Run => self.vm.run.as_ref().map(|v| run::view(v, Message::RunInput, Message::RunDo)),
+            Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
@@ -1394,6 +1407,7 @@ impl App {
                 true => subscriptions::audio(),
                 false => Subscription::none(),
             },
+            subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::hyprland_events(),

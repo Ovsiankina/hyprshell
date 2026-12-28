@@ -164,8 +164,18 @@ pub(super) fn ran<T>(argv: &[String], result: io::Result<T>) -> Result<T, SnipEr
 
 /// One output as it is now. Do this before the snip surfaces are mapped.
 pub fn capture(runner: &dyn Runner, output: &str) -> Result<Frame, SnipError> {
-    let argv = line(&["grim", "-o", output, "-t", "ppm", "-"]);
-    Frame::ppm(&ran(&argv, runner.read(&argv))?).ok_or_else(|| SnipError::Frame(output.to_string()))
+    grim(runner, "-o", output)
+}
+
+/// One window as it last drew itself, by its `stable_id`. Also one that is
+/// covered or on a workspace nobody sees.
+pub fn capture_window(runner: &dyn Runner, id: &str) -> Result<Frame, SnipError> {
+    grim(runner, "-T", id)
+}
+
+fn grim(runner: &dyn Runner, of: &str, name: &str) -> Result<Frame, SnipError> {
+    let argv = line(&["grim", of, name, "-t", "ppm", "-"]);
+    Frame::ppm(&ran(&argv, runner.read(&argv))?).ok_or_else(|| SnipError::Frame(name.to_string()))
 }
 
 /// A folder from the config: a leading `~/` is `home`.

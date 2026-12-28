@@ -331,6 +331,8 @@ pub struct CellView {
 #[derive(Clone, PartialEq, Debug)]
 pub struct MiniView {
     pub mini: Mini,
+    /// Which picture of it to show, 0 for none yet. The shell has the pixels.
+    pub picture: u32,
     /// How far it still is from its place, toward `mini.enters()`.
     pub slide: f32,
     /// How much its letter still lacks of its full size.
@@ -677,7 +679,12 @@ impl ViewModel {
                             .windows
                             .iter()
                             .enumerate()
-                            .map(|(j, mini)| MiniView { mini: mini.clone(), slide: r.mini_slide(i, j, now), pop: r.tile_pop(i, j, now) })
+                            .map(|(j, mini)| MiniView {
+                                mini: mini.clone(),
+                                picture: r.pictures.get(&mini.id).copied().unwrap_or(0),
+                                slide: r.mini_slide(i, j, now),
+                                pop: r.tile_pop(i, j, now),
+                            })
                             .collect(),
                     })
                     .collect(),
@@ -1125,6 +1132,7 @@ mod tests {
             class: "kitty".into(),
             workspace: crate::hypr::WorkspaceRef { id: 2, ..Default::default() },
             size: (1720, 1440),
+            stable_id: "18000002".into(),
             ..Default::default()
         };
         s.open_run(&focus_on("DP-3", 2), &[kitty]);
@@ -1144,6 +1152,27 @@ mod tests {
         assert_eq!(previews.cells[1].windows[0].mini.w, 0.5);
         // Every part starts away.
         assert_eq!((run.top, run.shutter, run.field, previews.away), (1.0, 1.0, 1.0, 1.0));
+    }
+
+    #[test]
+    fn a_new_picture_of_a_window_is_a_new_view_of_run() {
+        let mut s = state();
+        // Late, from a run that is gone.
+        s.run_picture("18000002");
+        let kitty = crate::hypr::Client {
+            workspace: crate::hypr::WorkspaceRef { id: 2, ..Default::default() },
+            size: (1720, 1440),
+            stable_id: "18000002".into(),
+            ..Default::default()
+        };
+        s.open_run(&focus_on("DP-3", 2), &[kitty]);
+        let picture = |s: &State| s.view_model().run.unwrap().previews.unwrap().cells[1].windows[0].picture;
+        assert_eq!(picture(&s), 0);
+        s.run_picture("18000002");
+        assert_eq!(picture(&s), 1);
+        s.run_picture("18000002");
+        s.run_picture("another");
+        assert_eq!(picture(&s), 2);
     }
 
     #[test]

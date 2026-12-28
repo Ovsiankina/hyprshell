@@ -793,6 +793,42 @@ David's own monitors.
   can (`sound`), not tried. `gpu-screen-recorder` is preferred when it is
   installed; it is not, so its arguments are not tried either.
 
+## Live previews in run: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 (1920 x 1080) in stills and in a 60 fps
+recording, with a playing video, a scrolling terminal and windows on hidden
+workspaces. Not run on David's own monitors.
+
+- **`grim -T <identifier>` takes one window,** also on a workspace nobody sees.
+  The identifier is `stableId` in `j/clients`. 9 to 17 ms a window as `ppm`
+  (`png` 40 to 70, `-s 0.2` 32), so no capture crate was added.
+- **A window on a hidden workspace stands still:** Hyprland sends it no frame
+  callbacks, and a capture does not change that (two pictures of a ticking
+  terminal, a second apart, were the same). So `Mini::live` is true only for
+  windows on a workspace some monitor shows; the others are taken once per
+  opening, and again when the field is cleared.
+- **`subscriptions::pictures`** takes them one at a time, off the UI thread. A
+  round starts 100 ms after the last one, or later: it rests for as long as it
+  worked. A picture equal to the last is not sent. `run::wants` is empty while
+  run is closed, leaving or listing matches, and that ends it.
+- **The picture is cut, not squeezed,** to the shape of its place in the row,
+  and shrunk to two pixels for each logical one. The row is measured when run
+  opens; a window that closes or changes size later keeps its old place.
+- **grim 1.5 crashes (SIGSEGV, a core dump) on a window that is changing
+  size,** most of a second when its neighbour opens or closes. A window that
+  gives no picture is tried again after 500 ms, three times, and keeps what it
+  has. Without grim the flat tiles stay.
+- **A `stack!` is as large as its first layer.** An empty `Space` first made
+  the letters vanish.
+- **Cost,** release build, two live windows, CPU per second: with pictures the
+  shell 103 ms, grim 48, Hyprland 83; without grim the shell 52, Hyprland 37.
+  Two windows of 1693 x 1366: shell 144, grim 87, Hyprland 153. The first round
+  of nine windows took 147 ms, over before the windows slide in.
+- **Closed, nothing of it is left:** no child, no thread, 0 captures in 3 s, and
+  the CPU and the wakeups of before.
+- **Every capture is a `screencast>>1` and `>>0` on socket2.** The shell drops
+  them in the reader thread; Quickshell ignores them too.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

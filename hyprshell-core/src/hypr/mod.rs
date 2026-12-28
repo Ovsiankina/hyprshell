@@ -212,6 +212,9 @@ pub struct Client {
     pub hidden: bool,
     /// 0 none, 1 maximized, 2 fullscreen, 3 both.
     pub fullscreen: u8,
+    /// The identifier of its foreign toplevel handle, which `grim -T` takes.
+    #[serde(rename = "stableId")]
+    pub stable_id: String,
 }
 
 /// Which config manager Hyprland runs. It decides how a dispatcher is written.
@@ -425,6 +428,7 @@ mod tests {
                 floating: false,
                 hidden: false,
                 fullscreen: 0,
+                stable_id: "18000002".into(),
             }
         );
         assert!(cs[1].floating);

@@ -47,6 +47,14 @@ impl Frame {
         Frame { width: b.w as u32, height: b.h as u32, rgb }
     }
 
+    /// The largest part of the middle that has the shape of `w` by `h`.
+    pub fn middle(&self, w: u32, h: u32) -> Rect {
+        let scale = (self.width as f64 / w as f64).min(self.height as f64 / h as f64);
+        let part = |of: u32, whole: u32| ((of as f64 * scale).round() as u32).clamp(1, whole.max(1)) as i32;
+        let (w, h) = (part(w, self.width), part(h, self.height));
+        Rect { x: (self.width as i32 - w) / 2, y: (self.height as i32 - h) / 2, w, h }
+    }
+
     /// The same pixels, opaque, for a texture.
     pub fn rgba(&self) -> Vec<u8> {
         self.rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()

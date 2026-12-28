@@ -4,6 +4,7 @@
 //! next wall-clock boundary.
 
 use crate::Message;
+use crate::run::Want;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::bluetooth::BluetoothReader;
@@ -15,10 +16,12 @@ use hyprshell_core::media::MediaReader;
 use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
+use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::view::TickRate;
 use hyprshell_core::vitals::{Sampler, Vital};
+use iced::advanced::image::Handle;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::{Subscription, stream};
@@ -134,6 +137,65 @@ pub fn apps() -> Subscription<Message> {
             }
         })
     })
+}
+
+/// The least from one picture of a window to the next.
+const PICTURE_EVERY: Duration = Duration::from_millis(100);
+/// After a failure, and how many times.
+const PICTURE_RETRY: Duration = Duration::from_millis(500);
+const PICTURE_TRIES: u32 = 3;
+
+/// Pictures of the windows in run's row. The first round takes them all, the
+/// next ones only those that can change; a picture like the last is not sent.
+/// One at a time, and at rest for as long as a round took, so that Hyprland
+/// has at most half of its time to spend on them.
+pub fn pictures(wants: Vec<Want>) -> Subscription<Message> {
+    if wants.is_empty() {
+        return Subscription::none();
+    }
+    Subscription::run_with(wants, |wants| {
+        let mut wants: Vec<_> = wants.iter().map(|w| (w.clone(), Vec::new(), 0)).collect();
+        stream::channel(1, async move |mut out| {
+            while !wants.is_empty() {
+                let start = Instant::now();
+                let mut next = Vec::new();
+                for (want, last, failed) in wants {
+                    let (id, size) = (want.id.clone(), want.size);
+                    let Ok(taken) = tokio::task::spawn_blocking(move || picture(&id, size)).await else { return };
+                    let Some(new) = taken else {
+                        // It closed, or there is no grim: it keeps what it
+                        // has. Not at the first failure: grim 1.5 crashes on
+                        // a window that is changing size, and one does for
+                        // most of a second when its neighbour comes or goes.
+                        if failed < PICTURE_TRIES {
+                            next.push((want, last, failed + 1));
+                        }
+                        continue;
+                    };
+                    if new != last && out.send(Message::RunPicture(want.id.clone(), Handle::from_rgba(size.0, size.1, new.clone()))).await.is_err() {
+                        return;
+                    }
+                    if want.live {
+                        next.push((want, new, 0));
+                    }
+                }
+                wants = next;
+                let spent = start.elapsed();
+                tracing::debug!("run: pictures took {spent:?}, {} to take again", wants.len());
+                let every = if wants.iter().any(|(_, _, failed)| *failed > 0) { PICTURE_RETRY } else { PICTURE_EVERY };
+                tokio::time::sleep(spent.max(every.saturating_sub(spent))).await;
+            }
+        })
+    })
+}
+
+/// A window as it is now, cut and shrunk to `size`, in RGBA.
+fn picture(id: &str, (w, h): (u32, u32)) -> Option<Vec<u8>> {
+    let frame = snip::capture_window(&snip::System, id).map_err(|e| tracing::debug!("run: {e}")).ok()?;
+    let frame = frame.crop(frame.middle(w, h));
+    let whole = image::RgbImage::from_raw(frame.width, frame.height, frame.rgb)?;
+    let small = image::DynamicImage::ImageRgb8(image::imageops::thumbnail(&whole, w, h));
+    Some(small.into_rgba8().into_raw())
 }
 
 /// Load the file; a missing file is the default config, not an error.

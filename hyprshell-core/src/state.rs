@@ -448,6 +448,13 @@ impl State {
         self.run.as_ref().is_some_and(|r| r.open)
     }
 
+    /// The shell has a new picture of a window.
+    pub fn run_picture(&mut self, id: &str) {
+        if let Some(run) = &mut self.run {
+            *run.pictures.entry(id.to_string()).or_default() += 1;
+        }
+    }
+
     pub fn run_input(&mut self, text: &str) {
         if let Some(run) = self.run.as_mut().filter(|r| r.open) {
             run.input(text, &self.apps, self.now);

@@ -623,6 +623,24 @@ fn a_frame_comes_from_grim() {
 }
 
 #[test]
+fn a_window_is_captured_by_its_identifier() {
+    let fake = Arc::new(Fake { answer: b"P6\n1 1\n255\nabc".to_vec(), ..Default::default() });
+    assert_eq!(capture_window(&fake, "18000002").unwrap().rgb, b"abc");
+    assert_eq!(*fake.log.lock().unwrap(), ["read grim -T 18000002 -t ppm -"]);
+}
+
+#[test]
+fn a_picture_keeps_the_middle_that_has_the_shape_of_its_place() {
+    let frame = |width, height| Frame { width, height, rgb: Vec::new() };
+    let rect = |x, y, w, h| Rect { x, y, w, h };
+    assert_eq!(frame(400, 200).middle(100, 100), rect(100, 0, 200, 200));
+    assert_eq!(frame(200, 400).middle(100, 50), rect(0, 150, 200, 100));
+    assert_eq!(frame(1920, 1080).middle(192, 108), rect(0, 0, 1920, 1080));
+    // Never nothing, however thin.
+    assert_eq!(frame(1, 1000).middle(1000, 1), rect(0, 499, 1, 1));
+}
+
+#[test]
 fn a_shot_is_saved_and_copied() {
     let (dir, fake) = (Dir::new("copy"), Arc::new(Fake::default()));
     let shot = save_shot(&fake, &noise(9, 5), How::Copy, &dir.0, EDITOR, noon()).unwrap();

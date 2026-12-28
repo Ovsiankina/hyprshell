@@ -15,12 +15,13 @@ use hyprshell_core::config::SwirlMode;
 use hyprshell_core::run::Do;
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{CellView, MatchView, MatchesView, PreviewsView, RunView};
+use hyprshell_core::view::{CellView, MatchView, MatchesView, MiniView, PreviewsView, RunView};
 use iced::alignment::Vertical;
 use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Space, container, image, mouse_area, pin, row, shader, stack, svg, text, text_input};
-use iced::{Background, Border, Color, Element, Font, Length, Padding, Rectangle, Size};
+use std::collections::HashMap;
+use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Rectangle, Size};
 use std::path::Path;
 
 /// The surface: as wide as the previews, as tall as the longest list.
@@ -60,11 +61,43 @@ const ICON: f32 = 24.0;
 const LINE: f32 = 44.0;
 const RULE: f32 = 15.0;
 const LIST_MAX: f32 = 2.0 * RULE + 8.0 * LINE + PAD;
+/// A picture has this many pixels for each one of its place, so that it
+/// stays sharp on a monitor at any scale.
+const SHARP: f32 = 2.0;
 /// Field units across the output's diagonal.
 const UNITS: f32 = 30.0;
 
-pub fn view<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message, on: fn(Do) -> Message) -> Element<'a, Message> {
-    let previews = v.previews.as_ref().map(|r| pin(previews(v, r, on)).y(BAR_H - JOIN - r.away * ROW_H));
+/// The pictures of the windows, by `Mini::id`.
+pub type Pictures = HashMap<String, image::Handle>;
+
+/// A window to take pictures of, and how large.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Want {
+    pub id: String,
+    pub size: (u32, u32),
+    pub live: bool,
+}
+
+/// Every window in the row, while the row is what run shows.
+pub fn wants(v: &RunView) -> Vec<Want> {
+    let row = v.previews.as_ref().filter(|_| v.open && v.matches.is_none());
+    let windows = row.into_iter().flat_map(|r| &r.cells).flat_map(|c| &c.windows).filter(|m| !m.mini.id.is_empty());
+    let pixels = |long: f32| (long * SHARP).round().max(1.0) as u32;
+    windows
+        .map(|m| {
+            let (w, h) = mini_size(m, CELL_W, CELL_H);
+            Want { id: m.mini.id.clone(), size: (pixels(w), pixels(h)), live: m.mini.live }
+        })
+        .collect()
+}
+
+/// A window's size in a cell of `w` by `h`.
+fn mini_size(m: &MiniView, w: f32, h: f32) -> (f32, f32) {
+    ((m.mini.w * 0.96 - 0.01) * w, (m.mini.h * 0.94 - 0.01) * h)
+}
+
+pub fn view<'a, Message: Clone + 'a>(v: &RunView, pictures: &Pictures, on_input: fn(String) -> Message, on: fn(Do) -> Message) -> Element<'a, Message> {
+    let previews = v.previews.as_ref().map(|r| pin(previews(v, r, pictures, on)).y(BAR_H - JOIN - r.away * ROW_H));
     let matches = v.matches.as_ref().map(|m| {
         let tall = list_height(m);
         pin(list(v, m, tall, on)).x(BAR_X).y(BAR_H - JOIN - m.away * tall)
@@ -146,7 +179,7 @@ fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) ->
 }
 
 /// The five workspaces on their plate, with the curve that joins it to the bar.
-fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, on: fn(Do) -> Message) -> Element<'a, Message> {
+fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, pictures: &Pictures, on: fn(Do) -> Message) -> Element<'a, Message> {
     let p = &v.palette;
     let big = [size::CORNER_X, size::CORNER_Y];
     // The bar flares out into the plate: a strip as wide as the bar, and a
@@ -172,7 +205,7 @@ fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, on: fn(Do) -
         let (w, h) = (CELL_W * grown, CELL_H * grown);
         let x = cell_x(i as f32) + (CELL_W - w) / 2.0;
         let y = JOIN + PAD + (CELL_H - h) / 2.0 - CELL_FALL * c.drop;
-        let pressed = mouse_area(cell(p, c, i, r.cells.len(), ringed, w, h)).on_enter(on(Do::Hover(i))).on_press(on(Do::Press(i)));
+        let pressed = mouse_area(cell(p, c, pictures, i, r.cells.len(), ringed, w, h)).on_enter(on(Do::Hover(i))).on_press(on(Do::Press(i)));
         layers = layers.push(pin(pressed).x(x).y(y));
     }
     let line = Rgba { a: 1.0 - r.ring_faint, ..p.ink };
@@ -187,7 +220,7 @@ fn cell_x(i: f32) -> f32 {
 
 /// One workspace: its windows where they are tiled, each with the first
 /// letter of its app, or its number in dots when it is empty.
-fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, i: usize, of: usize, ringed: f32, w: f32, h: f32) -> Element<'a, Message> {
+fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, pictures: &Pictures, i: usize, of: usize, ringed: f32, w: f32, h: f32) -> Element<'a, Message> {
     let shown = (1.0 - c.drop).clamp(0.0, 1.0);
     let small = [size::CELL; 2];
     let big = [size::CORNER_X, size::CORNER_Y];
@@ -203,7 +236,7 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, i: usize, of: usize, ringed:
     for m in &c.windows {
         // The picked cell pulls its windows apart and its letters forward.
         let (shrink, grow) = (1.0 - 0.07 * ringed, 1.0 + 0.18 * ringed);
-        let (mw, mh) = ((m.mini.w * 0.96 - 0.01) * w, (m.mini.h * 0.94 - 0.01) * h);
+        let (mw, mh) = mini_size(m, w, h);
         let (from_x, from_y) = m.mini.enters();
         let x = (0.02 + m.mini.x * 0.96) * w + mw * (1.0 - shrink) / 2.0 + from_x * mw * m.slide;
         let y = (0.03 + m.mini.y * 0.94) * h + mh * (1.0 - shrink) / 2.0 + from_y * mh * m.slide;
@@ -218,12 +251,17 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, i: usize, of: usize, ringed:
                     ..Default::default()
                 })
         });
-        // shortcut: a flat dark rectangle stands for the window; the live
-        // picture (screencopy per window) is a later step of the plan.
+        // A flat dark rectangle until there is a picture.
         let (fill, edge) = (ink(p.scrim_ink, shown), ink(p.accent_fill, shown));
-        let window = container(letter)
-            .center_x((mw * shrink).max(0.0))
-            .center_y((mh * shrink).max(0.0))
+        let (mw, mh) = ((mw * shrink).max(0.0), (mh * shrink).max(0.0));
+        let picture = pictures.get(&m.mini.id).filter(|_| m.picture > 0).map(|picture| {
+            // Inside the line around it.
+            let picture = image(picture.clone()).content_fit(ContentFit::Fill).border_radius(1.0).opacity(shown);
+            container(picture.width((mw - 2.0).max(0.0)).height((mh - 2.0).max(0.0))).padding(1.0)
+        });
+        let window = container(stack![Space::new().width(mw).height(mh), held(picture), container(letter).center_x(mw).center_y(mh)])
+            .width(mw)
+            .height(mh)
             .clip(true)
             .style(move |_| container::Style {
                 background: Some(Background::Color(fill)),
