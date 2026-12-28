@@ -26,7 +26,7 @@ pub const MAX_APPS: usize = 5;
 /// 3. it sits inside a word of the name (earlier first),
 /// 4. a word of the generic name or of a keyword starts with it,
 /// 5. its letters are in the name in this order, scattered (more of them
-///    adjacent or at the start of a word first).
+///    adjacent or at the start of a word first, then the closest together).
 ///
 /// Equal matches are ordered by name, then by id, so the list does not depend
 /// on the order of `apps`.
@@ -40,12 +40,14 @@ pub fn rank(query: &str, apps: &[App]) -> Vec<Match> {
         .filter_map(|app| {
             let name = lower(&app.name);
             let (class, order, hits) = if let Some((word, at)) = run(&name, &q) {
-                (if at == 0 { 1 } else if word { 2 } else { 3 }, at as i64, (at..at + q.len()).collect())
+                (if at == 0 { 1 } else if word { 2 } else { 3 }, (at as i64, 0), (at..at + q.len()).collect())
             } else if app.generic_name.iter().chain(&app.keywords).any(|text| matches!(run(&lower(text), &q), Some((true, _)))) {
-                (4, 0, Vec::new())
+                (4, (0, 0), Vec::new())
             } else {
                 let (bonus, hits) = scattered(&name, &q)?;
-                (5, -bonus, hits)
+                // Among equal bonuses, the letters closest together.
+                let span = hits.last().zip(hits.first()).map_or(0, |(last, first)| last - first);
+                (5, (-bonus, span), hits)
             };
             Some(((class, order, name, &app.id), app, hits))
         })
@@ -177,6 +179,14 @@ mod tests {
         // "calendar deluxe": c at a word start, the first d, a far e.
         let apps = [app("Calendar Deluxe"), app("Code Editor")];
         assert_eq!(names("cde", &apps), ["Code Editor", "Calendar Deluxe"]);
+    }
+
+    #[test]
+    fn scattered_letters_close_together_beat_the_same_bonus_far_apart() {
+        // Seen on this machine with 100 apps: a long title must not push a
+        // short name down just because it sorts first.
+        let apps = [app("I Have No Mouth, and I Must Scream"), app("Vim")];
+        assert_eq!(names("vm", &apps), ["Vim", "I Have No Mouth, and I Must Scream"]);
     }
 
     #[test]
