@@ -5,8 +5,9 @@
 //! How the shell wires it:
 //!
 //! - **State** holds one [`Notes`] and, when it got the name, the [`Server`]
-//!   beside it. `Notes::limits` comes from `[notifications]` in the config;
-//!   `limits.leave` is the design's 380 ms at the config's pace.
+//!   beside it. `Notes::limits` comes from the config.
+//! - **Before a note arrives** its [`Note::card`] is filled in with [`fit`]:
+//!   only the shell has the fonts to measure with.
 //! - **At start and on `hyprshellctl reload`**, unless there is a server
 //!   already, call [`Server::start`] on the blocking pool. On
 //!   [`NotifyError::Taken`] log one line and go on without: another daemon
@@ -20,7 +21,7 @@
 //!   frames: it comes from `Popup::since` and leaves from `Popup::leaving`.
 //! - **User actions:** the cross is [`Notes::dismiss`], a click on the title
 //!   [`Notes::act`] with [`DEFAULT_ACTION`], the button (`Note::button`)
-//!   [`Notes::act`] with its key, pointer or focus on a card [`Notes::hold`],
+//!   [`Notes::act`] with its key, the pointer over the cards [`Notes::point`],
 //!   "clear" [`Notes::clear`], the quiet button [`Notes::set_quiet`], opening
 //!   and closing the control menu [`Notes::set_menu_open`].
 //! - **Every method that returns signals** wants them handed to
@@ -28,6 +29,7 @@
 //! - A card whose life ran out is not reported as closed: it is still on the
 //!   list and its actions still work there.
 
+pub mod card;
 mod clean;
 mod model;
 mod server;
@@ -37,6 +39,7 @@ use std::time::Duration;
 
 use chrono::{DateTime, Local};
 
+pub use card::{CardParts, CardText, fit};
 pub use model::{DOTS, HISTORY, Limits, Notes, Popup};
 pub use server::{Event, Events, NotifyError, Server};
 
@@ -61,6 +64,8 @@ pub struct Note {
     /// All that is kept of a note's pictures. Nothing was opened or checked:
     /// a view that draws a path must take regular files only.
     pub icon: Option<Icon>,
+    /// What of the texts fits on a card.
+    pub card: CardText,
 }
 
 impl Note {
