@@ -14,3 +14,4 @@ chrono.workspace = true
 nvml-wrapper.workspace = true
 zbus.workspace = true
 minreq.workspace = true
+rustix.workspace = true

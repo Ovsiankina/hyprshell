@@ -16,6 +16,7 @@ pub mod quit;
 pub mod session;
 pub mod side;
 pub mod state;
+pub mod system;
 pub mod theme;
 pub mod updates;
 pub mod view;
