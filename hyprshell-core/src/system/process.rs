@@ -152,7 +152,7 @@ fn share(before: Option<&Seen>, now: &Seen, total: u64) -> Option<f32> {
 
 // shortcut: only /etc/passwd. Users from systemd-homed or ldap show their
 // number; ask `getent` when someone has them.
-fn parse_passwd(text: &str) -> HashMap<u32, Arc<str>> {
+pub(crate) fn parse_passwd(text: &str) -> HashMap<u32, Arc<str>> {
     let user = |line: &str| {
         let mut fields = line.split(':');
         let name = fields.next()?;

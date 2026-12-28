@@ -1,0 +1,10 @@
+# levels, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+676.8,1002 566.4x46 | div#levels.hs-lift.hs-lev | plate | 30px 30px 0px 0px / 19px 19px 0px 0px
+696.8,1016.5 20x20 |   span
+696.8,1016.5 20x20 |     svg.hs-ico
+728.8,1014.5 92.4x24 |   span.hs-head |  |  | volume | Slate Grid 20px/24px | ink
+833.2,1011.5 324x30 |   span.hs-lev-s
+833.2,1011.5 324x30 |     div.hs-grain |  | 6px
+833.2,1014.5 324x24 |       canvas
+1169.2,1011.5 52x30 |   b.hs-option |  |  | 65% | Gemunu Libre 20px/30px 600 | ink

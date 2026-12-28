@@ -5,6 +5,7 @@
 
 use crate::Message;
 use hyprshell_core::agenda::Timer;
+use crate::freeze::Frozen;
 use crate::run::Want;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
@@ -17,12 +18,15 @@ use hyprshell_core::hypr;
 use hyprshell_core::media::{MediaReader, cover};
 use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
+use hyprshell_core::pictures;
 use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
+use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::vitals::{Sampler, Vital};
+use hyprshell_core::wall;
 use iced::advanced::image::Handle;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
@@ -327,6 +331,31 @@ pub fn cover(url: String) -> Subscription<Message> {
     })
 }
 
+/// The wallpaper's picture, decoded once and cut for every size of output.
+pub fn wallpaper(want: wall::Want) -> Subscription<Message> {
+    Subscription::run_with(want, |want| {
+        let want = want.clone();
+        stream::channel(1, async move |mut out| {
+            let of = want.clone();
+            let made = tokio::task::spawn_blocking(move || {
+                let start = Instant::now();
+                let least = of.sizes.iter().fold((1, 1), |a, b| (a.0.max(b.0), a.1.max(b.1)));
+                let picture = pictures::decode(&of.path, least)?;
+                let cut = |size: &(u32, u32)| {
+                    let part = pictures::cover(&picture, *size);
+                    (*size, Arc::new(Frozen::picture(part.width(), part.height(), part.into_raw())))
+                };
+                let all = of.sizes.iter().map(cut).collect();
+                tracing::info!("wallpaper: {}x{} for {:?} in {:?}", picture.width(), picture.height(), of.sizes, start.elapsed());
+                Ok(all)
+            });
+            // An error here is a panic in a decoder: a file nobody can read.
+            let made = made.await.unwrap_or_else(|e| Err(e.to_string()));
+            let _ = out.send(Message::WallPicture(want, made)).await;
+        })
+    })
+}
+
 /// The battery in this file, whenever UPower says that it changed.
 pub fn battery(file: PathBuf) -> Subscription<Message> {
     Subscription::run_with(file, |file| {
@@ -505,6 +534,45 @@ pub fn notifications(attempt: u32) -> Subscription<Message> {
                     }
                 })
                 .expect("spawn notifications thread");
+            while let Some(message) = rx.next().await {
+                if out.send(message).await.is_err() {
+                    break;
+                }
+            }
+        })
+    })
+}
+
+/// The polkit agent of the session, on a thread of its own: it blocks until
+/// polkit or a helper says something. Another agent that has the session
+/// keeps it; a new `attempt` asks again. It ends when the shell drops the
+/// door it was handed.
+// shortcut: does not end when the system bus itself dies, which ends the
+// session anyway.
+pub fn polkit(attempt: u32) -> Subscription<Message> {
+    Subscription::run_with(attempt, |_| {
+        stream::channel(8, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel(8);
+            std::thread::Builder::new()
+                .name("polkit-events".into())
+                .spawn(move || {
+                    let mut send = move |message| iced::futures::executor::block_on(tx.send(message));
+                    let events = match polkit::Door::open() {
+                        Ok((door, events)) => {
+                            tracing::info!("polkit: this shell is the agent of session {}", door.session());
+                            let _ = send(Message::PolkitDoor(Some(door)));
+                            events
+                        }
+                        Err(e) => return tracing::warn!("no polkit agent: {e}; `hyprshellctl reload` tries again"),
+                    };
+                    for event in events {
+                        if send(Message::Polkit(event)).is_err() {
+                            return;
+                        }
+                    }
+                    let _ = send(Message::PolkitDoor(None));
+                })
+                .expect("spawn polkit thread");
             while let Some(message) = rx.next().await {
                 if out.send(message).await.is_err() {
                     break;

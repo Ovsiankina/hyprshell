@@ -452,7 +452,7 @@ impl State {
             }
             Tile::Wallpaper => {
                 self.switch_wallpaper();
-                Order::Nothing
+                Order::Save
             }
             Tile::Colors => {
                 if !self.color_open() {
@@ -507,9 +507,10 @@ impl State {
                 (false, Some(mode.into()))
             }
             Tile::Wallpaper => {
-                let picture = match self.wallpaper {
+                let picture = match self.wall_kind() {
                     Wallpaper::Slate => "slate",
                     Wallpaper::Swirl => "swirl",
+                    Wallpaper::Picture => "picture",
                 };
                 (false, Some(picture.into()))
             }
@@ -705,8 +706,11 @@ mod tests {
         }
         assert_eq!(s.press_tile(Tile::Quiet), Order::Nothing);
         assert!(s.notes.quiet() && line(&s, Tile::Quiet).0);
-        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Nothing);
+        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Save);
         assert_eq!(line(&s, Tile::Wallpaper), (false, Some("swirl".into())));
+        s.config.wallpaper.picture = "/x.png".into();
+        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Save);
+        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("picture".into())));
         // Awake is on once logind has said so, and off at once.
         assert_eq!(s.press_tile(Tile::Awake), Order::HoldAwake);
         assert!(!line(&s, Tile::Awake).0);

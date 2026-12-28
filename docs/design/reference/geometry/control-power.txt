@@ -1,0 +1,31 @@
+# control-power, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1492,220 360x296 | section.hs-sub.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,230 320x44 |   header.hs-unit
+1512,230 115.5x40 |     span.hs-title |  |  | power | Slate Grid 30px/40px | ink
+1786,235 30x30 |     button.hs-x
+1792.5,241.5 17x17 |       svg
+1500,274 320x186 |   div
+1500,274 320x142 |     div.hs-devs
+1500,274 320x46 |       div.hs-dev |  | 14px / 9px
+1500,274 320x46 |         button |  | 14px / 9px
+1512,277 87.6x40 |           span
+1512,277 87.6x22 |             b |  |  | saver | Gemunu Libre 20px/22px | ink
+1512,299 87.6x18 |             i |  |  | about 2 h 5 min | Gemunu Libre 16px/18px | ink-2
+1500,322 320x46 |       div.hs-dev | accent-fill | 14px / 9px
+1500,322 320x46 |         button |  | 14px / 9px
+1512,325 93.9x40 |           span
+1512,325 93.9x22 |             b |  |  | balanced | Gemunu Libre 20px/22px | on-accent
+1512,347 93.9x18 |             i |  |  | about 1 h 15 min | Gemunu Libre 16px/18px | on-accent
+1500,370 320x46 |       div.hs-dev |  | 14px / 9px
+1500,370 320x46 |         button |  | 14px / 9px
+1512,373 89.1x40 |           span
+1512,373 89.1x22 |             b |  |  | performance | Gemunu Libre 20px/22px | ink
+1512,395 89.1x18 |             i |  |  | about 50 min | Gemunu Libre 16px/18px | ink-2
+1500,428 320x32 |     button.hs-row.hs-option.hs-gap |  | 14px / 9px
+1512,429 162x30 |       span |  |  | saver below 20% | Gemunu Libre 20px/30px | ink
+1674,429 134x30 |       span.hs-val
+1674,437 30x14 |         svg.hs-link
+1712,429 18.1x30 |         span |  |  | on | Gemunu Libre 20px/30px | ink
+1500,460 320x44 |   footer
+1726.1,470 85.9x34 |     button.hs-menu-sm |  |  | done | Slate Grid 24px/30px | accent

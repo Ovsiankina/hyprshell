@@ -498,8 +498,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   swirl column in the middle with the date in its notch, the dot field, the
   ghost clock. The dot field, the ghost clock and the date have the
   reference's bounding boxes to the pixel. `hyprshellctl wallpaper` switches
-  to the swirl over the whole screen and back; the mode is state, not
-  config, and a restart forgets it: `tokens/slate.toml` has no key for it.
+  to the swirl over the whole screen and back. The kind is in the config since
+  pictures came: see "Pictures as wallpaper".
 - **The column is centred** on the output; the reference's `x: 800` is the
   centre of 1920.
 - **Dots are an SVG.** `hyprshell-core/src/dots.rs` is the prototype's
@@ -749,7 +749,6 @@ the panel: no real DDC monitor, sound card, network, adapter or logind.
 - **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
   closed (bench, two outputs, `panel` mode, release build, with a game running
   on the machine). After closing, the frames per second are those from before.
-- **Not built:** keeping the wallpaper choice in the config.
 
 ## The ask panel and the marks: facts verified (2026-12-28)
 
@@ -1461,7 +1460,8 @@ real player was on the private one.
   message made another view, at 24 a second with the paint.
 - **Covers on the web** are fetched with `curl`, http and https only, 8 s and
   10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
-  logout. The shell decodes png only: jpeg needs the `jpeg` feature of `image`.
+  logout. `image` has jpeg, webp and bmp since the pictures
+  as wallpaper; no such cover was tried.
 - **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
   bench --skip session_bus`. For a shell on the bench:
   `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
@@ -1754,6 +1754,194 @@ real volume, monitor, gamma or battery was ever told anything.
   /org/freedesktop/UPower/devices/DisplayDevice
   org.freedesktop.DBus.Properties.PropertiesChanged
   string:org.freedesktop.UPower.Device`.
+
+## Pictures as wallpaper, and colors for other programs: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 and on a headless 1920 x 1200 output at scale
+1.25, with generated images. Not run on David's own monitors, and none of his
+pictures was opened.
+
+- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` has the
+  kinds and what is to be decoded (`Want`); `freeze.rs`, snip's shader, draws it
+  one pixel for one; `picker.rs` is a picker without a surface; `apply.rs` runs
+  the command for the other programs.
+- **`[wallpaper] kind` and `picture`** are written by the shell with the colors
+  (`config::Look`). The tile, `/wallpaper` and `hyprshellctl wallpaper` go round
+  slate, swirl, picture; the picture only when there is one. It is there at
+  once, with nothing over it: the ghost clock and the date over it are David's
+  to design.
+- **The picture is exact:** a file of the output's size differed in 0 pixels
+  from the screen at scale 1.25, and on H1 only where `grim` put the pointer.
+- **Costs nothing once drawn:** 0 frames and one tick of CPU in 10 s with
+  `still`. Its view holds no time, date or phase, so no minute redraws it.
+  1920 x 1200 took 58 ms to decode and cut for three sizes, 6000 x 4000 768 ms,
+  off the loop. Eight times the large one left the memory at 63 MB after 57.
+- **`hyprshellctl` reads the file first** and says what is wrong with it; a path
+  is made whole there. A picture of the config that cannot be read gives way to
+  the slate wallpaper, with a card, and the config keeps it. `random` passes
+  over files that cannot be read.
+- **Read again under the same name** only when it is chosen again, or with
+  `hyprshellctl reload`: nothing watches the file.
+- **avif goes through `magick`,** which gets it on stdin; without it the file
+  counts as unreadable. Text in an SVG is not drawn. The other kinds are
+  decoders of the `image` crate; a photo is turned as its Exif says.
+- **`[colors] apply`** (off) runs after the file was written, when the user's
+  accent, the mode or the picture is another one than last time: `docs/colors.md`.
+  One at a time. Seen with a stand-in; the line for Quickshell's script was run
+  against a script that prints its arguments, never the real one.
+
+## The polkit agent, without its card: facts verified (2026-12-28)
+
+Everything of an authentication agent but the card that asks for the
+password: David designs that. Tested against stand-ins only: a made-up
+authority on a private bus and a made-up helper, in unit tests and twice in
+a shell on the bench. **Nothing was ever registered with the real polkit,
+no real request was made and PAM was never asked.** The only things read on
+this machine were polkit's installed files and logind's session id.
+
+- **Files:** `hyprshell-core/src/polkit/`. `mod.rs` is the state (`Polkit`),
+  the card's view (`PolkitView`), the hands and the orders; `helper.rs` is
+  the conversation with PAM's helper; `agent.rs` is the system bus. The top
+  comment of `mod.rs` says how a card is wired.
+- **The shell is no agent yet.** `view::answers_polkit` returns `false`, so
+  `ViewModel::polkit` is false and `subscriptions::polkit()` never runs. Seen
+  on the bench with the committed build: no line about polkit in the log, no
+  thread, and the stand-in authority heard nothing, also after `hyprshellctl
+  reload`. An agent takes every request of the session, and one without a
+  card answers none: the program that asked would wait for good. With a card
+  that draws `ViewModel::auth`, that function returns `true` and nothing else
+  changes.
+- **polkit 128 is installed, and its helper is not setuid** (`-rwxr-xr-x`).
+  systemd starts one helper per connection on
+  `/run/polkit/agent-helper.socket` (`polkit-agent-helper.socket` is active);
+  the agent writes the user's name, then the cookie, a line each. The helper
+  takes the process at the other end of the socket for the agent
+  (`SO_PEERPIDFD`), so the shell itself connects, no child. Where the socket
+  is missing, the helper is started as a program with the name as its
+  argument, as `libpolkit-agent` does; here that way would fail, and says so.
+- **The helper tells polkit, the agent does not.** Only root may call
+  `AuthenticationAgentResponse2`: the helper does it before it says
+  `SUCCESS`. The agent then returns from `BeginAuthentication`, and polkit
+  looks at what the helper told it. Read in polkit's source at tag 128
+  (`polkitagenthelper-pam.c`, `polkitbackendinteractiveauthority.c`), which
+  was fetched from GitHub for this; the task's text had the agent make that
+  call.
+- **The helper's lines:** `PAM_PROMPT_ECHO_OFF`, `PAM_PROMPT_ECHO_ON`,
+  `PAM_ERROR_MSG`, `PAM_TEXT_INFO` with a text escaped as C does it (an `é`
+  comes as `\303\251`), then `SUCCESS` or `FAILURE`. An unknown line, or the
+  end before a verdict, is a failure. An answer is one line of at most 510
+  bytes: PAM reads into 512.
+- **A wrong password** ends the helper with `FAILURE`. The cookie stays good
+  until `BeginAuthentication` returns, so the next try is a new helper with
+  the same cookie, for as long as the user likes: counting tries is PAM's
+  part (faillock). The card then says `authentication failed`, or what PAM
+  itself said. A helper that ends before it got any answer is not tried
+  again: the request fails, or a broken helper would be started in a circle.
+- **`Cancelled` is the only error polkit reads as a dismissal;** any other
+  means it failed. Esc and `CancelAuthentication` both end in it.
+- **Only the user `polkitd` may send on the agent's interface:** the bus's
+  own policy (`/usr/share/dbus-1/system.d/org.freedesktop.PolicyKit1.conf`).
+  So the sender of a request is not looked at, as in `libpolkit-agent`. And
+  a made-up request could only ask for a password that then goes to the real
+  helper with a cookie polkit does not know.
+- **The session is logind's `session/auto`:** the one of the process, or of
+  the user's display when the shell was started by the user's systemd. Read
+  here: `2`, the same as `XDG_SESSION_ID`. polkit refuses any other.
+- **polkit hands an agent two details only:** the pids of the caller and of
+  the subject. `program` in the view is the subject's name in
+  `/proc/<pid>/comm`; for `pkexec` that is the program it was started from,
+  and what would run is in the message. No command line comes.
+- **Groups among the identities are left out,** and users without a line in
+  `/etc/passwd`, as polkit's own agents do. The first one asked is the user
+  of the session when it is among them.
+- **The typed text is a `Secret`** (`little.rs`): printed as `Secret`, in no
+  view (`PolkitView::typed` is its length), written to the helper and nowhere
+  else. A `Secret` now overwrites its bytes when it is dropped, the wifi
+  password too. That holds for the copies the core keeps; iced's text field
+  makes a new string for every key, and those are freed as they are. The
+  cookie is a `Secret` as well.
+- **One thread reads polkit's calls** and blocks; a second hands them to the
+  loop; a helper that talks has a third. Seen on the bench with a request
+  waiting: 0 wakeups of all three in 5 s. After the request was taken back
+  the helper's thread and its process were gone.
+- **Seen on the bench** (the switch turned on in a build that was not
+  committed): `polkit: this shell is the agent of session 2`; a request from
+  the stand-in started the stand-in helper for `ovsiankina`; taking it back
+  answered `Cancelled`; killing the shell with a request waiting left no
+  helper behind. With the stand-in still holding an agent, a second shell
+  said `no polkit agent: ... already exists ...; hyprshellctl reload tries
+  again`, and after `reload` it was the agent. **No answer was ever typed
+  into a shell:** nothing can type one without a card. Password, wrong
+  password, a helper that dies and two requests in a line ran in unit tests.
+- **A killed shell leaves no agent:** polkit forgets one whose connection
+  ends (`...system_bus_name_owner_changed` in its source). A shell that drops
+  the agent in good order unregisters and dismisses what waits. When polkit
+  itself starts anew, the agent registers again.
+- **To try a card on the bench:** `cargo run -p hyprshell-core --example
+  polkit_bench` is polkit's stand-in (`begin COOKIE`, `cancel COOKIE`), and
+  `hyprshell-core/examples/polkit-agent-helper-1` in `HYPRSHELL_FAKES` the
+  helper's: the password is `right`. In a dry run the real helper is never
+  reached, and the agent registers only on a bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`.
+- **Not built:** a fingerprint needs nothing here (PAM says `place your
+  finger` as an info line, and the verdict follows), but none was tried.
+  Identities other than users. A limit on tries.
+
+## The on-screen keyboard, without its keys, and the last sweep: facts verified (2026-12-28)
+
+Typed into a kitty on the bench through `examples/osk_bench.rs` and read what
+arrived, with David's layout (`OSK_LAYOUT=us_qwerty-fr OSK_OPTIONS=caps:escape`).
+Never on his session. No finger ever touched a key: nothing draws one.
+
+- **Files:** `hyprshell-core/src/osk/`. `mod.rs` is the state and `OskView`,
+  `board.rs` the keys, `door.rs` the virtual keyboard. `osk::shown()` is false,
+  so `hyprshellctl keyboard` says it waits for its design and opens nothing. With
+  it on (a build that was not committed) the command made and ended the virtual
+  keyboard and its thread, and so did `toggle`.
+- **Labels come from the keymap,** compiled from what `j/devices` says of the
+  main keyboard: `Key::labels` by shift, altgr and caps. `caps:escape` makes the
+  caps key an `esc`, and the key beside the left shift is there only when it
+  types what no other does. `input:kb_file` is not read.
+- **A modifier goes down just before its key and up just after.** Held for the
+  compositor meanwhile, Super would turn the next touch into `SUPER + mouse`.
+  `super f12` ran a bind of Hyprland.
+- **Hyprland 0.57.2 keeps the state of a virtual keyboard that dies:** the key
+  that was down goes on repeating in the window until the next one, the next
+  press of the same key is swallowed, and modifiers and caps stay. So the
+  thread lets go of all of it when the `Door` is dropped. After `kill -9` with a
+  finger on a key it would stay.
+- **3.7 ms** from the start to a keyboard that types.
+- **A dry run types only where an output is called `WAYLAND-*`,** and logs the
+  keys anywhere else.
+- **`wtype` cannot test a bind:** neither `Super_L` nor `SUPER + F12` ran with
+  it. `osk_bench super hold:1600 f12` does.
+- **`release = true` on `Super_L` with `transparent`** runs also when another
+  bind ran in between. `hyprshellctl peek on|off` is that pair.
+- **The bar takes clicks beside its cells** (ask, control), the wheel and the
+  right button over the workspaces, and the right button on the weather.
+- **A config that cannot be used is a card,** also at start, and it goes when
+  the file is good again.
+- **`ViewModel::answered` and `ClockCard`** wait for a design. The state of every
+  function of Quickshell is the first table of `docs/quickshell-inventory.md`.
+
+## The second wave put together: facts verified (2026-12-28)
+
+- **`docs/to-design.md`** has everything that is built and not drawn. Part 1 has no
+  design: build none of it before David has designed it. Part 2 was designed in
+  746f53b, after the code was written: read there what differs before drawing it.
+- **The look is that of before the wave.** The builds of 4853f32 and of the merged
+  master ran one after the other on H1 with `still`, and eleven pictures of each
+  were compared pixel by pixel. In `still` the paint stands at the same phase in both,
+  so only content differs; that is the way to check a change that must not be seen.
+  `awake` is lit, and the color menu has its preset rows.
+- **Cost, everything closed,** both builds in the same quarter of an hour: 9 and
+  11 ms of CPU per second in `still`, 25 and 26 in `panel`, the same threads. The
+  main thread woke 0 times in 30 s while hidden.
+- **What waits is off:** no name for a tray, no polkit call and no thread for either;
+  nothing in the log of a keyboard, a layout or the longer weather.
+- **What a dry run does for real** is listed in `docs/review.md`, "The second wave".
+- **A bench script that starts stand-ins with `&`** gives them an ignored SIGINT:
+  the song's answer then comes ten seconds late.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

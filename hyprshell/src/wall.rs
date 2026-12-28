@@ -1,12 +1,15 @@
 //! The wallpaper: plain ground with one swirl column in the middle, the date
 //! in its notch, a ghost clock and the dot field. Or, in its other mode, the
-//! swirl over the whole screen. It takes no input.
+//! swirl over the whole screen, or an image file and nothing else. It takes no
+//! input.
 
+use crate::freeze::{Freeze, Frozen};
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::dots;
+use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::view::WallView;
 use hyprshell_core::wall::Wallpaper;
@@ -14,7 +17,8 @@ use iced::alignment::Horizontal;
 use iced::widget::text::LineHeight;
 use iced::widget::{column, container, pin, shader, stack, svg, text};
 use iced::{Color, Element, Font, Length, Rectangle, Size};
-use std::sync::{LazyLock, Mutex};
+use std::collections::BTreeMap;
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// The column, and the sheet on both sides of its windows.
 const COLUMN: f32 = 320.0;
@@ -30,7 +34,10 @@ const GHOST: (f32, f32) = (300.0, 60.0);
 const UNITS: f32 = 30.0;
 const SEED: f32 = 31.0;
 
-pub fn view<'a, Message: 'a>(v: &WallView) -> Element<'a, Message> {
+/// The picture, by the size in pixels of the output it was made for.
+pub type Pictures = BTreeMap<(u32, u32), Arc<Frozen>>;
+
+pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, Message> {
     let p = &v.palette;
     let (w, h) = (v.output.0 as f32, v.output.1 as f32);
     let a = v.arrival;
@@ -52,6 +59,14 @@ pub fn view<'a, Message: 'a>(v: &WallView) -> Element<'a, Message> {
         half: screen,
     };
     let ground = slab(p.ground, w, h);
+
+    if v.mode == Wallpaper::Picture {
+        // Until it is decoded there is only the ground.
+        let Some(frozen) = v.pixels.and_then(|size| pictures.get(&size)) else { return ground.into() };
+        let hole = Rect { x: 0, y: 0, w: frozen.frame.width as i32, h: frozen.frame.height as i32 };
+        let picture = Freeze { frozen: frozen.clone(), hole, scrim: p.scrim };
+        return stack![ground, shader(picture).width(w).height(h)].into();
+    }
 
     if v.mode == Wallpaper::Swirl {
         let full = swirl(2, 0.0, [w, h], [0.5, 0.5], [[0.0; 2]; 4], [a.full * h, 0.0, 0.0, 0.0]);

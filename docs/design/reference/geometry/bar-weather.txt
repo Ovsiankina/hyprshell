@@ -1,0 +1,57 @@
+# bar-weather, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+1079.8,609 372x433 | div.hs-wx.hs-pop | plate | 4px
+1097.8,621 336x40 |   div.hs-from
+1097.8,621 158.7x40 |     span.hs-title |  |  | weather | Slate Grid 30px/40px | ink
+1361.1,632 72.6x20 |     span.hs-small.hs-2.end |  |  | home, 20:45 | Gemunu Libre 16px/20px | ink-2
+1097.8,663 336x56 |   div.hs-wx-now
+1091.8,663 56x56 |     svg.hs-ico
+1163.8,663 38.5x56 |     b.hs-title |  |  | 5 | Slate Grid 50px/56px | ink
+1212.3,680 70.2x30 |     span.hs-option |  |  | °C, cloudy | Gemunu Libre 20px/30px | ink
+1357.4,687 76.3x20 |     span.hs-small.hs-2 |  |  | feels like 2 °C | Gemunu Libre 16px/20px | ink-2
+1097.8,731 336x134 |   canvas
+1097.8,871 336x20 |   div.hs-wx-h.hs-small.hs-2
+1097.8,871 84x20 |     span |  |  | 21 | Gemunu Libre 16px/20px | ink-2
+1181.8,871 84x20 |     span |  |  | 03 | Gemunu Libre 16px/20px | ink-2
+1265.8,871 84x20 |     span |  |  | 09 | Gemunu Libre 16px/20px | ink-2
+1349.8,871 84x20 |     span |  |  | 15 | Gemunu Libre 16px/20px | ink-2
+1097.8,901 336x66 |   dl.hs-wx-s.hs-small
+1097.8,901 155x20 |     div
+1097.8,901 28.4x20 |       dt |  |  | wind | Gemunu Libre 16px/20px | ink-2
+1168.7,901 84.1x20 |       dd |  |  | 14 km/h, west | Gemunu Libre 16px/20px | ink
+1278.8,901 155x20 |     div
+1278.8,901 56.5x20 |       dt |  |  | rain today | Gemunu Libre 16px/20px | ink-2
+1390.4,901 43.4x20 |       dd |  |  | 2.4 mm | Gemunu Libre 16px/20px | ink
+1097.8,924 155x20 |     div
+1097.8,924 50.4x20 |       dt |  |  | humidity | Gemunu Libre 16px/20px | ink-2
+1225.7,924 27x20 |       dd |  |  | 81% | Gemunu Libre 16px/20px | ink
+1278.8,924 155x20 |     div
+1278.8,924 40.8x20 |       dt |  |  | sunrise | Gemunu Libre 16px/20px | ink-2
+1397.7,924 36x20 |       dd |  |  | 08:14 | Gemunu Libre 16px/20px | ink
+1097.8,947 155x20 |     div
+1097.8,947 48.6x20 |       dt |  |  | pressure | Gemunu Libre 16px/20px | ink-2
+1198.7,947 54.1x20 |       dd |  |  | 1012 hPa | Gemunu Libre 16px/20px | ink
+1278.8,947 155x20 |     div
+1278.8,947 37.7x20 |       dt |  |  | sunset | Gemunu Libre 16px/20px | ink-2
+1400.5,947 33.3x20 |       dd |  |  | 16:47 | Gemunu Libre 16px/20px | ink
+1079.8,977 372x65 |   div.hs-wx-d
+1097.8,990 46.5x40 |     div
+1097.8,990 18.5x20 |       span.hs-small.hs-2 |  |  | tue | Gemunu Libre 16px/20px | ink-2
+1124.2,990 20x20 |       svg.hs-ico
+1097.8,1010 46.5x20 |       span.hs-small |  |  | / 1 | Gemunu Libre 16px/20px | ink
+1097.8,1011 6.8x17 |         b |  |  | 7 | Gemunu Libre 16px/20px 600 | ink
+1194.1,990 52.7x40 |     div
+1194.1,990 24.7x20 |       span.hs-small.hs-2 |  |  | wed | Gemunu Libre 16px/20px | ink-2
+1226.8,990 20x20 |       svg.hs-ico
+1194.1,1010 52.7x20 |       span.hs-small |  |  | / 3 | Gemunu Libre 16px/20px | ink
+1194.1,1011 8.2x17 |         b |  |  | 6 | Gemunu Libre 16px/20px 600 | ink
+1296.7,990 46.7x40 |     div
+1296.7,990 18.7x20 |       span.hs-small.hs-2 |  |  | thu | Gemunu Libre 16px/20px | ink-2
+1323.5,990 20x20 |       svg.hs-ico
+1296.7,1010 46.7x20 |       span.hs-small |  |  | / 2 | Gemunu Libre 16px/20px | ink
+1296.7,1011 7.5x17 |         b |  |  | 5 | Gemunu Libre 16px/20px 600 | ink
+1393.4,990 40.4x40 |     div
+1393.4,990 12.4x20 |       span.hs-small.hs-2 |  |  | fri | Gemunu Libre 16px/20px | ink-2
+1413.7,990 20x20 |       svg.hs-ico
+1393.4,1010 40.4x20 |       span.hs-small |  |  | / -2 | Gemunu Libre 16px/20px | ink
+1393.4,1011 7.4x17 |         b |  |  | 3 | Gemunu Libre 16px/20px 600 | ink

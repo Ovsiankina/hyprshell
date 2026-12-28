@@ -1,21 +1,20 @@
-<!-- @dsCard group="Shell" height=1130 width=1920 subtitle="The whole shell at 1920 × 1080. Click it, then use the keys below it" -->
+<!-- @dsCard group="Shell" height=1160 width=1920 subtitle="The whole shell at 1920 × 1080. Click it, then use the keys below it" -->
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Desktop</title>
 <style>
   body { margin: 0; background: var(--ground); overflow: hidden; }
   #desk { position: relative; width: 1920px; height: 1080px; overflow: hidden; background: var(--ground); }
-  #ask, #control, #color { position: absolute; top: 0; bottom: 32px; height: auto; z-index: 3; }
+  #ask, #control, #color { position: absolute; top: 0; bottom: calc(var(--bar-height) + var(--osk, 0px)); height: auto; z-index: 3; }
   #ask { left: 0; } #control, #color { right: 0; } #color { z-index: 4; }
-  #bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; }
-  #run { position: absolute; left: 440px; top: 0; z-index: 6; }
+  #bar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 5; } #levels, #osk { z-index: 4; } #shade { z-index: 2; } .asking #osk { z-index: 26; }
+  #run { position: absolute; left: calc(50% - 520px); top: 0; z-index: 6; } #pics { position: absolute; left: calc(50% - 720px); top: 0; z-index: 6; }
   #game { z-index: 8; } #toasts { z-index: 3; }
-  #quit { position: absolute; left: 660px; top: 370px; z-index: 6; }
-  .hs-win { top: 16px; height: 1016px; width: 936px; z-index: 2; }
-  #w1 { left: 16px; } #w2 { left: 968px; }
-  #keys { display: flex; align-items: center; gap: 6px; height: 50px; padding: 0 16px; background: var(--plate); font-size: 18px; }
-  #keys button { padding: 3px 12px; border-radius: 4px; } #keys button:hover { background: var(--plate-hi); }
-  #keys b { font-weight: 600; color: var(--accent); margin-right: 6px; } #keys span { color: var(--ink-2); margin-right: 14px; }
+  #quit { position: absolute; left: calc(50% - 300px); top: calc(50% - 220px); z-index: 6; }
+  .hs-win { top: 16px; bottom: calc(var(--bar-space, 32px) + var(--osk, 0px) + 16px); width: calc(50% - 24px); z-index: 2; } .plain .hs-win { border-radius: 0; border-width: 1px; }
+  #w1 { left: 16px; } #w2 { right: 16px; } #web { left: 16px; right: 16px; width: auto; background: #fff; color: #222; padding: 0; font: 19px/30px var(--font-text); } #web > div { max-width: 900px; margin: 0 auto; padding: 60px 40px; } #web h1 { font: 600 40px/52px var(--font-text); margin: 0 0 12px; } #web pre { background: #f3f3f6; padding: 18px 22px; border-radius: 6px; font: 16px/25px var(--font-mono); } #web a { color: #3873ad; }
+  #keys b { font-weight: 600; color: var(--accent); margin-right: 6px; } #keys button { padding: 3px 11px; border-radius: 4px; } #keys button:hover { background: var(--plate-hi); }
+  #keys { display: flex; flex-wrap: wrap; align-content: center; align-items: center; gap: 2px 6px; height: 80px; padding: 0 16px; background: var(--plate); font-size: 18px; } #keys span { color: var(--ink-2); margin-right: 14px; }
 </style>
 </head>
 <body class="hs">
@@ -23,15 +22,24 @@
   <div id="wall"></div>
   <section id="w1" class="hs-win" aria-label="kitty"><span style="color:#12B5CE">~/dots/hypr</span> cargo run -p hyprshell<br>&nbsp;&nbsp;&nbsp;Compiling hyprshell v0.1.0<br><span style="color:#FFD91F">error[E0425]</span>: cannot find value `swirl` in this scope<br>&nbsp;&nbsp;--&gt; hyprshell/src/bar.rs:41:17<br><span style="color:#FFD91F">error[E0063]</span>: missing field `eye` in initializer of `Uniforms`<br>&nbsp;&nbsp;--&gt; hyprshell/src/bar.rs:88:9<br><br>error: could not compile `hyprshell` due to 2 previous errors<br><span style="color:#12B5CE">~/dots/hypr</span> <span style="background:#ECE8CB">&nbsp;</span></section>
   <section id="w2" class="hs-win" aria-label="kitty" style="border-color:#43374F"><span style="color:#12B5CE">~/dots/hypr</span> git status<br>On branch main<br>Changes not staged for commit:<br>&nbsp;&nbsp;modified:&nbsp;&nbsp;&nbsp;hyprshell/src/bar.rs<br>&nbsp;&nbsp;modified:&nbsp;&nbsp;&nbsp;hyprshell/src/shaders/swirl.wgsl</section>
+  <section id="web" class="hs-win" aria-label="zen browser" hidden><div><h1>Crate documentation</h1><p>A white page, the kind that is hard on the eyes at night. By night, with anti-flash on, it opens dim and settles where you can read it.</p><pre>row![title, swirl, vitals]
+    .spacing(6)
+    .height(32)</pre><p>See also <a href="#" onclick="return false">widgets</a>, <a href="#" onclick="return false">layout</a> and <a href="#" onclick="return false">themes</a>.</p></div></section>
+  <div id="shade"></div>
   <aside id="ask" aria-label="Ask menu" hidden></aside>
-  <aside id="control" aria-label="Control menu"></aside>
+  <aside id="control" aria-label="Control menu" hidden></aside>
   <aside id="color" aria-label="Color menu" hidden></aside>
   <section id="toasts" aria-label="Notifications"></section>
-  <section id="run" aria-label="Run"></section>
+  <section id="run" aria-label="Run" hidden></section>
+  <section id="pics" aria-label="Wallpaper menu" hidden></section>
   <section id="quit" aria-label="Quit menu" hidden></section>
+  <div id="levels"></div>
+  <section id="osk" aria-label="Keyboard" hidden></section>
   <footer id="bar" aria-label="Bar"></footer>
   <section id="game" aria-label="Game menu"></section>
+  <section id="perm"></section>
   <section id="snip"></section>
+  <section id="lock"></section>
 </div>
 <div id="keys"><span>preview keys. in the shell these are your Hyprland binds.</span></div>
 <script>
@@ -40,43 +48,80 @@
   var wall = H.wallpaper($("wall"), { root: root });
   var K = function (a, x, y, w, h) { return { app: a, x: x, y: y, w: w, h: h }; };
   var windows = { 1: [K("kitty", 0, 0, .5, 1), K("kitty", .5, 0, .5, 1)], 2: [K("zen browser", 0, 0, 1, 1)], 3: [K("code", 0, 0, .62, 1), K("kitty", .62, 0, .38, .5), K("btop", .62, .5, .38, .5)], 5: [K("mpv", 0, 0, 1, 1)] };
-  var names = { 1: ["kitty", "~/dots/hypr"], 2: ["zen browser", "docs.rs/iced"], 3: ["code", "bar.rs"], 5: ["mpv", ""] };
-  function go(n) { ws = n; bar.pick(n, true); run.setActive(n); var w = names[n]; bar.title(w && w[0], w && w[1]); $("w1").hidden = $("w2").hidden = n !== 1; }
+  var names = { 1: ["kitty", "~/dots/hypr"], 2: ["zen browser", "docs.rs/iced"], 3: ["code", "bar.rs"], 5: ["mpv", ""] }, bright = { 1: .1, 2: .97, 3: .1, 5: .3 };
+  function go(n) { ws = n; bar.pick(n, true); run.setActive(n); var w = names[n]; bar.title(w && w[0], w && w[1]); $("w1").hidden = $("w2").hidden = n !== 1; $("web").hidden = n !== 2; dim.meet(bright[n] || 0); }
+  function open(id) { return H.isOpen($(id)); }
   function shut(id) { H.show($(id), false); if (document.activeElement) document.activeElement.blur(); }
+  function set(n, v) { root.style.setProperty(n, v); }
   var A = {
-    run: function () { if (H.isOpen($("run"))) return shut("run"); if (H.isOpen($("quit"))) shut("quit"); H.show($("run"), true); run.ready(); },
-    ask: function () { if (H.isOpen($("ask"))) return shut("ask"); H.show($("ask"), true); ask.focus(); },
-    control: function () { if (H.isOpen($("color"))) return shut("color"); H.isOpen($("control")) ? (shut("control"), setTimeout(ctl.back, 500)) : (toasts.clear(), H.show($("control"), true)); },
-    notify: function () { var n = Object.assign({ time: "now" }, SAMPLES[said++ % SAMPLES.length]); ctl.push(n); if (H.isOpen($("control")) || (ctl.quiet() && !n.urgent)) return; toasts.push(n); },
-    color: function () { if (H.isOpen($("color"))) return shut("color"); var s = H.isOpen($("control")); H.show($("color"), true, { swap: s }); if (s) H.show($("control"), false, { swap: true }); },
-    quit: function () { if (H.isOpen($("quit"))) return shut("quit"); if (H.isOpen($("run"))) shut("run"); H.show($("quit"), true); quit.focus(); },
+    run: function () { if (open("run")) return shut("run"); ["quit", "pics"].forEach(function (i) { if (open(i)) shut(i); }); H.show($("run"), true); run.ready(); },
+    ask: function () { if (open("ask")) return shut("ask"); H.show($("ask"), true); bar.wake(); ask.focus(); },
+    control: function () { if (open("color")) return shut("color"); open("control") ? (shut("control"), setTimeout(ctl.back, 500)) : (toasts.clear(), H.show($("control"), true), bar.wake()); },
+    notify: function () { told(SAMPLES[said++ % SAMPLES.length]); },
+    color: function () { if (open("color")) return shut("color"); var s = open("control"); col.ready(); H.show($("color"), true, { swap: s }); bar.wake(); if (s) H.show($("control"), false, { swap: true }); },
+    quit: function () { if (open("quit")) return shut("quit"); ["run", "pics"].forEach(function (i) { if (open(i)) shut(i); }); quit.busy(sn.state() === "rec" ? "recorder" : ""); H.show($("quit"), true); quit.focus(); },
     night: function () { H.theme.setMode(H.theme.mode === "night" ? "day" : "night"); },
-    bar: function () { H.show($("bar"), !H.isOpen($("bar"))); }
+    bar: function () { var v = !open("bar"); H.show($("bar"), v); space(!v); }
   };
-  var ctl = H.controlPanel($("control"), { root: root, vitals: V, onClose: function () { shut("control"); }, onColors: A.color, onWallpaper: wall.mode, onCount: function (n, u) { bar && bar.count(n, u); }, onAction: function () { go(1); } });
-  H.colorPanel($("color"), { root: root, onClose: function () { shut("color"); }, onBack: function () { $("color").style.zIndex = 3; $("control").style.zIndex = 4; H.show($("control"), true, { swap: true }); H.show($("color"), false, { swap: true }); setTimeout(function () { $("color").style.zIndex = $("control").style.zIndex = ""; }, 400); } });
+  /* what the bar leaves to the windows, and where a level comes up. The side panels never move: they always end where the bar begins */
+  function space(away) { set("--bar-space", away ? "0px" : "32px"); set("--bar-now", away ? "0px" : "32px"); }
+  var P = H.demoPlayer(), dim = H.shade($("shade"), { on: true }), L = H.levels($("levels")), muted = false;
+  function level(k, d) { var v = Math.max(0, Math.min(1, ctl.get(k) + d)); muted = false; ctl.level(k, v); if (!open("control")) L.say(k, v, { set: function (n) { ctl.level(k, n); } }); }
+  var ctl = H.controlPanel($("control"), { root: root, vitals: V, onClose: function () { shut("control"); }, onColors: A.color, onCount: function (n, u) { bar && bar.count(n, u); }, onAction: function (n) { n.onAction ? n.onAction() : go(1); },
+    onWallpaper: function () { shut("control"); A.wallpaper(); }, onKeyboard: function () { A.keyboard(); }, onQuiet: function (v) { bar.quiet(v); }, onPower: function (n, q) { if (!q) L.say("power", n); }, onBar: function (v) { bar.autohide(v); set("--bar-space", v ? "0px" : "32px"); if (!v) set("--bar-now", "32px"); },
+    onFlash: function (f, now) { dim.set({ on: f.on, strength: f.strength, always: f.always }); if (now) dim.meet(.97); }, onGame: function (v, G) { L.say("game mode", v); root.classList.toggle("plain", v && G.effects); } });
+  var col = H.colorPanel($("color"), { root: root, picture: function () { return pics && pics.inks(); }, onClose: function () { shut("color"); }, onBack: function () { $("color").style.zIndex = 3; $("control").style.zIndex = 4; H.show($("control"), true, { swap: true }); H.show($("color"), false, { swap: true }); setTimeout(function () { $("color").style.zIndex = $("control").style.zIndex = ""; }, 400); } });
   var said = 0, SAMPLES = [{ app: "discord", title: "test", body: "is the bar done yet?" }, { app: "kitty", title: "build finished", body: "hyprshell, 0 errors, 41 s" }, { app: "calendar", title: "dentist in 10 minutes", body: "rue du lac 12, second floor", urgent: true, action: "snooze" }, { app: "zen browser", title: "download finished", body: "debian-13.iso, 628 MB", action: "open folder" }];
   var toasts = H.toasts($("toasts"), { root: root, onDismiss: ctl.remove, onOpen: ctl.remove });
+  function told(n) { n = Object.assign({ time: "now" }, n); ctl.push(n); if (lk.isOpen() || open("control") || (ctl.quiet() && !n.urgent)) return; toasts.push(n); }
   var ask = H.askPanel($("ask"), { root: root, vitals: V, notes: ctl.notes, onClose: function () { shut("ask"); } });
   run = H.run($("run"), { root: root, windows: windows, active: ws, onWorkspace: function (n) { go(n); shut("run"); }, onRun: function (a) { bar.title(a.name, ""); }, onClose: function () { shut("run"); } });
-  var quit = H.quitMenu($("quit"), { root: root, onClose: function () { shut("quit"); } });
-  bar = H.bar($("bar"), { root: root, vitals: V, active: ws, occupied: [1, 2, 3, 5], onStatus: A.control, onWorkspace: go, onStop: function () { sn.stop(); } });
-  function told(n) { n.time = "now"; ctl.push(n); if (!H.isOpen($("control")) && !ctl.quiet()) toasts.push(n); }
+  var quit = H.quitMenu($("quit"), { root: root, onClose: function () { shut("quit"); }, onPick: function (n) { if (/lock|sleep|hibernate/.test(n)) A.lock(); } });
+  bar = H.bar($("bar"), { root: root, held: function () { return open("control") || open("ask") || open("color"); }, onShown: function (v) { set("--bar-now", v ? "32px" : "0px"); }, vitals: V, player: P, active: ws, occupied: [1, 2, 3, 5], onStatus: A.control, onWorkspace: go, onLevel: level, onLayout: function (n) { L.say("layout", n); if (kb) kb.layout(n); }, onStop: function () { sn.stop(); }, });
+  /* pictures and the keyboard are built the first time they are asked for */
+  var pics = null, kb = null;
+  A.wallpaper = function () { if (open("pics")) return shut("pics"); if (open("run")) shut("run"); pics = pics || H.wallpaperMenu($("pics"), { root: root, onUse: function (m, x) { wall.mode(m, x); ctl.wallpaper(x ? x.name : m); }, onClose: function () { shut("pics"); } }); H.show($("pics"), true); pics.ready(); };
+  A.keyboard = function () { kb = kb || H.keyboard($("osk"), { root: root, onClose: A.keyboard }); var v = !open("osk"); H.show($("osk"), v); set("--osk", v ? $("osk").offsetHeight + "px" : "0px"); };
+  var pm = H.permission($("perm"), { root: root, onAnswer: function (ok, r) { root.classList.remove("asking"); told({ app: r.app, title: ok ? "bluetooth restarted" : "nothing was changed", body: ok ? "it took 0.4 s" : "permission was not given" }); } });
+  A.permission = function () { root.classList.add("asking"); pm.ask({ app: "kitty", from: "systemctl", wants: "wants to restart bluetooth.service", id: "org.freedesktop.systemd1.manage-units" }); };
+  /* battery: low, then nearly empty, then the charger */
+  var bat = 0, B = H.battery(toasts, V, { levels: L, onSaver: function () { ctl.power("saver"); }, onHibernate: function () { A.lock(); }, onTick: function (n) { if (lk.isOpen()) lk.say(n ? "hibernates in " + n + " s" : ""); } });
+  A.battery = function () { bat = (bat + 1) % 3; V.batt = [.36, .19, .05][bat]; V.left = ["1 h 15 min", "38 min", "9 min"][bat]; if (bat === 1) B.low(); else if (bat === 2) { toasts.clear(); setTimeout(B.empty, 350); } else B.plug(true); };
+  /* timer: jumps to the last seconds of a round */
+  H.timer.ends(function (was, next, min) { told({ app: "timer", title: was + " is over", body: next + ", " + min + " min", urgent: true, action: "start " + next.split(" ").pop(), onAction: function () { H.timer.toggle(); } }); });
+  A.timer = function () { if (H.timer.over || H.timer.running) return H.timer.toggle(); H.timer.jump(5); };
+  A.volume = function () { level("volume", .05); }; A.light = function () { level("light", .05); }; A.mute = function () { muted = !muted; L.say("volume", ctl.get("volume"), { muted: muted }); }; A.layout = function () { bar.layout(); };
   var sn = H.snip($("snip"), { root: root, onTime: function (t) { bar.rec(t); },
     onShot: function (b, how) { told({ app: "snip", title: sn.size(b) + (how === "edit" ? " in the editor" : " copied"), body: "~/pictures/snips", action: how === "edit" ? "" : "edit" }); },
     onStop: function (b, t) { told({ app: "recorder", title: t + " recorded", body: "~/videos", action: "open folder" }); } });
   A.snip = function () { sn.open("snip"); }; A.record = function () { sn.open("record"); };
   var game = H.gameMenu($("game"), { root: root, vitals: V, onCapture: function (kind, where) { setTimeout(function () { sn.open(kind); if (where === "screen") dispatchEvent(new KeyboardEvent("keydown", { key: " " })); }, 500); } });
   A.game = function () { game.isOpen() ? game.close() : game.open(); };
+  function song() { return Object.assign({}, P.track, { at: P.at, playing: P.playing }); }
+  var lk = H.lock($("lock"), { root: root, vitals: V, uptime: "6 h 20 min", media: song(), onUnlock: function () { keysFor(false); }, onMedia: function (w, v) { if (w === "seek") P.seek(v); else if (w === "next") { P.next(); lk.media(song()); } else if (w === "previous") { P.previous(); lk.media(song()); } else P.toggle(); } });
+  A.lock = function () { if (lk.isOpen()) return; if (game.isOpen()) game.close(); if (pm.isOpen()) pm.close(); if (open("osk")) A.keyboard(); ["run", "pics", "quit", "color", "ask", "control"].forEach(function (i) { if (open(i)) shut(i); }); toasts.clear(); L.hide(); sn.close(); keysFor(true); lk.media(song()); lk.open(); };
+  /* plays by itself: locks, types 1234, unlocks */
+  A["lock demo"] = function () {
+    if (lk.isOpen()) return; A.lock(); var inp = $("lock").querySelector(".hs-in"), k = +getComputedStyle(document.documentElement).getPropertyValue("--k-all") || 1, t = 1000 * k + 700;
+    "1234".split("").forEach(function (c, i) { setTimeout(function () { if (!lk.isOpen()) return; inp.value += c; inp.dispatchEvent(new Event("input", { bubbles: true })); }, t + i * 240); });
+    setTimeout(function () { if (lk.isOpen()) inp.form.requestSubmit(); }, t + 1300);
+  };
+  /* hold the pointer in a top corner */
+  var free = function (id) { return function () { return !open(id) && !lk.isOpen() && !game.isOpen() && !pm.isOpen() && !sn.state(); }; };
+  H.corners(root, { root: root, tl: { name: "ask", act: A.ask, when: free("ask") }, tr: { name: "control", act: A.control, when: free("control") } });
   go(ws);
-  var map = { r: "run", a: "ask", c: "control", t: "notify", w: "color", g: "game", x: "snip", v: "record", q: "quit", n: "night", b: "bar" };
-  Object.keys(map).forEach(function (k) { var b = document.createElement("button"); b.innerHTML = "<b>" + k + "</b>" + map[k]; b.onclick = A[map[k]]; $("keys").append(b); });
-  var slow = document.createElement("button"); slow.innerHTML = "<b>s</b>slow motion"; $("keys").append(slow);
-  slow.onclick = function () { var on = slow.getAttribute("aria-pressed") !== "true"; slow.setAttribute("aria-pressed", on); slow.lastChild.textContent = on ? "normal speed" : "slow motion"; document.documentElement.style.setProperty("--k-all", on ? 6 : 1); };
+  var map = { r: "run", a: "ask", c: "control", w: "color", i: "wallpaper", g: "game", q: "quit", l: "lock", p: "lock demo", x: "snip", v: "record", t: "notify", o: "permission", k: "keyboard", e: "battery", u: "timer", "+": "volume", "]": "light", m: "mute", y: "layout", n: "night", b: "bar" };
+  function add(k, name, act) { var b = document.createElement("button"); b.innerHTML = "<b>" + k + "</b>" + name; b.onclick = act; $("keys").append(b); return b; }
+  Object.keys(map).forEach(function (k) { add(k === "+" ? "+ −" : k === "]" ? "[ ]" : k, map[k], function () { A[map[k]](); if (lk.isOpen()) lk.focus(); }); });
+  var slow = add("s", "slow motion", function () { var on = slow.getAttribute("aria-pressed") !== "true"; slow.setAttribute("aria-pressed", on); slow.lastChild.textContent = on ? "normal speed" : "slow motion"; document.documentElement.style.setProperty("--k-all", on ? 6 : 1); if (lk.isOpen()) lk.focus(); }); slow.className = "any";
+  var EXTRA = {}; function keysFor() {}
+  A.control();
   addEventListener("keydown", function (e) {
-    if (e.key === "Escape") { if (game.isOpen()) return game.close(); if (H.isOpen($("control")) && !H.isOpen($("color")) && ctl.back()) return; var o = ["run", "quit", "color", "ask", "control"].filter(function (i) { return H.isOpen($(i)); })[0]; if (o) shut(o); return; }
-    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return;
-    if (e.key === "s") return slow.click(); if (map[e.key]) { e.preventDefault(); A[map[e.key]](); } else if (/^[1-8]$/.test(e.key)) go(+e.key);
+    if (lk.isOpen()) return e.key.length === 1 && lk.focus();
+    if (pm.isOpen()) { if (e.key === "Escape") pm.close(); return; }
+    if (e.key === "Escape") { if (game.isOpen()) return game.close(); if (open("color") && col.back()) return; if (open("control") && !open("color") && ctl.back()) return; if (open("ask") && ask.back()) return; var o = ["run", "pics", "quit", "color", "ask", "control"].filter(open)[0]; if (o) shut(o); else if (open("osk")) A.keyboard(); return; }
+    if (e.ctrlKey || e.metaKey || e.altKey || /INPUT|TEXTAREA/.test(e.target.tagName)) return; var k = e.key === "=" ? "+" : e.key;
+    if (k === "s") return slow.click(); if (EXTRA[k]) return EXTRA[k].click(); if (k === "-") return level("volume", -.05); if (k === "[") return level("light", -.05); if (map[k]) { e.preventDefault(); A[map[k]](); } else if (/^[1-8]$/.test(k)) go(+k);
   });
 </script>
 </body>

@@ -3,10 +3,13 @@
 Every step of `docs/design/PLAN.md` (0 to 8) is built and merged on `master`.
 Nothing was pushed and no remote exists. This file is for David's one overall
 review: what to try, what was decided for him, and what nobody has seen yet.
+What came after the design's own steps is in "The second wave"; what needs a
+design from him first, and where the new design and the code differ, is in
+`docs/to-design.md`.
 
 ## State
 
-- 665 tests pass (652 in the core, 13 in the binaries); the release build has no warnings.
+- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -19,7 +22,8 @@ review: what to try, what was decided for him, and what nobody has seen yet.
 2. Add the layer rule and the binds from `docs/binds.md`, sections 1 and 2.
 3. Start `hyprshell`. Two bars lie at the bottom until Quickshell's bar is
    turned off (`docs/binds.md`, section 3, in that order).
-4. Try each command: `hyprshellctl run | ask | control | game | quit | snip | record | wallpaper | toggle | reload`.
+4. Try each command: `hyprshellctl run | ask | control | game | quit | snip | record | wallpaper | toggle | reload`,
+   then those of the second wave: `emoji | clipboard | ocr | keys | media | volume` and the rest of `docs/binds.md`, section 2.
 5. Read the first list below before pressing enter on anything in the quit menu.
 
 ## Look at these first: they act on the real machine and were never run for real
@@ -112,10 +116,12 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 - **Weather:** off until `[weather] place` is set. It then sends the place to
   wttr.in over plain http every 30 minutes. wttr.in itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
-- **Quickshell functions with no place in this design:** lock screen, polkit
-  agent, clipboard history, emoji, OCR, tray, volume popup and more. The table
-  is in `docs/binds.md`, section 4. Quickshell must stay until they are
-  replaced.
+- **Quickshell functions with no place in this design:** what needs no look is
+  built. For most of the rest your design of 2026-12-29 is there and not yet
+  drawn, the password card among it; 17 things still have none
+  (`docs/to-design.md`).
+  Quickshell must stay until that card exists and the lock is tried. The table of
+  all functions is in `docs/binds.md`, section 4.
 - **Slate Grid on fractional x:** vertical strokes have a grey column on both
   sides at 30px, as in the browser. Whole pixels need other font metrics.
 - **`agenda.toml` and `game.toml`** are written next to the config. If that
@@ -129,7 +135,7 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
   by the shell itself, so nothing about the machine leaves it.
 - **Side panels have no bottom margin:** the spec's 32px left a hole above the bar.
 - **The `no_anim` layer rule and the binds are documented, not injected.**
-- **The wallpaper mode is state, not config:** a restart forgets it.
+- The wallpaper is kept in the config (`[wallpaper]`), also a picture.
 - **Review findings:** the ten that could harm data or a session, or that David
   would meet every day, were fixed; six minor ones were left (last section).
 
@@ -168,6 +174,504 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
   known by its missing release.
 - **The time after a suspend** rests on `timerfd`. No real suspend was tried.
 - Holding enter in a text field still repeats its submit.
+
+## The second wave: Quickshell's functions without their designs
+
+Everything of Quickshell that hyprshell lacked and that needs no look, built on
+the evening of 2026-12-28. What needs a look was built up to the point where a
+widget would draw it. That was 41 things. Your handoff "the missing parts of the
+shell" came when all of this was finished: it has 24 of them, and 17 are still
+open. `docs/to-design.md` has both lists. **Nothing of the new design is built,** and
+some of what is built decides otherwise than it does: the corners, the battery, the
+end of a pomodoro, anti-flash, a click on the bar's name.
+
+### What works today
+
+- **Run:** `:` emoji, `;` clipboard history, `>` `=` `$` `?` for one kind only,
+  `/` actions and your own scripts, units and functions through `qalc`,
+  sub-actions of apps, a web search without some sites, a click on a window goes to it
+  and the middle button closes it.
+- **Snip:** video with sound, the text of a box, its translation, an image search
+  (off until a host is named), Pinta.
+- **Keys and bar:** volume, mic, light and media keys; the wheel, and clicks beside
+  the cells; a bar that hides (off by default) and comes with Super; hot corners
+  (off by default); battery warnings, and suspend at 5%.
+- **Wallpaper:** a picture, or a random one; a command that recolors other
+  programs (off by default).
+- **Control menu:** awake at start, keys for the agenda, a wheel for the month;
+  by command: power profile, game mode, anti-flash, pomodoro, stopwatch.
+- **Notifications** survive a restart. **Session:** `hyprshellctl session ...`,
+  hibernate and firmware, warnings while the quit menu is open, programs are
+  asked to end before the session does.
+- **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
+  that proposes changes and waits for your `/approve`.
+- **Also:** `song`, `keys`, `tray` (prints only), and a card when the config
+  cannot be used.
+
+### What is built, not drawn, and off
+
+The volume popup, media popup, password card, tray, cheatsheet, on-screen
+keyboard, wallpaper picker, translation card and the rest of
+`docs/to-design.md`. Off means off: no tray host, no polkit agent, no question
+for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
+bench: neither name on the bus, no thread, no line in the log.
+
+### Checked at the end, all tracks together
+
+- **The look did not change.** The build from before the wave and the one after it
+  were run one after the other on the bench, and eleven pictures of each compared
+  pixel by pixel: desktop, cards, control menu, color menu, ask, run, run with
+  matches, quit, game, snip, readout. Outside the measured numbers they differ in
+  three things: `awake` is lit, because it is on at start now; the color menu has the
+  preset row and `save as preset`, which you asked for; and the first build read
+  the stand-in sound server too early. The pictures of the first review show the
+  same surfaces.
+- **It costs what it did,** release build, two outputs, everything closed, 30 s:
+
+  | | CPU | wakeups, process | wakeups, main thread | threads | RSS |
+  |---|---|---|---|---|---|
+  | before, `still` | 9 ms/s | 390 /s | 91 /s | 54 | 404 MB |
+  | after, `still` | 11 ms/s | 393 /s | 93 /s | 54 | 407 MB |
+  | before, `panel` | 25 ms/s | 837 /s | 249 /s | 54 | 402 MB |
+  | after, `panel` | 26 ms/s | 846 /s | 247 /s | 55 | 407 MB |
+  | after, hidden | 0 ms/s | 138 /s | 0 in 30 s | 38 | 386 MB |
+
+  The bench was empty and no game ran, so these are lower than the table in
+  `CLAUDE.md`.
+- **Every new command was given once,** in a dry run. All did what
+  `docs/binds.md` says. `profile` said that `power-profiles-daemon` does not run,
+  `media` found no player, `tray` no watcher, `lock` refused because of the dry
+  run, `keyboard` said that it waits for its design. `gamemode` and `flashbang` set
+  Hyprland's options and took them back. `ocr` read the
+  date on the wallpaper as `mondau =28 cdecember`: Slate Grid is no font for tesseract.
+- **One thing seen on the way:** run called again within half a second of closing
+  turns around with what was typed still in it, also a `;`. It is how every surface
+  turns around, so it was left.
+
+### What a dry run (`HYPRSHELL_DRY_RUN`) still does for real
+
+Everything that starts a program or writes to the machine goes through the
+runners. These act, each for a reason:
+
+- **Hyprland's own requests:** workspaces, windows, game mode and anti-flash. They
+  go to the compositor the shell runs in, so a dry run **inside your session would
+  move your windows and change your options.** The bench is its own compositor.
+- **Programs that only look:** `grim`, `pactl` (list, info, subscribe),
+  `tesseract`, `ddcutil detect` and `getvcp`, hyprsunset's readings,
+  `brightnessctl --list`, `qalc` (never a line that runs or writes something),
+  `magick` for an avif, `checkupdates` and `yay -Qua`.
+- **Requests over http:** the weather if a place is named (none is by default), and
+  Ollama at the address in the config.
+- **D-Bus:** orders to a player only on a session bus outside `/run/`. Calls to the
+  system bus that change something only on a bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`. The tray and the notifications read; the shell does
+  ask for the name of the notifications.
+- **The shell's own files:** the config, `agenda.toml`, `game.toml`, `notes.txt`,
+  pictures in the folders the config names, short-lived files in
+  `$XDG_RUNTIME_DIR`. Kept lists and thumbnails only if `XDG_STATE_HOME` and
+  `XDG_CACHE_HOME` are set.
+- **The on-screen keyboard's keys,** in a compositor that is itself a window. Only
+  its example program sends any.
+
+### Never run for real, by anybody
+
+No real monitor, sound server, battery, player, keyboard or bind; no session
+command; no polkit and no PAM; no Shazam, Google, image host or wttr.in; no real
+Ollama; no real clipboard history. Of Claude one call: `ok`, by hand, not from the
+panel. No picture of yours was opened, and no other program was recolored.
+
+### Per part: decided, not done, risks
+
+From the reports of the agents that built them.
+
+#### Emoji and clipboard history
+
+**Decided**
+
+- A prefix shows only its own kind; Quickshell lists the others below. Cost if wrong: small
+- The two commands start empty, but keep what is typed when run is open already. Cost: one line
+- What was typed after `:` or `;` is not the last search: enter on it would copy something unasked. Cost: retyping
+- The history is read once per opening; an entry copied meanwhile comes next time
+- A deleted entry leaves the list at once; the list is read again only when `cliphist` fails. A held shift+delete deletes one
+- A notch of the wheel is three rows
+- Emoji names lose accents, brackets and `&`, which Slate Grid lacks; the accented words still find them. The description is the keyword that matched, otherwise all of them
+- A dry run does not even read the real history
+- The second rule below `>` and `=` and the black and white smileys stay: changing them is a look
+
+**Not done or not seen**
+
+- Pictures in the list, and the config keys for hiding them
+- Your real history of up to 750 entries. The real `wl-copy` for an entry
+- Night and a scaled output, for the new rows. A delete that fails, on screen
+
+**Risks**
+
+- shift+delete removes an entry at once, without a question and without undo, as in Quickshell. With the caret in the middle of the text it can delete a letter too
+- A text that really starts with one of the six characters is read as a prefix: write `$$HOME/bin/x`
+- A copied emoji is served by the shell: when it stops, the clipboard loses it
+- The search sees the first 100 characters of an entry
+
+#### Run's actions, sums and songs
+
+**Decided**
+
+- `qalc` is asked only for a line that starts like a number or with `=`, and only when the shell's own sums cannot do it. Cost: `sqrt(2)` needs its `=`
+- Lines with qalc's `command`, `export`, `load`, `save`, `plot`, `register` or `message` never reach it: it ran a program and wrote files while the line was still typed. Cost: those do not work
+- Enter before qalc has answered waits for it, up to a second
+- `/wipeclipboard` acts only when it stands there whole. `/` actions are not the last search
+- Sub-actions share the five places for apps and come after them. Cost: one can be missing until more is typed
+- A left click in the previews goes to the window, not only to its workspace
+- Your scripts are in `actions/` beside hyprshell's config; only executable files count
+- `song` says `listening` in a card. On the answer the title opens Shazam, the button YouTube
+- `excluded_sites` is empty, as in your config
+
+**Not done or not seen**
+
+- `/konachanwallpaper`. A picker behind `/wallpaper`
+- `/accentcolor`, `/dark` and `/light` color the shell only, unless `[colors] apply` is set
+- A floating window dropped inside its own workspace does not move there
+- The Lens button in the search bar. Quickshell's sum for any text (`kitty` gives `0 t²`), left out on purpose
+- Hiding sensitive images, as no image is shown yet
+- Shazam, recording with `parec`, `hyprpicker`, `/superpaste`, and wiping a history: with stand-ins only
+- A click on a sub-action. `excluded_sites` and `source = "input"`: unit tests only
+
+**Risks**
+
+- `song` records what the speakers play for up to 16 s and sends a fingerprint of it to Shazam
+- `/superpaste` presses ctrl+v, also in a terminal that wants ctrl+shift+v, and waits a fixed 50 ms a step: a slow window may get the wrong entry
+- `/wipeclipboard` cannot be undone
+- Currencies use the rates qalc has stored
+- `grim` crashed once, with a core dump on the disk, on a window that changed size
+
+#### Snip: sound, text, translation, search
+
+**Decided**
+
+- Commands of two words. Cost: five strings
+- Pinta is a key of its own, `other_editor`. Cost: one key
+- While a video runs, `ocr`, `ocr translate`, `snip edit` and `snip search` say `not now`. Cost: one condition
+- Tab goes to a picture first, then to a video. Cost: one line
+- The text is read in every installed language, the translation in German only, as in Quickshell. Cost: two lines of config
+- The translation's card stays 8 to 30 s by its length, the others as long as any
+- None of the three keeps a picture, and what was read is not in the log
+- `search_host` must be https, or this machine. Cost: one check
+- Text is not enlarged before it is read. Cost: one step
+
+**Not done or not seen**
+
+- RapidOCR. `[ocr] reader` can name a copy of Quickshell's script; that was not run
+- Text of a game; text at a fractional scale
+- Anything on screen between the click and the answer
+- `snip edit` does not copy the picture too, as Quickshell did
+- A video without sound once `[snip] sound = true`: there is no command for it
+- A circle as selection. `gpu-screen-recorder` with sound: not installed
+- That an untouched picking layer draws no frame was not measured again
+- The cards for a missing program, no text, a failed upload, and a search without a host
+
+**Risks**
+
+- Quickshell's script calls tesseract much worse than RapidOCR on game text
+- A monitor that gives no frames makes `grim` wait for ever, and then no snip opens. Old, and not fixed
+- A picked window includes what lies over it, a card too. So does a video
+- `ocr translate` sends the text to Google each time. Whoever has the address can see the picture of a `snip search`
+
+#### The keybinds
+
+**Decided**
+
+- The commands are read out of Lua's registry, because Hyprland does not say them. Cost: a new Hyprland can break it; the list then has the kind of each bind only
+- `hyprshellctl` asks Hyprland itself. Cost: a few lines
+- The submap with the most binds is the normal one. Cost: swapped titles
+- Groups come from what a bind runs, not from its description. Cost: a script may be under `programs`
+- `focus +1` stays: nobody says whether a workspace or a monitor. Keycodes have the names of a US keyboard
+- `keys` takes words to look for, as no other command does
+
+**Not done or not seen**
+
+- The remarks behind binds in your Lua files, and `[hidden]`. Put them into `description`
+- Folding workspaces 1 to 10. The periodic table
+- Not in Hyprland's answer: transparent, ignore_mods, click, drag, devices, and all but the last of several plain keys
+- Your own session: your file was loaded into the bench. A `.conf` setup: written tests only
+
+**Risks**
+
+- Each run empties what `hyprctl configerrors` prints
+- Commands are printed whole: a password in a bind would show
+- Early on one `hyprctl binds -j` went to your real session. It only read
+- A reload of the bench by this work left its output at another size for four minutes. Pictures other tracks took then may be wrong
+
+#### The tray
+
+**Decided**
+
+- The shell never takes the watcher's name; it gets it when Quickshell lets go. Cost: stop Quickshell's first
+- A left press on a program that does nothing with it opens its menu. Cost: one branch
+- Hidden rows and useless dividers are left out. A click on any row closes the menu, checks too
+- A named icon that is found wins over the picture the program sends. Cost: sometimes a coarser icon
+- The wheel is 120 a notch, negative for down, as Plasma sends it
+- `hyprshellctl tray` looks at the bus itself, not at the shell
+- In a dry run orders to a program are logged; reading and `AboutToShow` happen
+- No config keys: which icons are pinned is a question of the design. Cost: your list, one name, is not carried over
+- An item goes with its connection, or with the name it registered
+- 64 items, 1000 rows, 9 levels, labels of 120 and tooltips of 500 characters. Cost: a huge menu is cut without a sign
+
+**Not done or not seen**
+
+- Pins, an overflow, hiding quiet items
+- Beside Quickshell's watcher; with a Qt or an Electron program; with your one real item; on `dbus-broker`, which your session runs
+- The committed shell never ran it: one that was not committed did. No order went through the shell's loop
+- `ContextMenu`, a second action, overlay and attention icons of a real program. `opened` and `closed` are not sent
+- What it costs with real programs
+
+**Risks**
+
+- Once it is on and Quickshell gone, programs believe in a tray. Hiding the shell ends it, and some programs do not come back
+- One program (libayatana) read the wheel the other way round
+- A program that does not answer holds up every icon for up to 2 s a call
+- A picture takes about fifty times its size for a moment. An icon that moves many times a second costs one question each
+- In a dry run a left press on a program without an action does not fall back to its menu
+- `hyprshellctl tray` in your session asks your real programs for their menus. It only reads
+
+#### Media
+
+**Decided**
+
+- A left click on the cell does nothing until the popup exists. Cost: one line
+- An order without a name goes to the player the bar shows. Cost: another one than in Quickshell, with several
+- Hidden, the players are read once per command
+- Two players are one track only when one title holds the other and the lengths differ by at most 2 s, or one has no title and both are at the same place. Quickshell's rule hides unrelated players. Cost: a double row
+- A player is read whole again when it starts, stops or changes track or speed
+- The position goes in whole seconds. Cost: a slider that steps
+- Covers from the web are kept until you log out
+
+**Not done or not seen**
+
+- The previous track by a click: the back button of a mouse arrives as a left click. Read in the source, not tried
+- Super+D. The sound waves. `pauseAll`, which is dead in Quickshell. The artist in the bar's title
+- Any real player: Firefox, Spotify, mpv. Seek and raise from the shell
+- The popup's data and the covers ran only in a build that was not committed. A cover that is not a PNG
+
+**Risks**
+
+- A player that does not answer holds up all news of media for up to 2 s
+- A change in any player wakes the shell now
+- In a dry run orders to a player are real when the bus lies outside `/run/`
+- With the shell's media binds and the `playerctl` lines both there, each key acts twice
+- The address of a cover is the player's choice. None is fetched until there is a popup
+
+#### Keys, bar, corners, battery
+
+**Decided**
+
+- Volume goes in Quickshell's steps, 2% (1% below 10%) up to 100%, not in the 5% up to 150% of your `wpctl` keys. Cost: one function
+- The volume and mic binds are commented out in the docs, the brightness ones are not. Cost: five lines
+- Light goes on in gamma below the darkest step and comes back through it. Gamma above 1 is left alone
+- A hiding bar never keeps room for itself, or every window would move. Cost: one value
+- A corner is one pixel, opens by the pointer reaching it, on that monitor. Cost: hard to hit
+- For 400 ms a new corner counts nothing. Cost: a very quick second visit
+- 25, 15, 5 and 85% are your values, not Quickshell's defaults
+- A machine that starts below the last one is warned, not put to sleep. **Cost: it can run empty**
+- The low battery card goes when the charger is plugged in or out
+
+**Not done or not seen**
+
+- The upgrade, the suspend and the sounds were only logged
+- Fullscreen with corners or a hiding bar, `corners.bottom`, a second monitor
+- UPower never drove the battery reader: the signals were sent by hand
+- What moving the pointer over the bar costs
+
+**Risks**
+
+- The bar takes the pointer over both its sides now, so moving there wakes the shell
+- A monitor's own buttons are not noticed: the first light key can jump
+- Light keys do nothing in the first seconds, while `ddcutil` looks for the monitors
+- Without UPower there are no warnings and no suspend; the log says so once
+- Only the first of two batteries is watched
+- Battery cards do not show while the shell is hidden or the control menu is open. The suspend still comes
+
+#### Pictures and colors
+
+**Decided**
+
+- The kind and the picture are in the config, not forgotten at a restart
+- The tile, the command and `/wallpaper` pass over the picture when there is none
+- A picture comes at once, without a motion: a motion is a design
+- One that cannot be read shows slate and a card, and stays in the config. Cost: a card at each start
+- `random` never takes the current one and passes over broken files
+- `[colors] apply` runs for the accent, the mode and the picture only. Cost: other programs keep a picture's colors until the next change
+- Of several changes it names picture, then accent, then mode
+- It gets its values in the environment and is no shell line. Colors edited by hand do not run it until the shell saves next
+- Thumbnails are in the shell's own cache. avif is read through ImageMagick
+- Ctrl+Super+T stays on the next kind until there is a picker
+
+**Not done or not seen**
+
+- `apply` ran a script that prints, and a stand-in for matugen. Nothing was recolored
+- The picker is not in the state, and no command opens it
+- What a picture costs under a fullscreen window. A rotated output. An SVG on a second monitor
+- Moving with the workspaces, blur on public networks, videos, the offer to enlarge, Konachan and osu!, dragging the clock
+- `random` in folders inside the folder. A picture replaced under its name needs a `reload`
+
+**Risks**
+
+- While Quickshell runs, its wallpaper covers this one
+- With `apply` set, Quickshell's scripts also change a running Quickshell and Hyprland's borders. They need Quickshell's folder and its Python environment to stay
+- Several very large pictures within a second are read side by side: 161 MB after such a run
+- Thumbnails of deleted files stay, about 100 kB each
+
+#### Control menu and agenda
+
+**Decided**
+
+- Buttons and pages without a design exist and are not listed. Cost: none
+- Pomodoro, stopwatch and power profile answer with a card, each in place of its last
+- Stop pauses, start goes on, and `reset` was added
+- A pomodoro's end is an ordinary card. Cost: in quiet it only reaches the list
+- A part that ended while the shell was off ends at start. Cost: a card about yesterday
+- A stopped stopwatch survives a restart
+- Awake: the config decides once per session of Hyprland, then the button's last word holds
+- Game mode is not written into your Hyprland config. Cost: it is off after a restart
+- The agenda's keys work once the menu was clicked
+
+**Not done or not seen**
+
+- **Nobody has seen anti-flash on a screen:** `grim` does not capture it
+- A real `power-profiles-daemon`, a real idle lock from the shell, the alarm's sound
+- Game mode's shadow and blur were not read back
+- `awake` turned off with its button and then a restart
+- Notes, the network's page and the programs behind "details": unit tests at most
+- Left out because you have it off: a schedule for night light, anti-flash by backlight, volume protection. Dead there: EasyEffects, WARP
+
+**Risks**
+
+- **Awake is on at every start of Hyprland:** `hypridle` does not dim, lock or suspend until you turn it off
+- Turning game mode or anti-flash off reloads Hyprland's config: what was set by hand is gone
+- Both act for real in a dry run
+- Quickshell's game mode and this one do not know of each other
+- An `agenda.toml` with a value this version does not know is put aside as `.broken`, and the agenda starts empty
+- One merge was left half done in the main tree for a moment and taken back. Nothing was lost
+
+#### Notifications and session
+
+**Decided**
+
+- **The programs of all windows are asked to end (SIGTERM) before log out, restart, shut down and firmware,** up to 5 s. This reverses the ruling of the first review. Cost: one block in `App::session`
+- They are not asked to close their window, so one that would ask about unsaved work does not
+- The processes above the shell are spared
+- The warning is a card while the quit menu is open, and gets through quiet
+- `hyprshellctl session ...` does not look for warnings. Cost: a key can shut down during an update
+- The list is written 5 s after a change, without actions, pictures and passing notes; the shell's own cards are kept too
+- Old notes get numbers no program is given
+- A dry run keeps no list unless `XDG_STATE_HOME` is set
+- Copy takes the text, or the title when there is none. 70px is the way to dismiss
+
+**Not done or not seen**
+
+- **No session command and no signal to a window's program was ever carried out from the shell**
+- Groups, copy and pulling: the core only
+- A passing note stays on the list until the restart; Quickshell drops it
+- The `loginctl` way when `systemctl` fails. The download warning on screen
+- logind is not asked first whether it allows the shutdown
+
+**Risks**
+
+- **If systemd refuses a shutdown, your programs are gone and the machine is on.** Quickshell has the same
+- SIGTERM does not ask about unsaved work. The menu says so for shut down; the command does not
+- A program that ignores it holds up the log out for 5 s, and nothing says why
+- The texts of notifications, codes too, are in a file now. Its folder is yours alone (0700), the file itself 0644. `clear` empties it 5 s later
+- A killed shell loses the last 5 s
+- A forgotten `.part` file in `~/Downloads` warns at every opening. The shell's own update check can set off the other warning
+
+#### Ask
+
+**Decided**
+
+- Ollama stays the default, so nothing leaves the machine until you choose Claude. Cost: one value
+- Claude gets no tools. An Ollama gets them only on this machine
+- Reading the config needs no approval, at most four times a question; changing it does
+- With several proposals `/approve` wants a number. `/deny` does not make it go on
+- Claude's own conversation goes on only when it has seen what the thread has. Cost: more tokens after a switch
+- What starts with `/` is a command and goes to nobody. Cost: a question that starts with a path needs a word before it
+- `/save` replaces one of the same name, `/load` replaces the thread, without asking
+- Proposals do not survive a restart or a `/load`
+- An approved command has no time limit; `/clear` ends it
+
+**Not done or not seen**
+
+- Real tool calls. A real `--resume`, or a real failure of `claude`
+- An approved command or change from the panel: unit tests only
+- Copy, ask again, edit and delete. Names after `/model` and `/load` with tab
+- Left out: `/key` and online models by key, `/attach`, `/test`, web search, the prompts that come with Quickshell, window class, distro and time in the prompt
+
+**Risks**
+
+- **The `claude` program itself adds your account's email address, the folder, platform, shell, kernel version and date** to what it sends. No switch for it was found
+- Claude keeps each conversation under `~/.claude/projects/-tmp-hyprshell-claude`. `/clear` does not delete it. The test call is there too
+- Switching to Claude sends it the earlier turns, Ollama's words about your config among them
+- An Ollama that has said nothing yet works on after `/clear` until its first piece
+- Without `claude_model` the program chooses, and that was Fable 5.2: every question counts against your limits
+- Checked against `claude` 2.1.358 only
+- The fixed instruction is visible in `ps`; the questions are not
+- A very long conversation is drawn and copied whole on every change; not measured
+
+#### The password agent (polkit)
+
+**Decided**
+
+- It does not register without its card. Quickshell stays the agent
+- A wrong password is asked again without a limit; PAM counts. Cost: a card that never gives up, and Esc
+- A helper that ends before it got an answer fails the request. Cost: a fingerprint that times out fails it too
+- Only users from `/etc/passwd`, no groups. You first
+- The sender is not checked: the bus lets only polkit send. Cost: a forged card, whose answer still goes to the real helper
+- The session is logind's. An answer has at most 510 bytes
+- The card names the program that asks, not the command
+- What is typed is not in the view-model. No command for polkit
+
+**Not done or not seen**
+
+- **The real polkit, helper and PAM were never asked.** The protocol is from polkit's source
+- No answer was ever typed into a shell. A fingerprint, a second question, a locked account
+- Giving the agent back in good order: unit tests only
+- A word when the helper is broken. The helper in another place than Arch's
+
+**Risks**
+
+- The first real password goes through it on the day the card is built. If the source was read wrongly, a right password would not count
+- Turned on without a card, every program that asks for root hangs
+- Typed text is wiped now, the wifi password too, but not the copies iced makes
+- One older test (`control::awake`) failed once in six runs; it looks like a race in the test
+- Six files of polkit's source were fetched from GitHub. The requests said nothing about you
+
+#### On-screen keyboard, clicks on the bar, the sweep
+
+**Decided**
+
+- The virtual keyboard is a thread in the shell. Cost: a crash with a key down
+- Modifiers go down just before their key and up just after. Cost: a kept ctrl does not reach the wheel
+- Each modifier holds for one key, twice for longer. In Quickshell ctrl and alt stayed. Cost: touch twice
+- Super is among the keys, though Quickshell left it out
+- `hyprshellctl keyboard` fails with a sentence
+- A held Super shows the bars of all monitors after 240 ms
+- The left button on what is playing does nothing yet
+- The wheel over the workspaces goes to the next one, empty ones too
+- The card about the config is an ordinary one, and not kept. Cost: missed in its 6 s
+- The sign of an answer also comes for one that failed
+
+**Not done or not seen**
+
+- No key was ever pressed by a finger or a pointer
+- `input:kb_file`, and another layout while it is open
+- High load keeping a hidden bar in sight. Boxes around pictures inside a window
+- Valorant's crosshair codes, the offer to end other daemons, a click outside to close
+- 12-hour time and other languages have no home. Of the settings app only the names were read
+- The tasks in Quickshell's `todo.json` are not carried over
+
+**Risks**
+
+- If the shell is killed with a finger on a key, Hyprland repeats that key until the next one and swallows its next press
+- A stray click on the window's name or a swirl opens a panel now
+- Super down and up each start one `hyprshellctl`, once you add the binds
+- In a dry run its keys, and the wheel and clicks on workspaces, are real inside the bench
 
 ## Color presets
 
@@ -318,7 +822,6 @@ Written by the agent that built each surface, unedited.
 
 - The little menus, the color menu and the agenda content: left for the next agent, as the task says; the hooks only log
 - The emblem fades in instead of arriving datamoshed
-- The wallpaper choice is not kept in the config
 - Never run on the real monitors or real devices: no real DDC, sound card, NetworkManager, BlueZ or logind write came from the panel. Gamma and night light were written only to the hyprsunset inside the bench
 - A click on a note's title (its default action) was not tested by itself; dismiss, action button and clear were
 
@@ -572,7 +1075,7 @@ Written by the agent that built each surface, unedited.
 **Risks**
 
 - Screen lock: the quit menu's lock and suspend end in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd to hyprlock, the screen does not lock and nothing says so. docs/binds.md says this
-- Quickshell must stay for now: polkit prompts, clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
+- Quickshell must stay for now: polkit prompts (built here without the card, so off), clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
 - The CPU numbers are rough because a game was running: everything closed in panel mode read 31 ms/s in one run and 42 in the next
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries

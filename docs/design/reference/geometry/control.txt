@@ -6,159 +6,190 @@
 1480,0 440x44 |     canvas.hs-strip.hs-swirl | plate | 0px 0px 0px 30px / 0px 0px 0px 19px
 1480,44 440x40 |   div.hs-notch | plate | 0px 0px 0px 30px / 0px 0px 0px 19px
 1649.4,44 258.6x40 |     span.hs-title |  |  | control menu | Slate Grid 30px/40px | ink
-1536,64 101.4x0 |     span.hs-grow
 1494,49 30x30 |     button.hs-x
+1500.5,55.5 17x17 |       svg
 1864,84 56x964 |   div.hs-col | plate
 1864,84 56x964 |     canvas.hs-swirl | plate | 30px 0px 0px / 19px 0px 0px
 1852,84 12x964 |   div.hs-frame | plate
 1480,84 372x964 |   div.hs-body
 1492,98 360x112 |     div.hs-plate.hs-plate--l | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
 1500,106 320x32 |       div.hs-row.hs-option.hs-row--wide |  | 14px / 9px
-1512,107 64x30 |         span |  |  | light | Gemunu Libre 20px/30px | ink
-1576,107 194x30 |         div.hs-dash
-1770,112 38x20 |         span.hs-small.hs-2 |  |  | 70% | Gemunu Libre 16px/20px | ink-2
+1512,107 64x30 |         span |  |  | volume | Gemunu Libre 20px/30px | ink
+1576,107 190x30 |         div.hs-grain |  | 6px
+1576,112 190x20 |           canvas
+1766,112 42x20 |         span.hs-small.hs-2 |  |  | 60% | Gemunu Libre 16px/20px | ink-2
 1500,138 320x32 |       div.hs-row.hs-option.hs-row--wide |  | 14px / 9px
-1512,139 64x30 |         span |  |  | volume | Gemunu Libre 20px/30px | ink
-1576,139 194x30 |         div.hs-dash
-1770,144 38x20 |         span.hs-small.hs-2 |  |  | 60% | Gemunu Libre 16px/20px | ink-2
+1512,139 64x30 |         span |  |  | light | Gemunu Libre 20px/30px | ink
+1576,139 190x30 |         div.hs-grain |  | 6px
+1576,144 190x20 |           canvas
+1766,144 42x20 |         span.hs-small.hs-2 |  |  | 70% | Gemunu Libre 16px/20px | ink-2
 1500,170 320x32 |       div.hs-row.hs-option.hs-row--wide |  | 14px / 9px
 1512,171 64x30 |         span |  |  | gamma | Gemunu Libre 20px/30px | ink
-1576,171 194x30 |         div.hs-dash
-1770,176 38x20 |         span.hs-small.hs-2 |  |  | 1.00 | Gemunu Libre 16px/20px | ink-2
-1492,222 360x218 |     div.hs-plate.hs-plate--l.hs-gap | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1576,171 190x30 |         div.hs-grain |  | 6px
+1576,176 190x20 |           canvas
+1766,176 42x20 |         span.hs-small.hs-2 |  |  | 1.00 | Gemunu Libre 16px/20px | ink-2
+1492,222 360x322 |     div.hs-plate.hs-plate--l.hs-gap | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
 1500,230 320x46 |       div.hs-btns
-1500,230 151.4x46 |         div.hs-btn | accent | 14px / 9px
+1500,230 151.4x46 |         div.hs-btn | accent-fill | 14px / 9px
+1500,230 123.4x46 |           button
+1509,245 16x16 |             svg.hs-ico
+1533,235 50.2x36 |             span
 1533,235 50.2x19 |               b |  |  | internet | Gemunu Libre 18px/19px | on-accent
 1533,254 50.2x17 |               i |  |  | wired | Gemunu Libre 15px/17px | on-accent
 1623.4,230 28x46 |           button.more
-1657.4,230 162.6x46 |         div.hs-btn | accent | 14px / 9px
+1630.4,245 16x16 |             svg.hs-ico
+1657.4,230 162.6x46 |         div.hs-btn | accent-fill | 14px / 9px
+1657.4,230 134.6x46 |           button
+1666.4,245 16x16 |             svg.hs-ico
+1690.4,235 61.4x36 |             span
 1690.4,235 61.4x19 |               b |  |  | bluetooth | Gemunu Libre 18px/19px | on-accent
 1690.4,254 61.4x17 |               i |  |  | Xbox | Gemunu Libre 15px/17px | on-accent
 1792,230 28x46 |           button.more
+1799,245 16x16 |             svg.hs-ico
 1500,282 320x46 |       div.hs-btns
-1500,282 165.3x46 |         div.hs-btn | accent | 14px / 9px
+1500,282 165.3x46 |         div.hs-btn | accent-fill | 14px / 9px
+1500,282 137.3x46 |           button
+1509,297 16x16 |             svg.hs-ico
+1533,287 81x36 |             span
 1533,287 81x19 |               b |  |  | audio | Gemunu Libre 18px/19px | on-accent
 1533,306 81x17 |               i |  |  | WH-1000XM6 | Gemunu Libre 15px/17px | on-accent
 1637.3,282 28x46 |           button.more
-1671.3,282 148.7x46 |         div.hs-btn | accent | 14px / 9px
+1644.3,297 16x16 |             svg.hs-ico
+1671.3,282 148.7x46 |         div.hs-btn | accent-fill | 14px / 9px
+1671.3,282 120.7x46 |           button
+1680.3,297 16x16 |             svg.hs-ico
+1704.3,287 64.3x36 |             span
 1704.3,287 64.3x19 |               b |  |  | night light | Gemunu Libre 18px/19px | on-accent
 1704.3,306 64.3x17 |               i |  |  | 3400 K | Gemunu Libre 15px/17px | on-accent
 1792,282 28x46 |           button.more
+1799,297 16x16 |             svg.hs-ico
 1500,334 320x46 |       div.hs-btns
-1500,334 125.4x46 |         div.hs-btn | ground | 14px / 9px
-1533,347.5 71.7x19 |               b |  |  | night mode | Gemunu Libre 18px/19px | ink
-1631.4,334 96.5x46 |         div.hs-btn | ground | 14px / 9px
-1664.4,347.5 42.9x19 |               b |  |  | awake | Gemunu Libre 18px/19px | ink
-1733.9,334 86.1x46 |         div.hs-btn | ground | 14px / 9px
-1766.9,347.5 32.5x19 |               b |  |  | quiet | Gemunu Libre 18px/19px | ink
+1500,334 158.7x46 |         div.hs-btn | ground | 14px / 9px
+1500,334 130.7x46 |           button
+1509,349 16x16 |             svg.hs-ico
+1533,339 47.1x36 |             span
+1533,339 47.1x19 |               b |  |  | power | Gemunu Libre 18px/19px | ink
+1533,358 47.1x17 |               i |  |  | balanced | Gemunu Libre 15px/17px | ink-2
+1630.7,334 28x46 |           button.more
+1637.7,349 16x16 |             svg.hs-ico
+1664.7,334 155.3x46 |         div.hs-btn | ground | 14px / 9px
+1664.7,334 155.3x46 |           button
+1673.7,349 16x16 |             svg.hs-ico
+1697.7,347.5 71.7x19 |             span
+1697.7,347.5 71.7x19 |               b |  |  | night mode | Gemunu Libre 18px/19px | ink
 1500,386 320x46 |       div.hs-btns
-1500,386 71.1x46 |         div.hs-btn | accent | 14px / 9px
-1533,399.5 22x19 |               b |  |  | mic | Gemunu Libre 18px/19px | on-accent
-1577.1,386 86.1x46 |         div.hs-btn | ground | 14px / 9px
-1586.1,391 61x19 |               b |  |  | colors | Gemunu Libre 18px/19px | ink
-1586.1,410 61x17 |               i.hs-swatches
-1669.3,386 56.5x46 |         div.hs-btn | ground | 14px / 9px
-1678.3,391 31.3x19 |               b |  |  | swirl | Gemunu Libre 18px/19px | ink
-1678.3,410 31.3x17 |               i |  |  | still | Gemunu Libre 15px/17px | ink-2
-1731.7,386 88.3x46 |         div.hs-btn | ground | 14px / 9px
-1740.7,391 63.1x19 |               b |  |  | wallpaper | Gemunu Libre 18px/19px | ink
-1740.7,410 63.1x17 |               i |  |  | slate | Gemunu Libre 15px/17px | ink-2
-1512,456 182.6x24 |       span.hs-head |  |  | 4 notifications | Slate Grid 20px/24px | ink
-1721.2,453 98.8x30 |       button.hs-menu-sm |  |  | clear | Slate Grid 24px/30px | accent
-1492,492 360x246 |     div.hs-plate.hs-plate--l.hs-notes | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1500,492 320x82 |       article.hs-note
-1512,499 278x24 |           div.hs-from
-1512,499 91.8x24 |             span.hs-head |  |  | discord | Slate Grid 20px/24px | ink
-1615.8,500 25x20 |             span.hs-small.hs-2 |  |  | now | Gemunu Libre 16px/20px | ink-2
-1512,523 28.1x24 |           div.hs-option |  |  | test | Gemunu Libre 20px/24px | ink
-1512,547 278x20 |           div.hs-small |  |  | is the bar done yet? | Gemunu Libre 16px/20px | ink
-1790,499 30x30 |         button.hs-x
-1500,574 320x118 |       article.hs-note.hs-note--urgent
-1512,584 278x24 |           div.hs-from
-1512,584 61x24 |             span.hs-head |  |  | kitty | Slate Grid 20px/24px | ink
-1585,585 33.4x20 |             span.hs-small.hs-2 |  |  | 15:58 | Gemunu Libre 16px/20px | ink-2
-1500,608 104.7x24 |           div.hs-option | swirl-3 | 14px / 9px | build failed | Gemunu Libre 20px/24px | ink
-1512,632 278x20 |           div.hs-small |  |  | hyprshell: 2 errors in bar.rs | Gemunu Libre 16px/20px | ink
-1512,652 135.4x33 |           button.hs-menu-sm |  |  | open log | Slate Grid 24px/30px | accent
-1790,584 30x30 |         button.hs-x
-1500,692 320x85 |       article.hs-note
-1512,702 278x24 |           div.hs-from
-1512,702 157x24 |             span.hs-head |  |  | zen browser | Slate Grid 20px/24px | ink
-1681,703 25x20 |             span.hs-small.hs-2 |  |  | now | Gemunu Libre 16px/20px | ink-2
-1512,726 155.6x24 |           div.hs-option |  |  | tab still playing audio | Gemunu Libre 20px/24px | ink
-1512,750 278x20 |           div.hs-small |  |  | a muted tab has started making sound. | Gemunu Libre 16px/20px | ink
-1790,702 30x30 |         button.hs-x
-1500,777 320x85 |       article.hs-note
-1512,787 278x24 |           div.hs-from
-1512,787 158.8x24 |             span.hs-head |  |  | transmission | Slate Grid 20px/24px | ink
-1682.8,788 32.8x20 |             span.hs-small.hs-2 |  |  | 15:41 | Gemunu Libre 16px/20px | ink-2
-1512,811 134.4x24 |           div.hs-option |  |  | download finished | Gemunu Libre 20px/24px | ink
-1512,835 278x20 |           div.hs-small |  |  | debian-13.iso, 628 MB | Gemunu Libre 16px/20px | ink
-1790,787 30x30 |         button.hs-x
-1492,750 360x284 |     div.hs-plate.hs-plate--l.hs-gap.hs-agenda | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
-1500,760 320x36 |       div.hs-atabs
-1510,760 119.2x30 |         button.hs-menu-sm.hs-sel |  |  | calendar | Slate Grid 20px/30px | on-accent
-1643.2,760 72.6x30 |         button.hs-menu-sm |  |  | to do | Slate Grid 20px/30px | accent
-1729.8,760 67x30 |         button.hs-menu-sm |  |  | timer | Slate Grid 20px/30px | accent
-1500,796 320x228 |       div.hs-abody
-1500,796 320x32 |         div.hs-unit.hs-mon
-1512,800 248x24 |           button.hs-head |  |  | december 2026 | Slate Grid 20px/24px | ink
-1760,797 30x30 |           button.hs-x
-1790,797 30x30 |           button.hs-x
-1500,828 320x196 |         div.hs-cal
-1506,828 308x28 |           div.hs-wk.hs-2
-1506,828 44x28 |             span |  |  | mo | Gemunu Libre 17px/24px | ink-2
-1550,828 44x28 |             span |  |  | tu | Gemunu Libre 17px/24px | ink-2
-1594,828 44x28 |             span |  |  | we | Gemunu Libre 17px/24px | ink-2
-1638,828 44x28 |             span |  |  | th | Gemunu Libre 17px/24px | ink-2
-1682,828 44x28 |             span |  |  | fr | Gemunu Libre 17px/24px | ink-2
-1726,828 44x28 |             span |  |  | sa | Gemunu Libre 17px/24px | ink-2
-1770,828 44x28 |             span |  |  | su | Gemunu Libre 17px/24px | ink-2
-1506,856 308x28 |           div.hs-wk
-1506,856 44x28 |             span.out |  |  | 30 | Gemunu Libre 17px/24px | ink-2
-1550,856 44x28 |             span |  |  | 1 | Gemunu Libre 17px/24px | ink
-1594,856 44x28 |             span |  |  | 2 | Gemunu Libre 17px/24px | ink
-1638,856 44x28 |             span |  |  | 3 | Gemunu Libre 17px/24px | ink
-1682,856 44x28 |             span |  |  | 4 | Gemunu Libre 17px/24px | ink
-1726,856 44x28 |             span |  |  | 5 | Gemunu Libre 17px/24px | ink
-1770,856 44x28 |             span |  |  | 6 | Gemunu Libre 17px/24px | ink
-1506,884 308x28 |           div.hs-wk
-1506,884 44x28 |             span |  |  | 7 | Gemunu Libre 17px/24px | ink
-1550,884 44x28 |             span |  |  | 8 | Gemunu Libre 17px/24px | ink
-1594,884 44x28 |             span |  |  | 9 | Gemunu Libre 17px/24px | ink
-1638,884 44x28 |             span |  |  | 10 | Gemunu Libre 17px/24px | ink
-1682,884 44x28 |             span |  |  | 11 | Gemunu Libre 17px/24px | ink
-1726,884 44x28 |             span |  |  | 12 | Gemunu Libre 17px/24px | ink
-1770,884 44x28 |             span |  |  | 13 | Gemunu Libre 17px/24px | ink
-1506,912 308x28 |           div.hs-wk
-1506,912 44x28 |             span |  |  | 14 | Gemunu Libre 17px/24px | ink
-1550,912 44x28 |             span |  |  | 15 | Gemunu Libre 17px/24px | ink
-1594,912 44x28 |             span |  |  | 16 | Gemunu Libre 17px/24px | ink
-1638,912 44x28 |             span |  |  | 17 | Gemunu Libre 17px/24px | ink
-1682,912 44x28 |             span |  |  | 18 | Gemunu Libre 17px/24px | ink
-1726,912 44x28 |             span |  |  | 19 | Gemunu Libre 17px/24px | ink
-1770,912 44x28 |             span |  |  | 20 | Gemunu Libre 17px/24px | ink
-1506,940 308x28 |           div.hs-wk
-1506,940 44x28 |             span |  |  | 21 | Gemunu Libre 17px/24px | ink
-1550,940 44x28 |             span |  |  | 22 | Gemunu Libre 17px/24px | ink
-1594,940 44x28 |             span |  |  | 23 | Gemunu Libre 17px/24px | ink
-1638,940 44x28 |             span |  |  | 24 | Gemunu Libre 17px/24px | ink
-1682,940 44x28 |             span |  |  | 25 | Gemunu Libre 17px/24px | ink
-1726,940 44x28 |             span |  |  | 26 | Gemunu Libre 17px/24px | ink
-1770,940 44x28 |             span |  |  | 27 | Gemunu Libre 17px/24px | ink
-1506,968 308x28 |           div.hs-wk
-1506,968 44x28 |             span.now | accent | 14px / 9px | 28 | Gemunu Libre 17px/24px 600 | on-accent
-1550,968 44x28 |             span |  |  | 29 | Gemunu Libre 17px/24px | ink
-1594,968 44x28 |             span |  |  | 30 | Gemunu Libre 17px/24px | ink
-1638,968 44x28 |             span |  |  | 31 | Gemunu Libre 17px/24px | ink
-1682,968 44x28 |             span.out |  |  | 1 | Gemunu Libre 17px/24px | ink-2
-1726,968 44x28 |             span.out |  |  | 2 | Gemunu Libre 17px/24px | ink-2
-1770,968 44x28 |             span.out |  |  | 3 | Gemunu Libre 17px/24px | ink-2
-1506,996 308x28 |           div.hs-wk
-1506,996 44x28 |             span.out |  |  | 4 | Gemunu Libre 17px/24px | ink-2
-1550,996 44x28 |             span.out |  |  | 5 | Gemunu Libre 17px/24px | ink-2
-1594,996 44x28 |             span.out |  |  | 6 | Gemunu Libre 17px/24px | ink-2
-1638,996 44x28 |             span.out |  |  | 7 | Gemunu Libre 17px/24px | ink-2
-1682,996 44x28 |             span.out |  |  | 8 | Gemunu Libre 17px/24px | ink-2
-1726,996 44x28 |             span.out |  |  | 9 | Gemunu Libre 17px/24px | ink-2
-1770,996 44x28 |             span.out |  |  | 10 | Gemunu Libre 17px/24px | ink-2
+1500,386 163.5x46 |         div.hs-btn | ground | 14px / 9px
+1500,386 135.5x46 |           button
+1509,401 16x16 |             svg.hs-ico
+1533,399.5 74.2x19 |             span
+1533,399.5 74.2x19 |               b |  |  | game mode | Gemunu Libre 18px/19px | ink
+1635.5,386 28x46 |           button.more
+1642.5,401 16x16 |             svg.hs-ico
+1669.5,386 150.5x46 |         div.hs-btn | accent-fill | 14px / 9px
+1669.5,386 122.5x46 |           button
+1678.5,401 16x16 |             svg.hs-ico
+1702.5,399.5 61.3x19 |             span
+1702.5,399.5 61.3x19 |               b |  |  | anti-flash | Gemunu Libre 18px/19px | on-accent
+1792,386 28x46 |           button.more
+1799,401 16x16 |             svg.hs-ico
+1500,438 320x46 |       div.hs-btns
+1500,438 76.5x46 |         div.hs-btn | ground | 14px / 9px
+1500,438 76.5x46 |           button
+1509,453 16x16 |             svg.hs-ico
+1533,451.5 32.5x19 |             span
+1533,451.5 32.5x19 |               b |  |  | quiet | Gemunu Libre 18px/19px | ink
+1582.5,438 86.9x46 |         div.hs-btn | ground | 14px / 9px
+1582.5,438 86.9x46 |           button
+1591.5,453 16x16 |             svg.hs-ico
+1615.5,451.5 42.9x19 |             span
+1615.5,451.5 42.9x19 |               b |  |  | awake | Gemunu Libre 18px/19px | ink
+1675.5,438 66x46 |         div.hs-btn | accent-fill | 14px / 9px
+1675.5,438 66x46 |           button
+1684.5,453 16x16 |             svg.hs-ico
+1708.5,451.5 22x19 |             span
+1708.5,451.5 22x19 |               b |  |  | mic | Gemunu Libre 18px/19px | on-accent
+1747.5,438 72.5x46 |         div.hs-btn | ground | 14px / 9px
+1747.5,438 72.5x46 |           button
+1756.5,453 16x16 |             svg.hs-ico
+1780.5,443 28.5x36 |             span
+1780.5,443 28.5x19 |               b |  |  | bar | Gemunu Libre 18px/19px | ink
+1780.5,462 28.5x17 |               i |  |  | stays | Gemunu Libre 15px/17px | ink-2
+1500,490 320x46 |       div.hs-btns
+1500,490 117.3x46 |         div.hs-btn | ground | 14px / 9px
+1500,490 117.3x46 |           button
+1509,505 16x16 |             svg.hs-ico
+1533,503.5 60x19 |             span
+1533,503.5 60x19 |               b |  |  | keyboard | Gemunu Libre 18px/19px | ink
+1623.3,490 94.3x46 |         div.hs-btn | ground | 14px / 9px
+1623.3,490 94.3x46 |           button
+1632.3,495 61x36 |             span
+1632.3,495 61x19 |               b |  |  | colors | Gemunu Libre 18px/19px | ink
+1632.3,514 61x17 |               i.hs-swatches
+1632.3,516 13x13 |                 u | accent-fill | 50%
+1648.3,516 13x13 |                 u | swirl-2 | 50%
+1664.3,516 13x13 |                 u | swirl-3 | 50%
+1680.3,516 13x13 |                 u | plate | 50%
+1723.6,490 96.4x46 |         div.hs-btn | ground | 14px / 9px
+1723.6,490 96.4x46 |           button
+1732.6,495 63.1x36 |             span
+1732.6,495 63.1x19 |               b |  |  | wallpaper | Gemunu Libre 18px/19px | ink
+1732.6,514 63.1x17 |               i |  |  | slate | Gemunu Libre 15px/17px | ink-2
+1492,544 360x52 |     div
+1512,560 180.6x24 |       span.hs-head |  |  | 7 notifications | Slate Grid 20px/24px | ink
+1721.2,557 98.8x30 |       button.hs-menu-sm |  |  | clear | Slate Grid 24px/30px | accent
+1492,596 360x376 |     div.hs-plate.hs-plate--l.hs-notes | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,596 320x115 |       article.hs-note.hs-note--urgent
+1512,603 278x101 |         div
+1512,603 278x24 |           div.hs-from
+1512,603 61x24 |             span.hs-head |  |  | kitty | Slate Grid 20px/24px | ink
+1585,605 33.4x20 |             span.hs-small.hs-2 |  |  | 15:58 | Gemunu Libre 16px/20px | ink-2
+1500,627 104.7x24 |           div.hs-option | swirl-3 | 14px / 9px | build failed | Gemunu Libre 20px/24px | ink
+1512,651 278x20 |           div.hs-small |  |  | hyprshell: 2 errors in bar.rs | Gemunu Libre 16px/20px | ink
+1512,671 135.4x33 |           button.hs-menu-sm |  |  | open log | Slate Grid 24px/30px | accent
+1790,603 30x30 |         button.hs-x
+1796.5,609.5 17x17 |           svg
+1500,711 320x85 |       article.hs-note
+1512,721 278x68 |         div
+1512,721 278x24 |           div.hs-from
+1512,721 157x24 |             span.hs-head |  |  | zen browser | Slate Grid 20px/24px | ink
+1681,723 25x20 |             span.hs-small.hs-2 |  |  | now | Gemunu Libre 16px/20px | ink-2
+1512,745 155.6x24 |           div.hs-option |  |  | tab still playing audio | Gemunu Libre 20px/24px | ink
+1512,769 278x20 |           div.hs-small |  |  | a muted tab has started making sound. | Gemunu Libre 16px/20px | ink
+1790,721 30x30 |         button.hs-x
+1796.5,727.5 17x17 |           svg
+1500,796 320x85 |       article.hs-note
+1512,806 278x68 |         div
+1512,806 278x24 |           div.hs-from
+1512,806 91.8x24 |             span.hs-head |  |  | discord | Slate Grid 20px/24px | ink
+1615.8,809 18x18 |             span.hs-count | swirl-2 | 3px | 3 | Gemunu Libre 13px/13px 600 | ink
+1645.8,808 32x20 |             span.hs-small.hs-2 |  |  | 15:52 | Gemunu Libre 16px/20px | ink-2
+1689.8,806 24x24 |             button.hs-x.hs-fold
+1693.8,810 16x16 |               svg.hs-ico
+1512,830 53.3x24 |           div.hs-option |  |  | general | Gemunu Libre 20px/24px | ink
+1512,854 278x20 |           div.hs-small |  |  | the new build is up, can you try it? | Gemunu Libre 16px/20px | ink
+1790,806 30x30 |         button.hs-x
+1796.5,812.5 17x17 |           svg
+1500,881 320x85 |       article.hs-note
+1512,891 278x68 |         div
+1512,891 278x24 |           div.hs-from
+1512,891 158.8x24 |             span.hs-head |  |  | transmission | Slate Grid 20px/24px | ink
+1682.8,893 32.8x20 |             span.hs-small.hs-2 |  |  | 15:41 | Gemunu Libre 16px/20px | ink-2
+1512,915 134.4x24 |           div.hs-option |  |  | download finished | Gemunu Libre 20px/24px | ink
+1512,939 278x20 |           div.hs-small |  |  | debian-13.iso, 628 MB | Gemunu Libre 16px/20px | ink
+1790,891 30x30 |         button.hs-x
+1796.5,897.5 17x17 |           svg
+1500,966 320x85 |       article.hs-note
+1512,976 278x68 |         div
+1512,976 278x24 |           div.hs-from
+1512,976 92.4x24 |             span.hs-head |  |  | backup | Slate Grid 20px/24px | ink
+1616.4,978 92.8x20 |             span.hs-small.hs-2 |  |  | yesterday 22:10 | Gemunu Libre 16px/20px | ink-2
+1512,1000 114.4x24 |           div.hs-option |  |  | backup finished | Gemunu Libre 20px/24px | ink
+1512,1024 278x20 |           div.hs-small |  |  | 214 GB, 3 min 40 s | Gemunu Libre 16px/20px | ink
+1790,976 30x30 |         button.hs-x
+1796.5,982.5 17x17 |           svg
+1500,947.5 118x49 |       div
+1492,984 360x50 |     div.hs-plate.hs-plate--l.hs-gap.hs-agenda.folded | plate | 30px 0px 0px 30px / 19px 0px 0px 19px
+1500,994 320x30 |       div.hs-atabs
+1510,994 59.5x30 |         button.hs-menu-sm |  |  | days | Slate Grid 18px/30px | accent
+1583.5,994 65.8x30 |         button.hs-menu-sm |  |  | to do | Slate Grid 18px/30px | accent
+1663.2,994 60.7x30 |         button.hs-menu-sm |  |  | timer | Slate Grid 18px/30px | accent

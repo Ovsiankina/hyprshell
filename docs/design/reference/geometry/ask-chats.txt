@@ -1,0 +1,51 @@
+# ask-chats, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+68,128 360x460 | section.hs-sub.hs-plate.hs-plate--r | plate | 0px 30px 30px 0px / 0px 19px 19px 0px
+100,138 320x44 |   header.hs-unit
+112,138 112.5x40 |     span.hs-title |  |  | chats | Slate Grid 30px/40px | ink
+386,143 30x30 |     button.hs-x
+392.5,149.5 17x17 |       svg
+100,182 320x350 |   div
+100,182 320x44 |     input.hs-in |  |  | placeholder: find a chat | Gemunu Libre 20px/30px | ink
+100,226 320x306 |     div.hs-chats
+100,226 320x34 |       div.hs-head.hs-lab |  |  | today | Slate Grid 20px/24px | ink
+100,260 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,260 290x34 |         button |  | 14px / 9px
+112,265 222.7x24 |           span |  |  | why the fan is loud | Gemunu Libre 18px/24px | ink
+344.7,265 33.3x24 |           i |  |  | 20:12 | Gemunu Libre 16px/24px | ink-2
+390,262 30x30 |         button.hs-x
+396.5,268.5 17x17 |           svg
+100,294 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,294 290x34 |         button |  | 14px / 9px
+112,299 221.4x24 |           span |  |  | swirl shader in wgsl | Gemunu Libre 18px/24px | ink
+343.4,299 34.6x24 |           i |  |  | 14:03 | Gemunu Libre 16px/24px | ink-2
+390,296 30x30 |         button.hs-x
+396.5,302.5 17x17 |           svg
+100,328 320x34 |       div.hs-head.hs-lab |  |  | yesterday | Slate Grid 20px/24px | ink
+100,362 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,362 290x34 |         button |  | 14px / 9px
+112,367 220.9x24 |           span |  |  | snapper before updates | Gemunu Libre 18px/24px | ink
+342.9,367 35.1x24 |           i |  |  | 22:40 | Gemunu Libre 16px/24px | ink-2
+390,364 30x30 |         button.hs-x
+396.5,370.5 17x17 |           svg
+100,396 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,396 290x34 |         button |  | 14px / 9px
+112,401 223.1x24 |           span |  |  | a script that renames photos | Gemunu Libre 18px/24px | ink
+345.1,401 32.9x24 |           i |  |  | 18:15 | Gemunu Libre 16px/24px | ink-2
+390,398 30x30 |         button.hs-x
+396.5,404.5 17x17 |           svg
+100,430 320x34 |       div.hs-head.hs-lab |  |  | older | Slate Grid 20px/24px | ink
+100,464 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,464 290x34 |         button |  | 14px / 9px
+112,469 218.8x24 |           span |  |  | keyboard with no num pad | Gemunu Libre 18px/24px | ink
+340.8,469 37.2x24 |           i |  |  | 19 dec | Gemunu Libre 16px/24px | ink-2
+390,466 30x30 |         button.hs-x
+396.5,472.5 17x17 |           svg
+100,498 320x34 |       div.hs-task.hs-chat |  | 14px / 9px
+100,498 290x34 |         button |  | 14px / 9px
+112,503 219.5x24 |           span |  |  | hyprland window rules | Gemunu Libre 18px/24px | ink
+341.5,503 36.5x24 |           i |  |  | 12 dec | Gemunu Libre 16px/24px | ink-2
+390,500 30x30 |         button.hs-x
+396.5,506.5 17x17 |           svg
+100,532 320x44 |   footer
+326.1,542 85.9x34 |     button.hs-menu-sm |  |  | done | Slate Grid 24px/30px | accent

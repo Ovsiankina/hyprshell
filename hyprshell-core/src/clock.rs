@@ -52,6 +52,31 @@ impl From<chrono::NaiveTime> for ClockTime {
     }
 }
 
+/// What Quickshell showed over the clock. Nothing draws it yet.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct ClockCard {
+    /// `monday 28 december 2026`.
+    pub date: String,
+    /// `up 6 h 20 min`, empty in the first minute.
+    pub uptime: String,
+    /// The first five tasks that are not done, and how many more there are.
+    pub tasks: Vec<String>,
+    pub more: usize,
+}
+
+impl ClockCard {
+    /// `uptime` in seconds, the first number of `/proc/uptime`.
+    pub fn of(date: chrono::NaiveDate, uptime: u64, tasks: &[crate::agenda::Task]) -> Self {
+        let open: Vec<&str> = tasks.iter().filter(|t| !t.done).map(|t| t.text.as_str()).collect();
+        Self {
+            date: date.format("%A %-d %B %Y").to_string().to_lowercase(),
+            uptime: crate::lock::uptime(uptime),
+            tasks: open.iter().take(5).map(|t| t.to_string()).collect(),
+            more: open.len().saturating_sub(5),
+        }
+    }
+}
+
 /// Today's date in local time.
 pub fn today() -> chrono::NaiveDate {
     chrono::Local::now().date_naive()
@@ -67,5 +92,14 @@ mod tests {
         assert_eq!(t.until_next_minute(), Duration::from_millis(56_750));
         let exact = ClockTime::hms(1, 2, 0);
         assert_eq!(exact.until_next_minute(), Duration::from_secs(60));
+    }
+
+    #[test]
+    fn the_card_has_five_tasks_that_are_not_done() {
+        let task = |i: usize| crate::agenda::Task { text: format!("t{i}"), done: i == 0 };
+        let tasks: Vec<_> = (0..8).map(task).collect();
+        let c = ClockCard::of(chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap(), 6 * 3600 + 20 * 60, &tasks);
+        assert_eq!((c.date.as_str(), c.uptime.as_str()), ("monday 28 december 2026", "up 6 h 20 min"));
+        assert_eq!((c.tasks.join(" "), c.more), ("t1 t2 t3 t4 t5".into(), 2));
     }
 }

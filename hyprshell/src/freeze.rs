@@ -22,6 +22,12 @@ impl Frozen {
     pub fn new(frame: Frame) -> Self {
         Self { rgba: frame.rgba(), frame }
     }
+
+    /// A picture that is drawn as it is and never cut: its pixels are here
+    /// once.
+    pub fn picture(width: u32, height: u32, rgba: Vec<u8>) -> Self {
+        Self { frame: Frame { width, height, rgb: Vec::new() }, rgba }
+    }
 }
 
 /// Without the pixels: messages are printed.

@@ -8,6 +8,7 @@ use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::media::Do;
+use hyprshell_core::osd::Part;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{BarView, VitalView};
 use hyprshell_core::readout::Touch;
@@ -56,8 +57,12 @@ pub fn view<'a, Message: Clone + 'a>(
     on_stop: Message,
     on_status: Message,
     on_upgrade: impl Fn(bool) -> Message,
-    // Over the left half or the right one, in notches upwards.
-    on_wheel: impl Fn(bool, f32) -> Message + Clone + 'a,
+    // In notches upwards.
+    on_wheel: impl Fn(Part, f32) -> Message + Clone + 'a,
+    // The left button where the bar has nothing else to press, the right one
+    // over the workspaces and the weather.
+    on_press: impl Fn(Part) -> Message,
+    on_weather: Message,
     // Whether the pointer is on the bar, for one that hides by itself.
     on_pointer: Option<impl Fn(bool) -> Message>,
 ) -> Element<'a, Message> {
@@ -144,7 +149,8 @@ pub fn view<'a, Message: Clone + 'a>(
         })
     });
     let weather = v.weather.clone().map(|degrees| {
-        cell(p.ground, row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center))
+        let shown = cell(p.ground, row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center));
+        mouse_area(shown).on_press(on_press(Part::Right)).on_right_press(on_weather)
     });
     // What is off or not connected is as faint as the rule between two counts.
     let off = Rgba { a: 0.5, ..p.ink_2 };
@@ -157,8 +163,8 @@ pub fn view<'a, Message: Clone + 'a>(
     // sheet and the windows move.
     let cells = v.cells;
     let left = row![
-        cells.then_some(title),
-        window(v, 0, [0.2, 0.4], 18.0),
+        cells.then(|| mouse_area(title).on_press(on_press(Part::Left))),
+        mouse_area(window(v, 0, [0.2, 0.4], 18.0)).on_press(on_press(Part::Left)),
         media.filter(|_| cells),
         (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
     ]
@@ -166,16 +172,22 @@ pub fn view<'a, Message: Clone + 'a>(
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
         recording.filter(|_| cells),
-        cells.then_some(clock),
+        cells.then(|| mouse_area(clock).on_press(on_press(Part::Right))),
         weather.filter(|_| cells),
-        window(v, 1, [0.72, 0.6], 39.0),
+        mouse_area(window(v, 1, [0.72, 0.6], 39.0)).on_press(on_press(Part::Right)),
         updates.filter(|_| cells),
         cells.then_some(status),
     ]
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.right(EDGE));
     let centre: Element<'a, Message> = match cells && !v.workspaces.is_empty() {
-        true => workspaces(p, &v.workspaces, on_workspace),
+        true => {
+            let on_wheel = on_wheel.clone();
+            mouse_area(workspaces(p, &v.workspaces, on_workspace))
+                .on_scroll(move |delta| on_wheel(Part::Centre, notches(delta)))
+                .on_right_press(on_press(Part::Centre))
+                .into()
+        }
         false => Space::new().width(centre_width(v)).into(),
     };
 
@@ -186,17 +198,17 @@ pub fn view<'a, Message: Clone + 'a>(
         .style(move |_| container::Style { background: Some(Background::Color(plate)), ..Default::default() });
 
     // The wheel works over a whole side, and a leaving bar takes no pointer.
-    let side = |is_left: bool, cells_of: Element<'a, Message>| -> Element<'a, Message> {
+    let side = |part: Part, cells_of: Element<'a, Message>| -> Element<'a, Message> {
         let on_wheel = on_wheel.clone();
-        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(is_left, notches(delta)));
+        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(part, notches(delta)));
         stack![area, cells.then_some(Hit)].width(Length::FillPortion(1)).height(Length::Fill).into()
     };
     let bar = stack![
         container(sheet).padding(Padding::ZERO.top(v.rise * size::BAR_HEIGHT)),
         row![
-            side(true, left.width(Length::Fill).height(Length::Fill).clip(true).into()),
+            side(Part::Left, left.width(Length::Fill).height(Length::Fill).clip(true).into()),
             centre,
-            side(false, right.width(Length::Fill).height(Length::Fill).clip(true).into()),
+            side(Part::Right, right.width(Length::Fill).height(Length::Fill).clip(true).into()),
         ]
         .spacing(size::SPACE_2),
     ];

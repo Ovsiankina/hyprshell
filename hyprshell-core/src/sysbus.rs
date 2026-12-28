@@ -470,6 +470,10 @@ pub(crate) mod tests {
             Self { daemon, address: address.trim().into() }
         }
 
+        pub fn address(&self) -> Address {
+            self.address.parse().unwrap()
+        }
+
         pub fn connect(&self) -> Connection {
             builder(self.address.parse().unwrap()).unwrap().0.method_timeout(Duration::from_secs(2)).build().unwrap()
         }

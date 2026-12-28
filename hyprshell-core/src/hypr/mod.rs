@@ -316,6 +316,11 @@ pub fn layout() -> Result<Option<crate::layout::Layout>, HyprError> {
     Ok(crate::layout::Layout::of(&request_json("j/devices")?))
 }
 
+/// The layout in use on the main keyboard, as xkb wants it.
+pub fn keyboard() -> Result<Option<crate::layout::Rules>, HyprError> {
+    Ok(crate::layout::Rules::of(&request_json("j/devices")?))
+}
+
 pub fn workspaces() -> Result<Vec<Workspace>, HyprError> {
     request_json("j/workspaces")
 }

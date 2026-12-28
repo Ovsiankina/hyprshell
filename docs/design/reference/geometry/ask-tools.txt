@@ -1,0 +1,28 @@
+# ask-tools, day, 1920 x 1080, logical px from the top left of the screen
+# x,y w x h | part | fill | radius | text | font | color
+100,818 320x176 | div.hs-up | plate-hi | 14px / 9px
+108,826 304x32 |   button.hs-row.hs-option | plate-hi | 14px / 9px
+120,827 168x30 |     span |  |  | search the web | Gemunu Libre 19px/30px | ink
+288,827 112x30 |     span.hs-val
+288,835 30x14 |       svg.hs-link
+326,827 17.3x30 |       span |  |  | on | Gemunu Libre 19px/30px | ink
+108,858 304x32 |   button.hs-row.hs-option |  | 14px / 9px
+120,859 168x30 |     span |  |  | read my files | Gemunu Libre 19px/30px | ink
+288,859 112x30 |     span.hs-val
+288,867 30x14 |       svg.hs-link
+326,859 17.3x30 |       span |  |  | on | Gemunu Libre 19px/30px | ink
+108,890 304x32 |   button.hs-row.hs-option |  | 14px / 9px
+120,891 168x30 |     span |  |  | see the screen | Gemunu Libre 19px/30px | ink
+288,891 112x30 |     span.hs-val
+288,899 30x14 |       svg.hs-link
+326,891 20.4x30 |       span |  |  | off | Gemunu Libre 19px/30px | ink
+108,922 304x32 |   button.hs-row.hs-option |  | 14px / 9px
+120,923 168x30 |     span |  |  | change shell settings | Gemunu Libre 19px/30px | ink
+288,923 112x30 |     span.hs-val
+288,931 30x14 |       svg.hs-link
+326,923 17.3x30 |       span |  |  | on | Gemunu Libre 19px/30px | ink
+108,954 304x32 |   button.hs-row.hs-option |  | 14px / 9px
+120,955 168x30 |     span |  |  | run commands | Gemunu Libre 19px/30px | ink
+288,955 112x30 |     span.hs-val
+288,963 30x14 |       svg.hs-link
+326,955 63.5x30 |       span |  |  | asks first | Gemunu Libre 19px/30px | ink

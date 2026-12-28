@@ -1,6 +1,6 @@
 # Order of work
 
-Each step ends with something David can use or judge. Do not start the next one before its list passes. Quickshell keeps running beside it until step 8; each finished surface replaces one of its own.
+Each step ends with something David can use or judge. Do not start the next one before its list passes. Quickshell keeps running beside it until step 9; each finished surface replaces one of its own.
 
 ## 0. The sheet and the paint
 
@@ -40,6 +40,12 @@ Done when: opening and closing at any moment never jumps, the plates pass under 
 
 `specs/snip.md`. Windows and panels as boxes first, content boxes second, video last.
 
-## 8. The rest
+## 8. Lock
+
+`specs/lock.md`, `specs/shapes.md`. A program of its own on `ext-session-lock-v1`. Start with a black surface, a field and PAM, and add the design after that works. Keep the current locker working until this step is done, and test with a second TTY open.
+
+Done when: the live desktop is never visible once locked, on both monitors, and only its still shows between the dots; the right password opens it and a wrong one does not; killing the locker leaves the screen locked; the first key counts; accents and a dead key work in the password; it locks before sleep; the paint stops when the screen is off.
+
+## 9. The rest
 
 Wallpaper and quit (`specs/desktop.md`, `specs/menu-list.md`), then the game menu and system panel, ask, and live previews in run. Then Quickshell can go.

@@ -52,80 +52,30 @@
   }
   /* -------0------- as in the options menu */
   function slider(label, o) {
-    var DW = o.w || 134,
-      N = Math.round((DW - 6) / 9.85) + 1,
-      sp = (DW - 6) / (N - 1),
+    var st = o.steps || 20,
       fmt = o.format || pct,
-      st = o.steps || 20,
-      v = o.value,
       row = el("div", "hs-row hs-option", "<span>" + esc(label) + "</span>"),
-      d = el("div", "hs-dash"),
-      k = el("b"),
-      i,
-      seg = [],
-      out = el("span", "hs-small hs-2");
-    if (o.w) {
-      row.classList.add("hs-row--wide");
-      d.style.setProperty("width", DW + "px", "important");
-    } else row.firstChild.append(" ", out);
+      out = el("span", "hs-small hs-2"),
+      d = grain(label, {
+        w: o.w || 134,
+        value: o.value,
+        steps: st,
+        format: fmt,
+        onChange: function (v) {
+          out.textContent = fmt(v);
+          o.onChange && o.onChange(v);
+        },
+      });
+    if (o.w) row.classList.add("hs-row--wide");
+    else row.firstChild.append(" ", out);
     row.style.minHeight = "32px";
-    for (i = 0; i < N; i++) {
-      var s = el("i");
-      seg.push(s);
-      d.append(s);
-    }
-    d.append(k);
-    d.tabIndex = 0;
-    d.setAttribute("role", "slider");
-    d.setAttribute("aria-label", label);
-    d.setAttribute("aria-valuemin", 0);
-    d.setAttribute("aria-valuemax", 100);
     row.append(d);
     if (o.w) row.append(out);
-    function set(x, quiet) {
-      v = clamp(Math.round(x * st) / st, 0, 1);
-      var kx = v * (DW - 10);
-      seg.forEach(function (s, j) {
-        var x0 = j * sp,
-          l = x0 < kx - 3;
-        s.className = l ? "on" : "";
-        s.style.left = x0 + "px";
-        s.style.visibility = x0 + 6 > kx - 1 && x0 < kx + 11 ? "hidden" : "";
-      });
-      k.style.left = kx + "px";
-      d.setAttribute("aria-valuenow", Math.round(v * 100));
-      d.setAttribute("aria-valuetext", fmt(v));
-      out.textContent = fmt(v);
-      if (!quiet) o.onChange && o.onChange(v);
-    }
-    function at(e) {
-      var r = d.getBoundingClientRect();
-      set((e.clientX - r.left) / r.width);
-    }
-    d.addEventListener("pointerdown", function (e) {
-      d.setPointerCapture(e.pointerId);
-      at(e);
-    });
-    d.addEventListener("pointermove", function (e) {
-      if (e.buttons) at(e);
-    });
-    d.addEventListener(
-      "wheel",
-      function (e) {
-        e.preventDefault();
-        set(v + (e.deltaY < 0 ? 1 : -1) / Math.min(st, 50));
-      },
-      { passive: false },
-    );
-    d.addEventListener("keydown", function (e) {
-      var s = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1 }[e.key];
-      if (s) {
-        e.preventDefault();
-        set(v + s / Math.min(st, 50));
-      }
-    });
-    set(v, true);
-    row.set = set;
+    out.textContent = fmt(d.value());
+    row.set = function (x, quiet) {
+      d.set(x, quiet);
+      out.textContent = fmt(d.value());
+    };
     return row;
   }
   function cross(label, fn) {

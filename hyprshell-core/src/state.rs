@@ -17,10 +17,12 @@ use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
+use crate::osk::Osk;
+use crate::polkit::Polkit;
 use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
-use crate::osd::{Osd, Press};
+use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
 use crate::session::{self, Action, Warning};
@@ -32,7 +34,7 @@ use crate::vitals::{Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
-use crate::wall::{Arrival, Wallpaper};
+use crate::wall::Arrival;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -116,7 +118,12 @@ pub struct State {
     pub(crate) press_until: Duration,
     /// Over which half the wheel turned last, and what it has turned towards
     /// the next notch.
-    pub(crate) wheeled: (bool, f32),
+    pub(crate) wheeled: (Part, f32),
+    /// Super is down: when that shows the bars.
+    pub(crate) peek_at: Option<Duration>,
+    /// An answer came while the ask panel was closed, and it was not opened
+    /// since.
+    pub(crate) answered: bool,
     /// The color menu as it was last opened.
     pub color: Option<ColorMenu>,
     /// To do and timer. Loaded and saved by the shell.
@@ -130,10 +137,10 @@ pub struct State {
     /// keyboard.
     pub draft: String,
     pub typing: bool,
-    /// Which picture the wallpaper shows.
-    // shortcut: not kept across a restart, the design's config has no key
-    // for it; give it one when David says where it belongs.
-    pub wallpaper: Wallpaper,
+    /// The picture of the config could not be read.
+    pub(crate) picture_failed: bool,
+    /// Counts the times it was asked for by hand.
+    pub(crate) picture_round: u32,
     /// The wallpaper's slow parts, the same on every monitor.
     pub wall: Arrival<Tween>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
@@ -153,6 +160,11 @@ pub struct State {
     /// The icons of other programs and the open menu of one. Empty while
     /// no host runs: see [`crate::tray`].
     pub tray: Tray,
+    /// The requests polkit waits for an answer to. Empty while the shell is
+    /// no agent: see [`crate::polkit`].
+    pub polkit: Polkit,
+    /// The on-screen keyboard, while it is open: see [`crate::osk`].
+    pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
@@ -281,7 +293,9 @@ impl State {
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
-            wheeled: (false, 0.0),
+            wheeled: (Part::Centre, 0.0),
+            peek_at: None,
+            answered: false,
             color: None,
             agenda: Agenda::default(),
             month: Month::default(),
@@ -289,7 +303,8 @@ impl State {
             jotter: String::new(),
             draft: String::new(),
             typing: false,
-            wallpaper: Wallpaper::default(),
+            picture_failed: false,
+            picture_round: 0,
             wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
@@ -299,6 +314,8 @@ impl State {
             covers: BTreeMap::new(),
             epoch: Instant::now(),
             tray: Tray::default(),
+            polkit: Polkit::default(),
+            osk: None,
             readout: None,
             weather: None,
             weather_more: None,
@@ -443,6 +460,7 @@ impl State {
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
+        self.osk.take_if(|k| k.output == name);
         // The frames no longer fit the outputs. A recorder ends by itself.
         self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.game.take_if(|g| g.output == name);
@@ -550,12 +568,6 @@ impl State {
         Some(action)
     }
 
-    /// The other picture, arriving from the start.
-    pub fn switch_wallpaper(&mut self) {
-        self.wallpaper = self.wallpaper.other();
-        self.wall = Arrival::playing(self.now, self.config.motion.pace());
-    }
-
     /// Open a side panel on a monitor, or turn a leaving one around. An
     /// unknown monitor gets none.
     pub fn open_side(&mut self, side: Side, output: &str) {
@@ -564,7 +576,10 @@ impl State {
         }
         self.readout = None;
         match side {
-            Side::Left => self.take_keyboard(Keys::Ask),
+            Side::Left => {
+                self.take_keyboard(Keys::Ask);
+                self.answered = false;
+            }
             // It takes no keys before it is clicked, but snip is in its way.
             Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
         }
@@ -648,7 +663,9 @@ impl State {
             self.config.ask = settings.clone();
         }
         let loaded = matches!(reply.event, ask::Event::Loaded(_));
+        let (id, waited) = (reply.id, self.ask.pending(reply.id));
         let job = self.ask.apply(reply, &self.config);
+        self.answered |= waited && !self.ask.pending(id) && !self.side_open(Side::Left);
         if loaded {
             self.mark_ask();
         }
@@ -861,6 +878,11 @@ impl State {
         (self.bar_seen() && !self.config.weather.place.trim().is_empty()).then_some(self.weather_next)
     }
 
+    /// Ask for it again now.
+    pub fn weather_again(&mut self) {
+        self.weather_next = self.now;
+    }
+
     /// It is time to ask. The next time is set here and not by the answer, so
     /// no failure and no hiding makes the shell ask more often.
     pub fn weather_due(&mut self) -> Option<config::Weather> {
@@ -904,6 +926,7 @@ impl State {
                     self.weather_more = None;
                     self.weather_next = self.now;
                 }
+                self.set_wall(config.wallpaper.clone());
                 self.config = config;
                 self.config_error = None;
                 self.agenda.pomodoro.tune(&self.config.pomodoro);
@@ -961,6 +984,7 @@ impl State {
             self.bar_under.clear();
         }
         // Whatever held the keyboard lets go and does not come back by itself.
+        self.osk = None;
         self.run = None;
         self.readout = None;
         self.sides.clear();

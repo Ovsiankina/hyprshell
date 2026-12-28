@@ -2,6 +2,7 @@
 
 [colors]
 mode = "day"            # day | night
+# from_picture = true   # inks and accent follow the wallpaper
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
 # text = "#15101A"      # missing means the default of the mode
 # accent = "#6F1FD0"
@@ -16,11 +17,16 @@ decor_ms = 950          # swirl, frame, title; 0 turns it off
 
 [bar]
 vitals = ["cpu", "gpu", "bat"]
+autohide = false
+scroll = ["light", "volume"]   # left half, right half
+step = 5                # percent per step
+tray = ["discord", "nextcloud"]   # have a place in the bar
 swirl = true            # false leaves plain sheet between the cells
 
 [notifications]
 life_ms = 6000          # urgent ones stay
 max = 3
+keep = 200              # in the control menu, also after a restart
 
 [snip]
 boxes = ["windows", "panels", "content"]
@@ -29,5 +35,58 @@ pictures = "~/pictures/snips"
 videos = "~/videos"
 editor = "satty -f -"
 
+[lock]
+info = ["cpu", "gpu", "mem", "bat"]   # also "temp"
+media = true
+shapes = "all"          # or a list of names
+
 [game]
 tools = ["crosshair", "recorder", "mixer", "system"]
+
+[game.mode]
+starts = "with a game"  # with a game | by hand
+does = ["paint", "effects", "quiet", "performance"]   # also "bar"
+
+[wallpaper]
+show = "slate"          # slate | swirl | a file
+folder = "~/pictures/walls"
+fit = "screen"          # screen | column
+change = "never"        # never | hour | day | login
+
+[apps]
+follow = ["gtk", "qt", "kitty", "vscode"]
+editors_dark = true     # kitty and vs code keep the dark ground by day
+
+[levels]
+life_ms = 1200
+
+[corners]
+top_left = "ask"        # "" turns it off
+top_right = "control"
+hold_ms = 220
+
+[battery]
+low = 20
+empty = 5               # counts down, then hibernates
+wait_s = 60
+saver_below = 20        # 0 leaves the profile alone
+
+[flash]
+on = true
+strength = 0.6
+always = false          # true works by day too
+
+[weather]
+place = "home"
+at = [0.0, 0.0]         # latitude, longitude
+
+[timer]
+rhythm = "25 / 5"       # 25 / 5 | 50 / 10 | 15 / 3
+
+[ask]
+model = ""              # the one used last
+tools = ["web", "files", "settings", "run"]
+chats = "~/.local/share/hyprshell/chats"
+
+[keyboard]
+touch = true            # comes up by itself, but never for a mouse

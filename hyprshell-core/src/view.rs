@@ -14,6 +14,8 @@ use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
+use crate::osk::OskView;
+use crate::polkit::PolkitView;
 use crate::osd::Osd;
 use crate::quit::Parts;
 use crate::readout::Fact;
@@ -26,7 +28,7 @@ use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
 use crate::weather;
 use crate::layout::{self, Layout};
-use crate::wall::{Arrival, Wallpaper};
+use crate::wall::{self, Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::{BTreeMap, BTreeSet};
@@ -47,6 +49,8 @@ pub struct ViewModel {
     pub bars: BTreeMap<String, BarView>,
     /// The wallpaper, by monitor name. Empty while hidden.
     pub walls: BTreeMap<String, WallView>,
+    /// The picture they show, to be decoded once.
+    pub picture: Option<wall::Want>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
     /// The game menu, on one monitor, until it has left and nothing is pinned.
@@ -103,6 +107,26 @@ pub struct ViewModel {
     pub tray: bool,
     /// The players, while something shows them: see [`crate::media::view`].
     pub media: Option<MediaView>,
+    /// The shell is the polkit agent of the session. See [`answers_polkit`].
+    pub polkit: bool,
+    /// The request polkit waits for an answer to, for its card. `None`
+    /// while nothing asks.
+    pub auth: Option<PolkitView>,
+    /// The on-screen keyboard, on one monitor. `None` until something draws
+    /// it: see [`crate::osk::shown`].
+    pub osk: Option<OskView>,
+    /// An answer came while the ask panel was closed. Nothing on the bar
+    /// shows it yet.
+    pub answered: bool,
+}
+
+/// Whether the shell registers as the polkit agent of its session. An agent
+/// takes every request for root in the session, and one that shows no card
+/// answers none: the program that asked would wait for good. So not before
+/// a widget draws [`ViewModel::auth`]: nothing does, the card waits for its
+/// design. With one, this is `true`, and that is all it takes.
+fn answers_polkit() -> bool {
+    false
 }
 
 /// Whether the shell is a host for the icons of other programs. A host that
@@ -197,8 +221,10 @@ pub struct WallView {
     /// Paint time times speed. It stands still while a fullscreen window
     /// covers the monitor.
     pub phase: f32,
-    /// Logical size of the output.
+    /// Logical size of the output, and its pixels once they are known.
     pub output: (u32, u32),
+    pub pixels: Option<(u32, u32)>,
+    /// Empty over a picture, as the other two.
     /// `monday` and `28 december`, the two lines in the column's notch.
     pub day: String,
     pub date: String,
@@ -655,6 +681,10 @@ impl ViewModel {
         }
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
+        let kind = state.wall_kind();
+        let slate = kind != Wallpaper::Picture;
+        // Nothing of this is on a picture: its view does not change with it.
+        let word = |text: String| if slate { text.to_lowercase() } else { String::new() };
         if state.visible {
             for (name, monitor) in &state.monitors {
                 walls.insert(
@@ -662,14 +692,15 @@ impl ViewModel {
                     WallView {
                         palette: palette.clone(),
                         swirl: state.config.swirl.mode,
-                        mode: state.wallpaper,
+                        mode: kind,
                         // Nobody sees a covered wallpaper: its paint stands still.
-                        phase: if monitor.fullscreen { 0.0 } else { phase },
+                        phase: if monitor.fullscreen || !slate { 0.0 } else { phase },
                         output: monitor.size,
-                        day: state.date.format("%A").to_string().to_lowercase(),
-                        date: state.date.format("%-d %B").to_string().to_lowercase(),
-                        time: time.clone(),
-                        arrival: state.wall.at(now),
+                        pixels: state.pixels(name),
+                        day: word(state.date.format("%A").to_string()),
+                        date: word(state.date.format("%-d %B").to_string()),
+                        time: word(time.clone()),
+                        arrival: if slate { state.wall.at(now) } else { Arrival::HOME },
                     },
                 );
             }
@@ -814,7 +845,7 @@ impl ViewModel {
             || toasts.is_some()
             || quit.is_some()
             || state.snip.as_ref().is_some_and(|s| s.painted())
-            || (!walls.is_empty() || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
+            || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.config.swirl.mode {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
@@ -822,11 +853,11 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
-        let tick = !bars.is_empty() || !walls.is_empty();
+        let tick = !bars.is_empty() || !walls.is_empty() && slate;
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
-            || (!walls.is_empty() && state.wall.running(now))
+            || (!walls.is_empty() && slate && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
@@ -863,9 +894,12 @@ impl ViewModel {
         let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
         let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
+        let (polkit, auth) = (answers_polkit(), state.polkit.view());
+        let osk = state.osk.as_ref().map(|k| k.view());
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
         let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
+        let wake = wake.into_iter().chain(state.peek_next()).min();
         // Once more when the threads that wrote a value can go.
         let writes = state.writes().then_some(state.press_until);
         let wake = wake.into_iter().chain(osd.as_ref().map(|o| o.until)).chain(writes).min();
@@ -873,7 +907,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -1006,6 +1040,18 @@ mod tests {
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
+    }
+
+    #[test]
+    fn the_shell_is_no_polkit_agent_while_no_card_shows_what_is_asked() {
+        let mut s = state();
+        assert_eq!((s.view_model().polkit, s.view_model().auth), (false, None));
+        // What a card will draw is ready all the same.
+        let ada = crate::polkit::Identity { uid: 1000, name: "ada".into() };
+        s.polkit.begin(crate::polkit::Request { message: "Do it?".into(), identities: vec![ada], ..Default::default() });
+        let vm = s.view_model();
+        assert_eq!(vm.auth.map(|a| (a.message, a.identities)), Some(("Do it?".into(), vec!["ada".to_string()])));
+        assert!(!vm.polkit);
     }
 
     #[test]
@@ -1472,9 +1518,12 @@ mod tests {
         s.close_side(Side::Left);
         s.advance(Duration::from_secs(4));
         assert!(s.view_model().sides.is_empty());
+        assert!(!s.view_model().answered);
         assert!(s.ask_reply(Reply { id: request.id, event: Event::Piece("because".into()) }).is_none());
         assert!(s.ask_reply(Reply { id: request.id, event: Event::Done }).is_none());
+        assert!(s.view_model().answered, "nobody has seen it");
         s.open_side(Side::Left, "DP-2");
+        assert!(!s.view_model().answered);
         let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
         assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));
         s.open_side(Side::Right, "DP-2");

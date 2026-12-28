@@ -10,12 +10,15 @@ use std::str::FromStr;
 
 pub const SOCKET_NAME: &str = ".hyprshell.sock";
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Command {
     /// Re-read the config file and Hyprland options.
     Reload,
     /// Show or hide every surface.
     Toggle,
+    /// Super went down, or up: held a moment, it shows the bars that hide
+    /// by themselves.
+    Peek(bool),
     /// Open run on the focused monitor, or close it.
     Run,
     /// Open run on the clipboard history, or close it.
@@ -32,8 +35,12 @@ pub enum Command {
     Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
-    /// Switch the wallpaper between its two pictures, slate and swirl.
+    /// The next kind of wallpaper: slate, swirl, and the picture if there is one.
     Wallpaper,
+    /// Another picture out of the folder in the config.
+    WallpaperRandom,
+    /// This image file as wallpaper. `hyprshellctl` makes the path whole.
+    WallpaperPicture(PathBuf),
     /// Pick a part of the screen as a picture, or leave. Ends a recording.
     Snip,
     /// The same, and the picture opens in the other editor.
@@ -67,6 +74,9 @@ pub enum Command {
     Media(Do),
     /// The volume and light keys, for the focused monitor.
     Press(Press),
+    /// Open the on-screen keyboard on the focused monitor, or close it. Not
+    /// before something draws it: `hyprshellctl` says so.
+    Keyboard,
     /// Print the keybinds Hyprland has, all or those with the words behind it.
     /// `hyprshellctl` asks Hyprland itself; the shell is not asked.
     Keys,
@@ -79,6 +89,8 @@ impl Command {
     pub const ALL: &[Command] = &[
         Command::Reload,
         Command::Toggle,
+        Command::Peek(true),
+        Command::Peek(false),
         Command::Run,
         Command::Clipboard,
         Command::Emoji,
@@ -94,6 +106,8 @@ impl Command {
         Command::Session(Action::ShutDown),
         Command::Game,
         Command::Wallpaper,
+        Command::WallpaperRandom,
+        Command::WallpaperPicture(PathBuf::new()),
         Command::Snip,
         Command::SnipEdit,
         Command::SnipSearch,
@@ -125,14 +139,18 @@ impl Command {
         Command::Press(Press::MicMute),
         Command::Press(Press::Light(Turn::Up)),
         Command::Press(Press::Light(Turn::Down)),
+        Command::Keyboard,
         Command::Keys,
         Command::Tray,
     ];
 
-    pub fn as_str(self) -> &'static str {
+    /// The words of a command. A path is not in them, see [`Command::line`].
+    pub fn as_str(&self) -> &'static str {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
+            Command::Peek(true) => "peek on",
+            Command::Peek(false) => "peek off",
             Command::Run => "run",
             Command::Clipboard => "clipboard",
             Command::Emoji => "emoji",
@@ -148,6 +166,8 @@ impl Command {
             Command::Session(Action::ShutDown) => "session shutdown",
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
+            Command::WallpaperRandom => "wallpaper random",
+            Command::WallpaperPicture(_) => "wallpaper <file>",
             Command::Snip => "snip",
             Command::SnipEdit => "snip edit",
             Command::SnipSearch => "snip search",
@@ -179,9 +199,18 @@ impl Command {
             Command::Press(Press::MicMute) => "mic mute",
             Command::Press(Press::Light(Turn::Up)) => "light up",
             Command::Press(Press::Light(Turn::Down)) => "light down",
+            Command::Keyboard => "keyboard",
             Command::Keys => "keys",
             Command::Tray => "tray",
         }
+    }
+
+    /// What goes over the socket. An error for a path that does not fit on one
+    /// line of text.
+    pub fn line(&self) -> Result<String, String> {
+        let Command::WallpaperPicture(path) = self else { return Ok(self.as_str().into()) };
+        let text = path.to_str().filter(|p| !p.contains(['\n', '\r']));
+        text.map(|p| format!("wallpaper {p}")).filter(|_| !path.as_os_str().is_empty()).ok_or_else(|| format!("{path:?} is not a name the shell can keep"))
     }
 
     /// Every command's word, for a usage line.
@@ -195,10 +224,11 @@ impl FromStr for Command {
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let word = s.split_whitespace().collect::<Vec<_>>().join(" ");
-        Command::ALL
-            .iter()
-            .copied()
-            .find(|c| c.as_str() == word)
+        let known = Command::ALL.iter().find(|c| c.line().is_ok_and(|line| line == word)).cloned();
+        // A path keeps its blanks.
+        let file = || s.trim_start().strip_prefix("wallpaper ").map(|p| Command::WallpaperPicture(p.trim_end_matches('\n').into()));
+        known
+            .or_else(file)
             .ok_or_else(|| format!("unknown command {word:?}; expected one of: {}", Command::words()))
     }
 }
@@ -223,9 +253,13 @@ mod tests {
 
     #[test]
     fn commands_roundtrip() {
-        for c in Command::ALL {
-            assert_eq!(c.as_str().parse::<Command>().unwrap(), *c);
+        for c in Command::ALL.iter().filter(|c| !matches!(c, Command::WallpaperPicture(_))) {
+            assert_eq!(c.line().unwrap().parse::<Command>().unwrap(), *c);
         }
+        let picture = Command::WallpaperPicture("/w/a  b random.png".into());
+        assert_eq!(format!("{}\n", picture.line().unwrap()).parse::<Command>().unwrap(), picture);
+        assert!(Command::WallpaperPicture("/w/a\nb".into()).line().is_err());
+        assert_eq!("wallpaper random".parse::<Command>().unwrap(), Command::WallpaperRandom);
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
         assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert_eq!("record  sound".parse::<Command>().unwrap(), Command::RecordSound);

@@ -13,6 +13,10 @@
     [".hs-bar", 5, "bar"],
     [".hs-float", 6, "tool"],
     [".hs-gtabs", 6, "game menu"],
+    [".hs-pics-b", 4, "pictures"],
+    [".hs-lev", 5, "level"],
+    [".hs-keys", 4, "keyboard"],
+    [".hs-bar .hs-pop", 6, "readout"],
   ];
   function snip(host, o) {
     o = Object.assign({ tip: 1400 }, o);
@@ -560,67 +564,4 @@
       size: size,
     };
   }
-  var MARKS = /*MARKS*/ {};
-  window.HyprSlate = {
-    theme: theme,
-    swirl: swirl,
-    swirlMode: swirlMode,
-    swirlLoad: function () {
-      return SW.count;
-    },
-    show: show,
-    isOpen: isOpen,
-    dots: dots,
-    digits: digits,
-    trace: trace,
-    vitals: vitals,
-    levelOf: levelOf,
-    demoVitals: demoVitals,
-    toggle: toggle,
-    tile: tile,
-    agenda: agenda,
-    toasts: toasts,
-    snip: snip,
-    choice: choice,
-    slider: slider,
-    cross: cross,
-    mark: mark,
-    mosh: mosh,
-    unmosh: unmosh,
-    icon: icon,
-    demoSystem: demoSystem,
-    systemPanel: systemPanel,
-    gameMenu: gameMenu,
-    menu: menu,
-    workspaces: workspaces,
-    clock: clock,
-    controlPanel: controlPanel,
-    colorPanel: colorPanel,
-    askPanel: askPanel,
-    run: run,
-    quitMenu: quitMenu,
-    bar: bar,
-    wallpaper: wallpaper,
-    contrast: contrast,
-    token: token,
-    Desktop: wallpaper,
-    Bar: bar,
-    Run: run,
-    ControlPanel: controlPanel,
-    ColorPanel: colorPanel,
-    AskPanel: askPanel,
-    Swirl: swirl,
-    Vitals: vitals,
-    Workspaces: workspaces,
-    Options: toggle,
-    MenuList: menu,
-    Dots: dots,
-    GameMenu: gameMenu,
-    System: systemPanel,
-    Marks: mark,
-    Notifications: toasts,
-    Snip: snip,
-  };
-  if (ROOT.dataset.theme === "night") TH.mode = "night";
-  applyTheme(true);
-})();
+  /* MARKS, the outlines of brain, emblem and antenna, is in assets/marks */
