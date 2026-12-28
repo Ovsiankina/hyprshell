@@ -90,6 +90,8 @@ pub enum Message {
     Ease { generation: u64, progress: f32 },
     /// One frame of the paint, from its own timer.
     Paint,
+    /// One frame of something moving, while anything moves.
+    Motion,
     /// The focused monitor, asked for when the field is to open.
     FieldAt(Option<String>),
     FieldInput(String),
@@ -198,6 +200,7 @@ impl App {
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
+        self.state.now = self.epoch.elapsed();
         match message {
             // An update is a new mode or scale: the size may have changed.
             Message::Shell(ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info)) => {
@@ -344,6 +347,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
+            Message::Motion => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -461,6 +465,10 @@ impl App {
             subscriptions::hyprland_events(),
             subscriptions::ctl_server(),
             subscriptions::ticks(self.vm.tick),
+            match self.vm.motion {
+                true => iced::time::every(MOTION_FRAME).map(|_| Message::Motion),
+                false => Subscription::none(),
+            },
             // The paint has its own timer and stops when nothing is painted.
             match self.vm.paint {
                 Some(fps) => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(fps))).map(|_| Message::Paint),
@@ -478,6 +486,11 @@ impl App {
         }
     }
 }
+
+/// While something moves, one frame this often.
+// shortcut: a fixed 120 per second, not the output's refresh rate; the
+// compositor's frame callback still limits what is presented.
+const MOTION_FRAME: Duration = Duration::from_micros(8333);
 
 /// The eased movement: a fixed number of frames on a timer, never a frame loop.
 const EASE_FRAMES: u32 = 8;

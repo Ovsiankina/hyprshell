@@ -22,6 +22,8 @@ pub struct ViewModel {
     pub field: Option<FieldView>,
     /// The bar, by monitor name. Empty while hidden.
     pub bars: BTreeMap<String, BarView>,
+    /// Something is moving: frames are wanted until it stands.
+    pub motion: bool,
 }
 
 /// The bottom bar of one monitor.
@@ -39,6 +41,15 @@ pub struct BarView {
     pub time: String,
     /// `mon 28 dec`.
     pub date: String,
+    /// The cells. They are there from the first frame and gone at once.
+    pub cells: bool,
+    /// How far below its place the sheet is, as a part of the bar's height.
+    pub rise: f32,
+    /// How far the windows are shut, from 1 to 0. They open from the middle
+    /// of their bottom edge.
+    pub wide: f32,
+    /// How far below their place the windows are, as a part of the bar's height.
+    pub drop: f32,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -191,7 +202,8 @@ impl ViewModel {
             }
         }
         let mut bars = BTreeMap::new();
-        if state.visible {
+        // A hidden bar stays mapped for the 60 ms it takes to leave.
+        if state.visible || state.bar.rise.running(state.now) {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
             for (name, monitor) in &state.monitors {
                 bars.insert(
@@ -203,6 +215,10 @@ impl ViewModel {
                         output: monitor.size,
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
+                        cells: state.visible,
+                        rise: state.bar.rise.value(state.now),
+                        wide: state.bar.wide.value(state.now),
+                        drop: state.bar.drop.value(state.now),
                     },
                 );
             }
@@ -228,7 +244,8 @@ impl ViewModel {
             palette: palette.clone(),
             text: f.text.clone(),
         });
-        Self { surfaces, tick, sheets, paint, field, bars }
+        let motion = !bars.is_empty() && state.bar.running(state.now);
+        Self { surfaces, tick, sheets, paint, field, bars, motion }
     }
 }
 
@@ -511,5 +528,75 @@ mod tests {
         let after = s.view_model();
         assert_eq!(before.bars["DP-2"], after.bars["DP-2"]);
         assert_ne!(before.bars["DP-3"], after.bars["DP-3"]);
+    }
+
+    fn ms(v: u64) -> Duration {
+        Duration::from_millis(v)
+    }
+
+    #[test]
+    fn the_bar_opens_with_its_cells_in_the_first_frame() {
+        let mut s = state();
+        let first = s.view_model();
+        let bar = &first.bars["DP-2"];
+        assert!(bar.cells, "cells do not wait for the sheet");
+        assert_eq!((bar.rise, bar.wide, bar.drop), (1.0, 1.0, 0.0), "sheet below the edge, windows shut");
+        assert!(first.motion);
+
+        s.now = ms(200);
+        let bar = &s.view_model().bars["DP-2"];
+        assert!(bar.rise > 0.0 && bar.rise < 1.0);
+        assert_eq!(bar.wide, 1.0, "the windows wait 260 ms");
+
+        s.now = ms(420);
+        let bar = &s.view_model().bars["DP-2"];
+        assert_eq!(bar.rise, 0.0);
+        assert!(bar.wide > 0.0 && bar.wide < 1.0);
+
+        s.now = ms(1160);
+        let done = s.view_model();
+        assert_eq!((done.bars["DP-2"].rise, done.bars["DP-2"].wide), (0.0, 0.0));
+        assert!(!done.motion, "no timer once everything stands");
+    }
+
+    #[test]
+    fn hiding_takes_60_ms_and_then_the_bar_is_unmapped() {
+        let mut s = state();
+        s.now = ms(5000);
+        s.toggle();
+        let leaving = s.view_model();
+        assert!(!leaving.bars["DP-2"].cells, "cells are gone at once");
+        assert!(leaving.sheets.is_empty(), "everything else is unmapped at once");
+        assert!(leaving.motion);
+        s.now = ms(5030);
+        let bar = &s.view_model().bars["DP-2"];
+        assert!((bar.rise - 0.5).abs() < 1e-3 && (bar.drop - 0.5).abs() < 1e-3);
+        s.now = ms(5060);
+        let gone = s.view_model();
+        assert!(gone.bars.is_empty());
+        assert!(!gone.motion);
+        assert_eq!(gone.tick, TickRate::Off);
+    }
+
+    #[test]
+    fn showing_the_bar_again_halfway_never_jumps() {
+        let mut s = state();
+        s.now = ms(5000);
+        s.toggle();
+        s.now = ms(5030);
+        let before = s.view_model().bars["DP-2"].clone();
+        s.toggle();
+        let after = s.view_model().bars["DP-2"].clone();
+        assert_eq!((before.rise, before.drop, before.wide), (after.rise, after.drop, after.wide));
+        assert!(after.cells);
+        s.now = ms(5030 + 420);
+        let bar = &s.view_model().bars["DP-2"];
+        assert_eq!((bar.rise, bar.drop, bar.wide), (0.0, 0.0, 0.0), "the windows were open and stay open");
+
+        // From fully hidden the windows open again from shut.
+        s.toggle();
+        s.now = ms(9000);
+        s.toggle();
+        assert_eq!(s.view_model().bars["DP-2"].wide, 1.0);
     }
 }

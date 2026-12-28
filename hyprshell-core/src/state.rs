@@ -4,6 +4,7 @@
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::hypr;
+use crate::motion::{LINEAR, SLOW, Tween};
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -26,6 +27,10 @@ pub struct State {
     pub ease: f32,
     /// Incremented by every tick; frames from an older burst are ignored.
     pub ease_generation: u64,
+    /// Time since the shell started, as of the last message. Motion is
+    /// measured against it.
+    pub now: Duration,
+    pub bar: BarMotion,
     /// Today, as of the last tick.
     pub date: chrono::NaiveDate,
     /// How many times faster than usual the bar's paint runs right now. A
@@ -49,6 +54,32 @@ pub struct Field {
     /// The monitor it opened on.
     pub output: String,
     pub text: String,
+}
+
+/// The moving parts of the bar: the sheet and the two windows. The cells
+/// never move.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct BarMotion {
+    /// The sheet's distance below its place, 1 to 0.
+    pub rise: Tween,
+    /// How far the windows are shut, 1 to 0.
+    pub wide: Tween,
+    /// The windows' distance below their place, 0 to 1, when the bar leaves.
+    pub drop: Tween,
+}
+
+impl BarMotion {
+    /// The sheet rises in 0.4 s, then the windows open outward over 0.9 s.
+    fn opening(now: Duration) -> Self {
+        let mut bar = Self { rise: Tween::still(1.0), wide: Tween::still(1.0), drop: Tween::still(0.0) };
+        bar.rise.retarget(0.0, now, 0, 420, SLOW);
+        bar.wide.retarget(0.0, now, 260, 900, SLOW);
+        bar
+    }
+
+    pub fn running(&self, now: Duration) -> bool {
+        self.rise.running(now) || self.wide.running(now) || self.drop.running(now)
+    }
 }
 
 /// The prototype's `surge(14)`: fifteen times the speed at first.
@@ -76,6 +107,8 @@ impl State {
             prev_time: time,
             ease: 1.0,
             ease_generation: 0,
+            now: Duration::ZERO,
+            bar: BarMotion::opening(Duration::ZERO),
             date,
             surge: 0.0,
             surge_phase: 0.0,
@@ -180,6 +213,20 @@ impl State {
 
     pub fn toggle(&mut self) {
         self.visible = !self.visible;
+        let (now, bar) = (self.now, &mut self.bar);
+        if self.visible {
+            // Shown again before it was gone, the windows stay as they are.
+            if !bar.rise.running(now) {
+                bar.wide = Tween::still(1.0);
+            }
+            bar.rise.retarget(0.0, now, 0, 420, SLOW);
+            bar.wide.retarget(0.0, now, 260, 900, SLOW);
+            bar.drop.retarget(0.0, now, 0, 60, LINEAR);
+        } else {
+            // The fastest motion in the shell.
+            bar.rise.retarget(1.0, now, 0, 60, LINEAR);
+            bar.drop.retarget(1.0, now, 0, 60, LINEAR);
+        }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.field = None;
     }

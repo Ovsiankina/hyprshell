@@ -8,7 +8,7 @@ use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::BarView;
 use iced::alignment::Vertical;
 use iced::widget::text::LineHeight;
-use iced::widget::{Space, container, row, shader, stack, text};
+use iced::widget::{Space, container, responsive, row, shader, stack, text};
 use iced::{Background, Color, Element, Font, Length, Padding};
 
 pub const HEIGHT: u32 = size::BAR_HEIGHT as u32;
@@ -41,14 +41,22 @@ pub fn view<'a, Message: 'a>(v: &BarView) -> Element<'a, Message> {
         .spacing(7.0),
     );
 
-    let left = row![title, window(v, 0, [0.2, 0.4], 18.0)].spacing(size::SPACE_2).padding(Padding::ZERO.left(EDGE));
-    let right = row![clock, window(v, 1, [0.72, 0.6], 39.0)].spacing(size::SPACE_2).padding(Padding::ZERO.right(EDGE));
+    // The cells are there from the first frame and gone at once; only the
+    // sheet and the windows move.
+    let left = row![v.cells.then_some(title), window(v, 0, [0.2, 0.4], 18.0)]
+        .spacing(size::SPACE_2)
+        .padding(Padding::ZERO.left(EDGE));
+    let right = row![v.cells.then_some(clock), window(v, 1, [0.72, 0.6], 39.0)]
+        .spacing(size::SPACE_2)
+        .padding(Padding::ZERO.right(EDGE));
+    let plate = ink(p.plate);
+    let sheet = container(Space::new())
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .style(move |_| container::Style { background: Some(Background::Color(plate)), ..Default::default() });
 
     stack![
-        container(Space::new()).width(Length::Fill).height(Length::Fill).style({
-            let plate = ink(p.plate);
-            move |_| container::Style { background: Some(Background::Color(plate)), ..Default::default() }
-        }),
+        container(sheet).padding(Padding::ZERO.top(v.rise * size::BAR_HEIGHT)),
         row![
             left.width(Length::FillPortion(1)).height(Length::Fill),
             Space::new().width(CENTRE),
@@ -100,7 +108,14 @@ fn window<'a, Message: 'a>(v: &BarView, slot: u32, eye: [f32; 2], seed: f32) -> 
         dim: v.palette.swirl_dim,
         half: screen,
     };
-    container(shader(swirl).width(Length::Fill).height(bar_h - WINDOW_TOP))
+    let (wide, drop) = (v.wide, v.drop * bar_h);
+    // The window opens outward from the middle of its bottom edge, and
+    // leaves downward. Its width is only known once it is laid out.
+    let opening = responsive(move |size| {
+        let inset = [(wide * size.height).max(drop).min(size.height), wide * size.width / 2.0, 0.0, wide * size.width / 2.0];
+        shader(Swirl { inset, ..swirl.clone() }).width(Length::Fill).height(Length::Fill).into()
+    });
+    container(container(opening).width(Length::Fill).height(bar_h - WINDOW_TOP))
         .width(Length::Fill)
         .height(Length::Fill)
         .align_y(Vertical::Bottom)
