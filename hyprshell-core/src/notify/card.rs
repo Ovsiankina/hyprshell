@@ -44,8 +44,8 @@ impl Note {
 }
 
 /// `text` in at most `lines` lines of `width`, broken between words where it
-/// can be, with `…` at the end when something had to go.
-pub fn fit(text: &str, width: f32, lines: usize, measure: impl Fn(&str) -> f32) -> Vec<String> {
+/// can be, with `mark` at the end when something had to go.
+pub fn fit(text: &str, width: f32, lines: usize, mark: &str, measure: impl Fn(&str) -> f32) -> Vec<String> {
     let mut out = Vec::new();
     let mut rest = text.trim();
     while !rest.is_empty() && out.len() < lines {
@@ -55,7 +55,7 @@ pub fn fit(text: &str, width: f32, lines: usize, measure: impl Fn(&str) -> f32) 
             break;
         }
         let last = out.len() + 1 == lines;
-        let mark = if last { "…" } else { "" };
+        let mark = if last { mark } else { "" };
         let line = |end: usize| format!("{}{mark}", rest[..end].trim_end());
         // One character at least, or this would never end.
         let end = ends[ends.partition_point(|&end| measure(&line(end)) <= width).max(1) - 1];
@@ -124,7 +124,7 @@ mod tests {
 
     /// Every character is 10 wide.
     fn cut(text: &str, chars: usize, lines: usize) -> Vec<String> {
-        fit(text, chars as f32 * 10.0, lines, |s| s.chars().count() as f32 * 10.0)
+        fit(text, chars as f32 * 10.0, lines, "…", |s| s.chars().count() as f32 * 10.0)
     }
 
     #[test]
