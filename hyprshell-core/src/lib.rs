@@ -11,6 +11,7 @@ pub mod color;
 pub mod config;
 pub mod dots;
 pub mod control;
+pub mod controls;
 pub mod ctl;
 pub mod game;
 pub mod hypr;

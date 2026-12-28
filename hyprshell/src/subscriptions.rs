@@ -6,19 +6,23 @@
 use crate::Message;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
+use hyprshell_core::bluetooth::BluetoothReader;
 use hyprshell_core::config::Config;
-use hyprshell_core::control::{AudioReader, System};
+use hyprshell_core::control::{self, AudioReader, light};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
 use hyprshell_core::media::MediaReader;
+use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
 use hyprshell_core::notify::{Event, Server};
+use hyprshell_core::sysbus::Stop;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::view::TickRate;
 use hyprshell_core::vitals::{Sampler, Vital};
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
 use iced::{Subscription, stream};
+use std::collections::BTreeSet;
 use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
@@ -36,9 +40,11 @@ const MAX_EVENT_RECONNECTS: u32 = 5;
 const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 const EVENT_RECONNECT_DELAY: Duration = Duration::from_secs(1);
+/// Outputs that come together are one search.
+const LIGHTS_QUIET: Duration = Duration::from_millis(500);
+const READER_RETRY: Duration = Duration::from_secs(3);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
 const MACHINE_FIRST: Duration = Duration::from_millis(200);
-const AUDIO_RETRY: Duration = Duration::from_secs(5);
 
 /// Re-read the config whenever its file changes. Watches the parent directory
 /// so atomic-replace saves (a new inode under the same name) are seen.
@@ -279,58 +285,6 @@ pub fn machine(selected: Selected) -> Subscription<Message> {
     })
 }
 
-/// The sound server, while something shows it. The reader blocks on `pactl
-/// subscribe`; when this is dropped, that is stopped and the thread ends.
-pub fn audio() -> Subscription<Message> {
-    Subscription::run(|| {
-        stream::channel(4, async move |mut out| {
-            loop {
-                let (mut tx, mut rx) = mpsc::channel(4);
-                // The thread gets the reader only once its stop is in hand.
-                match AudioReader::connect(Box::new(System)) {
-                    Err(e) => tracing::warn!("sound: {e}"),
-                    Ok(reader) => {
-                        let _stop = StopAudio(reader.stop());
-                        let spawned = std::thread::Builder::new().name("audio".into()).spawn(move || {
-                            for item in reader {
-                                match item {
-                                    Ok(audio) => {
-                                        if iced::futures::executor::block_on(tx.send(audio)).is_err() {
-                                            return;
-                                        }
-                                    }
-                                    Err(e) => tracing::warn!("sound: {e}"),
-                                }
-                            }
-                        });
-                        if let Err(e) = spawned {
-                            tracing::error!("sound: {e}");
-                            return;
-                        }
-                        while let Some(audio) = rx.next().await {
-                            if out.send(Message::Audio(audio)).await.is_err() {
-                                return;
-                            }
-                        }
-                    }
-                }
-                // The sound server is gone: it comes back, or it does not.
-                tokio::time::sleep(AUDIO_RETRY).await;
-            }
-        })
-    })
-}
-
-struct StopAudio(Option<hyprshell_core::control::AudioStop>);
-
-impl Drop for StopAudio {
-    fn drop(&mut self) {
-        if let Some(stop) = &self.0 {
-            stop.stop();
-        }
-    }
-}
-
 /// What is playing, from MPRIS. The reader blocks on the session bus.
 pub fn media() -> Subscription<Message> {
     Subscription::run(|| {
@@ -371,6 +325,123 @@ pub fn media() -> Subscription<Message> {
                 }
             }
         })
+    })
+}
+
+/// Which outputs can be dimmed, looked up again when one comes or goes. Not
+/// at once: they come one by one.
+pub fn lights(outputs: BTreeSet<String>) -> Subscription<Message> {
+    if outputs.is_empty() {
+        return Subscription::none();
+    }
+    Subscription::run_with(outputs, |outputs| {
+        let outputs = Vec::from_iter(outputs.clone());
+        stream::channel(1, async move |mut out| {
+            tokio::time::sleep(LIGHTS_QUIET).await;
+            if let Ok(lights) = tokio::task::spawn_blocking(move || light::find(&*control::runner(), &outputs)).await {
+                let _ = out.send(Message::Lights(lights)).await;
+            }
+        })
+    })
+}
+
+/// A part of the machine, read on a thread of its own while something shows
+/// it. The thread blocks until something changes, so it hands over what
+/// ends it before it starts: that goes when the subscription does.
+fn reader<R, T, E>(
+    name: &'static str,
+    connect: fn() -> Result<(R, Stop), String>,
+    message: fn(Option<T>) -> Message,
+) -> impl iced::futures::Stream<Item = Message>
+where
+    R: Iterator<Item = Result<T, E>> + 'static,
+    T: Send + 'static,
+    E: std::fmt::Display + 'static,
+{
+    enum Item<T> {
+        Stop(Stop),
+        Value(Option<T>),
+    }
+    stream::channel(4, async move |mut out| {
+        let (mut tx, mut rx) = mpsc::channel(4);
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || {
+                let mut send = move |item| iced::futures::executor::block_on(tx.send(item)).is_ok();
+                loop {
+                    match connect() {
+                        Ok((reader, stop)) => {
+                            if !send(Item::Stop(stop)) {
+                                return;
+                            }
+                            for item in reader {
+                                match item {
+                                    Ok(value) => {
+                                        if !send(Item::Value(Some(value))) {
+                                            return;
+                                        }
+                                    }
+                                    Err(e) => {
+                                        tracing::debug!("{name}: {e}");
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        Err(e) => tracing::warn!("{name}: {e}"),
+                    }
+                    // It is not there, or no more.
+                    if !send(Item::Value(None)) {
+                        return;
+                    }
+                    std::thread::sleep(READER_RETRY);
+                }
+            })
+            .expect("spawn a reader thread");
+        let mut _stop = None;
+        while let Some(item) = rx.next().await {
+            match item {
+                Item::Stop(stop) => _stop = Some(stop),
+                Item::Value(value) => {
+                    if out.send(message(value)).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    })
+}
+
+pub fn audio() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let reader = AudioReader::connect(Box::new(control::runner())).map_err(|e| format!("pactl: {e}"))?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("audio", connect, Message::Audio)
+    })
+}
+
+pub fn net() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let reader = NetReader::connect().map_err(|e| e.to_string())?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("internet", connect, |net| Message::Net(net.unwrap_or_default()))
+    })
+}
+
+pub fn bluetooth() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let reader = BluetoothReader::connect().map_err(|e| e.to_string())?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("bluetooth", connect, |bluetooth| Message::Bluetooth(bluetooth.unwrap_or_default()))
     })
 }
 

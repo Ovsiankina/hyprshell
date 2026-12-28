@@ -1,0 +1,242 @@
+//! What hangs in the control menu: the sliders, the buttons, the list of
+//! notifications and the agenda. `side.rs` draws the frame and slides these
+//! in under it.
+
+use crate::buttons::{self, Button, Under, buttons};
+use crate::face::Face;
+use crate::lettering::{self, CROSS_SIZE, chip, faded, icon, ink, words};
+use crate::options::slider;
+use crate::plate::Plate;
+use crate::toasts::Click;
+use hyprshell_core::controls::{Slider, Tile, TileView};
+use hyprshell_core::theme::{Palette, size, text as type_};
+use hyprshell_core::view::{ControlView, NoteView, SideView};
+use iced::alignment::Vertical;
+use iced::widget::scrollable::{Direction, Scrollbar};
+use iced::widget::text::{LineHeight, Wrapping};
+use iced::widget::{Space, column, container, responsive, row, scrollable, text};
+use iced::{Element, Font, Length, Padding};
+
+/// What a hand did.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Touch {
+    /// A slider was dragged to this place on its line.
+    Slide(Slider, f32),
+    /// Or moved by so many steps.
+    Step(Slider, f32),
+    Press(Tile),
+    /// The arrow of a button, or a right click on it.
+    Menu(Tile),
+    Note(u32, Click),
+    /// Clear all.
+    Clear,
+}
+
+/// The plates' padding: 8 all round, 32 on the side of the slits.
+const PAD: f32 = 8.0;
+const SLIT_PAD: f32 = 32.0;
+/// How wide a row is.
+const INNER: f32 = 320.0;
+/// Text in a row starts here.
+const TEXT: f32 = 12.0;
+const GAP: f32 = size::SPACE_3;
+const SLIDERS: f32 = 112.0;
+const BUTTONS: f32 = 218.0;
+/// The line above the list, and what the quiet words make of it.
+const HEAD: f32 = 52.0;
+const HEAD_QUIET: f32 = 60.0;
+const HEAD_TOP: f32 = 12.0;
+const AGENDA: f32 = 284.0;
+const CROSS: f32 = 30.0;
+/// Lines of a note.
+const TITLE: (f32, f32) = (type_::OPTION.0, 24.0);
+const NOTE_PAD: f32 = 7.0;
+/// The emblem, in what the list leaves.
+const MARK: (f32, f32) = (118.0, 49.0);
+
+const EMBLEM: &[u8] = include_bytes!("../assets/marks/emblem.svg");
+
+/// Slots of the plates on this surface; the frame of the panel has 10.
+const BUTTON_SLOT: u32 = 20;
+const SLIDER_SLOT: u32 = 60;
+const CLEAR_SLOT: u32 = 70;
+const NOTE_SLOT: u32 = 100;
+const NOTE_SLOTS: u32 = 4;
+
+/// The plates top to bottom, as `Side::rows` counts them: how far down each
+/// one is in a body of this height, and what it is.
+pub fn plates<'a, Message: Clone + 'a>(
+    v: &SideView,
+    c: &ControlView,
+    width: f32,
+    body: f32,
+    top: f32,
+    on_touch: fn(Touch) -> Message,
+) -> [(f32, Element<'a, Message>); 5] {
+    let p = &v.palette;
+    let drop = |plate: usize, row: usize| v.plates[plate].rows.get(row).copied().unwrap_or(0.0);
+    let plate = |slot: u32| hung(p, slot, width);
+    let pad = Padding { top: PAD, right: SLIT_PAD, bottom: PAD, left: PAD };
+
+    let rows = c.sliders.iter().enumerate().map(|(i, (which, line))| {
+        let which = *which;
+        let moved = move |to| on_touch(Touch::Slide(which, to));
+        let stepped = move |by| on_touch(Touch::Step(which, by));
+        slider(p, SLIDER_SLOT + i as u32, which.name(), line, c.focus == Some(which), moved, stepped).drop(drop(0, i)).into()
+    });
+    let sliders = Face::new(container(iced::widget::Column::with_children(rows)).padding(pad).width(width).height(SLIDERS)).plate(plate(0));
+
+    let mut before = 0;
+    let lines = c.tiles.iter().map(|row| {
+        let first = before;
+        before += row.len();
+        let all = row.iter().enumerate().map(|(i, tile)| button(p, tile, drop(1, first + i), on_touch));
+        buttons(p, BUTTON_SLOT + first as u32 * buttons::SLOTS, INNER, all.collect())
+    });
+    let tiles = iced::widget::Column::with_children(lines).spacing(buttons::GAP);
+    let tiles = Face::new(container(tiles).padding(pad).width(width).height(BUTTONS)).plate(plate(1));
+
+    let (head, head_h) = head(p, c.notes.len(), width, drop(2, 0), on_touch);
+    let list_top = top + SLIDERS + GAP + BUTTONS + head_h;
+    let agenda_top = body - top - AGENDA;
+    let list_h = (agenda_top - GAP - list_top).max(0.0);
+    let notes = c.notes.iter().enumerate().map(|(i, n)| note(p, i, n, drop(3, i), on_touch));
+    // The list takes what it needs, the mark stands in what is left.
+    let list = (!c.notes.is_empty()).then(|| {
+        let notes = scrollable(container(iced::widget::Column::with_children(notes)).padding(Padding { top: 0.0, bottom: 0.0, ..pad }))
+            .direction(Direction::Vertical(Scrollbar::hidden()))
+            .width(width);
+        Face::new(container(notes).max_height(list_h)).plate(plate(3))
+    });
+    let mark = v.open.then(|| mark(p, v.frame.title));
+    let list = Face::new(column![list, mark].width(width).height(list_h));
+
+    // shortcut: an empty plate, so that the panel has its shape; the calendar,
+    // the to do list and the timer go on it next.
+    let agenda = Face::new(Space::new().width(width).height(AGENDA)).plate(plate(5));
+
+    [
+        (top, sliders.into()),
+        (top + SLIDERS + GAP, tiles.into()),
+        (top + SLIDERS + GAP + BUTTONS, Face::new(head).into()),
+        (list_top, list.into()),
+        (agenda_top, agenda.into()),
+    ]
+}
+
+/// A plate that hangs off the frame on its right.
+fn hung(p: &Palette, slot: u32, width: f32) -> Plate {
+    let big = [size::CORNER_X, size::CORNER_Y];
+    let s = size::SPACE_1;
+    Plate {
+        slot,
+        color: p.plate,
+        radii: [big, [0.0; 2], [0.0; 2], big],
+        inset: [0.0; 4],
+        slits: [[width - 25.0, s], [width - 13.0, s]],
+        ring: 0.0,
+    }
+}
+
+fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> Message) -> Button<Message> {
+    let icon: Option<&'static [u8]> = match v.tile {
+        Tile::Internet => Some(include_bytes!("../assets/icons/wired.svg")),
+        Tile::Bluetooth => Some(include_bytes!("../assets/icons/bluetooth.svg")),
+        Tile::Audio => Some(include_bytes!("../assets/icons/speaker.svg")),
+        Tile::NightLight => Some(include_bytes!("../assets/icons/moon.svg")),
+        Tile::NightMode => Some(include_bytes!("../assets/icons/contrast.svg")),
+        Tile::Awake => Some(include_bytes!("../assets/icons/cup.svg")),
+        Tile::Quiet => Some(include_bytes!("../assets/icons/quiet.svg")),
+        Tile::Mic => Some(include_bytes!("../assets/icons/mic.svg")),
+        Tile::Colors | Tile::Swirl | Tile::Wallpaper => None,
+    };
+    Button {
+        icon,
+        name: v.tile.name(),
+        under: match v.tile {
+            Tile::Colors => Some(Under::Inks(p.swirl)),
+            _ => v.line.clone().map(Under::Words),
+        },
+        on: v.on,
+        on_press: on_touch(Touch::Press(v.tile)),
+        on_menu: v.tile.has_menu().then(|| on_touch(Touch::Menu(v.tile))),
+        drop,
+    }
+}
+
+/// How many there are, and clear all.
+fn head<'a, Message: Clone + 'a>(
+    p: &Palette,
+    count: usize,
+    width: f32,
+    drop: f32,
+    on_touch: fn(Touch) -> Message,
+) -> (Element<'a, Message>, f32) {
+    let pad = Padding { top: HEAD_TOP, right: SLIT_PAD, bottom: PAD, left: PAD + TEXT };
+    if count == 0 {
+        let quiet = words("nothing waiting".into(), type_::DOTS, type_::QUIET, ink(p.ink_2));
+        return (container(quiet).padding(pad).width(width).height(HEAD_QUIET).into(), HEAD_QUIET);
+    }
+    let caption = format!("{count} notification{}", if count > 1 { "s" } else { "" });
+    let caption = words(caption, type_::LETTERING, type_::HEAD, ink(p.ink));
+    let clear = container(words("clear".into(), type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding([0.0, PAD]);
+    let clear = Face::new(clear).hover(chip(CLEAR_SLOT, p.plate_hi)).on_press(Some(on_touch(Touch::Clear))).drop(drop);
+    let line = row![caption, Space::new().width(Length::Fill), clear].align_y(Vertical::Center).height(Length::Fill);
+    (container(line).padding(pad).width(width).height(HEAD).into(), HEAD)
+}
+
+/// One notification: a row of the plate, cut from the one above by a slit.
+fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32, on_touch: fn(Touch) -> Message) -> Element<'a, Message> {
+    let slot = NOTE_SLOT + i as u32 * NOTE_SLOTS;
+    let click = |what| Some(on_touch(Touch::Note(n.id, what)));
+    let wrapped = |words: &str, (size, height): (f32, f32), color| {
+        text(words.to_string())
+            .font(Font::with_name(type_::TEXT))
+            .size(size)
+            .line_height(LineHeight::Absolute(height.into()))
+            .wrapping(Wrapping::WordOrGlyph)
+            .color(ink(color))
+    };
+    let when = container(words(n.when.clone(), type_::TEXT, type_::SMALL, ink(p.ink_2))).padding(Padding::ZERO.top(1.0));
+    let from = row![words(n.app.clone(), type_::LETTERING, type_::HEAD, ink(p.ink)), when].spacing(if n.app.is_empty() { 0.0 } else { GAP });
+    let title = container(wrapped(&n.title, TITLE, if n.urgent { p.on_swirl_3 } else { p.ink })).padding([0.0, TEXT]);
+    let title = Face::new(title);
+    let title = match (n.urgent, n.opens) {
+        (true, _) => title.plate(chip(slot, p.swirl[2])),
+        (_, true) => title.hover(chip(slot, p.plate_hi)),
+        _ => title,
+    };
+    let title = title.on_press(if n.opens { click(Click::Open) } else { None });
+    let body = (!n.body.is_empty()).then(|| container(wrapped(&n.body, type_::SMALL, p.ink)).padding(Padding::ZERO.left(TEXT)));
+    let action = n.action.clone().map(|label| {
+        let label = container(words(label, type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding(Padding::ZERO.top(3.0));
+        let face = Face::new(label).hover(chip(slot + 1, p.plate_hi)).on_press(click(Click::Action));
+        container(face).padding(Padding::ZERO.left(TEXT)).max_width(INNER - CROSS).clip(true)
+    });
+    let cross = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);
+    let cross = Face::new(cross).hover(chip(slot + 2, p.plate_hi)).on_press(click(Click::Dismiss));
+    let lines = column![container(from).padding(Padding::ZERO.left(TEXT)), title, body, action].width(Length::Fill);
+    let row = Face::new(row![lines, cross].padding([NOTE_PAD, 0.0])).drop(drop);
+    // A plate, not a filled container: that one would lie under the plate.
+    let slit = (i > 0).then(|| {
+        let line = Space::new().width(INNER).height(size::SPACE_1);
+        Face::new(line).plate(Plate { radii: [[0.0; 2]; 4], ..chip(slot + 3, p.ground) })
+    });
+    column![slit, row].width(INNER).into()
+}
+
+/// The emblem, when there is room for it. It is a fixture: it comes with the
+/// title, once the plates stand, and is gone before they leave.
+// shortcut: it fades in; the design's marks arrive datamoshed, which needs a
+// shader of its own for all three of them.
+fn mark<'a, Message: 'a>(p: &Palette, away: f32) -> Element<'a, Message> {
+    let color = faded(p.accent, 1.0 - away);
+    responsive(move |size| {
+        if size.height < MARK.1 {
+            return Space::new().into();
+        }
+        let mark = icon(EMBLEM, MARK.0, color).height(MARK.1);
+        container(mark).padding(Padding::ZERO.left(PAD)).center_y(size.height).into()
+    })
+    .into()
+}

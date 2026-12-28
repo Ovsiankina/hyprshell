@@ -18,6 +18,24 @@ const DBUS_PATH: &str = "/org/freedesktop/DBus";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 pub(crate) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
 
+/// A reader blocks until something changes, so its thread cannot see that
+/// nobody listens any more. Dropping this wakes it, and it ends.
+pub struct Stop(Option<Box<dyn FnOnce() + Send>>);
+
+impl Stop {
+    pub(crate) fn new(stop: impl FnOnce() + Send + 'static) -> Self {
+        Self(Some(Box::new(stop)))
+    }
+}
+
+impl Drop for Stop {
+    fn drop(&mut self) {
+        if let Some(stop) = self.0.take() {
+            stop();
+        }
+    }
+}
+
 /// A button of the control panel.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Button {
@@ -187,6 +205,12 @@ pub(crate) struct Follower {
 }
 
 impl Follower {
+    /// Ends the reader that follows, from any thread.
+    pub fn stop(&self) -> Stop {
+        let conn = self.conn.clone();
+        Stop::new(move || drop(conn.close()))
+    }
+
     pub fn connect(service: &'static str, root: &'static str) -> Result<Self, BusError> {
         // A service that does not answer must not hang the reader for good.
         // The queue holds what arrives during a call; a full one would keep

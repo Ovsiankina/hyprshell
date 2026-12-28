@@ -468,11 +468,38 @@ pub enum ParseError {
 /// comments, order, spacing. A color that is `None` loses its key, not its
 /// comment. A missing file is created. Blocking, and one call at a time.
 pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
+    edit(path, |text| edit_colors(text, colors))
+}
+
+/// What the shell itself changes in the file: the colors and how the swirl is
+/// painted. Same rules as [`write_colors`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct Look {
+    pub colors: Colors,
+    pub swirl: SwirlMode,
+}
+
+impl Look {
+    pub fn of(config: &Config) -> Self {
+        Self { colors: config.colors.clone(), swirl: config.swirl.mode }
+    }
+
+    pub fn put(self, config: &mut Config) {
+        config.colors = self.colors;
+        config.swirl.mode = self.swirl;
+    }
+}
+
+pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
+    edit(path, |text| edit_swirl(&edit_colors(text, &look.colors)?, look.swirl))
+}
+
+fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
     let text = match std::fs::read_to_string(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         other => other.map_err(|source| ConfigError::Io { path: path.to_path_buf(), source })?,
     };
-    let new = edit_colors(&text, colors)
+    let new = with(&text)
         .map_err(|problem| ConfigError::Invalid { path: path.to_path_buf(), problems: vec![problem] })?;
     if new == text {
         return Ok(());
@@ -547,6 +574,30 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
                     table.remove(name);
                 }
             }
+        }
+    }
+    Ok(doc.to_string())
+}
+
+fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
+    // A value that is already right keeps its spelling.
+    if Config::parse(text).is_ok_and(|c| c.swirl.mode == mode) {
+        return Ok(text.to_string());
+    }
+    let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+    let table = doc.entry("swirl").or_insert(toml_edit::table()).as_table_like_mut().ok_or("swirl is not a table")?;
+    let mut value = toml_edit::Value::from(match mode {
+        SwirlMode::Panel => "panel",
+        SwirlMode::Screen => "screen",
+        SwirlMode::Still => "still",
+    });
+    match table.get_mut("mode").and_then(toml_edit::Item::as_value_mut) {
+        Some(old) => {
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        }
+        None => {
+            table.insert("mode", value.into());
         }
     }
     Ok(doc.to_string())
@@ -781,6 +832,18 @@ mod tests {
             }
         }
         assert_eq!(edit_colors("", &Colors::default()).unwrap(), "", "nothing to say, nothing written");
+    }
+
+    #[test]
+    fn writing_the_swirl_mode_touches_only_its_value() {
+        let text = "# mine\n[swirl]\nmode = \"panel\"         # how\nfps = 12\n";
+        assert_eq!(edit_swirl(text, SwirlMode::Panel).unwrap(), text);
+        assert_eq!(edit_swirl(text, SwirlMode::Still).unwrap(), text.replace("\"panel\"", "\"still\""));
+        for text in ["", "[swirl]\nfps = 12\n", "swirl = { fps = 12 }\n", "swirl.fps = 12\n"] {
+            let new = edit_swirl(text, SwirlMode::Screen).unwrap();
+            assert_eq!(Config::parse(&new).unwrap().swirl.mode, SwirlMode::Screen, "{new}");
+        }
+        assert!(edit_swirl("swirl = 3\n", SwirlMode::Still).is_err());
     }
 
     #[test]

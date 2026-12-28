@@ -7,9 +7,9 @@
 
 use crate::freeze::{Freeze, Frozen};
 use crate::hit::Hit;
+use crate::lettering::{icon, ink, small, width_in, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
-use crate::toasts::width_of;
 use crate::{bar, game, quit, run, side, toasts};
 use hyprshell_core::Rgba;
 use hyprshell_core::Side as Edge;
@@ -22,8 +22,7 @@ use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Tree, Widget};
 use iced::font::{Family, Weight};
 use iced::mouse::{self, Interaction};
-use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Row, Space, container, mouse_area, pin, row, shader, stack, svg, text};
+use iced::widget::{Row, Space, container, mouse_area, pin, row, shader, stack};
 use iced::{Border, Color, Element, Event, Font, Length, Rectangle, Size};
 use std::sync::Arc;
 
@@ -207,8 +206,8 @@ fn painted<'a, Message: 'a>(v: &SnipView, strips: &Strips) -> Element<'a, Messag
 
 /// The lit box says what it is and how large its picture will be.
 fn tab<'a, Message: 'a>(p: &Palette, lit: &Pick, size: &str, screen: (i32, i32)) -> (Element<'a, Message>, Rect) {
-    let plain = Font::with_name(type_::TEXT);
-    let grid = Font::with_name(type_::LETTERING);
+    let plain = type_::TEXT;
+    let grid = type_::LETTERING;
     let wide = TAB_PAD.0 + width_of(&lit.name, grid, type_::HEAD.0) + 12.0 + width_of(size, plain, type_::SMALL.0) + TAB_PAD.1;
     let (place, side) = name_tab(lit.rect, wide.ceil() as i32, screen);
     let (small, none) = ([size::CORNER_SM_X, size::CORNER_SM_Y], [0.0; 2]);
@@ -238,8 +237,8 @@ fn tag<'a, Message: 'a>(
 ) -> Element<'a, Message> {
     let plain = Font::with_name(type_::TEXT);
     let word = |s: String, font: Font, color: Rgba| {
-        let wide = width_of(&s, font, type_::BODY.0);
-        (Element::from(words(s, font, type_::BODY, ink(color))), wide)
+        let wide = width_in(&s, font, type_::BODY.0);
+        (Element::from(words(s, type_::TEXT, type_::BODY, ink(color)).font(font)), wide)
     };
     let mut line = Row::new();
     let mut wide = 0.0;
@@ -272,7 +271,7 @@ fn tag<'a, Message: 'a>(
     }] = [2.0; 2];
     let icon = if kind == Kind::Video { CAMERA } else { SCISSORS };
     let on = stack![
-        pin(self::icon(icon, TAG_ICON, p.accent)).x(TAG_PAD).y((TAG - TAG_ICON) / 2.0),
+        pin(self::icon(icon, TAG_ICON, ink(p.accent))).x(TAG_PAD).y((TAG - TAG_ICON) / 2.0),
         pin(container(line).padding(iced::Padding::ZERO.left(WORDS_PAD.0)).width(shown).height(type_::BODY.1).clip(true))
             .x(TAG_PAD + TAG_ICON)
             .y((TAG - type_::BODY.1) / 2.0),
@@ -289,7 +288,7 @@ fn plate_with_time<'a, Message: Clone + 'a>(
     screen: (i32, i32),
     on_stop: Message,
 ) -> Option<Element<'a, Message>> {
-    let grid = Font::with_name(type_::LETTERING);
+    let grid = type_::LETTERING;
     // As wide as with zeros: `stop` stays where it is while a 1 goes by.
     let zeros: String = time.chars().map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
     let time_w = width_of(&zeros, grid, type_::HEAD.0);
@@ -298,15 +297,14 @@ fn plate_with_time<'a, Message: Clone + 'a>(
     let (place, side) = time_plate(rect, wide as i32, screen)?;
     let (big, none) = ([size::CORNER_X, size::CORNER_Y], [0.0; 2]);
     let radii = if side == Side::Above { [big, big, none, none] } else { [none, none, big, big] };
-    let small = [[size::CORNER_SM_X, size::CORNER_SM_Y]; 4];
     let stop = stack![
-        shader(Hover(plate(3, p.plate_hi, small))).width(Length::Fill).height(Length::Fill),
+        shader(Hover(plate(3, p.plate_hi, small()))).width(Length::Fill).height(Length::Fill),
         mouse_area(container(words("stop".into(), grid, type_::MENU_SM, ink(p.accent))).padding([STOP_PAD.0, STOP_PAD.1])).on_press(on_stop),
     ]
     .width(stop_w)
     .height(type_::MENU_SM.1 + 2.0 * STOP_PAD.0);
     let line = row![
-        icon(CAMERA, TIME_ICON, p.ink),
+        icon(CAMERA, TIME_ICON, ink(p.ink)),
         container(words(time.to_string(), grid, type_::HEAD, ink(p.ink))).width(time_w),
         stop,
     ]
@@ -340,21 +338,8 @@ fn plate(slot: u32, color: Rgba, radii: [[f32; 2]; 4]) -> Plate {
     Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }
 }
 
-fn icon<'a>(bytes: &'static [u8], size: f32, color: Rgba) -> svg::Svg<'a> {
-    let color = ink(color);
-    svg(svg::Handle::from_memory(bytes)).width(size).height(size).style(move |_, _| svg::Style { color: Some(color) })
-}
-
-fn words<'a>(words: String, font: Font, (size, height): (f32, f32), color: Color) -> iced::widget::Text<'a> {
-    text(words).font(font).size(size).line_height(LineHeight::Absolute(height.into())).wrapping(Wrapping::None).color(color)
-}
-
 fn bold() -> Font {
     Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT }
-}
-
-fn ink(c: Rgba) -> Color {
-    Color::from_rgba(c.r, c.g, c.b, c.a)
 }
 
 /// Rectangles over the whole surface whose edges lie on whole pixels, at a

@@ -7,6 +7,7 @@ use crate::side::{Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::control::Audio;
+use crate::controls::Controls;
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Media;
@@ -86,6 +87,8 @@ pub struct State {
     pub notes: Notes,
     /// The monitor the cards on screen hang on.
     pub notes_output: Option<String>,
+    /// What the control menu shows of the machine.
+    pub controls: Controls,
     /// Which picture the wallpaper shows.
     // shortcut: not kept across a restart, the design's config has no key
     // for it; give it one when David says where it belongs.
@@ -183,6 +186,7 @@ impl State {
             audio: None,
             notes,
             notes_output: None,
+            controls: Controls::default(),
             wallpaper: Wallpaper::default(),
             wall: Arrival::playing(Duration::ZERO, pace),
             hypr_monitors: Vec::new(),
@@ -387,10 +391,11 @@ impl State {
             return;
         }
         let pace = self.config.motion.pace();
+        let rows = side.rows(self.notes.history().len());
         match self.sides.get_mut(&side) {
             Some(panel) if panel.output == output && !panel.gone(self.now) => panel.open(self.now, pace),
             _ => {
-                self.sides.insert(side, Panel::opening(output, side.rows(), self.now, pace));
+                self.sides.insert(side, Panel::opening(output, &rows, self.now, pace));
             }
         }
         self.hush_notes();
@@ -400,6 +405,9 @@ impl State {
         let pace = self.config.motion.pace();
         if let Some(panel) = self.sides.get_mut(&side).filter(|p| p.open) {
             panel.close(self.now, pace);
+            if side == Side::Right {
+                self.controls.focus = None;
+            }
         }
         self.hush_notes();
     }

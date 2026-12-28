@@ -3,11 +3,12 @@
 //! readable list and its numbers change when a device returns.
 
 use super::{RunError, Runner};
+use crate::sysbus::Stop;
 use serde::Deserialize;
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read};
 use std::process::{Child, Command, Stdio};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex};
 
 /// What a volume belongs to.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -160,9 +161,23 @@ impl Audio {
         })
     }
 
+    #[cfg(test)]
+    pub fn of(output: Channel, input: Channel) -> Audio {
+        let name = |node: &Node| match node {
+            Node::Output(name) | Node::Input(name) => name.clone(),
+            _ => String::new(),
+        };
+        let (default_output, default_input) = (name(&output.node), name(&input.node));
+        Audio { outputs: vec![output], inputs: vec![input], default_output, default_input, ..Audio::default() }
+    }
+
     /// The output in use.
     pub fn output(&self) -> Option<&Channel> {
         self.outputs.iter().find(|c| matches!(&c.node, Node::Output(name) if *name == self.default_output))
+    }
+
+    pub fn output_mut(&mut self) -> Option<&mut Channel> {
+        self.outputs.iter_mut().find(|c| matches!(&c.node, Node::Output(name) if *name == self.default_output))
     }
 
     /// The input in use, `None` without a microphone.
@@ -213,7 +228,7 @@ impl Node {
 pub struct AudioReader {
     runner: Box<dyn Runner>,
     events: BufReader<Box<dyn Read + Send>>,
-    child: Option<AudioStop>,
+    child: Option<Arc<Mutex<Child>>>,
     last: Option<Audio>,
     started: bool,
     subscribed: bool,
@@ -229,14 +244,19 @@ impl AudioReader {
             .spawn()?;
         let events = child.stdout.take().expect("stdout is piped");
         let mut reader = Self::over(runner, Box::new(events));
-        reader.child = Some(AudioStop(Arc::new(Mutex::new(child))));
+        reader.child = Some(Arc::new(Mutex::new(child)));
         Ok(reader)
     }
 
-    /// Ends the reader from another thread: it sleeps until the sound server
-    /// says something, which may be never.
-    pub fn stop(&self) -> Option<AudioStop> {
-        self.child.clone()
+    /// Drop it to end the reader.
+    pub fn stop(&self) -> Stop {
+        let child = self.child.clone();
+        Stop::new(move || {
+            // Its events end with it. The reader waits for it.
+            if let Some(child) = child {
+                let _ = child.lock().map(|mut c| c.kill());
+            }
+        })
     }
 
     pub(super) fn over(runner: Box<dyn Runner>, events: Box<dyn Read + Send>) -> Self {
@@ -244,22 +264,11 @@ impl AudioReader {
     }
 }
 
-/// See [`AudioReader::stop`].
-#[derive(Clone, Debug)]
-pub struct AudioStop(Arc<Mutex<Child>>);
-
-impl AudioStop {
-    pub fn stop(&self) {
-        let mut child = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        let _ = child.kill();
-        let _ = child.wait();
-    }
-}
-
 impl Drop for AudioReader {
     fn drop(&mut self) {
-        if let Some(child) = &self.child {
-            child.stop();
+        if let Some(Ok(mut child)) = self.child.as_ref().map(|c| c.lock()) {
+            let _ = child.kill();
+            let _ = child.wait();
         }
     }
 }
