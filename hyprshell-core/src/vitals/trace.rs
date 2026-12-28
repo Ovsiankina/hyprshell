@@ -265,7 +265,8 @@ mod tests {
     #[test]
     fn the_beat_matches_the_prototype() {
         // `beat()` under node at these phases.
-        let golden = [(0.0, 0.0), (0.2, 0.16), (0.345, -0.154636), (0.4, 0.995433), (0.45, -0.32658), (0.64, 0.26), (1.0, 0.0)];
+        let golden =
+            [(0.0, 0.0), (0.2, 0.16), (0.345, -0.154636), (0.4, 0.995433), (0.45, -0.32658), (0.64, 0.26), (1.0, 0.0)];
         for (phase, y) in golden {
             assert!((beat(phase) - y).abs() < 1e-6, "beat({phase}) = {}", beat(phase));
         }

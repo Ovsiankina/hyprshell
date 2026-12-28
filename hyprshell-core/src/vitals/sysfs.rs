@@ -103,7 +103,7 @@ mod tests {
     // `power_supply_uevent` in the kernel (drivers/power/supply/power_supply_sysfs.c).
     const BAT0: &str = "POWER_SUPPLY_NAME=BAT0\nPOWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=Discharging\n\
                         POWER_SUPPLY_PRESENT=1\nPOWER_SUPPLY_TECHNOLOGY=Li-ion\nPOWER_SUPPLY_ENERGY_FULL=51000000\n\
-                        POWER_SUPPLY_ENERGY_NOW=18360000\nPOWER_SUPPLY_CAPACITY=36\nPOWER_SUPPLY_CAPACITY_LEVEL=Normal\n";
+                        POWER_SUPPLY_ENERGY_NOW=18360000\nPOWER_SUPPLY_CAPACITY=36\n";
 
     #[test]
     fn a_battery_gives_its_charge() {

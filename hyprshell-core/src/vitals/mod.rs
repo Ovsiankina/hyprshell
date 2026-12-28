@@ -113,7 +113,8 @@ impl Reading {
     /// The number in the cell: `34%`, `58°`. Empty without a value.
     pub fn text(&self) -> String {
         let unit = if self.vital == Vital::Temp { "°" } else { "%" };
-        self.value.map_or(String::new(), |v| format!("{}{unit}", v.round()))
+        // As an integer: a float just under zero would print `-0`.
+        self.value.map_or(String::new(), |v| format!("{}{unit}", v.round() as i32))
     }
 }
 
@@ -310,7 +311,8 @@ mod tests {
         let start = std::time::Instant::now();
         let readings = sampler.sample();
         println!("second, {:?}: {readings:?}", start.elapsed());
-        println!("cells: {:?}", readings.iter().map(|r| format!("{} {}", r.vital.name(), r.text())).collect::<Vec<_>>());
+        let cells: Vec<String> = readings.iter().map(|r| format!("{} {}", r.vital.name(), r.text())).collect();
+        println!("cells: {cells:?}");
         println!("nvml loaded: {}", nvml_loaded());
         println!("threads in this process: {}", fs::read_dir("/proc/self/task").unwrap().count());
     }
@@ -351,6 +353,8 @@ mod tests {
         let r = Reading::new(Temp, Some(42.125), false);
         assert_eq!((r.text().as_str(), r.level), ("42°", Level::Normal));
         assert_eq!(Reading::new(Temp, Some(91.0), false).level, Level::Critical);
+        // Just under zero is `0°`, not `-0°`.
+        assert_eq!(Reading::new(Temp, Some(-0.4), false).text(), "0°");
         assert_eq!(Temp.gauge(), Gauge::Load);
         assert_eq!(Bat.gauge(), Gauge::Battery);
     }
