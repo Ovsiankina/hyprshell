@@ -20,7 +20,7 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
-use crate::session::Action;
+use crate::session::{self, Action, Warning};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::system::Sample;
 use crate::updates::Updates;
@@ -468,6 +468,23 @@ impl State {
         let (now, pace) = (self.now, self.config.motion.pace());
         if let Some(quit) = self.open_quit_mut() {
             quit.close(now, pace);
+        }
+    }
+
+    /// What was looked for when the quit menu opened, and the card that says
+    /// it. `None` when there is nothing to say, or nobody to say it to.
+    pub fn quit_warned(&mut self, warnings: Vec<Warning>) -> Option<Note> {
+        let unix = self.unix;
+        let quit = self.open_quit_mut()?;
+        quit.warnings = warnings;
+        session::warning(&quit.warnings, unix)
+    }
+
+    /// The card goes with the menu, however that was closed.
+    pub fn end_quit_warning(&mut self) {
+        if !self.quit_open() {
+            // The shell's own: there is nobody to tell.
+            let _ = self.notes.withdraw(session::WARNING, self.now);
         }
     }
 

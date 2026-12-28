@@ -13,7 +13,7 @@ use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
-use crate::notify::{Action, CardParts, DEFAULT_ACTION};
+use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
 use crate::quit::Parts;
 use crate::readout::Fact;
 use crate::snip::Sight;
@@ -208,6 +208,9 @@ pub struct QuitView {
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
+    /// What speaks against ending the session now. The menu itself does not
+    /// show it yet; a card beside it does.
+    pub warnings: Vec<crate::session::Warning>,
 }
 
 /// Snip or record on one monitor.
@@ -329,6 +332,8 @@ pub struct ToastView {
     /// How many dots of its time are left. `None` for one that stays.
     pub dots: Option<u32>,
     pub parts: CardParts,
+    /// How far a hand has pulled it to the right.
+    pub pulled: f32,
     /// False once it is leaving: it takes no more input.
     pub open: bool,
 }
@@ -488,6 +493,22 @@ pub struct NoteView {
     pub urgent: bool,
     /// A click on the title does something.
     pub opens: bool,
+    /// How far a hand has pulled it to the right.
+    pub pulled: f32,
+}
+
+/// The notifications of one app, for a list that has them in groups. No
+/// widget shows it yet: see [`note_groups`].
+#[derive(Clone, PartialEq, Debug)]
+pub struct GroupView {
+    /// What [`crate::notify::Notes::fold`] and `dismiss_app` want.
+    pub key: String,
+    /// The name, cut to fit.
+    pub app: String,
+    pub urgent: bool,
+    pub open: bool,
+    /// Newest first, never empty.
+    pub notes: Vec<NoteView>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -630,6 +651,7 @@ impl ViewModel {
                 rows: q.rows.iter().map(|r| r.value(now)).collect(),
                 selected: q.selected,
                 open: q.open,
+                warnings: q.warnings.clone(),
             })
         });
         let game = state.game.as_ref().filter(|_| state.visible).and_then(|g| game_view(state, g, &palette, &time)).map(Arc::new);
@@ -662,6 +684,7 @@ impl ViewModel {
                         urgent: note.urgent,
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
+                        pulled: state.notes.pulled(note.id, now),
                         open: popup.leaving.is_none(),
                     }
                 })
@@ -774,7 +797,8 @@ impl ViewModel {
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
-            || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace));
+            || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace))
+            || state.notes.returning(now);
         let seen = state.bar_seen();
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
@@ -811,10 +835,37 @@ impl ViewModel {
     }
 }
 
+fn note_view(state: &State, n: &Note) -> NoteView {
+    let came = n.time.format("%H:%M").to_string();
+    let minute = format!("{:02}:{:02}", state.time.hour, state.time.minute);
+    NoteView {
+        id: n.id,
+        app: n.card.app.clone(),
+        when: if came == minute && n.time.date_naive() == state.date { "now".into() } else { came },
+        title: n.title.clone(),
+        body: n.body.clone(),
+        action: n.button().map(|_| n.card.action.clone()),
+        urgent: n.urgent,
+        opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
+        pulled: state.notes.pulled(n.id, state.now),
+    }
+}
+
+/// The list of the control menu by app. Nothing asks for it yet.
+pub fn note_groups(state: &State) -> Vec<GroupView> {
+    let groups = state.notes.groups();
+    let view = |g: crate::notify::Group| GroupView {
+        key: g.app.into(),
+        app: g.notes[0].card.app.clone(),
+        urgent: g.notes.iter().any(|n| n.urgent),
+        open: g.open,
+        notes: g.notes.iter().map(|n| note_view(state, n)).collect(),
+    };
+    groups.into_iter().map(view).collect()
+}
+
 fn control(state: &State, output: &str) -> ControlView {
     let c = &state.controls;
-    let clock = |h, m| format!("{h:02}:{m:02}");
-    let minute = clock(state.time.hour, state.time.minute);
     ControlView {
         sliders: Slider::ALL.map(|s| (s, c.line(s, output))).to_vec(),
         focus: c.focus,
@@ -823,19 +874,7 @@ fn control(state: &State, output: &str) -> ControlView {
             .notes
             .history()
             .iter()
-            .map(|n| {
-                let came = n.time.format("%H:%M").to_string();
-                NoteView {
-                    id: n.id,
-                    app: n.card.app.clone(),
-                    when: if came == minute && n.time.date_naive() == state.date { "now".into() } else { came },
-                    title: n.title.clone(),
-                    body: n.body.clone(),
-                    action: n.button().map(|_| n.card.action.clone()),
-                    urgent: n.urgent,
-                    opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
-                }
-            })
+            .map(|n| note_view(state, n))
             .collect(),
         page: state.page(),
         little: c.little_view(output, state.now),
@@ -1974,6 +2013,39 @@ mod tests {
     }
 
     #[test]
+    fn warnings_are_a_card_for_as_long_as_the_quit_menu_is_open() {
+        use crate::session::Warning::*;
+        let mut s = state();
+        assert_eq!(s.quit_warned(vec![Download]), None, "it was closed meanwhile");
+        s.open_quit("DP-3");
+        assert_eq!(s.quit_warned(vec![]), None);
+        let note = s.quit_warned(vec![PackageManager, Download]).unwrap();
+        assert_eq!((note.title.as_str(), note.body.as_str(), note.transient), (PackageManager.text(), Download.text(), true));
+        assert_eq!(s.view_model().quit.unwrap().warnings, [PackageManager, Download]);
+        let _ = s.note_arrived(note, Some("DP-3".into()));
+        s.end_quit_warning();
+        assert_eq!(s.notes.history().len(), 1);
+        s.close_quit();
+        s.end_quit_warning();
+        assert!(s.notes.history().is_empty());
+    }
+
+    #[test]
+    fn the_list_can_be_shown_by_app() {
+        let mut s = state();
+        let _ = s.note_arrived(Note { urgent: true, ..note(1) }, None);
+        let _ = s.note_arrived(Note { app: "Mail".into(), card: crate::notify::CardText { app: "mail".into(), ..Default::default() }, ..note(2) }, None);
+        let _ = s.note_arrived(note(3), None);
+        s.notes.fold("kitty");
+        s.notes.grab(3, 0.0, s.now);
+        s.notes.pull(12.0);
+        let groups = note_groups(&s);
+        let seen: Vec<_> = groups.iter().map(|g| (g.key.as_str(), g.urgent, g.open, g.notes.len())).collect();
+        assert_eq!(seen, [("kitty", true, true, 2), ("Mail", false, false, 1)]);
+        assert_eq!((groups[1].app.as_str(), groups[0].notes[0].pulled, groups[0].notes[1].pulled), ("mail", 12.0, 0.0));
+    }
+
+    #[test]
     fn the_quit_menu_turns_around_and_goes_with_its_monitor() {
         let mut s = state();
         s.open_quit("DP-3");
@@ -2004,6 +2076,7 @@ mod tests {
             urgent: false,
             actions: vec![],
             resident: false,
+            transient: false,
             timeout: None,
             icon: None,
             card: crate::notify::CardText::default(),

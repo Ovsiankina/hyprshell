@@ -96,6 +96,28 @@ review: what to try, what was decided for him, and what nobody has seen yet.
 - **The time after a suspend** rests on `timerfd`. No real suspend was tried.
 - Holding enter in a text field still repeats its submit.
 
+## Color presets
+
+**Exists:** in the color menu, a `preset` row under `night mode` and `save as
+preset` above `revert to default`. A preset is swirl, text and accent together,
+kept as `[[colors.preset]]` at the end of `hyprshell.toml`.
+
+**Try it:** `hyprshellctl control`, `colors`, move a dot, `save as preset`. Move
+it again and save again. Click the `preset` row: `default`, `preset 1`,
+`preset 2`, and round. Change a `name` in the file while the menu is open.
+Deleting one is done in the file only.
+
+**Decided**
+
+- The row says `free` when the colors are no preset's, the word `harmony` has. Cost if wrong: one constant
+- From `free` a click goes to `default`; colors that were not saved are gone, as with `revert to default`. Cost if wrong: one line
+- `save as preset` is dimmed when the colors are a preset already, or when there are 32. Cost if wrong: small
+- A group left at the design's colors stays the design's in the preset, so it follows day and night
+- `default` and `free` are no names for a preset, and two cannot share a name: the shell refuses such a file and says so. A long name is cut with `…` in the row
+- Day or night is not part of a preset, and picking one sets `harmony` to `free`
+
+**Not checked:** David's real monitors and his real config file; more than two presets on screen; the slide of the two new rows in a recording.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.

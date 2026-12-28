@@ -115,6 +115,29 @@ impl Popup {
     }
 }
 
+/// Let go further out than this and a pulled note is dismissed, in logical
+/// pixels to either side.
+pub const DRAG_OUT: f32 = 70.0;
+
+/// A note pulled sideways, and where it is after it was let go.
+#[derive(Clone, Copy, PartialEq, Debug)]
+struct Drag {
+    id: u32,
+    /// Where the pointer would be if the note were in its place.
+    grip: f32,
+    at: Tween,
+    held: bool,
+}
+
+/// The notes of one app, newest first.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Group<'a> {
+    pub app: &'a str,
+    pub notes: Vec<&'a Note>,
+    /// Unfolded: all of them are shown, not only the newest.
+    pub open: bool,
+}
+
 /// Every note the shell has. Methods that can end a note return what its
 /// sender must be told; hand that to [`super::Server::emit`].
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -132,9 +155,100 @@ pub struct Notes {
     menu_open: bool,
     /// How far down the pointer is, while it is over the cards.
     pointer: Option<f32>,
+    /// Counts the changes of `history`.
+    changes: u64,
+    /// The apps whose group is unfolded.
+    unfolded: Vec<String>,
+    drag: Option<Drag>,
 }
 
 impl Notes {
+    /// Another number whenever the history is another one.
+    pub fn changes(&self) -> u64 {
+        self.changes
+    }
+
+    fn changed(&mut self) {
+        self.changes += 1;
+        self.unfolded.retain(|app| self.history.iter().any(|n| n.app == *app));
+    }
+
+    /// The history of before a restart, newest first. It goes under what has
+    /// come since, and none of it pops up.
+    pub fn restore(&mut self, old: Vec<Note>) {
+        self.history.extend(old);
+        self.history.truncate(HISTORY);
+    }
+
+    /// The history by app, the app that said something last on top.
+    pub fn groups(&self) -> Vec<Group<'_>> {
+        let mut groups: Vec<Group> = Vec::new();
+        for note in &self.history {
+            match groups.iter_mut().find(|g| g.app == note.app) {
+                Some(group) => group.notes.push(note),
+                None => groups.push(Group { app: &note.app, notes: vec![note], open: self.unfolded.contains(&note.app) }),
+            }
+        }
+        groups
+    }
+
+    /// Fold an app's group, or unfold it.
+    pub fn fold(&mut self, app: &str) {
+        match self.unfolded.iter().position(|a| a == app) {
+            Some(at) => drop(self.unfolded.remove(at)),
+            None if self.history.iter().any(|n| n.app == app) => self.unfolded.push(app.into()),
+            None => {}
+        }
+    }
+
+    /// The cross of a whole group.
+    pub fn dismiss_app(&mut self, app: &str, now: Duration) -> Vec<Signal> {
+        let ids: Vec<u32> = self.history.iter().filter(|n| n.app == app).map(|n| n.id).collect();
+        ids.into_iter().flat_map(|id| self.dismiss(id, now)).collect()
+    }
+
+    /// The button went down on a note, on a card or in the list, with the
+    /// pointer at `x`. One that is still on its way back is caught there.
+    pub fn grab(&mut self, id: u32, x: f32, now: Duration) {
+        if self.history.iter().any(|n| n.id == id) {
+            let at = self.pulled(id, now);
+            self.drag = Some(Drag { id, grip: x - at, at: Tween::still(at), held: true });
+            self.follow_pointer(now);
+        }
+    }
+
+    /// The pointer is at `x`, with the button still down.
+    pub fn pull(&mut self, x: f32) {
+        if let Some(drag) = self.drag.as_mut().filter(|d| d.held) {
+            drag.at = Tween::still(x - drag.grip);
+        }
+    }
+
+    /// The button is up: far enough out the note is dismissed and stays where
+    /// it is while its card leaves, before that it goes back to its place.
+    pub fn let_go(&mut self, now: Duration) -> Vec<Signal> {
+        let back = self.limits.pace.control(110);
+        let Some(drag) = self.drag.as_mut().filter(|d| d.held) else { return Vec::new() };
+        drag.held = false;
+        if drag.at.value(now).abs() > DRAG_OUT {
+            let id = drag.id;
+            return self.dismiss(id, now);
+        }
+        drag.at.retarget(0.0, now, 0, back, FAST);
+        self.follow_pointer(now);
+        Vec::new()
+    }
+
+    /// How far a note is from its place, to the right.
+    pub fn pulled(&self, id: u32, now: Duration) -> f32 {
+        self.drag.filter(|d| d.id == id).map_or(0.0, |d| d.at.value(now))
+    }
+
+    /// A note is on its way back.
+    pub fn returning(&self, now: Duration) -> bool {
+        self.drag.is_some_and(|d| d.at.running(now))
+    }
+
     pub fn history(&self) -> &[Note] {
         &self.history
     }
@@ -183,6 +297,7 @@ impl Notes {
         let shows = !self.menu_open && (!self.quiet || note.urgent);
         self.history.retain(|n| n.id != id);
         self.history.insert(0, note.clone());
+        self.changed();
         if let Some(at) = self.popups.iter().position(|p| p.note.id == id && p.leaving.is_none()) {
             let popup = &mut self.popups[at];
             let held = popup.life.is_some_and(|l| l.running.is_none());
@@ -243,12 +358,15 @@ impl Notes {
     /// Clear all.
     pub fn clear(&mut self, now: Duration) -> Vec<Signal> {
         self.drop_popups(now);
-        self.history.drain(..).map(|n| Signal::Closed { id: n.id, reason: Reason::Dismissed }).collect()
+        let signals = self.history.drain(..).map(|n| Signal::Closed { id: n.id, reason: Reason::Dismissed }).collect();
+        self.changed();
+        signals
     }
 
     fn end(&mut self, id: u32, reason: Reason, now: Duration) -> Vec<Signal> {
         let Some(at) = self.history.iter().position(|n| n.id == id) else { return Vec::new() };
         self.history.remove(at);
+        self.changed();
         self.waiting.retain(|w| *w != id);
         if let Some(popup) = self.live(id) {
             popup.leave(now);
@@ -275,9 +393,10 @@ impl Notes {
         let under = self.pointer.and_then(|at| {
             self.places(now).position(|(p, y)| (y..y + p.note.card_height()).contains(&at))
         });
+        let held = self.drag.filter(|d| d.held).map(|d| d.id);
         for (i, popup) in self.popups.iter_mut().enumerate().filter(|(_, p)| p.leaving.is_none()) {
             if let Some(life) = &mut popup.life {
-                life.hold(under == Some(i), now);
+                life.hold(under == Some(i) || held == Some(popup.note.id), now);
             }
         }
     }
@@ -317,6 +436,8 @@ impl Notes {
             if let Some(note) = self.history.iter().find(|n| n.id == id).cloned() {
                 let life = Life::of(&note, self.limits.life, Some(now));
                 let slot = (0..).find(|s| !self.popups.iter().any(|p| p.slot == *s)).unwrap_or_default();
+                // The card that was pulled away under this id is another one.
+                self.drag.take_if(|d| d.id == id && !d.held);
                 self.popups.push(Popup { note, since: now, leaving: None, slot, shift: Tween::still(0.0), life });
             }
         }
@@ -357,6 +478,7 @@ mod tests {
             urgent: false,
             actions: vec![],
             resident: false,
+            transient: false,
             timeout: None,
             icon: None,
             card: CardText::default(),
@@ -716,6 +838,99 @@ mod tests {
         assert_eq!((at(130).text, at(130).rows.as_slice(), at(130).swirl), (0.0, &[0.0; 3][..], 1.0));
         assert_eq!((at(780).frame, at(780).swirl), (0.0, 0.0));
         assert!(!n.popups()[0].moving(ms(780), Pace::DESIGN), "a card that stands asks for no frames");
+    }
+
+    #[test]
+    fn notes_are_grouped_by_app_and_the_latest_is_on_top() {
+        let mut n = Notes::default();
+        for (id, app) in [(1, "mail"), (2, "kitty"), (3, "mail"), (4, "zen")] {
+            n.arrive(Note { app: app.into(), ..note(id) }, ms(0));
+        }
+        let seen = |n: &Notes| -> Vec<(String, Vec<u32>, bool)> {
+            n.groups().iter().map(|g| (g.app.into(), g.notes.iter().map(|n| n.id).collect(), g.open)).collect()
+        };
+        assert_eq!(seen(&n), [("zen".into(), vec![4], false), ("mail".into(), vec![3, 1], false), ("kitty".into(), vec![2], false)]);
+        n.fold("mail");
+        n.fold("nobody");
+        assert!(seen(&n)[1].2);
+        assert_eq!(n.dismiss_app("mail", ms(0)), [closed(3, Reason::Dismissed), closed(1, Reason::Dismissed)]);
+        n.arrive(Note { app: "mail".into(), ..note(5) }, ms(0));
+        assert_eq!(seen(&n)[0], ("mail".into(), vec![5], false), "a group that was gone comes back folded");
+        n.fold("mail");
+        n.fold("mail");
+        assert!(!seen(&n)[0].2);
+        assert!(Notes::default().groups().is_empty());
+    }
+
+    #[test]
+    fn copying_gives_the_text_or_the_title_of_one_without() {
+        use crate::controls::Order;
+        assert_eq!(Note { body: "a < b".into(), ..note(1) }.copy(), Order::Copy("a < b".into()));
+        assert_eq!(note(1).copy(), Order::Copy("note 1".into()));
+    }
+
+    #[test]
+    fn a_note_let_go_early_turns_around_from_where_it_is() {
+        let mut n = filled(1);
+        n.grab(1, 200.0, ms(1000));
+        assert_eq!(n.pulled(1, ms(1000)), 0.0);
+        n.pull(140.0);
+        assert_eq!((n.pulled(1, ms(1100)), n.pulled(2, ms(1100))), (-60.0, 0.0));
+        assert_eq!(n.next_deadline(ms(1100)), None, "it does not age in the hand");
+        assert_eq!(n.let_go(ms(1200)), []);
+        assert_eq!(n.pulled(1, ms(1200)), -60.0);
+        assert!(n.returning(ms(1210)) && n.next_deadline(ms(1210)).is_some());
+        // Caught again on its way.
+        let there = n.pulled(1, ms(1220));
+        assert!(there > -60.0 && there < 0.0);
+        n.grab(1, 50.0, ms(1220));
+        assert_eq!(n.pulled(1, ms(1220)), there);
+        n.pull(50.0 - there);
+        assert_eq!(n.pulled(1, ms(1220)), 0.0);
+        n.let_go(ms(1300));
+        assert!(!n.returning(ms(1500)) && list(&n) == [1]);
+        n.pull(500.0);
+        assert_eq!(n.pulled(1, ms(1500)), 0.0, "nobody holds it");
+    }
+
+    #[test]
+    fn a_note_pulled_far_enough_is_dismissed_to_either_side() {
+        for x in [DRAG_OUT, -DRAG_OUT] {
+            let mut n = filled(2);
+            n.grab(1, 0.0, ms(0));
+            n.pull(x);
+            assert_eq!(n.let_go(ms(10)), [], "not further than the threshold");
+            n.grab(1, 0.0, ms(500));
+            n.pull(x * 1.1);
+            assert_eq!(n.let_go(ms(500)), [closed(1, Reason::Dismissed)]);
+            assert_eq!(n.pulled(1, ms(700)), x * 1.1, "its card leaves from there");
+            n.advance(ms(880));
+            n.arrive(note(1), ms(900));
+            assert_eq!(n.pulled(1, ms(900)), 0.0);
+        }
+        let mut n = filled(1);
+        n.grab(9, 0.0, ms(0));
+        n.pull(500.0);
+        assert_eq!(n.let_go(ms(0)), []);
+        // Its sender took it back meanwhile.
+        n.grab(1, 0.0, ms(0));
+        n.pull(500.0);
+        n.withdraw(1, ms(0));
+        assert_eq!(n.let_go(ms(0)), []);
+    }
+
+    #[test]
+    fn the_history_of_before_goes_under_what_came_since() {
+        let mut n = filled(2);
+        let was = n.changes();
+        n.restore((0..HISTORY as u32).map(|i| note(1000 + i)).collect());
+        assert_eq!((n.changes(), n.history().len(), up(&n)), (was, HISTORY, vec![1, 2]));
+        assert_eq!(list(&n)[..3], [2, 1, 1000]);
+        n.dismiss(1000, ms(0));
+        assert_ne!(n.changes(), was);
+        let was = n.changes();
+        n.advance(ms(6000));
+        assert_eq!(n.changes(), was, "a card that leaves changes nothing on the list");
     }
 
     #[test]

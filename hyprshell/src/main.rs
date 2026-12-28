@@ -47,8 +47,9 @@ use hyprshell_core::apps::Slash;
 use hyprshell_core::hypr::{self, WindowOrder};
 use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
-use hyprshell_core::notify::{self, Note, Signal};
 use hyprshell_core::media;
+use hyprshell_core::notify::{self, Note, Signal, history};
+use hyprshell_core::session;
 use hyprshell_core::tray;
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
@@ -190,6 +191,8 @@ pub enum Message {
     Key(window::Id, iced::Event),
     /// The focused monitor, asked for when the quit menu is to open.
     QuitAt(Option<String>),
+    /// What speaks against ending the session, looked for as the menu opened.
+    QuitWarned(Vec<session::Warning>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
     Arrow(window::Id, isize),
     /// Tab, left or right on a surface that holds the keyboard: 1 or -1.
@@ -226,6 +229,11 @@ pub enum Message {
     NotesServer(Arc<notify::Server>),
     /// A notification, and the monitor that has the focus.
     NoteArrived(Note, Option<String>),
+    /// Those of before the restart, cut to the width of a card.
+    NotesRead(Vec<Note>),
+    /// The list changed a while ago: write it.
+    NotesKeep,
+    NotesKept,
     /// Its sender took it back.
     NoteWithdrawn(u32),
     NoteClick(u32, toasts::Click),
@@ -281,6 +289,13 @@ pub enum Own {
     /// The page of a song, for its title, and a search for its video.
     Song { page: Option<String>, video: String },
 }
+
+/// The list of notifications is written this long after it changed, with all
+/// that changed meanwhile.
+const KEEP_NOTES: Duration = Duration::from_secs(5);
+
+/// How long the programs get to end before the session does.
+const END_PROGRAMS: Duration = Duration::from_secs(5);
 
 /// Three frames: what left the screen is off the next picture of it.
 const LEFT: Duration = Duration::from_millis(50);
@@ -434,6 +449,14 @@ struct App {
     notes_server: Option<Arc<notify::Server>>,
     /// Counts the times it was asked for.
     notes_attempt: u32,
+    /// The list of before the restart is in the state, or on its way there.
+    /// Until then the file is not written over.
+    notes_read: bool,
+    notes_asked: bool,
+    /// The list the file has, by [`notify::Notes::changes`], and whether it
+    /// is about to be written.
+    notes_kept: u64,
+    notes_keeping: bool,
     /// The way to the tray's host, while it runs.
     tray: Option<tray::Orders>,
     /// The pictures under snip, while something is picked.
@@ -500,6 +523,10 @@ impl App {
             names: BTreeMap::new(),
             notes_server: None,
             notes_attempt: 0,
+            notes_read: false,
+            notes_asked: false,
+            notes_kept: 0,
+            notes_keeping: false,
             tray: None,
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
@@ -875,7 +902,21 @@ impl App {
             }
             Message::QuitAt(Some(name)) => {
                 self.state.open_quit(&name);
-                self.reconcile()
+                Task::batch([self.reconcile(), blocking(session::warnings).map(Message::QuitWarned)])
+            }
+            Message::QuitWarned(warnings) => {
+                let output = self.state.quit.as_ref().map(|q| q.output.clone());
+                match self.state.quit_warned(warnings) {
+                    Some(mut note) => {
+                        toasts::cut(&mut note);
+                        self.update(Message::NoteArrived(note, output))
+                    }
+                    None => Task::none(),
+                }
+            }
+            Message::Ctl(Command::Session(action)) => {
+                tracing::info!("hyprshellctl session: {}", action.name());
+                self.session(action)
             }
             Message::Key(id, event) => {
                 let event = self.down.mark(event);
@@ -1016,7 +1057,7 @@ impl App {
                 self.reconcile()
             }
             // `hyprshellctl` answers this one by itself.
-            Message::Ctl(Command::Tray) => Task::none(),
+            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
                 self.state.switch_wallpaper();
                 self.reconcile()
@@ -1073,6 +1114,21 @@ impl App {
             Message::NoteArrived(note, focused) => {
                 let signals = self.state.note_arrived(note, focused);
                 self.tell(&signals)
+            }
+            Message::NotesRead(notes) => {
+                self.state.notes.restore(notes);
+                self.notes_read = true;
+                self.reconcile()
+            }
+            Message::NotesKeep => {
+                let Some(path) = history::path() else { return Task::none() };
+                self.notes_kept = self.state.notes.changes();
+                let notes = self.state.notes.history().to_vec();
+                blocking(move || keep_notes(&path, &notes)).map(|()| Message::NotesKept)
+            }
+            Message::NotesKept => {
+                self.notes_keeping = false;
+                self.reconcile()
             }
             Message::NoteWithdrawn(id) => {
                 let signals = self.state.notes.withdraw(id, self.state.now);
@@ -1272,6 +1328,16 @@ impl App {
             }
             // Focus the field before the first key can arrive, with the last
             // search selected so that typing replaces it.
+            // The fonts come with the first surface, and the notes of before
+            // are measured with them.
+            Message::Opened(_) if !std::mem::replace(&mut self.notes_asked, true) => {
+                let read = blocking(|| {
+                    let mut notes = history::path().map(|path| history::load(&path)).unwrap_or_default();
+                    notes.iter_mut().for_each(toasts::cut);
+                    notes
+                });
+                Task::batch([read.map(Message::NotesRead), self.update(message)])
+            }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
@@ -1398,7 +1464,7 @@ impl App {
             let signals = self.state.notes.withdraw(id, self.state.now);
             return self.tell(&signals);
         }
-        let note = own_note("song", "listening".into(), "again to stop", None);
+        let note = Note { transient: true, ..own_note("song", "listening".into(), "again to stop", None) };
         let (id, config) = (note.id, self.state.config.song.clone());
         let (go_on, stop) = std::sync::mpsc::channel();
         self.song = Some((id, go_on));
@@ -1439,11 +1505,37 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            if let Err(e) = action.run(self.state.provider, apps::spawn) {
-                tracing::error!("{}: {e}", action.name());
-            }
+            return Task::batch([self.reconcile(), self.session(action)]);
         }
         self.reconcile()
+    }
+
+    /// Do it to the session. When that ends it, what is not in a file yet
+    /// goes there first, then the programs end, then the session.
+    fn session(&self, action: session::Action) -> Task<Message> {
+        let provider = self.state.provider;
+        let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
+        let run = move || {
+            if action.ends() {
+                if let (Some(notes), Some(path)) = (notes, history::path()) {
+                    keep_notes(&path, &notes);
+                }
+                let windows = hypr::clients().map_err(|e| tracing::warn!("windows: {e}")).unwrap_or_default();
+                let proc = std::path::Path::new("/proc");
+                let pids = session::programs(windows.iter().map(|w| w.pid), proc);
+                // Nobody was told anything in a dry run.
+                let at_most = if dry_run() { Duration::ZERO } else { END_PROGRAMS };
+                match session::end(&pids, proc, at_most, apps::spawn) {
+                    Ok(true) => {}
+                    Ok(false) => tracing::warn!("{}: a program did not end by itself", action.name()),
+                    Err(e) => tracing::warn!("{}: {e}", action.name()),
+                }
+            }
+            if let Err(e) = action.run(provider, apps::spawn) {
+                tracing::error!("{}: {e}", action.name());
+            }
+        };
+        blocking(run).discard()
     }
 
     /// One of the commands of snip: open it, turn it into this kind, close it,
@@ -1834,6 +1926,7 @@ impl App {
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
             self.frozen.clear();
         }
+        self.state.end_quit_warning();
         let mut new = self.state.view_model();
         if new.run.is_none() {
             self.pictures.clear();
@@ -1936,6 +2029,11 @@ impl App {
         }
         if !new.scanning {
             self.scan = None;
+        }
+        // Not while nothing changes, and a burst is one write.
+        if self.notes_read && !self.notes_keeping && self.notes_kept != self.state.notes.changes() && history::path().is_some() {
+            self.notes_keeping = true;
+            tasks.push(Task::perform(tokio::time::sleep(KEEP_NOTES), |()| Message::NotesKeep));
         }
         // It went while a key or a button was still down.
         if self.vm.colors && !new.colors && self.state.colors_changed() {
@@ -2174,6 +2272,13 @@ fn say(note: Note) -> Task<Message> {
     focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
 }
 
+/// Blocking.
+fn keep_notes(path: &std::path::Path, notes: &[Note]) {
+    if let Err(e) = history::save(path, notes) {
+        tracing::error!("{}: {e}", path.display());
+    }
+}
+
 /// Keys of the game menu. The filter takes the letters itself; the menu
 /// knows when it has the keyboard.
 fn game_key(event: iced::Event, id: window::Id) -> Option<Message> {
@@ -2349,6 +2454,7 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
         urgent: false,
         actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
         resident: false,
+        transient: false,
         timeout: None,
         icon: None,
         card: notify::CardText::default(),

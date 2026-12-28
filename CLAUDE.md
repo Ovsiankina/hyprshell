@@ -530,8 +530,8 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   in; the shell passes `apps::spawn`. **None of them was ever run.** On the
   bench the runner was a line in the log, and enter on `log out` wrote
   `would run ["hyprctl", "dispatch", "hl.dsp.exit()"]`.
-- **Quickshell killed every window before logging out or powering off.**
-  This does not: Hyprland's exit and systemd's shutdown end them.
+- **Quickshell ended every window's program before logging out or powering
+  off,** and since the section on what outlives a restart this shell does too.
 - **A menu that opens under the pointer must not follow it.** The middle of
   the screen is `log out`, and iced reports the pointer as soon as the
   surface is mapped. Only a pointer that has moved selects
@@ -942,6 +942,20 @@ times slower in a recording. Dragged, clicked, scrolled and typed at with
 - **The line of a harmony is beads:** a row of 2px dots, one per pixel. iced
   draws no line at an angle without its canvas.
 - **No cards pop up over it,** as over the control menu; the bell counts them.
+- **Color presets** are `[[colors.preset]]`: a `name` and the three groups. A
+  group that was the design's is left out, not written as its value: text and
+  accent are other colors at night. Two rows were added to the menu, 78px in
+  all; seen on H1 day and night, everything above them where it was.
+- **The preset row compares, it remembers nothing:** `Wheel::preset` is the
+  first of `default` and the presets whose three groups are the current ones,
+  else `free`. So a rename in the file shows at once, and a preset with the
+  colors of an earlier one is passed over.
+- **The writer only adds presets,** by name, and never changes or removes one:
+  a drag that ends while David edits the file cannot take his edit back. The
+  first goes to the end of the file, because toml_edit counts the comments
+  under `[colors]` to the next header and would put them below the preset.
+- **`save as preset` is written on the press, the preset row on the release,**
+  as `harmony` is. A core test holds each to one write.
 
 ## The whole shell: facts verified (2026-12-28)
 
@@ -1333,6 +1347,74 @@ on David's own monitors; no public service was asked.
   monitor that gives no frames.
 - **A dry run** runs `tesseract` for real too. A command named by its path is
   looked up in `HYPRSHELL_FAKES` by its file name, no longer run.
+
+## What outlives a restart, and the session: facts verified (2026-12-28)
+
+The bench, on H1, on a private D-Bus, under the dry run. No session command
+has ever run for real, and nothing but a test's own `sleep` was ever sent a signal.
+
+- **The list of notifications** is in
+  `$XDG_STATE_HOME/hyprshell/notifications.json` (`~/.local/state` without the
+  variable), `notify/history.rs`: 100 at most, app, time, title, text, urgent.
+  No actions, no pictures, nothing with the `transient` hint. The folder is
+  0700. Seen: six notes in a burst were one write, five seconds after the first;
+  no second write; after `kill -9` the control menu had five of them, without
+  the transient one. The last five seconds before a crash are lost.
+- **A dry run keeps no list unless `XDG_STATE_HOME` is set,** so that a bench
+  never mixes with David's.
+- **It is read after the first surface opened:** iced loads the fonts with the
+  compositor, and a card's text is measured with them. Until then nothing is
+  written.
+- **Restored notes have ids from 2^31,** which the server never gives out: a
+  program that still holds an id from before cannot replace somebody else's.
+- **In the core, without a widget:** `view::note_groups`, `Notes::fold`,
+  `Notes::dismiss_app`, `Note::copy` (gives `Order::Copy`), and pulling a note
+  aside: `Notes::grab`, `pull`, `let_go`, with `pulled` in `ToastView` and
+  `NoteView`. Further than 70px dismisses, less turns around in 110 ms.
+- **`hyprshellctl session lock|sleep|hibernate|logout|restart|firmware|shutdown`**
+  acts at once and asks nothing. The quit menu goes the same way
+  (`App::session`).
+- **The programs of all windows get SIGTERM before the session ends,** and up to
+  five seconds. Hyprland and the programs are in one `session-N.scope`, so
+  systemd signals them together, and an exit of Hyprland takes the display
+  from them. The processes above the shell are spared: started from a
+  terminal, it would die before it could say `poweroff`.
+- **If systemd or logind refuses then, the windows are gone and the machine is
+  on.** Quickshell had the same.
+- **Hibernate does nothing on this machine today:** logind says `na`, there is no
+  swap. Firmware: `yes`.
+- **Warnings** (`session::warnings`: program names in `/proc`, `db.lck`,
+  `*.part` and `*.crdownload` in `~/Downloads`) are looked for when the quit
+  menu opens. They are in `QuitView::warnings`, which the menu does not draw; one
+  of the shell's own cards says them while the menu is open, and goes with it.
+- **A kitty on a private D-Bus starts a set of portals there;**
+  `xdg-desktop-portal-kde` outlives that bus. End it by pid.
+
+## The keybinds as data: facts verified (2026-12-28)
+
+`hyprshell-core/src/keys.rs`, printed by `hyprshellctl keys [words]`, which asks
+Hyprland itself and needs no running shell. No surface draws it yet. Run on the
+bench with a fixture of 32 binds and with the 217 of David's own file.
+
+- **`j/binds` does not hold the commands under the Lua config.** `dispatcher` is
+  `HL.Dispatcher(exec_cmd)` or `function: 0x...`, `arg` a number: the place of the
+  bind's function in Lua's registry. `debug.getregistry()[arg]` is a C closure
+  whose upvalues are what the dispatcher was made with; a function of the config
+  has a file and a line. Under a `.conf` both fields are plain words.
+- **`repl <lua>`** on the request socket is `eval` that answers with the returned
+  value; `eval` only says `ok`. In a `[[BATCH]]` with `j/binds` both see the same
+  config. No `;` in the Lua: a batch is cut there. 300 kB came back whole.
+- **Both commands empty Hyprland's list of config errors** (from the source:
+  `CConfigManager::eval`), so `hyprctl configerrors` says nothing after one.
+- **`key` is as it was written,** empty with a keycode or `catchall`. A bare
+  `Super_L` has super's bit in `modmask` too. `submap_universal` is a string.
+  Not in the reply: `transparent`, `ignore_mods`, `click`, `drag`, devices, and
+  all but the last of several plain keys.
+- **`mouse_down` is the wheel turned down.** Quickshell's sheet had it reversed.
+- **`focus` with `+1` may be a workspace or a monitor:** nothing tells which, so
+  the text says `focus +1`.
+- **`hyprctl reload` on the bench drops H1's size and place and the `no_anim`
+  rule:** set them again before the lock goes.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

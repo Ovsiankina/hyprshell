@@ -33,6 +33,10 @@ pub enum Hand {
     Enter,
     Harmony,
     Night,
+    /// The preset after the one that shows.
+    NextPreset,
+    /// Keep the colors as a new preset.
+    SavePreset,
     Revert,
     Back,
     /// On nothing in particular.
@@ -71,6 +75,9 @@ pub struct ColorView {
     pub typing: bool,
     pub note: String,
     pub night: bool,
+    /// The preset the colors are, or that they are none.
+    pub preset: String,
+    pub can_save: bool,
     pub can_revert: bool,
 }
 
@@ -134,14 +141,16 @@ impl State {
                 Mode::Day => Mode::Night,
                 Mode::Night => Mode::Day,
             }),
+            Hand::NextPreset => wheel.next_preset(),
+            Hand::SavePreset => wheel.save_preset(),
             Hand::Revert => wheel.revert(),
             Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back => {}
         }
         self.config.colors = wheel.colors().clone();
         match hand {
             Hand::Back => self.swap_colors(),
-            // Nothing goes up after these.
-            Hand::LetGo | Hand::Enter | Hand::LightStep(_) if self.colors_changed() => order = Order::Save,
+            // Nothing goes up after these, and a preset is kept at once.
+            Hand::LetGo | Hand::Enter | Hand::LightStep(_) | Hand::SavePreset if self.colors_changed() => order = Order::Save,
             _ => {}
         }
         order
@@ -179,6 +188,8 @@ impl State {
             typing: menu.typed.is_some(),
             note: wheel.note(),
             night: self.config.colors.mode == Mode::Night,
+            preset: wheel.preset().to_string(),
+            can_save: wheel.can_save(),
             can_revert: wheel.can_revert(),
         })
     }
@@ -257,6 +268,31 @@ mod tests {
         s.set_config(Ok(Config::default()));
         assert_eq!(s.config.colors, Colors::default(), "an edit by hand wins");
         assert!(!view(&s).can_revert);
+    }
+
+    #[test]
+    fn a_preset_is_written_once_and_shown_at_once() {
+        let mut s = open();
+        assert_eq!((view(&s).preset.as_str(), view(&s).can_save), ("default", false));
+        assert_eq!(s.colors(Hand::SavePreset), Order::Nothing, "there is nothing to keep");
+        s.colors(Hand::Pick(Group::Accent));
+        s.colors(Hand::Type);
+        s.colors(Hand::Typed("123456".into()));
+        assert_eq!(s.colors(Hand::SavePreset), Order::Save, "what stands in the field counts");
+        assert_eq!(s.colors(Hand::LetGo), Order::Nothing, "the button's way up has no second write");
+        assert_eq!((view(&s).preset.as_str(), view(&s).can_save), ("preset 1", false));
+        assert_eq!(s.colors(Hand::NextPreset), Order::Nothing);
+        assert_eq!((view(&s).preset.as_str(), s.config.colors.accent), ("default", None), "it shows before it is written");
+        assert_eq!(s.colors(Hand::LetGo), Order::Save);
+        assert_eq!(s.colors(Hand::LetGo), Order::Nothing);
+        s.colors(Hand::NextPreset);
+        assert_eq!(s.view_model().bars["H1"].palette.accent_fill.hex(), "#123456");
+        // Renamed in the file while the menu is open.
+        s.colors(Hand::LetGo);
+        let mut config = s.config.clone();
+        config.colors.preset[0].name = "sea".into();
+        s.set_config(Ok(config));
+        assert_eq!(view(&s).preset, "sea");
     }
 
     #[test]

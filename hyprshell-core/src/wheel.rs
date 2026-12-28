@@ -10,7 +10,8 @@
 //!   square. Down is [`Wheel::press`], moving with the button held is
 //!   [`Wheel::drag`]. Arrow keys are [`Wheel::nudge`]. The lightness slider,
 //!   the hex field (on enter or on leaving it), the numbered chips, the tabs,
-//!   the harmony row and `revert to default` have a method each.
+//!   the harmony row, the preset row, `save as preset` and `revert to default`
+//!   have a method each.
 //! - On button release, key release and after every other change, ask
 //!   [`Wheel::release`]. When it gives colors, write them with
 //!   `config::write_look` on the blocking pool, one write at a time. `None`
@@ -20,7 +21,7 @@
 //! - Night mode, here or in the control menu, is [`Wheel::set_mode`].
 
 use crate::color::{Hsl, Rgba};
-use crate::config::{Colors, Mode};
+use crate::config::{Colors, DEFAULT, FREE, Mode, Own, PRESETS, Preset};
 use crate::theme::Palette;
 
 /// Side of the wheel, how far full strength is from its middle, and how near
@@ -255,6 +256,51 @@ impl Wheel {
         }
         self.harmony = Harmony::Free;
         self.pull();
+    }
+
+    /// The name of the preset the colors are, `default` for the design's, or
+    /// `free`. A preset is all three groups; day or night is no part of it.
+    pub fn preset(&self) -> &str {
+        match self.same(self.colors.own()) {
+            Some(0) => DEFAULT,
+            Some(i) => &self.colors.preset[i - 1].name,
+            None => FREE,
+        }
+    }
+
+    /// Whether `save as preset` has something to do; dimmed when not.
+    pub fn can_save(&self) -> bool {
+        self.preset() == FREE && self.colors.preset.len() < PRESETS
+    }
+
+    /// Keeps the colors under the first free number.
+    pub fn save_preset(&mut self) {
+        if !self.can_save() {
+            return;
+        }
+        let all = &self.colors.preset;
+        let name = (1..).map(|n| format!("preset {n}")).find(|name| all.iter().all(|p| p.name != *name));
+        let (swirl, text, accent) = self.colors.own();
+        self.colors.preset.extend(name.map(|name| Preset { name, swirl, text, accent }));
+    }
+
+    /// The next preset that looks like none before it; from `free` the
+    /// design's colors.
+    pub fn next_preset(&mut self) {
+        let after = self.same(self.colors.own()).map_or(0, |i| i + 1);
+        let next = (after..=self.colors.preset.len()).map(|i| (i, self.look(i))).find(|(i, own)| self.same(*own) == Some(*i));
+        (self.colors.swirl, self.colors.text, self.colors.accent) = next.map_or_else(Own::default, |(_, own)| own);
+        self.harmony = Harmony::Free;
+        self.pull();
+    }
+
+    /// The design's colors are number 0, the presets follow.
+    fn look(&self, i: usize) -> Own {
+        i.checked_sub(1).map_or_else(Own::default, |i| self.colors.preset[i].own())
+    }
+
+    fn same(&self, own: Own) -> Option<usize> {
+        (0..=self.colors.preset.len()).find(|i| self.look(*i) == own)
     }
 
     /// The user let go: the colors to write, if they are not written yet.
@@ -534,6 +580,7 @@ mod tests {
             swirl: Some([hex("#112233"); 4]),
             text: Some(hex("#445566")),
             accent: Some(hex("#778899")),
+            ..Colors::default()
         };
         for (group, left) in [
             (Group::Swirl, Colors { swirl: None, ..own.clone() }),
@@ -569,6 +616,69 @@ mod tests {
         assert_eq!(w.release(), None);
         assert_eq!(w.colors(), &by_hand);
         assert_eq!(inks(&w)[0], "#6F1FD0");
+    }
+
+    #[test]
+    fn a_saved_preset_is_the_current_colors_and_editing_leaves_it_alone() {
+        let mut w = Wheel::new(&Colors { mode: Mode::Night, ..Colors::default() });
+        assert_eq!((w.preset(), w.can_save()), ("default", false), "the design's colors are there already");
+        w.save_preset();
+        assert_eq!(w.release(), None);
+        w.pick(Group::Accent);
+        w.set_hex("#123456");
+        assert_eq!((w.preset(), w.can_save()), ("free", true));
+        w.save_preset();
+        assert_eq!((w.preset(), w.can_save()), ("preset 1", false));
+        let kept = Preset { name: "preset 1".into(), swirl: None, text: None, accent: Some(hex("#123456")) };
+        assert_eq!(w.colors().preset, [kept.clone()], "what is the design's stays the design's, by day and at night");
+        w.save_preset();
+        assert_eq!(w.colors().preset.len(), 1, "once is enough");
+        w.set_hex("#654321");
+        assert_eq!((w.preset(), &w.colors().preset[..]), ("free", &[kept][..]));
+        w.set_mode(Mode::Day);
+        w.set_hex("#123456");
+        assert_eq!(w.preset(), "preset 1", "day or night is no part of it");
+    }
+
+    #[test]
+    fn the_smallest_free_number_names_a_preset_until_there_are_enough() {
+        let named = |name: &str, accent: &str| Preset { name: name.into(), swirl: None, text: None, accent: Some(hex(accent)) };
+        let preset = vec![named("preset 1", "#000001"), named("sea", "#000002"), named("preset 3", "#000003")];
+        let mut w = Wheel::new(&Colors { preset, ..Colors::default() });
+        w.pick(Group::Text);
+        for n in 4..=PRESETS {
+            w.set_hex(&format!("#0000{n:02}"));
+            w.save_preset();
+        }
+        let names: Vec<_> = w.colors().preset.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!((names[3], names[4], names.len()), ("preset 2", "preset 4", PRESETS));
+        w.set_hex("#abcdef");
+        assert!(!w.can_save());
+        w.save_preset();
+        assert_eq!(w.colors().preset.len(), PRESETS);
+    }
+
+    #[test]
+    fn the_presets_go_round_from_the_design_s_colors() {
+        let sea = Preset { name: "sea".into(), swirl: Some([hex("#112233"); 4]), text: Some(hex("#445566")), accent: None };
+        let copy = Preset { name: "copy".into(), ..sea.clone() };
+        let red = Preset { name: "red".into(), swirl: None, text: None, accent: Some(hex("#AA0000")) };
+        let mut w = Wheel::new(&Colors { mode: Mode::Night, preset: vec![sea.clone(), copy, red], ..Colors::default() });
+        w.set_harmony(Harmony::Triad);
+        assert_eq!(w.preset(), "free");
+        // A copy looks like the first of its kind and does not hold the row up.
+        for name in ["default", "sea", "red", "default", "sea"] {
+            w.next_preset();
+            assert_eq!(w.preset(), name);
+        }
+        assert_eq!(w.harmony(), Harmony::Free);
+        let c = w.colors();
+        assert_eq!((c.swirl, c.text, c.accent, c.mode), (sea.swirl, sea.text, None, Mode::Night));
+        assert_eq!(inks(&w), ["#112233"; 4]);
+        let mut w = Wheel::new(&Colors::default());
+        w.next_preset();
+        assert_eq!(w.preset(), "default", "nowhere to go");
+        assert_eq!(w.release(), None);
     }
 
     #[test]

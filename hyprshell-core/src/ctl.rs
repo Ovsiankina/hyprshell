@@ -3,6 +3,7 @@
 
 use crate::agenda::Go;
 use crate::media::Do;
+use crate::session::Action;
 use std::path::PathBuf;
 use std::str::FromStr;
 
@@ -26,6 +27,8 @@ pub enum Command {
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
+    /// What the quit menu does and two more, at once and without asking.
+    Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
     /// Switch the wallpaper between its two pictures, slate and swirl.
@@ -58,6 +61,9 @@ pub enum Command {
     Song,
     /// Tell the player the bar shows. Also while the shell is hidden.
     Media(Do),
+    /// Print the keybinds Hyprland has, all or those with the words behind it.
+    /// `hyprshellctl` asks Hyprland itself; the shell is not asked.
+    Keys,
     /// Print what a tray would show. `hyprshellctl` reads it from the session
     /// bus itself and prints it; the shell is not asked.
     Tray,
@@ -73,6 +79,13 @@ impl Command {
         Command::Ask,
         Command::Control,
         Command::Quit,
+        Command::Session(Action::Lock),
+        Command::Session(Action::Sleep),
+        Command::Session(Action::Hibernate),
+        Command::Session(Action::LogOut),
+        Command::Session(Action::Restart),
+        Command::Session(Action::Firmware),
+        Command::Session(Action::ShutDown),
         Command::Game,
         Command::Wallpaper,
         Command::Snip,
@@ -99,6 +112,7 @@ impl Command {
         Command::Media(Do::PlayPause),
         Command::Media(Do::Next),
         Command::Media(Do::Previous),
+        Command::Keys,
         Command::Tray,
     ];
 
@@ -112,6 +126,13 @@ impl Command {
             Command::Ask => "ask",
             Command::Control => "control",
             Command::Quit => "quit",
+            Command::Session(Action::Lock) => "session lock",
+            Command::Session(Action::Sleep) => "session sleep",
+            Command::Session(Action::Hibernate) => "session hibernate",
+            Command::Session(Action::LogOut) => "session logout",
+            Command::Session(Action::Restart) => "session restart",
+            Command::Session(Action::Firmware) => "session firmware",
+            Command::Session(Action::ShutDown) => "session shutdown",
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::Snip => "snip",
@@ -138,6 +159,7 @@ impl Command {
             Command::Media(Do::Next) => "media next",
             Command::Media(Do::Previous) => "media previous",
             Command::Media(_) => "media play-pause",
+            Command::Keys => "keys",
             Command::Tray => "tray",
         }
     }
@@ -193,6 +215,8 @@ mod tests {
         assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());
         assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));
+        assert_eq!("session hibernate".parse::<Command>().unwrap(), Command::Session(Action::Hibernate));
+        assert!("session".parse::<Command>().is_err());
         assert!("pomodoro".parse::<Command>().is_err() && "profile turbo".parse::<Command>().is_err());
     }
 }

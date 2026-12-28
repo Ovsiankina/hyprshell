@@ -49,6 +49,7 @@ pub use disks::{Disk, Traffic};
 pub use memory::{Memory, Swap};
 pub use net::Net;
 pub use order::{Act, NICE_OPTIONS, Order, Signal};
+pub(crate) use process::parse_stat;
 pub use process::{Process, State};
 pub use table::{Column, End, SURE, Table};
 

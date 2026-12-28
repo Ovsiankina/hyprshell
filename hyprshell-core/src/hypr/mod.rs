@@ -154,6 +154,7 @@ pub struct Client {
     /// The identifier of its foreign toplevel handle, which `grim -T` takes.
     #[serde(rename = "stableId")]
     pub stable_id: String,
+    pub pid: i32,
 }
 
 /// Which config manager Hyprland runs. It decides how a dispatcher is written.
@@ -376,6 +377,7 @@ mod tests {
                 hidden: false,
                 fullscreen: 0,
                 stable_id: "18000002".into(),
+                pid: 1535,
             }
         );
         assert!(cs[1].floating);
