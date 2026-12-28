@@ -1,0 +1,632 @@
+//! Run, the launcher: a search field over five workspace previews. While
+//! text is typed the previews fold away and the matches take their place.
+//!
+//! Like a side panel, every moving part is a number, 1 away and 0 home, and
+//! opening and closing only retarget. The previews are the one control that
+//! plays: their cascade is a function of the time since it started, and it
+//! starts again only when they were out of sight.
+
+use crate::apps::{self, App, Row};
+use crate::hypr::{Client, Monitor};
+use crate::motion::{Ease, FAST, OUT, Pace, SHUT, SLOW, Tween, cascade};
+use std::time::Duration;
+
+// shortcut: the engine and the terminal Quickshell uses, as constants; the
+// design's slate.toml has no keys for them. Add `[run]` keys when David
+// wants others.
+/// The address of a web search, `%s` where the text goes.
+pub const SEARCH: &str = "https://duckduckgo.com/?q=%s";
+/// What an app that wants a terminal starts in.
+pub const TERMINAL: &str = "kitty --";
+
+/// How many workspaces the row shows.
+pub const CELLS: usize = 5;
+
+/// CSS `ease`, which the field's fade uses.
+const EASE: Ease = Ease(0.25, 0.1, 0.25, 1.0);
+/// The previews folding away under the matches.
+const FOLD: Ease = Ease(0.4, 0.0, 0.8, 0.6);
+/// A cell dropping in, the ring sliding over, an icon popping: all overshoot.
+const DROP: Ease = Ease(0.2, 1.3, 0.4, 1.0);
+const RING: Ease = Ease(0.3, 1.2, 0.4, 1.0);
+const POP: Ease = Ease(0.2, 1.6, 0.4, 1.0);
+/// `hs-out-top` and `hs-out-up`: how far up a part leaves, in its own heights.
+const OUT_TOP: f32 = 1.8;
+const OUT_UP: f32 = 1.01;
+/// A part caught on its way out returns in this.
+const RETURN_MS: u64 = 110;
+
+/// The first of the workspaces shown: 1 to 5, and beyond 5 the row moves so
+/// that the active one stays in it. `count` is how many the bar shows.
+pub fn first(active: u32, count: u32) -> u32 {
+    let cells = CELLS as u32;
+    if active <= cells { 1 } else { (active - 2).min(count.max(active) + 1 - cells) }
+}
+
+/// A window in a preview, in parts of its monitor.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Mini {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// The first letter of the app, when it has one.
+    pub letter: Option<char>,
+}
+
+impl Mini {
+    /// Where it slides in from, in its own sizes: the side it is tiled on,
+    /// above or below for a full-width one, below for a whole screen.
+    pub fn enters(&self) -> (f32, f32) {
+        const FAR: f32 = 1.15;
+        let before = |at: f32, long: f32| if at + long / 2.0 < 0.5 { -FAR } else { FAR };
+        match (self.w > 0.9, self.h > 0.9) {
+            (true, true) => (0.0, FAR),
+            (true, false) => (0.0, before(self.y, self.h)),
+            (false, _) => (before(self.x, self.w), 0.0),
+        }
+    }
+}
+
+/// One workspace of the row.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Cell {
+    pub number: u32,
+    pub windows: Vec<Mini>,
+}
+
+/// The `CELLS` workspaces from `first` on, with the windows `j/clients` put
+/// on each, where they are on their monitor.
+pub fn cells(first: u32, monitors: &[Monitor], clients: &[Client]) -> Vec<Cell> {
+    let mini = |c: &Client| {
+        let m = monitors.iter().find(|m| m.id == c.monitor).filter(|m| m.width > 0 && m.height > 0 && m.scale > 0.0)?;
+        // A monitor's size is in its own pixels; windows are in the layout's.
+        let (mut w, mut h) = (m.width as f32 / m.scale as f32, m.height as f32 / m.scale as f32);
+        if m.transform % 2 == 1 {
+            std::mem::swap(&mut w, &mut h);
+        }
+        // Cut to the monitor: a floating window may hang over its edge.
+        let span = |at: i32, long: i32, origin: i32, whole: f32| {
+            let from = ((at - origin) as f32 / whole).clamp(0.0, 1.0);
+            let to = ((at - origin + long) as f32 / whole).clamp(0.0, 1.0);
+            (from, to - from)
+        };
+        let (x, w) = span(c.at.0, c.size.0, m.x, w);
+        let (y, h) = span(c.at.1, c.size.1, m.y, h);
+        let name = if c.class.is_empty() { &c.title } else { &c.class };
+        // `org.kde.dolphin` is dolphin.
+        let letter = name.rsplit('.').next().and_then(|n| n.chars().find(|c| c.is_alphanumeric())).and_then(|c| c.to_lowercase().next());
+        (w > 0.0 && h > 0.0).then_some(Mini { x, y, w, h, letter })
+    };
+    (first..first + CELLS as u32)
+        .map(|number| Cell {
+            number,
+            windows: clients.iter().filter(|c| !c.hidden && c.workspace.id == i64::from(number)).filter_map(mini).collect(),
+        })
+        .collect()
+}
+
+/// What the keyboard or the pointer asks of run.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Do {
+    Up,
+    Down,
+    Left,
+    Right,
+    Tab,
+    BackTab,
+    Enter,
+    /// The pointer is over workspace or match `n`, whichever shows.
+    Hover(usize),
+    Press(usize),
+}
+
+/// What run wants done as it closes.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub enum Action {
+    Launch(App),
+    /// A line for `sh -c`.
+    Command(String),
+    /// An address for the browser.
+    Open(String),
+    /// The value of a sum, for the clipboard.
+    Copy(String),
+    Workspace(u32),
+}
+
+/// Run on one monitor. It exists while it is open and for as long as it
+/// takes to leave.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Run {
+    pub output: String,
+    pub open: bool,
+    gone_at: Duration,
+    pace: Pace,
+    pub text: String,
+    /// The matches show in place of the workspaces.
+    pub listing: bool,
+    pub rows: Vec<Row>,
+    pub selected: usize,
+    /// The number of the first workspace shown, and of the active one.
+    pub first: u32,
+    pub active: u32,
+    /// Which of the cells the ring is on.
+    pub chosen: usize,
+    pub cells: Vec<Cell>,
+    /// The search bar, falling from above the screen.
+    pub top: Tween,
+    /// Its two swirl windows, opening downward.
+    pub swirl: Tween,
+    /// The field, dropping and fading in.
+    pub field: Tween,
+    /// What hangs under the bar, leaving upward when run closes.
+    pub body: Tween,
+    /// The previews, folding away upward under the matches.
+    pub fold: Tween,
+    /// Where the ring is, in cells.
+    pub ring: Tween,
+    /// When the previews and the matches last started to cascade.
+    played_at: Duration,
+    listed_at: Duration,
+}
+
+/// A part of a cascade that started at `at`: 1 before its turn, 0 home.
+fn part(at: Duration, delay_ms: u64, ms: u64, ease: Ease, now: Duration) -> f32 {
+    let mut t = Tween::still(1.0);
+    t.retarget(0.0, at, delay_ms, ms, ease);
+    t.value(now)
+}
+
+impl Run {
+    /// Run opening on a monitor: the previews play, the field holds the
+    /// last search. `cells` gives the row that starts at a workspace.
+    pub fn opening(output: &str, last: &str, active: u32, count: u32, cells: impl Fn(u32) -> Vec<Cell>, now: Duration, pace: Pace) -> Run {
+        let away = Tween::still(1.0);
+        let home = Tween::still(0.0);
+        let first = first(active, count);
+        let chosen = (active.saturating_sub(first) as usize).min(CELLS - 1);
+        let mut run = Run {
+            output: output.to_string(),
+            open: false,
+            gone_at: now,
+            pace,
+            text: last.to_string(),
+            listing: false,
+            rows: Vec::new(),
+            selected: 0,
+            first,
+            active,
+            chosen,
+            cells: cells(first),
+            top: away,
+            swirl: away,
+            field: away,
+            body: home,
+            fold: home,
+            ring: Tween::still(chosen as f32),
+            played_at: now,
+            listed_at: now,
+        };
+        run.open(now);
+        run
+    }
+
+    /// Open, from wherever the parts are.
+    pub fn open(&mut self, now: Duration) {
+        self.open = true;
+        let p = self.pace;
+        self.top.retarget(0.0, now, 0, p.control(90), FAST);
+        self.swirl.retarget(0.0, now, p.decor(140), p.decor(560), SLOW);
+        self.field.retarget(0.0, now, 0, p.control(90), FAST);
+        self.body.retarget(0.0, now, 0, p.control(RETURN_MS), FAST);
+    }
+
+    /// Close, from wherever the parts are.
+    pub fn close(&mut self, now: Duration) {
+        self.open = false;
+        let p = self.pace;
+        self.gone_at = now + Duration::from_millis(p.control(100).max(p.decor(460)));
+        self.top.retarget(OUT_UP, now, p.decor(160), p.decor(300), SHUT);
+        self.swirl.retarget(1.0, now, 0, p.decor(260), SHUT);
+        self.field.retarget(1.0, now, 0, p.control(70), EASE);
+        self.body.retarget(OUT_TOP, now, 0, p.control(100), OUT);
+    }
+
+    /// Gone: closed, and every part has left.
+    pub fn gone(&self, now: Duration) -> bool {
+        !self.open && now >= self.gone_at
+    }
+
+    /// Something is still on its way.
+    pub fn running(&self, now: Duration) -> bool {
+        let until = |at: Duration, ms: u64| now < at + Duration::from_millis(self.pace.control(ms));
+        // The last letter pops 400 ms in, 60 per cell and 70 per window later.
+        let windows = self.cells.iter().map(|c| c.windows.len()).max().unwrap_or(0).saturating_sub(1) as u64;
+        (!self.open && !self.gone(now))
+            || [self.top, self.swirl, self.field, self.body, self.fold, self.ring].iter().any(|t| t.running(now))
+            || (self.previews(now) && until(self.played_at, 1000.max(940 + 70 * windows)))
+            || (self.listing && until(self.listed_at, 270))
+    }
+
+    /// The field's text changed.
+    pub fn input(&mut self, text: &str, apps: &[App], now: Duration) {
+        self.text = text.to_string();
+        self.search(apps, now);
+    }
+
+    /// List what the text matches, or go back to the previews for none.
+    fn search(&mut self, apps: &[App], now: Duration) {
+        let was = self.listing;
+        self.rows = apps::results(&self.text, apps, SEARCH);
+        self.listing = !self.rows.is_empty();
+        self.selected = 0;
+        let p = self.pace;
+        if self.listing && !was {
+            self.listed_at = now;
+            self.fold.retarget(OUT_TOP, now, 0, p.control(170), FOLD);
+        } else if was && !self.listing {
+            if self.fold.running(now) {
+                // Caught on their way out, the previews turn around as they are.
+                self.fold.retarget(0.0, now, 0, p.control(RETURN_MS), FAST);
+            } else {
+                self.fold = Tween::still(0.0);
+                self.played_at = now;
+            }
+        }
+    }
+
+    /// A key or the pointer. An action means: do it, and close.
+    pub fn act(&mut self, what: Do, apps: &[App], now: Duration) -> Option<Action> {
+        if self.listing {
+            let n = self.rows.len();
+            match what {
+                Do::Down => self.selected = (self.selected + 1) % n,
+                Do::Up => self.selected = (self.selected + n - 1) % n,
+                Do::Hover(i) if i < n => self.selected = i,
+                Do::Enter => return self.chosen_row(self.selected),
+                Do::Press(i) => return self.chosen_row(i),
+                _ => {}
+            }
+            return None;
+        }
+        // shortcut: left and right always choose a workspace here; the
+        // prototype leaves them to the field unless its whole text is
+        // selected, which is how the last search stands in it.
+        match what {
+            Do::Tab | Do::Right => self.choose((self.chosen + 1) % CELLS, now),
+            Do::BackTab | Do::Left => self.choose((self.chosen + CELLS - 1) % CELLS, now),
+            Do::Hover(i) if i < CELLS => self.choose(i, now),
+            Do::Press(i) if i < CELLS => return Some(Action::Workspace(self.first + i as u32)),
+            Do::Enter => {
+                let number = self.first + self.chosen as u32;
+                if number != self.active {
+                    return Some(Action::Workspace(number));
+                }
+                // On the workspace we are on, enter opens the last search.
+                self.search(apps, now);
+                return self.chosen_row(0);
+            }
+            Do::Down => self.search(apps, now),
+            _ => {}
+        }
+        None
+    }
+
+    fn choose(&mut self, cell: usize, now: Duration) {
+        if cell != self.chosen {
+            self.chosen = cell;
+            self.ring.retarget(cell as f32, now, 0, self.pace.control(240), RING);
+        }
+    }
+
+    fn chosen_row(&self, i: usize) -> Option<Action> {
+        Some(match self.rows.get(i)? {
+            Row::Sum(value) => Action::Copy(value.clone()),
+            Row::App(found) => Action::Launch(found.app.clone()),
+            Row::Command(text) => Action::Command(text.clone()),
+            Row::Search { url, .. } => Action::Open(url.clone()),
+        })
+    }
+
+    /// The previews are in sight, at least in part.
+    pub fn previews(&self, now: Duration) -> bool {
+        !self.listing || self.fold.value(now) < OUT_TOP
+    }
+
+    fn played(&self, delay_ms: u64, ms: u64, ease: Ease, now: Duration) -> f32 {
+        part(self.played_at, self.pace.control(delay_ms), self.pace.control(ms), ease, now)
+    }
+
+    /// How far above its place the row of previews is, in its own heights.
+    pub fn row_away(&self, now: Duration) -> f32 {
+        self.played(0, 180, FAST, now) + self.fold.value(now) + self.body.value(now)
+    }
+
+    /// Cell `i`: how far it still has to drop, 1 to 0 and a little beyond.
+    pub fn cell_drop(&self, i: usize, now: Duration) -> f32 {
+        self.played(60 * i as u64, 420, DROP, now)
+    }
+
+    /// Window `j` of cell `i`: how far it still is from its place.
+    pub fn mini_slide(&self, i: usize, j: usize, now: Duration) -> f32 {
+        self.played(160 + 60 * i as u64 + 70 * j as u64, 440, SLOW, now)
+    }
+
+    /// Its letter: how much is still missing from its full size.
+    pub fn tile_pop(&self, i: usize, j: usize, now: Duration) -> f32 {
+        self.played(400 + 60 * i as u64 + 70 * j as u64, 300, POP, now)
+    }
+
+    /// The number of an empty cell `i`: how much is still hidden, in steps.
+    pub fn wipe(&self, i: usize, now: Duration) -> f32 {
+        const STEPS: f32 = 7.0;
+        let hidden = self.played(260 + 60 * i as u64, 500, crate::motion::LINEAR, now);
+        1.0 - ((1.0 - hidden) * STEPS).floor() / STEPS
+    }
+
+    /// How faint the ring still is.
+    pub fn ring_faint(&self, now: Duration) -> f32 {
+        self.played(500, 200, EASE, now)
+    }
+
+    /// Match `i`: how far it still has to drop. Only the first list cascades.
+    pub fn row_drop(&self, i: usize, now: Duration) -> f32 {
+        part(self.listed_at, self.pace.control(cascade(i, self.rows.len())), self.pace.control(90), FAST, now)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hypr::WorkspaceRef;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn apps() -> Vec<App> {
+        ["kitty", "zen browser", "kiwix"]
+            .iter()
+            .map(|name| App { id: format!("{name}.desktop"), name: name.to_string(), exec: name.to_string(), ..Default::default() })
+            .collect()
+    }
+
+    fn run(last: &str, active: u32) -> Run {
+        Run::opening("DP-3", last, active, 8, |first| cells(first, &[], &[]), ms(0), Pace::DESIGN)
+    }
+
+    #[test]
+    fn the_row_moves_so_that_the_active_workspace_stays_in_it() {
+        assert_eq!([1, 3, 5].map(|a| first(a, 8)), [1, 1, 1]);
+        assert_eq!([6, 7, 8].map(|a| first(a, 8)), [4, 4, 4]);
+        assert_eq!(first(6, 10), 4);
+        assert_eq!(first(9, 10), 6);
+        // A workspace beyond the bar's count is still shown.
+        assert_eq!(first(12, 8), 8);
+        assert_eq!(first(0, 8), 1);
+    }
+
+    fn monitor(id: i64, x: i32, width: u32, height: u32, scale: f64, transform: i32) -> Monitor {
+        Monitor { id, x, width, height, scale, transform, ..Default::default() }
+    }
+
+    fn client(class: &str, workspace: i64, monitor: i64, at: (i32, i32), size: (i32, i32)) -> Client {
+        Client { class: class.into(), workspace: WorkspaceRef { id: workspace, ..Default::default() }, monitor, at, size, ..Default::default() }
+    }
+
+    #[test]
+    fn windows_sit_where_they_are_on_their_own_monitor() {
+        let monitors = [monitor(0, 0, 2560, 1440, 1.0, 0), monitor(1, 2560, 3840, 2160, 2.0, 0)];
+        let clients = [
+            client("kitty", 1, 0, (0, 0), (1280, 1440)),
+            client("org.kde.dolphin", 1, 0, (1280, 720), (1280, 720)),
+            // On the second monitor, which is 1920 x 1080 in the layout.
+            client("Code", 3, 1, (2560 + 960, 0), (960, 1080)),
+            client("hidden", 3, 1, (2560, 0), (960, 1080)),
+            client("far", 9, 0, (0, 0), (10, 10)),
+        ];
+        let mut clients = clients.to_vec();
+        clients[3].hidden = true;
+        let cells = cells(1, &monitors, &clients);
+        assert_eq!(cells.iter().map(|c| c.number).collect::<Vec<_>>(), [1, 2, 3, 4, 5]);
+        assert_eq!(
+            cells[0].windows,
+            [
+                Mini { x: 0.0, y: 0.0, w: 0.5, h: 1.0, letter: Some('k') },
+                Mini { x: 0.5, y: 0.5, w: 0.5, h: 0.5, letter: Some('d') },
+            ]
+        );
+        assert!(cells[1].windows.is_empty());
+        assert_eq!(cells[2].windows, [Mini { x: 0.5, y: 0.0, w: 0.5, h: 1.0, letter: Some('c') }]);
+    }
+
+    #[test]
+    fn a_window_is_cut_to_its_monitor_and_a_turned_monitor_is_tall() {
+        let turned = [monitor(0, 0, 1920, 1080, 1.0, 1)];
+        let half = cells(1, &turned, &[client("a", 1, 0, (0, 960), (1080, 960))]);
+        assert_eq!(half[0].windows, [Mini { x: 0.0, y: 0.5, w: 1.0, h: 0.5, letter: Some('a') }]);
+        let off = cells(1, &[monitor(0, 0, 1000, 1000, 1.0, 0)], &[client("", 1, 0, (-500, 500), (1000, 1000))]);
+        assert_eq!(off[0].windows, [Mini { x: 0.0, y: 0.5, w: 0.5, h: 0.5, letter: None }]);
+        // No monitor to measure against: no picture rather than a wrong one.
+        assert!(cells(1, &[], &[client("a", 1, 7, (0, 0), (10, 10))])[0].windows.is_empty());
+    }
+
+    #[test]
+    fn a_window_enters_from_the_side_it_is_tiled_on() {
+        let mini = |x, y, w, h| Mini { x, y, w, h, letter: None };
+        assert_eq!(mini(0.0, 0.0, 0.5, 1.0).enters(), (-1.15, 0.0));
+        assert_eq!(mini(0.5, 0.0, 0.5, 0.5).enters(), (1.15, 0.0));
+        assert_eq!(mini(0.0, 0.0, 1.0, 0.5).enters(), (0.0, -1.15));
+        assert_eq!(mini(0.0, 0.5, 1.0, 0.5).enters(), (0.0, 1.15));
+        assert_eq!(mini(0.0, 0.0, 1.0, 1.0).enters(), (0.0, 1.15));
+    }
+
+    #[test]
+    fn it_opens_on_the_previews_with_the_last_search_in_the_field() {
+        let r = run("ki", 7);
+        assert_eq!((r.text.as_str(), r.listing, r.first, r.chosen), ("ki", false, 4, 3));
+        assert!(r.open && r.previews(ms(0)) && r.running(ms(0)));
+        assert_eq!((r.top.value(ms(0)), r.swirl.value(ms(0)), r.field.value(ms(0)), r.row_away(ms(0))), (1.0, 1.0, 1.0, 1.0));
+        // The field and the bar are controls: home in 90 ms. The swirl takes its time.
+        assert_eq!((r.top.value(ms(90)), r.field.value(ms(90))), (0.0, 0.0));
+        assert_eq!(r.swirl.value(ms(140)), 1.0);
+        assert_eq!(r.swirl.value(ms(700)), 0.0);
+        // The row falls in 180 ms; the last cell starts 240 ms in and overshoots.
+        assert_eq!(r.row_away(ms(180)), 0.0);
+        assert_eq!((r.cell_drop(0, ms(0)), r.cell_drop(4, ms(240)), r.cell_drop(4, ms(660))), (1.0, 1.0, 0.0));
+        assert!(r.cell_drop(0, ms(300)) < 0.0);
+        assert_eq!((r.ring_faint(ms(500)), r.ring_faint(ms(700))), (1.0, 0.0));
+        assert_eq!((r.wipe(1, ms(320)), r.wipe(1, ms(820))), (1.0, 0.0));
+    }
+
+    #[test]
+    fn a_window_slides_in_and_then_its_letter_pops() {
+        let monitors = [monitor(0, 0, 1000, 1000, 1.0, 0)];
+        let clients = [client("a", 2, 0, (0, 0), (500, 1000)), client("b", 2, 0, (500, 0), (500, 1000))];
+        let r = Run::opening("DP-3", "", 1, 8, |first| cells(first, &monitors, &clients), ms(0), Pace::DESIGN);
+        // Cell 1, window 1: 160 + 60 + 70 ms, then 440 ms on its way.
+        assert_eq!((r.mini_slide(1, 1, ms(290)), r.mini_slide(1, 1, ms(730))), (1.0, 0.0));
+        assert_eq!((r.tile_pop(1, 1, ms(530)), r.tile_pop(1, 1, ms(830))), (1.0, 0.0));
+        assert!(r.running(ms(800)));
+        assert!(!r.running(ms(1200)), "a row that stands asks for no frames");
+    }
+
+    #[test]
+    fn typing_lists_the_matches_and_folds_the_previews_away() {
+        let mut r = run("", 1);
+        r.input("ki", &apps(), ms(1000));
+        assert!(r.listing);
+        assert_eq!(r.rows.len(), 4, "two apps, the command, the search");
+        assert_eq!(r.selected, 0);
+        assert!(r.previews(ms(1000)), "the previews are still leaving");
+        assert_eq!(r.row_away(ms(1000)), 0.0);
+        assert!(!r.previews(ms(1170)));
+        // Only the first list cascades: its second row waits its turn.
+        assert_eq!((r.row_drop(0, ms(1000)), r.row_drop(1, ms(1000))), (1.0, 1.0));
+        assert_eq!(r.row_drop(3, ms(1200)), 0.0);
+        r.input("kit", &apps(), ms(1010));
+        assert_eq!(r.rows.len(), 3);
+        assert!(r.row_drop(0, ms(1010)) < 1.0, "the list follows the typing where it is");
+    }
+
+    #[test]
+    fn clearing_the_field_plays_the_previews_again_or_turns_them_around() {
+        let mut r = run("", 1);
+        r.input("k", &apps(), ms(1000));
+        // Caught halfway out, the row turns around from where it is.
+        let before = r.row_away(ms(1080));
+        assert!(before > 0.0 && before < OUT_TOP);
+        r.input("", &apps(), ms(1080));
+        assert!(!r.listing && r.rows.is_empty());
+        assert_eq!(r.row_away(ms(1080)), before);
+        assert_eq!(r.cell_drop(4, ms(1080)), 0.0, "and its cells stay put");
+        assert_eq!(r.row_away(ms(1300)), 0.0);
+        // Out of sight, it plays again from the start.
+        r.input("k", &apps(), ms(2000));
+        r.input(" ", &apps(), ms(3000));
+        assert_eq!((r.row_away(ms(3000)), r.cell_drop(0, ms(3000))), (1.0, 1.0));
+        assert!(r.previews(ms(3000)));
+    }
+
+    #[test]
+    fn keys_move_through_the_matches_and_enter_opens_the_selected_one() {
+        let mut r = run("", 1);
+        r.input("ki", &apps(), ms(0));
+        let names = |r: &Run| match &r.rows[r.selected] {
+            Row::App(m) => m.app.name.clone(),
+            other => format!("{other:?}"),
+        };
+        assert_eq!(names(&r), "kitty");
+        assert_eq!(r.act(Do::Down, &apps(), ms(0)), None);
+        assert_eq!(names(&r), "kiwix");
+        r.act(Do::Up, &apps(), ms(0));
+        r.act(Do::Up, &apps(), ms(0));
+        assert_eq!(r.rows[r.selected], Row::Search { text: "ki".into(), url: "https://duckduckgo.com/?q=ki".into() });
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Open("https://duckduckgo.com/?q=ki".into())));
+        r.act(Do::Hover(2), &apps(), ms(0));
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Command("ki".into())));
+        assert_eq!(r.act(Do::Press(0), &apps(), ms(0)), Some(Action::Launch(apps()[0].clone())));
+        assert_eq!(r.act(Do::Press(9), &apps(), ms(0)), None);
+        // Left and right belong to the field while it holds a search.
+        assert_eq!((r.act(Do::Left, &apps(), ms(0)), r.chosen), (None, 0));
+    }
+
+    #[test]
+    fn a_sum_comes_first_and_enter_copies_its_value() {
+        let mut r = run("", 1);
+        r.input("12*(3+4.5)", &apps(), ms(0));
+        assert_eq!(r.rows[0], Row::Sum("90".into()));
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Copy("90".into())));
+    }
+
+    #[test]
+    fn keys_choose_a_workspace_and_enter_goes_there() {
+        let mut r = run("", 2);
+        assert_eq!(r.chosen, 1);
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), None, "already there, nothing typed");
+        r.act(Do::Tab, &apps(), ms(1000));
+        assert_eq!(r.chosen, 2);
+        // The ring slides over; it does not jump.
+        assert_eq!(r.ring.value(ms(1000)), 1.0);
+        assert_eq!(r.ring.value(ms(1240)), 2.0);
+        assert_eq!(r.act(Do::Enter, &apps(), ms(1300)), Some(Action::Workspace(3)));
+        for key in [Do::Right, Do::Right, Do::Right] {
+            r.act(key, &apps(), ms(1300));
+        }
+        assert_eq!(r.chosen, 0, "it wraps");
+        r.act(Do::BackTab, &apps(), ms(1300));
+        r.act(Do::Left, &apps(), ms(1300));
+        assert_eq!(r.chosen, 3);
+        r.act(Do::Hover(1), &apps(), ms(1300));
+        assert_eq!(r.chosen, 1);
+        assert_eq!(r.act(Do::Press(4), &apps(), ms(1300)), Some(Action::Workspace(5)));
+    }
+
+    #[test]
+    fn enter_on_the_last_search_opens_its_first_match_and_down_lists_it() {
+        let mut r = run("zen", 1);
+        assert!(!r.listing);
+        assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Launch(apps()[1].clone())));
+        let mut r = run("zen", 1);
+        assert_eq!(r.act(Do::Down, &apps(), ms(0)), None);
+        assert!(r.listing);
+        assert_eq!(r.selected, 0);
+    }
+
+    fn parts(r: &Run, now: Duration) -> Vec<f32> {
+        [r.top, r.swirl, r.field, r.body, r.fold, r.ring].iter().map(|t| t.value(now)).collect()
+    }
+
+    #[test]
+    fn closing_and_reopening_turn_around_from_what_is_on_screen() {
+        let mut r = run("", 1);
+        for cut in [0, 40, 200, 2000] {
+            let before = parts(&r, ms(cut));
+            r.close(ms(cut));
+            assert_eq!(before, parts(&r, ms(cut)), "closing after {cut} ms");
+            assert!(!r.open && !r.gone(ms(cut + 100)) && r.running(ms(cut + 100)));
+            let before = parts(&r, ms(cut + 100));
+            r.open(ms(cut + 100));
+            assert_eq!(before, parts(&r, ms(cut + 100)), "reopening 100 ms later");
+            assert!(r.open);
+        }
+        r.close(ms(5000));
+        // Controls leave in 100 ms; the bar goes last, 160 + 300 ms.
+        assert_eq!((r.body.value(ms(5100)), r.field.value(ms(5070))), (OUT_TOP, 1.0));
+        assert!(!r.gone(ms(5459)));
+        assert!(r.gone(ms(5460)) && !r.running(ms(5460)));
+        assert_eq!(r.top.value(ms(5460)), OUT_UP);
+    }
+
+    #[test]
+    fn the_pace_stretches_controls_and_decoration_apart() {
+        let slow = Pace { controls: 6.0, decor: 6.0 };
+        let r = Run::opening("DP-3", "", 1, 8, |first| cells(first, &[], &[]), ms(0), slow);
+        assert!(r.top.value(ms(500)) > 0.0);
+        assert_eq!(r.top.value(ms(540)), 0.0);
+        assert_eq!(r.swirl.value(ms(840)), 1.0);
+        let still = Run::opening("DP-3", "", 1, 8, |first| cells(first, &[], &[]), ms(0), Pace { controls: 0.0, decor: 0.0 });
+        assert!(parts(&still, ms(0)).iter().take(5).all(|v| *v == 0.0), "no motion: everything is home at once");
+        assert!(!still.running(ms(0)));
+    }
+}

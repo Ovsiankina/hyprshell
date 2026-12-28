@@ -10,6 +10,7 @@ pub mod ctl;
 pub mod hypr;
 pub mod media;
 pub mod motion;
+pub mod run;
 pub mod side;
 pub mod state;
 pub mod theme;

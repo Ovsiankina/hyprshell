@@ -12,8 +12,8 @@ pub enum Command {
     Reload,
     /// Show or hide every surface.
     Toggle,
-    /// Open the test field of step 1 on the focused monitor, or close it.
-    Field,
+    /// Open run on the focused monitor, or close it.
+    Run,
     /// Open the ask panel on the focused monitor, or close it.
     Ask,
     /// Open the control panel on the focused monitor, or close it.
@@ -21,13 +21,13 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Command; 5] = [Command::Reload, Command::Toggle, Command::Field, Command::Ask, Command::Control];
+    pub const ALL: [Command; 5] = [Command::Reload, Command::Toggle, Command::Run, Command::Ask, Command::Control];
 
     pub fn as_str(self) -> &'static str {
         match self {
             Command::Reload => "reload",
             Command::Toggle => "toggle",
-            Command::Field => "field",
+            Command::Run => "run",
             Command::Ask => "ask",
             Command::Control => "control",
         }
@@ -75,7 +75,7 @@ mod tests {
             assert_eq!(c.as_str().parse::<Command>().unwrap(), c);
         }
         assert_eq!(" toggle\n".parse::<Command>().unwrap(), Command::Toggle);
-        assert_eq!("field".parse::<Command>().unwrap(), Command::Field);
+        assert_eq!("run".parse::<Command>().unwrap(), Command::Run);
         assert!("hide".parse::<Command>().is_err());
     }
 }
