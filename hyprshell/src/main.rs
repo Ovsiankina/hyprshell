@@ -1850,9 +1850,20 @@ fn answer(job: hyprshell_core::ask::Job, assistant: hyprshell_core::ask::Ollama)
     Task::run(rx, Message::AskReply)
 }
 
+/// What the log calls the thing run starts. Not what was typed: a command can
+/// hold a password. At debug level `RunDo` logs it whole.
+fn started(action: &Action) -> String {
+    match action {
+        Action::Launch(app) => app.id.clone(),
+        Action::Command(_) => "a command".into(),
+        _ => "the browser".into(),
+    }
+}
+
 /// Do what run asked for as it closed. Whatever starts, starts detached.
 fn act(action: Action) -> Task<Message> {
-    let start = |what: String, start: Box<dyn FnOnce() -> Result<(), apps::LaunchError> + Send>| {
+    let what = started(&action);
+    let start = |start: Box<dyn FnOnce() -> Result<(), apps::LaunchError> + Send>| {
         Task::future(async move {
             match tokio::task::spawn_blocking(start).await {
                 Ok(Ok(())) => tracing::info!("run: started {what}"),
@@ -1863,9 +1874,9 @@ fn act(action: Action) -> Task<Message> {
         .discard()
     };
     match action {
-        Action::Launch(app) => start(app.id.clone(), Box::new(move || apps::launch(&app, TERMINAL))),
-        Action::Command(line) => start(format!("{line:?}"), Box::new(move || apps::run_command(&line, TERMINAL))),
-        Action::Open(url) => start("the browser".into(), Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
+        Action::Launch(app) => start(Box::new(move || apps::launch(&app, TERMINAL))),
+        Action::Command(line) => start(Box::new(move || apps::run_command(&line, TERMINAL))),
+        Action::Open(url) => start(Box::new(move || apps::spawn(&["xdg-open".into(), url]))),
         Action::Copy(value) => iced::clipboard::write(value),
         // Letting go of the keyboard makes Hyprland focus the last window, on
         // whatever workspace that is. Sent before that, the switch is undone.
@@ -1954,5 +1965,11 @@ mod tests {
         for k in ["h", "j", "k", "l"].map(letter) {
             assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
+    }
+
+    #[test]
+    fn the_log_does_not_say_what_was_typed() {
+        assert_eq!(started(&Action::Command("curl -u me:secret host".into())), "a command");
+        assert_eq!(started(&Action::Open("https://duckduckgo.com/?q=secret".into())), "the browser");
     }
 }
