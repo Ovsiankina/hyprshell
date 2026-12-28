@@ -222,6 +222,10 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, i: usize, of: usize, ringed:
             });
         layers = layers.push(pin(window).x(x).y(y));
     }
+    // Nothing to see, but it must be there: when the last layer of a clipped
+    // part draws nothing, iced 0.14 merges the layers above into it and cuts
+    // them to this cell (`target_index` in `iced_graphics` `Stack::merge`).
+    layers = layers.push(Quads { size: Size::new(w, h), shapes: vec![(Rectangle::with_size(Size::new(w, h)), 0.0, Color::TRANSPARENT)] });
     container(layers).width(w).height(h).clip(true).into()
 }
 
