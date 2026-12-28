@@ -172,7 +172,7 @@ impl Iterator for Events {
 impl Server {
     /// Blocking, for a few round trips on the session bus.
     pub fn start() -> Result<(Server, Events), NotifyError> {
-        Self::on(Builder::session()?)
+        Self::on(crate::sysbus::builder(zbus::Address::session()?)?.0)
     }
 
     fn on(bus: Builder<'_>) -> Result<(Server, Events), NotifyError> {

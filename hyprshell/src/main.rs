@@ -1539,7 +1539,7 @@ impl App {
             }),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
-            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop)),
+            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop, Message::Ctl(Command::Control))),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),

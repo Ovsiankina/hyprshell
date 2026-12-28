@@ -41,7 +41,7 @@ const ICON: f32 = 16.0;
 const NOTE: &[u8] = include_bytes!("../assets/icons/note.svg");
 const BELL: &[u8] = include_bytes!("../assets/icons/bell.svg");
 
-pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Message, on_stop: Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Message, on_stop: Message, on_status: Message) -> Element<'a, Message> {
     let p = &v.palette;
     let plain = Font::with_name(type_::TEXT);
     let lettering = Font::with_name(type_::LETTERING);
@@ -117,7 +117,9 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
             ..Default::default()
         })
     });
-    let status = cell(p.ground, row![icon(BELL, p.ink), count].spacing(GAP).align_y(Vertical::Center));
+    // A click opens the control menu, which has the list.
+    let bell = row![icon(BELL, p.ink), count].spacing(GAP).align_y(Vertical::Center);
+    let status = stack![mouse_area(cell(p.ground, bell)).on_press(on_status), Hit];
 
     // The cells are there from the first frame and gone at once; only the
     // sheet and the windows move.

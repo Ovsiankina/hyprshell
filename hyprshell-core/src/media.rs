@@ -2,11 +2,11 @@
 //! D-Bus. Parsing and the choice of player are pure; [`MediaReader`] is the
 //! thin blocking layer over zbus.
 
-use crate::sysbus::Stop;
+use crate::sysbus::{Stop, builder, hang_up};
 use std::collections::{BTreeMap, HashMap};
+use std::os::unix::net::UnixStream;
 use std::time::Duration;
-use zbus::MatchRule;
-use zbus::blocking::connection::Builder;
+use zbus::{Address, MatchRule};
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{OwnedValue, Value};
 
@@ -218,6 +218,7 @@ pub struct MediaError(#[from] zbus::Error);
 /// between; nothing is polled.
 pub struct MediaReader {
     conn: Connection,
+    socket: Option<UnixStream>,
     messages: MessageIterator,
     players: Players,
     /// Unique name (`:1.42`) to the player's bus name.
@@ -227,13 +228,13 @@ pub struct MediaReader {
 impl MediaReader {
     pub fn connect() -> Result<Self, MediaError> {
         // A player that does not answer must not hang the reader for good.
-        Self::over(Builder::session()?.method_timeout(Duration::from_secs(2)).build()?)
+        let (builder, socket) = builder(Address::session()?)?;
+        Ok(Self { socket, ..Self::over(builder.method_timeout(Duration::from_secs(2)).build()?)? })
     }
 
     /// Dropping it ends the reader, also one that blocks.
     pub fn stop(&self) -> Stop {
-        let conn = self.conn.clone();
-        Stop::new(move || drop(conn.close()))
+        hang_up(&self.conn, &self.socket)
     }
 
     fn over(conn: Connection) -> Result<Self, MediaError> {
@@ -243,7 +244,7 @@ impl MediaReader {
         // not missed.
         let rule = MatchRule::builder().msg_type(zbus::message::Type::Signal).arg0ns("org.mpris.MediaPlayer2")?.build();
         let messages = MessageIterator::for_match_rule(rule, &conn, None)?;
-        let mut reader = Self { conn, messages, players: Players::default(), owners: HashMap::new() };
+        let mut reader = Self { conn, socket: None, messages, players: Players::default(), owners: HashMap::new() };
         // ListNames holds running names only. Never call a name that is not
         // in it: that would start an activatable service such as playerctld.
         let names: Vec<String> = reader.call(DBUS, "/org/freedesktop/DBus", DBUS, "ListNames", &())?;
@@ -564,7 +565,7 @@ mod tests {
         let mut address = String::new();
         std::io::BufReader::new(daemon.0.stdout.take().unwrap()).read_line(&mut address).unwrap();
         let connect =
-            || Builder::address(address.trim()).unwrap().method_timeout(Duration::from_millis(300)).build().unwrap();
+            || builder(address.trim().parse().unwrap()).unwrap().0.method_timeout(Duration::from_millis(300)).build().unwrap();
 
         let mut reader = MediaReader::over(connect()).unwrap();
         assert_eq!(reader.next().unwrap().unwrap(), None);

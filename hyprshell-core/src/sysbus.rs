@@ -8,7 +8,10 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
-use zbus::Message;
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::net::{SocketAddr, UnixStream};
+use zbus::address::transport::{Transport, UnixSocket};
+use zbus::{Address, Message};
 use zbus::blocking::connection::Builder;
 use zbus::blocking::{Connection, MessageIterator};
 use zbus::zvariant::{Array, ObjectPath, OwnedObjectPath, OwnedValue, Structure, Value};
@@ -17,6 +20,31 @@ const DBUS: &str = "org.freedesktop.DBus";
 const DBUS_PATH: &str = "/org/freedesktop/DBus";
 const OBJECT_MANAGER: &str = "org.freedesktop.DBus.ObjectManager";
 pub(crate) const PROPERTIES: &str = "org.freedesktop.DBus.Properties";
+
+/// Connect here, not in zbus, and keep the socket to hang up with: zbus does
+/// both on a thread of the `blocking` crate, which then never ends and wakes
+/// twice a second (`blocking` 1.7).
+pub(crate) fn builder(address: Address) -> zbus::Result<(Builder<'static>, Option<UnixStream>)> {
+    let stream = match address.transport() {
+        Transport::Unix(unix) => match unix.path() {
+            UnixSocket::File(path) => UnixStream::connect(path)?,
+            UnixSocket::Abstract(name) => UnixStream::connect_addr(&SocketAddr::from_abstract_name(name.as_encoded_bytes())?)?,
+            _ => return Ok((Builder::address(address)?, None)),
+        },
+        _ => return Ok((Builder::address(address)?, None)),
+    };
+    let socket = stream.try_clone()?;
+    Ok((Builder::async_io_unix_stream(stream), Some(socket)))
+}
+
+/// Ends whatever reads from this connection, also when it blocks.
+pub(crate) fn hang_up(conn: &Connection, socket: &Option<UnixStream>) -> Stop {
+    let conn = conn.clone();
+    match socket.as_ref().and_then(|s| s.try_clone().ok()) {
+        Some(socket) => Stop::new(move || drop(socket.shutdown(std::net::Shutdown::Both))),
+        None => Stop::new(move || drop(conn.close())),
+    }
+}
 
 /// A reader blocks until something changes, so its thread cannot see that
 /// nobody listens any more. Dropping this wakes it, and it ends.
@@ -118,7 +146,7 @@ pub struct SystemBus(Connection);
 impl SystemBus {
     pub fn connect() -> Result<Self, BusError> {
         // Pairing waits for a person at the other device.
-        Ok(Self(Builder::system()?.method_timeout(Duration::from_secs(90)).build()?))
+        Ok(Self(builder(Address::system()?)?.0.method_timeout(Duration::from_secs(90)).build()?))
     }
 
     /// Blocks until every call is answered; the first that fails is the last
@@ -195,6 +223,7 @@ impl Objects {
 /// The objects of one service, following it through restarts.
 pub(crate) struct Follower {
     conn: Connection,
+    socket: Option<UnixStream>,
     messages: MessageIterator,
     service: &'static str,
     /// Where its object manager is.
@@ -207,16 +236,16 @@ pub(crate) struct Follower {
 impl Follower {
     /// Ends the reader that follows, from any thread.
     pub fn stop(&self) -> Stop {
-        let conn = self.conn.clone();
-        Stop::new(move || drop(conn.close()))
+        hang_up(&self.conn, &self.socket)
     }
 
     pub fn connect(service: &'static str, root: &'static str) -> Result<Self, BusError> {
         // A service that does not answer must not hang the reader for good.
         // The queue holds what arrives during a call; a full one would keep
         // the reply out.
-        let conn = Builder::system()?.method_timeout(Duration::from_secs(5)).max_queued(1024).build()?;
-        Self::over(conn, service, root)
+        let (builder, socket) = builder(Address::system()?)?;
+        let conn = builder.method_timeout(Duration::from_secs(5)).max_queued(1024).build()?;
+        Ok(Self { socket, ..Self::over(conn, service, root)? })
     }
 
     pub fn over(conn: Connection, service: &'static str, root: &'static str) -> Result<Self, BusError> {
@@ -229,7 +258,7 @@ impl Follower {
         ] {
             conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "AddMatch", &(rule,))?;
         }
-        let mut follower = Self { conn, messages, service, root, owner: None, objects: Objects::default() };
+        let mut follower = Self { conn, socket: None, messages, service, root, owner: None, objects: Objects::default() };
         follower.load()?;
         Ok(follower)
     }
@@ -397,7 +426,7 @@ pub(crate) mod tests {
         }
 
         pub fn connect(&self) -> Connection {
-            Builder::address(self.address.as_str()).unwrap().method_timeout(Duration::from_secs(2)).build().unwrap()
+            builder(self.address.parse().unwrap()).unwrap().0.method_timeout(Duration::from_secs(2)).build().unwrap()
         }
 
         pub fn actions(&self) -> SystemBus {

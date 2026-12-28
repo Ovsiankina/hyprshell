@@ -18,7 +18,7 @@ pub struct Awake(#[allow(dead_code)] OwnedFd);
 impl Awake {
     /// Blocking.
     pub fn hold() -> Result<Self, zbus::Error> {
-        Self::over(&Connection::system()?)
+        Self::over(&crate::sysbus::builder(zbus::Address::system()?)?.0.build()?)
     }
 
     fn over(conn: &Connection) -> Result<Self, zbus::Error> {
