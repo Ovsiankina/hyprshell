@@ -25,7 +25,7 @@
 //!     for all of this. BlueZ ties a discovery to the connection that began
 //!     it, so only that one can end it, and a shell that dies ends it too.
 
-use crate::sysbus::{BusError, Button, Call, Follower, Join, Objects, Row, object};
+use crate::sysbus::{BusError, Button, Call, Follower, Join, Objects, Row, Stop, object};
 use std::collections::BTreeSet;
 
 const SERVICE: &str = "org.bluez";
@@ -224,6 +224,11 @@ pub struct BluetoothReader {
 impl BluetoothReader {
     pub fn connect() -> Result<Self, BusError> {
         Ok(Self { follower: Follower::connect(SERVICE, "/")?, reported: None })
+    }
+
+    /// Drop it to end the reader.
+    pub fn stop(&self) -> Stop {
+        self.follower.stop()
     }
 }
 
@@ -477,5 +482,13 @@ mod tests {
 
         bluez.release_name(SERVICE).unwrap();
         assert_eq!(next(), Bluetooth::default());
+
+        // Dropped on another thread, it wakes a reader that waits.
+        let stop = reader.stop();
+        std::thread::spawn(move || {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            drop(stop);
+        });
+        assert!(!reader.next().is_some_and(|item| item.is_ok()));
     }
 }

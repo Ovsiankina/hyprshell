@@ -5,10 +5,12 @@
 //! The surface keeps its full size; every part is moved in layout by the
 //! numbers of its `SideView`, 1 away and 0 home.
 
-use crate::ask::{self, Touch};
+use crate::ask;
+use crate::control;
+use crate::face::Face;
+use crate::lettering::{self, CROSS_SIZE, chip, icon, ink};
 use crate::mark;
 use crate::plate::Plate;
-use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
@@ -18,8 +20,8 @@ use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::view::{PlateView, SideView};
 use iced::alignment::Vertical;
 use iced::widget::text::LineHeight;
-use iced::widget::{Space, container, mouse_area, pin, responsive, row, shader, stack, svg, text};
-use iced::{Background, Color, Element, Font, Length, Padding, Rectangle, Size};
+use iced::widget::{Space, container, pin, responsive, row, shader, stack, text};
+use iced::{Background, Element, Font, Length, Padding, Size};
 
 pub const WIDTH: u32 = size::SIDE_WIDTH as u32;
 
@@ -29,50 +31,33 @@ const NOTCH: f32 = 40.0;
 const BELOW: f32 = STRIP + NOTCH;
 const FRAME: f32 = size::SPACE_3;
 const COLUMN: f32 = size::COLUMN_WIDTH;
-/// The body's padding above and below, and the gap between two plates.
+/// The body's padding above and below.
 const BODY_PAD: f32 = 14.0;
-const GAP: f32 = size::SPACE_3;
-/// A plate's padding: 8 all round, 32 on the side of the slits.
-const PLATE_PAD: f32 = 8.0;
-const SLIT_PAD: f32 = 32.0;
-/// A control drops this far into place.
-const DROP: f32 = 14.0;
 const CROSS: f32 = 30.0;
 /// The notch is plate number ten, after every plate of the body.
 const NOTCH_SLOT: u32 = 10;
+const CROSS_SLOT: u32 = 11;
 /// Field units across the output's diagonal.
 const UNITS: f32 = 30.0;
 
-const CROSS_SVG: &[u8] = include_bytes!("../assets/icons/cross.svg");
-
-/// One plate of the body: how tall, how far below the one before, and
-/// where its controls sit inside it.
-struct Hang {
-    /// `None`, here or in `height`, takes what the others leave.
-    gap: Option<f32>,
-    height: Option<f32>,
-    /// Controls per line, their height and the gap between lines.
-    lines: &'static [usize],
-    line: f32,
-    between: f32,
-}
-
-// shortcut: the plates of control with stand-in controls, so the cascade can
-// be judged; step 6 replaces them with the real ones.
-const CONTROL: [Hang; 4] = [
-    Hang { gap: Some(0.0), height: Some(112.0), lines: &[1, 1, 1], line: 32.0, between: 0.0 },
-    Hang { gap: Some(GAP), height: Some(218.0), lines: &[2, 2, 3, 4], line: 46.0, between: 6.0 },
-    Hang { gap: Some(52.0), height: None, lines: &[1, 1, 1], line: 68.0, between: 9.0 },
-    Hang { gap: Some(GAP), height: Some(284.0), lines: &[1, 1, 1, 1, 1, 1, 1, 1], line: 28.0, between: 6.0 },
-];
-
-pub fn view<'a, Message: Clone + 'a>(v: &SideView, on_close: Message, on_ask: fn(Touch) -> Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(
+    v: &SideView,
+    on_close: Message,
+    on_ask: fn(ask::Touch) -> Message,
+    on_control: fn(control::Touch) -> Message,
+) -> Element<'a, Message> {
     let v = v.clone();
     // The compositor decides the height: the output's, less the bar's.
-    responsive(move |size| panel(&v, size, on_close.clone(), on_ask)).into()
+    responsive(move |size| panel(&v, size, on_close.clone(), on_ask, on_control)).into()
 }
 
-fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, on_ask: fn(Touch) -> Message) -> Element<'a, Message> {
+fn panel<'a, Message: Clone + 'a>(
+    v: &SideView,
+    size: Size,
+    on_close: Message,
+    on_ask: fn(ask::Touch) -> Message,
+    on_control: fn(control::Touch) -> Message,
+) -> Element<'a, Message> {
     let p = &v.palette;
     let f = v.frame;
     let (w, h) = (size.width, size.height);
@@ -116,19 +101,17 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
     let x = |plate: &PlateView| plate_x + (plate.slide * plate_w + f.body * body_w) * edge;
     let body_h = below - 2.0 * BODY_PAD;
     let mut body = stack![].width(Length::Fill).height(Length::Fill);
+    if let Some(c) = &v.control {
+        // The list and the mark under it slide as one.
+        let slides = v.plates[..4].iter().chain(v.plates.last());
+        let strayed = x(&v.plates[3]) - plate_x;
+        for (plate, (y, what)) in slides.zip(control::plates(v, c, plate_w, below, BODY_PAD, strayed, on_control)) {
+            body = body.push(pin(what).x(x(plate)).y(BELOW + y));
+        }
+    }
     if let Some(a) = &v.ask {
         for (plate, (y, what)) in v.plates.iter().zip(ask::plates(v, a, plate_w, body_h, on_ask)) {
             body = body.push(pin(what).x(x(plate)).y(BELOW + BODY_PAD + y));
-        }
-    } else {
-        let fixed: f32 = CONTROL.iter().map(|g| g.gap.unwrap_or(0.0) + g.height.unwrap_or(0.0)).sum();
-        let rest = (body_h - fixed).max(0.0);
-        let mut y = BELOW + BODY_PAD;
-        for (i, (hang, plate)) in CONTROL.iter().zip(&v.plates).enumerate() {
-            y += hang.gap.unwrap_or(rest);
-            let tall = hang.height.unwrap_or(rest);
-            body = body.push(pin(hung(v, i as u32, hang, plate, plate_w, tall)).x(x(plate)).y(y));
-            y += tall;
         }
     }
 
@@ -143,15 +126,9 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
         .size(type_::TITLE.0)
         .line_height(LineHeight::Absolute(type_::TITLE.1.into()))
         .color(ink(Rgba { a: p.ink.a * (1.0 - f.title), ..p.ink }));
-    let accent = ink(p.accent);
     let cross: Element<'a, Message> = if f.cross < 1.0 {
-        let mark = svg(svg::Handle::from_memory(CROSS_SVG))
-            .width(17.0)
-            .height(17.0)
-            .style(move |_, _| svg::Style { color: Some(accent) });
-        container(mouse_area(container(mark).center(CROSS)).on_press(on_close))
-            .padding(Padding::ZERO.bottom(2.0 * DROP * f.cross))
-            .into()
+        let mark = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);
+        Face::new(mark).hover(chip(CROSS_SLOT, p.plate_hi)).on_press(Some(on_close)).drop(f.cross).into()
     } else {
         Space::new().width(CROSS).into()
     };
@@ -177,9 +154,9 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
     .y(BELOW - f.column * below);
     let frame = pin(slab(p.plate, FRAME, below)).x(frame_x).y(BELOW + f.frame * below);
 
-    // The mark stands in the middle of the thread and moves with nothing. It
-    // shows only where it has room.
-    let fixture = v.mark.as_ref().and_then(|m| {
+    // The antenna stands in the middle of the thread and moves with nothing.
+    // It shows only where it has room.
+    let fixture = v.ask.as_ref().and(v.mark.as_ref()).and_then(|m| {
         let (from, to) = ask::thread(body_h);
         let (mark_w, mark_h) = m.which.size();
         let middle = BELOW + BODY_PAD + (from + to) / 2.0;
@@ -192,39 +169,6 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, o
     stack![ground, body, top, notch, column, frame, fixture].width(Length::Fill).height(Length::Fill).into()
 }
 
-/// A plate with its double slit and its controls.
-fn hung<'a, Message: 'a>(v: &SideView, slot: u32, hang: &Hang, plate: &PlateView, w: f32, h: f32) -> Element<'a, Message> {
-    let p = &v.palette;
-    let right = v.side == Side::Right;
-    let big = [size::CORNER_X, size::CORNER_Y];
-    let none = [0.0; 2];
-    let s = size::SPACE_1;
-    // The slits are on the side of the frame, 10 and 22 from the edge.
-    let (radii, slits, left) = match right {
-        true => ([big, none, none, big], [[w - 25.0, s], [w - 13.0, s]], PLATE_PAD),
-        false => ([none, big, big, none], [[10.0, s], [22.0, s]], SLIT_PAD),
-    };
-    let inner_w = w - PLATE_PAD - SLIT_PAD;
-    let mut shapes: Vec<Shape> = Vec::new();
-    let mut drops = plate.rows.iter();
-    let mut y = PLATE_PAD;
-    for &n in hang.lines {
-        let each = (inner_w - hang.between * (n as f32 - 1.0)) / n as f32;
-        for i in 0..n {
-            // A control is not there until its turn, then it drops into place.
-            let Some(&drop) = drops.next().filter(|d| **d < 1.0) else { continue };
-            let rect = Rectangle { x: left + i as f32 * (each + hang.between), y: y - DROP * drop, width: each, height: hang.line };
-            shapes.push((rect, size::CORNER_SM_Y, ink(p.ground)));
-        }
-        y += hang.line + hang.between;
-    }
-    stack![
-        shader(Plate { slot, color: p.plate, radii, inset: [0.0; 4], slits, ring: 0.0 }).width(w).height(h),
-        Quads { size: Size::new(w, h), shapes },
-    ]
-    .into()
-}
-
 fn slab<'a, Message: 'a>(color: Rgba, w: f32, h: f32) -> Element<'a, Message> {
     let color = ink(color);
     container(Space::new())
@@ -232,8 +176,4 @@ fn slab<'a, Message: 'a>(color: Rgba, w: f32, h: f32) -> Element<'a, Message> {
         .height(h)
         .style(move |_| container::Style { background: Some(Background::Color(color)), ..Default::default() })
         .into()
-}
-
-fn ink(c: Rgba) -> Color {
-    Color::from_rgba(c.r, c.g, c.b, c.a)
 }

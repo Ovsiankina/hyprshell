@@ -6,19 +6,16 @@
 //! Only the cards take the pointer.
 
 use crate::hit::Hit;
+use crate::lettering::{self, CROSS_SIZE, faded, faded_rgba, icon, ink, small, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::quads::Quads;
 use crate::swirl::Swirl;
-use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::notify::{CardText, DOTS, Note, card, fit};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{ToastView, ToastsView};
-use iced::advanced::graphics::text::Paragraph;
-use iced::advanced::text::{Paragraph as _, Shaping, Text};
-use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Space, Stack, container, mouse_area, pin, row, shader, stack, svg, text};
-use iced::{Color, Element, Font, Point, Rectangle, Size};
+use iced::widget::{Space, Stack, container, mouse_area, pin, row, shader, stack};
+use iced::{Element, Point, Rectangle, Size};
 
 const WIDTH: f32 = 404.0;
 /// The plate with the text reaches a corner's width under the frame.
@@ -53,8 +50,6 @@ const TITLE: (f32, f32) = (type_::OPTION.0, card::TITLE);
 /// Field units across the output's diagonal.
 const UNITS: f32 = 44.0;
 
-const CROSS_SVG: &[u8] = include_bytes!("../assets/icons/cross.svg");
-
 pub fn size(max: u32) -> (u32, u32) {
     (WIDTH as u32, (card::TOP + max as f32 * (card::TALLEST + card::GAP)) as u32)
 }
@@ -74,21 +69,6 @@ pub fn cut(note: &mut Note) {
         body: fit(&note.body, LINE, card::BODY_LINES, "…", |s| width_of(s, type_::TEXT, type_::SMALL.0)),
         action: one(&label, LINE - 2.0 * ACTION_PAD, type_::LETTERING, ACTION.0),
     };
-}
-
-fn width_of(words: &str, font: &'static str, size: f32) -> f32 {
-    Paragraph::with_text(Text {
-        content: words,
-        bounds: Size::INFINITE,
-        size: size.into(),
-        line_height: LineHeight::default(),
-        font: Font::with_name(font),
-        align_x: Default::default(),
-        align_y: iced::alignment::Vertical::Top,
-        shaping: Shaping::Auto,
-        wrapping: Wrapping::None,
-    })
-    .min_width()
 }
 
 /// What a click on a card means.
@@ -184,11 +164,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         });
     }
     page = put(page, CROSS_AT.0, CROSS_AT.1, &|a| {
-        let color = faded(p.accent, a);
-        let mark = svg(svg::Handle::from_memory(CROSS_SVG))
-            .width(17.0)
-            .height(17.0)
-            .style(move |_, _| svg::Style { color: Some(color) });
+        let mark = icon(lettering::CROSS, CROSS_SIZE, faded(p.accent, a));
         pressable(container(mark).center(CROSS), hover(p, plate(4, [[0.0; 2]; 2])), press(Click::Dismiss))
     });
     if let Some(left) = c.dots {
@@ -250,29 +226,4 @@ fn pressable<'a, Message: Clone + 'a>(
 fn hover<'a, Message: 'a>(p: &Palette, plate: Plate) -> Element<'a, Message> {
     let plate = Plate { color: p.plate_hi, radii: small(), ..plate };
     shader(Hover(plate)).width(iced::Length::Fill).height(iced::Length::Fill).into()
-}
-
-fn small() -> [[f32; 2]; 4] {
-    [[size::CORNER_SM_X, size::CORNER_SM_Y]; 4]
-}
-
-fn words<'a>(words: String, font: &'static str, (size, height): (f32, f32), color: Color) -> iced::widget::Text<'a> {
-    text(words)
-        .font(Font::with_name(font))
-        .size(size)
-        .line_height(LineHeight::Absolute(height.into()))
-        .wrapping(Wrapping::None)
-        .color(color)
-}
-
-fn faded_rgba(c: Rgba, by: f32) -> Rgba {
-    Rgba { a: c.a * by, ..c }
-}
-
-fn faded(c: Rgba, by: f32) -> Color {
-    ink(faded_rgba(c, by))
-}
-
-fn ink(c: Rgba) -> Color {
-    Color::from_rgba(c.r, c.g, c.b, c.a)
 }

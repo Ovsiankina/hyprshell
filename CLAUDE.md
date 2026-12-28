@@ -437,9 +437,9 @@ has not yet compared the motion with the prototype: that is the plan's stop.
   `hyprshellctl ask` and `hyprshellctl control` open one on the focused
   monitor and close it. Esc closes the one that holds the keyboard; the cross
   closes too, but no pointer has clicked it yet. They replace the test sheet.
-- **Nothing real hangs in them.** The plates have the reference's sizes and
-  hold stand-in slabs, one per control, so the cascade can be judged. Steps 6
-  and 8 replace `hangs()` in `hyprshell/src/side.rs` and `Side::rows()`.
+- **What hangs in them:** the control menu has its real plates (see its section
+  below); ask still has stand-in slabs (`ASK` in `hyprshell/src/side.rs`),
+  which step 8 replaces.
 - **No bottom margin for the bar.** The spec asks for 32px and an exclusive
   zone of 0. With a zone of 0 Hyprland already ends the panel where the bar's
   exclusive zone begins; a margin on top of that left a 32px hole. The panel's
@@ -681,8 +681,8 @@ recorded at normal speed and six times slower. Not run on David's own monitors.
   process was alive 3 s later and the button calm again; two presses ended it.
   Seen with keys and with the pointer, on a `sleep` started for it. `send` and
   `nice` act at once, as in the reference. `send` was not pressed.
-- **`HYPRSHELL_DRY_RUN`** lets only `pactl -f json` queries run, logs every other
-  command, and refuses a signal or nice value to anything not named `sleep`.
+- **`HYPRSHELL_DRY_RUN`** lets only commands that read run, logs every other and
+  refuses a signal or nice value to anything not named `sleep`.
 - **The recorder has nobody to hand over to yet:** `Message::Capture(Kind,
   Extent)` in `main.rs` closes the menu and logs. Snip answers it when it
   lands; `RecorderView::running` is there for its `stop` and its counter.
@@ -703,6 +703,94 @@ recorded at normal speed and six times slower. Not run on David's own monitors.
 - **Not measured: a fullscreen game's frame rate** with and without a pinned
   tool. No game can run in the nested compositor. A pinned tool is a mapped
   `overlay` surface, so expect no direct scanout while it is there.
+
+## The control menu: facts verified (2026-12-28)
+
+The right panel's sliders, buttons and list of notifications, seen in the
+nested Hyprland on H1 beside `reference/screens/control-day.png`: positions
+within 1px. Clicked, dragged, scrolled and typed at with `wlpointer` and
+`wtype`, against stand-in programs. No write has reached a real device from
+the panel: no real DDC monitor, sound card, network, adapter or logind.
+
+- **Files:** `hyprshell-core/src/controls.rs` holds the values and turns a hand
+  into an `Order`; `main.rs` `obey()` carries it out. `control.rs` places the
+  plates, `options.rs` is the slider row, `buttons.rs` the rows of buttons,
+  `face.rs` plates under a content (one always there, one under the pointer),
+  `lettering.rs` text and icons. The little menus and the color menu hook in at
+  `Order::Menu(tile)` in `obey()`, which only logs today.
+- **Readers run only while the panel is open** (`vm.control`): `pactl
+  subscribe` (the game menu's mixer shares it, and the two writer threads),
+  NetworkManager, BlueZ, one thread each. Each hands its `Stop` to
+  the subscription, so dropping that ends a thread that blocks. After closing,
+  the list in `/proc/<pid>/task` and the child processes are those from before.
+- **One write at a time.** A 1.5 s drag of light gave 13 orders and 7 writes to
+  a stand-in `ddcutil` that takes 250 ms, none overlapping, the last one the
+  value under the hand. Volume and gamma answer in 15 and 5 ms, so every 5%
+  step is written.
+- **Readings are ignored for 1 s after the hand moved,** or a slow answer would
+  pull the knob back.
+- **A slider without a backend says why** in place of its line: `this monitor
+  takes no commands`, `no output`, `hyprsunset does not run`.
+- **`HYPRSHELL_DRY_RUN=1`** only logs writes; `HYPRSHELL_FAKES=<dir>` names
+  programs that stand in, for reads and writes. Calls to the system bus are
+  made in a dry run only if `DBUS_SYSTEM_BUS_ADDRESS` is set.
+- **Quads lie under the plates of their layer.** A filled container on a plate
+  shows only when something opened a layer in between (a `stack!`, an
+  overflowing `scrollable`). Use a `Plate` for a line on a plate.
+- **`pin` lays its content out in the room that is left,** so a plate sliding
+  over the right edge wrapped its text anew. `Face` keeps a fixed width.
+- **iced's svg color filter ignores alpha;** `lettering::icon` sets `opacity`.
+- **Esc needs the keyboard on the panel,** which has it on demand. With the
+  pointer moved out onto the desktop, Esc closed the panel in two runs and did
+  not in two others, where Hyprland had moved the focus. The command and the
+  cross always close it.
+- **Cost with the panel open:** 46 to 54 ms of CPU per second against 34 to 45
+  closed (bench, two outputs, `panel` mode, release build, with a game running
+  on the machine). After closing, the frames per second are those from before.
+- **Not built:** keeping the wallpaper choice in the config.
+
+## The ask panel and the marks: facts verified (2026-12-28)
+
+Seen in the nested Hyprland on H1 beside `reference/screens/ask-day.png`, in
+day and night, and on a headless output at scale 1.25; typed at with `wtype`,
+clicked and scrolled with `wlpointer`, recorded at 60 fps. The caption, the
+ring and the questions are where the reference has them to the pixel. **No
+real Ollama ever answered:** none runs here. A loopback server that streams a
+reply in pieces stood in for it.
+
+- **The assistant is a local Ollama:** `[ask] url` and `model` (empty: the
+  first one installed). `tokens/slate.toml` had no key for it. When nobody
+  listens the thread says `no assistant answers at http://127.0.0.1:11434`.
+- **Two of the three questions are answered by the shell,** picked or typed:
+  `why is the fan loud?` measures cpu, temperature and the busiest process for
+  0.7 s, `summarise my notifications` lists app and title. Those exchanges are
+  `private`: they are left out of what the assistant is told later. Only
+  `how do i float a window?` goes to it.
+- **The conversation is in the state** (`State::ask`), not in the panel:
+  closing cancels nothing. One thread per question, gone with its answer
+  (seen in `/proc/<pid>/task`). A restart forgets the conversation. `/clear`
+  starts over, as in Quickshell, and the antenna comes back.
+- **The first key:** three keys sent 10 ms after `hyprshellctl ask` all land.
+  With no wait at all the first two went elsewhere.
+- **The field keeps the keyboard:** a click that no widget took focuses it
+  again (`Message::Pressed`). Up and down scroll the thread. It is held to its
+  end, so a piece that arrives is in sight; iced counts `scroll_by` from there.
+- **A mark** is a list of beats in `hyprshell-core/src/mark.rs`, 34 ms apart to
+  arrive (30 of them) and 25 to leave (4). What a beat does is a function of
+  the seed and its number. `hyprshell/src/mark.rs` draws the SVG once into a
+  mask (`resvg`, the one iced has already) and applies each beat once to a
+  picture of its own, in `mark.wgsl`. Leaving halfway and coming back go on
+  from the torn picture: seen frame by frame.
+- **To hang another mark:** `Panel::mark`, or a `Mark` of your own that gets
+  `advance` and `leave`, its `next_deadline` in `ViewModel::wake`, and
+  `mark::view` at `MARGIN` up and left of its place. The brain is there and
+  hangs nowhere yet: it belongs to the color menu.
+- **The emblem of the control menu** arrives the same way. What flies off its
+  left side is cut by the edge of the surface, 20px away.
+- **A mark that stands asks for no frame.** With `still` the open panel is
+  drawn twice a second: that is the caret of iced's `text_input`.
+- **Cost with the panel open:** 52 ms of CPU per second against 43 closed, in
+  `panel` mode, with a game running on the machine.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

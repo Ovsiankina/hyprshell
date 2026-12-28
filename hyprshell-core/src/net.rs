@@ -22,7 +22,7 @@
 //!   - `connect` on a row whose `join` is `Password`: ask for it, then
 //!     `ConnectWith`. On a row whose `join` is `No`: offer no `connect`.
 
-use crate::sysbus::{BusError, Button, Call, Follower, Join, Objects, Row, object};
+use crate::sysbus::{BusError, Button, Call, Follower, Join, Objects, Row, Stop, object};
 use std::collections::{BTreeMap, HashMap};
 use zbus::zvariant::{Array, OwnedValue, Structure, Value};
 
@@ -432,6 +432,11 @@ pub struct NetReader {
 impl NetReader {
     pub fn connect() -> Result<Self, BusError> {
         Ok(Self::over(Follower::connect(SERVICE, "/org/freedesktop")?))
+    }
+
+    /// Drop it to end the reader.
+    pub fn stop(&self) -> Stop {
+        self.follower.stop()
     }
 
     fn over(follower: Follower) -> Self {

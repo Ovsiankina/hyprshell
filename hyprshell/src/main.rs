@@ -5,8 +5,13 @@
 //! diff -> only surfaces whose view changed are redrawn.
 
 mod ask;
+mod buttons;
 mod clock;
+mod control;
+mod face;
+mod lettering;
 mod mark;
+mod options;
 mod plate;
 mod quads;
 mod quit;
@@ -24,9 +29,10 @@ mod system;
 mod toasts;
 
 use hyprshell_core::clock::ClockTime;
-use hyprshell_core::config::{Anchor as Position, Config};
+use hyprshell_core::config::{self, Anchor as Position, Config, Look};
+use hyprshell_core::control::{Audio, Awake, Light, Night, Write, Writer, bus_allowed, dry_run, night, runner};
+use hyprshell_core::controls::Order;
 use hyprshell_core::ctl::Command;
-use hyprshell_core::control::{DryRun, Runner, System, Write, Writer};
 use hyprshell_core::game::{Around, Ask, Game, Kept, Spot};
 use hyprshell_core::hypr;
 use hyprshell_core::snip::Kind;
@@ -144,6 +150,8 @@ pub enum Message {
     Arrow(window::Id, isize),
     /// Tab, left or right on a surface that holds the keyboard: 1 or -1.
     Across(window::Id, isize),
+    /// Tab, or shift and tab.
+    Tab(window::Id, isize),
     /// Enter on a surface that holds the keyboard.
     Enter(window::Id),
     /// The pointer is over an entry of the quit menu, at this place on it.
@@ -167,7 +175,7 @@ pub enum Message {
     /// The machine, for the system panel.
     Machine(std::sync::Arc<hyprshell_core::system::Sample>),
     /// The sound server's state, for the mixer.
-    Audio(hyprshell_core::control::Audio),
+    Audio(Option<Audio>),
     /// Take a picture or a video of an area or a screen. Snip answers it.
     Capture(Kind, hyprshell_core::game::Extent),
     /// The shell got the name: notifications come to it from here on.
@@ -179,6 +187,18 @@ pub enum Message {
     NoteClick(u32, toasts::Click),
     /// How far down the pointer is on the cards, `None` when it left them.
     NotePointer(Option<f32>),
+    /// A hand on the control menu.
+    Touch(control::Touch),
+    /// The outputs that can be dimmed.
+    Lights(Vec<Light>),
+    /// One of them read again.
+    LightRead(Option<Light>),
+    NightRead(Option<Night>),
+    Net(hyprshell_core::net::Net),
+    Bluetooth(hyprshell_core::bluetooth::Bluetooth),
+    AwakeHeld(Option<Arc<Awake>>),
+    /// The config file has this look now, or could not be written.
+    Saved(Look),
     /// The time the view-model asked to be woken at.
     Wake,
     /// Esc on a surface that holds the keyboard.
@@ -223,7 +243,9 @@ impl Place {
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
-    let clocks = vm.surfaces.iter().map(|(name, v)| {
+    // The proof-of-concept clock is no longer mapped (David, 2026-12-28). Its
+    // code goes once the work in progress on this file has landed.
+    let clocks = vm.surfaces.iter().take(0).map(|(name, v)| {
         ((name.clone(), Role::Clock), Place::at(v.anchor, (v.size, v.size), v.margin))
     });
     let sides = vm.sides.keys().map(|(name, side)| {
@@ -304,9 +326,14 @@ struct App {
     notes_server: Option<Arc<notify::Server>>,
     /// Counts the times it was asked for.
     notes_attempt: u32,
+    /// The machine does not go idle while this is there.
+    awake: Option<Arc<Awake>>,
+    /// The look the config file gets, while it is being written.
+    saving: Option<Look>,
     /// Where paint time starts.
     epoch: Instant,
-    /// Sets the volumes of the mixer. Two threads, only while it is shown.
+    /// Writes what the sliders say, one value at a time. Two threads, only
+    /// while a menu with sliders is shown.
     writer: Option<Writer>,
     selected: subscriptions::Selected,
     /// What the file of the game menu holds, and whether it is being written.
@@ -337,6 +364,8 @@ impl App {
             names: BTreeMap::new(),
             notes_server: None,
             notes_attempt: 0,
+            awake: None,
+            saving: None,
             epoch: Instant::now(),
             writer: None,
             selected: subscriptions::Selected::default(),
@@ -397,7 +426,11 @@ impl App {
                 }
                 Task::none()
             }
-            Message::ConfigLoaded(result) => {
+            Message::ConfigLoaded(mut result) => {
+                // The file may still have the look before the last click.
+                if let (Ok(config), Some(look)) = (&mut result, &self.saving) {
+                    look.clone().put(config);
+                }
                 match &result {
                     Ok(_) => tracing::info!("config reloaded from {}", self.config_path.display()),
                     Err(e) => tracing::error!("{e}"),
@@ -565,6 +598,9 @@ impl App {
                 self.state.open_quit(&name);
                 self.reconcile()
             }
+            Message::Arrow(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) => {
+                self.update(Message::Across(id, -by))
+            }
             Message::Arrow(id, by) => {
                 match (self.names.get(&id), self.state.open_quit_mut()) {
                     (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
@@ -579,8 +615,20 @@ impl App {
                 }
                 self.reconcile()
             }
+            // It moves no slider.
+            Message::Tab(id, by) => match self.names.get(&id) {
+                Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                _ => Task::none(),
+            },
             Message::Across(id, by) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                Some((_, Role::Side(Side::Right))) => match self.state.controls.focus {
+                    Some(slider) => {
+                        let order = self.state.step_slider(slider, by as f32);
+                        self.obey(order)
+                    }
+                    None => Task::none(),
+                },
                 _ => Task::none(),
             },
             Message::QuitPointer(entry, at) => {
@@ -654,12 +702,6 @@ impl App {
                 g.panel.apply(std::sync::Arc::unwrap_or_clone(sample), a.now);
                 None
             }),
-            Message::Audio(audio) => {
-                self.state.audio = Some(audio);
-                self.reconcile()
-            }
-            // shortcut: snip is not in the shell yet. Its command starts here:
-            // `kind` is snip or record, `extent` what is offered first.
             Message::Capture(kind, extent) => {
                 tracing::warn!("no snip yet: {kind:?} of the {extent:?}");
                 Task::none()
@@ -680,8 +722,13 @@ impl App {
             Message::SideAt(side, Some(name)) => {
                 self.state.open_side(side, &name);
                 // A new surface waits for `Opened`, as run does.
-                let there = side == Side::Left && self.windows.contains_key(&(name, Role::Side(side)));
-                Task::batch([self.reconcile(), if there { focus_ask() } else { Task::none() }])
+                let there = self.windows.contains_key(&(name.clone(), Role::Side(side)));
+                let then = match side {
+                    Side::Left if there => focus_ask(),
+                    Side::Right if self.state.side_open(side) => self.read_machine(&name),
+                    _ => Task::none(),
+                };
+                Task::batch([self.reconcile(), then])
             }
             Message::Ask(touch) => {
                 let job = match touch {
@@ -737,6 +784,62 @@ impl App {
                 self.state.notes.point(y, self.state.now);
                 self.reconcile()
             }
+            Message::Touch(touch) => {
+                use control::Touch;
+                let order = match touch {
+                    Touch::Slide(slider, to) => self.state.slide(slider, to),
+                    Touch::Step(slider, by) => self.state.step_slider(slider, by),
+                    Touch::Press(tile) => {
+                        self.state.controls.focus = None;
+                        self.state.press_tile(tile)
+                    }
+                    Touch::Menu(tile) => Order::Menu(tile),
+                    Touch::Note(id, click) => return self.update(Message::NoteClick(id, click)),
+                    Touch::Clear => {
+                        let signals = self.state.notes.clear(self.state.now);
+                        return self.tell(&signals);
+                    }
+                };
+                self.obey(order)
+            }
+            Message::Lights(lights) => {
+                tracing::info!("can be dimmed: {:?}", lights.iter().map(|l| &l.output).collect::<Vec<_>>());
+                self.state.controls.set_lights(lights, self.state.now);
+                self.reconcile()
+            }
+            Message::LightRead(light) => {
+                if let Some(light) = light {
+                    self.state.controls.set_light(light, self.state.now);
+                }
+                self.reconcile()
+            }
+            Message::NightRead(night) => {
+                self.state.controls.set_night(night, self.state.now);
+                self.reconcile()
+            }
+            Message::Audio(audio) => {
+                self.state.controls.set_audio(audio.clone(), self.state.now);
+                self.state.audio = audio;
+                self.reconcile()
+            }
+            Message::Net(net) => {
+                self.state.controls.net = Some(net);
+                self.reconcile()
+            }
+            Message::Bluetooth(bluetooth) => {
+                self.state.controls.bluetooth = Some(bluetooth);
+                self.reconcile()
+            }
+            Message::AwakeHeld(lock) => {
+                self.state.controls.awake = lock.is_some();
+                self.awake = lock;
+                self.reconcile()
+            }
+            Message::Saved(look) => match self.saving.take() {
+                // It was changed again while the file was written.
+                Some(newer) if newer != look => self.save(newer),
+                _ => Task::none(),
+            },
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
@@ -776,6 +879,93 @@ impl App {
         self.reconcile()
     }
 
+    /// What nothing reports by itself, read when the control menu opens.
+    fn read_machine(&self, output: &str) -> Task<Message> {
+        let light = self.state.controls.lights.iter().flatten().find(|l| l.output == output).cloned();
+        let light = light.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead));
+        // It also starts hyprsunset when nobody has.
+        let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
+        Task::batch(light.into_iter().chain([night]))
+    }
+
+    fn write(&mut self, write: Write) {
+        self.writer.get_or_insert_with(|| Writer::new(runner())).set(write);
+    }
+
+    /// Do to the machine what a hand on the control menu asked for.
+    fn obey(&mut self, order: Order) -> Task<Message> {
+        if order != Order::Nothing {
+            tracing::debug!("control menu: {order:?}");
+        }
+        let failed = |what: Result<(), String>| {
+            if let Err(e) = what {
+                tracing::warn!("{e}");
+            }
+        };
+        let task = match order {
+            Order::Nothing => Task::none(),
+            Order::Write(write) => {
+                self.write(write);
+                Task::none()
+            }
+            Order::Mute(node, muted) => {
+                blocking(move || failed(node.mute(&*runner(), muted).map_err(|e| e.to_string()))).discard()
+            }
+            Order::Bus(calls) if !bus_allowed() => {
+                tracing::warn!("dry run, not called: {calls:?}");
+                Task::none()
+            }
+            Order::Bus(calls) => {
+                let run = move || {
+                    let done = hyprshell_core::sysbus::SystemBus::connect().and_then(|bus| bus.run(&calls));
+                    failed(done.map_err(|e| format!("{calls:?}: {e}")));
+                };
+                blocking(run).discard()
+            }
+            Order::StartNight => blocking(|| night::start(&*runner())).map(Message::NightRead),
+            Order::HoldAwake if !bus_allowed() => {
+                tracing::warn!("dry run, the machine is not kept awake");
+                self.state.controls.awake = true;
+                Task::none()
+            }
+            Order::HoldAwake => {
+                let hold = || Awake::hold().map(Arc::new).inspect_err(|e| tracing::warn!("cannot keep awake: {e}")).ok();
+                blocking(hold).map(Message::AwakeHeld)
+            }
+            Order::LetSleep => {
+                self.awake = None;
+                Task::none()
+            }
+            Order::Save => {
+                let look = Look::of(&self.state.config);
+                match self.saving.replace(look.clone()) {
+                    // The write that is under way sees that this is newer.
+                    Some(_) => Task::none(),
+                    None => self.save(look),
+                }
+            }
+            // The hook of what is not built yet: the little menus, and the
+            // color menu.
+            Order::Menu(tile) => {
+                tracing::info!("control menu: the menu of {} is not there yet", tile.name());
+                Task::none()
+            }
+        };
+        Task::batch([self.reconcile(), task])
+    }
+
+    fn save(&mut self, look: Look) -> Task<Message> {
+        self.saving = Some(look.clone());
+        let path = self.config_path.clone();
+        let write = move || {
+            if let Err(e) = config::write_look(&path, &look) {
+                tracing::error!("the look is not kept: {e}");
+            }
+            look
+        };
+        blocking(write).map(Message::Saved)
+    }
+
     /// Something happens to the game menu, and the shell does what follows.
     fn game(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> Option<Ask>) -> Task<Message> {
         let ask = self.state.with_game(f).flatten();
@@ -792,7 +982,7 @@ impl App {
             None => Task::none(),
             Some(Ask::Filter) => iced::widget::operation::focus(game::FILTER),
             Some(Ask::Volume(node, volume)) => {
-                self.writer.get_or_insert_with(|| Writer::new(runner())).set(Write::Volume(node, volume));
+                self.write(Write::Volume(node, volume));
                 Task::none()
             }
             Some(Ask::Choose(node)) => blocking(move || {
@@ -942,7 +1132,7 @@ impl App {
         }
 
         // The volumes are set by then: dropping it waits for the last one.
-        if !new.audio && let Some(writer) = self.writer.take() {
+        if !new.audio && !new.control && let Some(writer) = self.writer.take() {
             tasks.push(blocking(move || drop(writer)).discard());
         }
         self.vm = new;
@@ -954,7 +1144,7 @@ impl App {
             Role::Clock => self.vm.surfaces.get(name).map(|view| {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
-            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask)),
+            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
@@ -992,7 +1182,7 @@ impl App {
                         Key::Named(Named::ArrowUp) => Some(Message::Arrow(id, -1)),
                         Key::Named(Named::ArrowRight) => Some(Message::Across(id, 1)),
                         Key::Named(Named::ArrowLeft) => Some(Message::Across(id, -1)),
-                        Key::Named(Named::Tab) => Some(Message::Across(id, if modifiers.shift() { -1 } else { 1 })),
+                        Key::Named(Named::Tab) => Some(Message::Tab(id, if modifiers.shift() { -1 } else { 1 })),
                         Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
                         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
                         _ => None,
@@ -1015,7 +1205,7 @@ impl App {
                 true => subscriptions::machine(self.selected.clone()),
                 false => Subscription::none(),
             },
-            match self.vm.audio {
+            match self.vm.audio || self.vm.control {
                 true => subscriptions::audio(),
                 false => Subscription::none(),
             },
@@ -1034,6 +1224,11 @@ impl App {
             },
             subscriptions::media(),
             subscriptions::notifications(self.notes_attempt),
+            subscriptions::lights(self.outputs.values().cloned().collect()),
+            match self.vm.control {
+                true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
+                false => Subscription::none(),
+            },
             match self.vm.wake {
                 Some(at) => subscriptions::wake(self.epoch, at),
                 None => Subscription::none(),
@@ -1122,16 +1317,6 @@ fn game_key(event: iced::Event, _status: iced::event::Status, id: window::Id) ->
         _ => return None,
     };
     Some(Message::GameKey(id, key))
-}
-
-/// The test benches set this: a bench must never change the machine it runs
-/// on.
-fn dry_run() -> bool {
-    std::env::var_os("HYPRSHELL_DRY_RUN").is_some()
-}
-
-fn runner() -> std::sync::Arc<dyn Runner> {
-    if dry_run() { std::sync::Arc::new(DryRun) } else { std::sync::Arc::new(System) }
 }
 
 /// On a bench only a `sleep` can be hit: the one its tester started.

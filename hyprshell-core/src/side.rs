@@ -28,13 +28,15 @@ pub enum Side {
 impl Side {
     pub const ALL: [Side; 2] = [Side::Left, Side::Right];
 
-    /// How many controls each plate holds, top to bottom.
-    // shortcut: stand-ins on the right for the cascade; step 6 puts the real controls there.
-    pub fn rows(self) -> &'static [usize] {
+    /// How many controls each plate holds, top to bottom, with so many
+    /// notifications on the list.
+    pub fn rows(self, notes: usize) -> Vec<usize> {
         match self {
             // The caption, the questions, the thread, the field.
-            Side::Left => const { &[1, crate::ask::QUESTIONS.len(), 0, 1] },
-            Side::Right => &[3, 11, 3, 8],
+            Side::Left => vec![1, crate::ask::QUESTIONS.len(), 0, 1],
+            // Sliders, buttons, the line above the list, the list, the mark
+            // in what is left, the agenda. No more notes fit than ten.
+            Side::Right => vec![3, 11, 1, notes.min(10), 0, 11],
         }
     }
 

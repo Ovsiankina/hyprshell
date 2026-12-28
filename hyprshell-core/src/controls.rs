@@ -1,0 +1,602 @@
+//! The control menu: what its sliders and buttons show, and what a hand on
+//! one of them asks for. Plain data. The values come from the backends of
+//! [`crate::control`], [`crate::net`] and [`crate::bluetooth`]; what has to
+//! be done to the machine goes back to the shell as an [`Order`].
+
+use crate::bluetooth::Bluetooth;
+use crate::config::{Mode, SwirlMode};
+use crate::control::{Audio, Light, Night, Node, Write, night::KELVIN};
+use crate::net::Net;
+use crate::side::Side;
+use crate::state::State;
+use crate::sysbus::Call;
+use crate::wall::Wallpaper;
+use std::time::Duration;
+
+/// What a backend said about something that may not be there.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub enum Known<T> {
+    /// It has not been asked yet, or has not answered.
+    #[default]
+    Waiting,
+    Missing,
+    Here(T),
+}
+
+impl<T> Known<T> {
+    pub fn here(&self) -> Option<&T> {
+        match self {
+            Known::Here(value) => Some(value),
+            _ => None,
+        }
+    }
+}
+
+impl<T> From<Option<T>> for Known<T> {
+    fn from(value: Option<T>) -> Self {
+        value.map_or(Known::Missing, Known::Here)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Slider {
+    Light,
+    Volume,
+    Gamma,
+}
+
+impl Slider {
+    pub const ALL: [Slider; 3] = [Slider::Light, Slider::Volume, Slider::Gamma];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Slider::Light => "light",
+            Slider::Volume => "volume",
+            Slider::Gamma => "gamma",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tile {
+    Internet,
+    Bluetooth,
+    Audio,
+    NightLight,
+    NightMode,
+    Awake,
+    Quiet,
+    Mic,
+    Colors,
+    Swirl,
+    Wallpaper,
+}
+
+impl Tile {
+    pub const ROWS: [&[Tile]; 4] = [
+        &[Tile::Internet, Tile::Bluetooth],
+        &[Tile::Audio, Tile::NightLight],
+        &[Tile::NightMode, Tile::Awake, Tile::Quiet],
+        &[Tile::Mic, Tile::Colors, Tile::Swirl, Tile::Wallpaper],
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Tile::Internet => "internet",
+            Tile::Bluetooth => "bluetooth",
+            Tile::Audio => "audio",
+            Tile::NightLight => "night light",
+            Tile::NightMode => "night mode",
+            Tile::Awake => "awake",
+            Tile::Quiet => "quiet",
+            Tile::Mic => "mic",
+            Tile::Colors => "colors",
+            Tile::Swirl => "swirl",
+            Tile::Wallpaper => "wallpaper",
+        }
+    }
+
+    /// It has an arrow that opens its little menu.
+    pub const fn has_menu(self) -> bool {
+        matches!(self, Tile::Internet | Tile::Bluetooth | Tile::Audio | Tile::NightLight)
+    }
+}
+
+/// What the shell has to do after a hand was on the menu.
+#[derive(PartialEq, Debug)]
+pub enum Order {
+    Nothing,
+    /// For the [`crate::control::Writer`].
+    Write(Write),
+    Mute(Node, bool),
+    /// For a [`crate::sysbus::SystemBus`].
+    Bus(Vec<Call>),
+    /// hyprsunset does not run: start it.
+    StartNight,
+    HoldAwake,
+    LetSleep,
+    /// Write the look of the config, see [`crate::config::write_look`].
+    Save,
+    /// Open what belongs to this button: its little menu, or the color menu.
+    Menu(Tile),
+}
+
+/// The right end of a slider's row.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Line {
+    /// Not known yet.
+    Loading,
+    /// There is nothing to move, and why.
+    Words(&'static str),
+    /// Where the knob is, 0 to 1, in how many steps it moves, and the value.
+    At { at: f32, steps: u32, text: String },
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct TileView {
+    pub tile: Tile,
+    /// Filled with the accent.
+    pub on: bool,
+    /// The second line, for a button that has one.
+    pub line: Option<String>,
+}
+
+/// An older reading may still be on its way this long after the hand moved.
+const SETTLE: Duration = Duration::from_millis(1000);
+/// The warmth night light gets when hyprsunset has none in the slider's range.
+const WARMTH: u32 = 3400;
+/// One step of a slider, as a part of the whole.
+const STEP: f32 = 0.05;
+
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Controls {
+    /// The outputs that can be dimmed; `None` before the search has ended.
+    pub lights: Option<Vec<Light>>,
+    pub audio: Known<Audio>,
+    pub night: Known<Night>,
+    pub net: Option<Net>,
+    pub bluetooth: Option<Bluetooth>,
+    pub awake: bool,
+    /// The slider the hand was last on: the arrow keys move it.
+    pub focus: Option<Slider>,
+    touched: Option<(Slider, Duration)>,
+}
+
+impl Controls {
+    /// The hand is on this slider, or just was: what it shows is newer than
+    /// what a backend says now.
+    fn held(&self, slider: Slider, now: Duration) -> bool {
+        self.touched.is_some_and(|(s, at)| s == slider && now < at + SETTLE)
+    }
+
+    pub fn set_lights(&mut self, lights: Vec<Light>, now: Duration) {
+        if self.lights.is_none() || !self.held(Slider::Light, now) {
+            self.lights = Some(lights);
+        }
+    }
+
+    /// One output read again.
+    pub fn set_light(&mut self, light: Light, now: Duration) {
+        if !self.held(Slider::Light, now)
+            && let Some(old) = self.lights.iter_mut().flatten().find(|l| l.output == light.output)
+        {
+            *old = light;
+        }
+    }
+
+    pub fn set_night(&mut self, night: Option<Night>, now: Duration) {
+        if !self.held(Slider::Gamma, now) {
+            self.night = night.into();
+        }
+    }
+
+    pub fn set_audio(&mut self, audio: Option<Audio>, now: Duration) {
+        let kept = self.audio.here().and_then(Audio::output).filter(|_| self.held(Slider::Volume, now)).cloned();
+        self.audio = audio.into();
+        if let (Some(kept), Known::Here(audio)) = (kept, &mut self.audio)
+            && let Some(output) = audio.output_mut().filter(|o| o.node == kept.node)
+        {
+            output.volume = kept.volume;
+        }
+    }
+
+    fn light(&self, output: &str) -> Option<&Light> {
+        self.lights.iter().flatten().find(|l| l.output == output)
+    }
+
+    /// What the row of a slider shows, on the menu of this output.
+    pub fn line(&self, slider: Slider, output: &str) -> Line {
+        let percent = |v: f32| format!("{:.0}%", v * 100.0);
+        let twenty = (1.0 / STEP).round() as u32;
+        match slider {
+            Slider::Light => match (&self.lights, self.light(output)) {
+                (None, _) => Line::Loading,
+                (_, None) => Line::Words("this monitor takes no commands"),
+                (_, Some(light)) => Line::At { at: light.value(), steps: twenty, text: percent(light.value()) },
+            },
+            Slider::Volume => match (&self.audio, self.audio.here().and_then(Audio::output)) {
+                (Known::Waiting, _) => Line::Loading,
+                (_, None) => Line::Words("no output"),
+                (_, Some(output)) => Line::At { at: output.volume.min(1.0), steps: twenty, text: percent(output.volume) },
+            },
+            Slider::Gamma => match &self.night {
+                Known::Waiting => Line::Loading,
+                Known::Missing => Line::Words("hyprsunset does not run"),
+                Known::Here(night) => {
+                    let (low, high) = night.gamma_range().into_inner();
+                    let at = ((night.gamma - low) / (high - low)).clamp(0.0, 1.0);
+                    Line::At { at, steps: ((high - low) / STEP).round() as u32, text: format!("{:.2}", night.gamma) }
+                }
+            },
+        }
+    }
+
+    /// Move a slider to a place on its line, on the menu of this output. It
+    /// stops on its steps. `None` when that changes nothing.
+    fn slide(&mut self, slider: Slider, to: f32, output: &str, now: Duration) -> Option<Write> {
+        let Line::At { at: was, steps, .. } = self.line(slider, output) else { return None };
+        self.focus = Some(slider);
+        self.touched = Some((slider, now));
+        let to = (to.clamp(0.0, 1.0) * steps as f32).round() / steps as f32;
+        if (to - was).abs() < 1e-4 {
+            return None;
+        }
+        match slider {
+            Slider::Light => {
+                let light = self.lights.iter_mut().flatten().find(|l| l.output == output)?;
+                let write = light.write(to);
+                if let Write::Light { raw, .. } = write {
+                    light.now = raw;
+                }
+                Some(write)
+            }
+            Slider::Volume => {
+                let Known::Here(audio) = &mut self.audio else { return None };
+                let output = audio.output_mut()?;
+                output.volume = to;
+                Some(Write::Volume(output.node.clone(), to))
+            }
+            Slider::Gamma => {
+                let Known::Here(night) = &mut self.night else { return None };
+                let (low, high) = night.gamma_range().into_inner();
+                night.gamma = low + to * (high - low);
+                Some(Write::Gamma(night.gamma))
+            }
+        }
+    }
+}
+
+impl State {
+    /// The monitor the control menu is on, while it takes input.
+    fn control_output(&self) -> Option<String> {
+        self.sides.get(&Side::Right).filter(|p| p.open).map(|p| p.output.clone())
+    }
+
+    /// The hand moved a slider to this place on its line.
+    pub fn slide(&mut self, slider: Slider, to: f32) -> Order {
+        let Some(output) = self.control_output() else { return Order::Nothing };
+        self.controls.slide(slider, to, &output, self.now).map_or(Order::Nothing, Order::Write)
+    }
+
+    /// One step up or down, from the wheel or an arrow key.
+    pub fn step_slider(&mut self, slider: Slider, by: f32) -> Order {
+        let Some(output) = self.control_output() else { return Order::Nothing };
+        match self.controls.line(slider, &output) {
+            Line::At { at, steps, .. } => self.slide(slider, at + by / steps as f32),
+            _ => Order::Nothing,
+        }
+    }
+
+    /// A click on a button.
+    pub fn press_tile(&mut self, tile: Tile) -> Order {
+        let c = &mut self.controls;
+        let mute = |channel: Option<&crate::control::Channel>| channel.map(|c| Order::Mute(c.node.clone(), !c.muted));
+        match tile {
+            // Without an adapter there is nothing to turn off: show the rest.
+            Tile::Internet => c.net.as_ref().map_or(Order::Nothing, |net| match net.toggle() {
+                Some(action) => Order::Bus(net.calls(&action)),
+                None => Order::Menu(tile),
+            }),
+            Tile::Bluetooth => c.bluetooth.as_ref().map_or(Order::Nothing, |bt| match bt.toggle() {
+                Some(action) => Order::Bus(bt.calls(&action)),
+                None => Order::Menu(tile),
+            }),
+            Tile::Audio => mute(c.audio.here().and_then(Audio::output)).unwrap_or(Order::Menu(tile)),
+            Tile::Mic => mute(c.audio.here().and_then(Audio::input)).unwrap_or(Order::Nothing),
+            Tile::NightLight => match &mut c.night {
+                Known::Waiting => Order::Nothing,
+                Known::Missing => Order::StartNight,
+                Known::Here(night) => {
+                    c.touched = Some((Slider::Gamma, self.now));
+                    night.on = !night.on;
+                    if !KELVIN.contains(&night.kelvin) {
+                        night.kelvin = WARMTH;
+                    }
+                    Order::Write(if night.on { Write::Warmth(night.kelvin) } else { Write::NightOff })
+                }
+            },
+            Tile::Awake if c.awake => {
+                c.awake = false;
+                Order::LetSleep
+            }
+            Tile::Awake => Order::HoldAwake,
+            Tile::Quiet => {
+                self.notes.set_quiet(!self.notes.quiet());
+                Order::Nothing
+            }
+            Tile::NightMode => {
+                self.config.colors.mode = match self.config.colors.mode {
+                    Mode::Day => Mode::Night,
+                    Mode::Night => Mode::Day,
+                };
+                Order::Save
+            }
+            Tile::Swirl => {
+                self.config.swirl.mode = match self.config.swirl.mode {
+                    SwirlMode::Panel => SwirlMode::Screen,
+                    SwirlMode::Screen => SwirlMode::Still,
+                    SwirlMode::Still => SwirlMode::Panel,
+                };
+                Order::Save
+            }
+            Tile::Wallpaper => {
+                self.switch_wallpaper();
+                Order::Nothing
+            }
+            Tile::Colors => Order::Menu(tile),
+        }
+    }
+
+    /// What a button shows.
+    pub fn tile(&self, tile: Tile) -> TileView {
+        let c = &self.controls;
+        // Every button that can have a second line keeps the room for it.
+        let button = |b: Option<crate::sysbus::Button>| b.map_or((false, Some(String::new())), |b| (b.on, Some(b.line)));
+        let (on, line) = match tile {
+            Tile::Internet => button(c.net.as_ref().map(Net::button)),
+            Tile::Bluetooth => button(c.bluetooth.as_ref().map(Bluetooth::button)),
+            Tile::Audio => match (&c.audio, c.audio.here().and_then(Audio::output)) {
+                (Known::Waiting, _) => (false, Some(String::new())),
+                (_, None) => (false, Some("no output".into())),
+                (_, Some(output)) if output.muted => (false, Some("muted".into())),
+                (_, Some(output)) => (true, Some(output.label.clone())),
+            },
+            Tile::Mic => match (&c.audio, c.audio.here().and_then(Audio::input)) {
+                (Known::Waiting, _) => (false, None),
+                (_, None) => (false, Some("none".into())),
+                (_, Some(input)) => (!input.muted, None),
+            },
+            Tile::NightLight => match &c.night {
+                Known::Waiting => (false, Some(String::new())),
+                Known::Here(night) if night.on => (true, Some(format!("{} K", night.kelvin))),
+                _ => (false, Some("off".into())),
+            },
+            Tile::NightMode => (self.config.colors.mode == Mode::Night, None),
+            Tile::Awake => (c.awake, None),
+            Tile::Quiet => (self.notes.quiet(), None),
+            Tile::Colors => (false, None),
+            Tile::Swirl => {
+                let mode = match self.config.swirl.mode {
+                    SwirlMode::Panel => "per panel",
+                    SwirlMode::Screen => "per screen",
+                    SwirlMode::Still => "still",
+                };
+                (false, Some(mode.into()))
+            }
+            Tile::Wallpaper => {
+                let picture = match self.wallpaper {
+                    Wallpaper::Slate => "slate",
+                    Wallpaper::Swirl => "swirl",
+                };
+                (false, Some(picture.into()))
+            }
+        };
+        TileView { tile, on, line }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::ClockTime;
+    use crate::config::Config;
+    use crate::control::light::Via;
+    use crate::hypr::Defaults;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn light(now: u32) -> Light {
+        Light { output: "DP-2".into(), via: Via::Ddc { bus: 9 }, now, max: 100 }
+    }
+
+    const NIGHT: Night = Night { gamma: 1.0, max_gamma: 1.0, kelvin: 6000, on: false };
+
+    /// The control menu open on DP-2.
+    fn state() -> State {
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let mut s = State::new(Config::default(), Defaults::default(), ClockTime::hms(10, 9, 30), date);
+        s.monitor_added("DP-2", (2560, 1440));
+        s.open_side(Side::Right, "DP-2");
+        s
+    }
+
+    fn at(s: &State, slider: Slider) -> String {
+        match s.controls.line(slider, "DP-2") {
+            Line::At { text, .. } => text,
+            Line::Words(w) => w.into(),
+            Line::Loading => "loading".into(),
+        }
+    }
+
+    fn line(s: &State, tile: Tile) -> (bool, Option<String>) {
+        let t = s.tile(tile);
+        (t.on, t.line)
+    }
+
+    #[test]
+    fn a_slider_that_has_nothing_to_move_says_so() {
+        let mut s = state();
+        for slider in Slider::ALL {
+            assert_eq!(at(&s, slider), "loading");
+            assert_eq!(s.slide(slider, 0.5), Order::Nothing);
+        }
+        s.controls.set_lights(vec![Light { output: "DP-3".into(), ..light(50) }], ms(0));
+        s.controls.set_audio(None, ms(0));
+        s.controls.set_night(None, ms(0));
+        assert_eq!(at(&s, Slider::Light), "this monitor takes no commands");
+        assert_eq!(at(&s, Slider::Volume), "no output");
+        assert_eq!(at(&s, Slider::Gamma), "hyprsunset does not run");
+        for slider in Slider::ALL {
+            assert_eq!(s.slide(slider, 0.5), Order::Nothing);
+            assert_eq!(s.step_slider(slider, 1.0), Order::Nothing);
+        }
+    }
+
+    #[test]
+    fn a_drag_writes_once_per_step() {
+        let mut s = state();
+        s.controls.set_lights(vec![light(59)], ms(0));
+        assert_eq!(at(&s, Slider::Light), "59%", "what was read is shown as it is");
+        let raw = |order| match order {
+            Order::Write(Write::Light { raw, .. }) => Some(raw),
+            Order::Nothing => None,
+            other => panic!("{other:?}"),
+        };
+        let drag: Vec<_> = [0.61, 0.62, 0.63, 0.66, 0.9999, 1.4].map(|to| raw(s.slide(Slider::Light, to))).into();
+        assert_eq!(drag, [Some(60), None, Some(65), None, Some(100), None]);
+        // Never black.
+        assert_eq!(raw(s.slide(Slider::Light, 0.0)), Some(1));
+        assert_eq!(at(&s, Slider::Light), "1%");
+    }
+
+    #[test]
+    fn an_old_reading_does_not_move_a_slider_under_the_hand() {
+        let mut s = state();
+        s.controls.set_lights(vec![light(50)], ms(0));
+        s.now = ms(5000);
+        s.slide(Slider::Light, 0.8);
+        s.controls.set_light(light(50), ms(5300));
+        assert_eq!(at(&s, Slider::Light), "80%");
+        s.controls.set_light(light(40), ms(6000));
+        assert_eq!(at(&s, Slider::Light), "40%");
+    }
+
+    fn channel(node: Node, volume: f32, muted: bool) -> crate::control::Channel {
+        crate::control::Channel { node, label: "Headphones".into(), volume, muted }
+    }
+
+    fn sound(volume: f32, muted: bool) -> Option<Audio> {
+        let out = channel(Node::Output("a".into()), volume, muted);
+        Some(Audio::of(out, channel(Node::Input("b".into()), 1.0, false)))
+    }
+
+    #[test]
+    fn the_volume_follows_the_hand_and_then_the_machine() {
+        let mut s = state();
+        s.controls.set_audio(sound(1.2, false), ms(0));
+        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 1.0, steps: 20, text: "120%".into() });
+        s.now = ms(5000);
+        assert_eq!(s.slide(Slider::Volume, 0.4), Order::Write(Write::Volume(Node::Output("a".into()), 0.4)));
+        // The report of the value before the last, and a mute from elsewhere.
+        s.controls.set_audio(sound(0.35, true), ms(5100));
+        assert_eq!((at(&s, Slider::Volume), line(&s, Tile::Audio).0), ("40%".into(), false));
+        s.controls.set_audio(sound(0.35, false), ms(7000));
+        assert_eq!(at(&s, Slider::Volume), "35%");
+    }
+
+    #[test]
+    fn audio_and_mic_mute() {
+        let mut s = state();
+        s.controls.set_audio(sound(0.5, false), ms(0));
+        assert_eq!(line(&s, Tile::Audio), (true, Some("Headphones".into())));
+        assert_eq!(line(&s, Tile::Mic), (true, None));
+        assert_eq!(s.press_tile(Tile::Audio), Order::Mute(Node::Output("a".into()), true));
+        assert_eq!(s.press_tile(Tile::Mic), Order::Mute(Node::Input("b".into()), true));
+        assert!(line(&s, Tile::Audio).0, "it is off when the sound server says so");
+        s.controls.set_audio(sound(0.5, true), ms(0));
+        assert_eq!(line(&s, Tile::Audio), (false, Some("muted".into())));
+        assert_eq!(s.press_tile(Tile::Audio), Order::Mute(Node::Output("a".into()), false));
+    }
+
+    #[test]
+    fn gamma_ends_where_hyprsunset_does() {
+        let mut s = state();
+        s.controls.set_night(Some(NIGHT), ms(0));
+        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 1.0, steps: 10, text: "1.00".into() });
+        assert_eq!(s.step_slider(Slider::Gamma, 1.0), Order::Nothing, "it is at its end");
+        let Order::Write(Write::Gamma(g)) = s.step_slider(Slider::Gamma, -1.0) else { panic!() };
+        assert!((g - 0.95).abs() < 1e-4);
+        assert_eq!(at(&s, Slider::Gamma), "0.95");
+
+        s.now = ms(9000);
+        s.controls.set_night(Some(Night { max_gamma: 1.5, ..NIGHT }), ms(9000));
+        assert_eq!(s.controls.line(Slider::Gamma, ""), Line::At { at: 0.5, steps: 20, text: "1.00".into() });
+    }
+
+    #[test]
+    fn a_closed_menu_moves_nothing() {
+        let mut s = state();
+        s.controls.set_night(Some(NIGHT), ms(0));
+        s.close_side(Side::Right);
+        assert_eq!(s.slide(Slider::Gamma, 0.2), Order::Nothing);
+    }
+
+    #[test]
+    fn night_light_goes_on_at_a_warmth_of_the_design() {
+        let mut s = state();
+        assert_eq!(s.press_tile(Tile::NightLight), Order::Nothing, "not known yet");
+        s.controls.set_night(None, ms(0));
+        assert_eq!(s.press_tile(Tile::NightLight), Order::StartNight);
+        // 6000 K is where hyprsunset stands before anybody chose.
+        s.controls.set_night(Some(NIGHT), ms(0));
+        assert_eq!(line(&s, Tile::NightLight), (false, Some("off".into())));
+        assert_eq!(s.press_tile(Tile::NightLight), Order::Write(Write::Warmth(3400)));
+        assert_eq!(line(&s, Tile::NightLight), (true, Some("3400 K".into())));
+        assert_eq!(s.press_tile(Tile::NightLight), Order::Write(Write::NightOff));
+        s.now = ms(5000);
+        s.controls.set_night(Some(Night { kelvin: 4000, ..NIGHT }), s.now);
+        assert_eq!(s.press_tile(Tile::NightLight), Order::Write(Write::Warmth(4000)));
+    }
+
+    #[test]
+    fn buttons_of_the_shell_itself_change_at_once() {
+        let mut s = state();
+        assert_eq!(s.press_tile(Tile::NightMode), Order::Save);
+        assert_eq!((s.config.colors.mode, line(&s, Tile::NightMode).0), (Mode::Night, true));
+        for mode in ["per screen", "still", "per panel"] {
+            assert_eq!(s.press_tile(Tile::Swirl), Order::Save);
+            assert_eq!(line(&s, Tile::Swirl), (false, Some(mode.into())));
+        }
+        assert_eq!(s.press_tile(Tile::Quiet), Order::Nothing);
+        assert!(s.notes.quiet() && line(&s, Tile::Quiet).0);
+        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Nothing);
+        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("swirl".into())));
+        // Awake is on once logind has said so, and off at once.
+        assert_eq!(s.press_tile(Tile::Awake), Order::HoldAwake);
+        assert!(!line(&s, Tile::Awake).0);
+        s.controls.awake = true;
+        assert_eq!(s.press_tile(Tile::Awake), Order::LetSleep);
+        assert!(!line(&s, Tile::Awake).0);
+    }
+
+    #[test]
+    fn a_button_without_its_device_is_off() {
+        let mut s = state();
+        assert_eq!(line(&s, Tile::Internet), (false, Some(String::new())));
+        assert_eq!(s.press_tile(Tile::Internet), Order::Nothing);
+        s.controls.net = Some(Net::default());
+        s.controls.bluetooth = Some(Bluetooth::default());
+        s.controls.set_audio(Some(Audio::default()), ms(0));
+        assert_eq!(line(&s, Tile::Internet), (false, Some("offline".into())));
+        assert_eq!(line(&s, Tile::Bluetooth), (false, Some("no adapter".into())));
+        assert_eq!(line(&s, Tile::Audio), (false, Some("no output".into())));
+        assert_eq!(line(&s, Tile::Mic), (false, Some("none".into())));
+        // Nothing to turn off: what there is to see is in the little menu.
+        for tile in [Tile::Internet, Tile::Bluetooth, Tile::Audio] {
+            assert_eq!(s.press_tile(tile), Order::Menu(tile));
+        }
+        assert_eq!(s.press_tile(Tile::Mic), Order::Nothing);
+    }
+}
