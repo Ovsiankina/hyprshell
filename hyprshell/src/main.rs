@@ -235,7 +235,9 @@ impl Place {
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
-    let clocks = vm.surfaces.iter().map(|(name, v)| {
+    // The proof-of-concept clock is no longer mapped (David, 2026-12-28). Its
+    // code goes once the work in progress on this file has landed.
+    let clocks = vm.surfaces.iter().take(0).map(|(name, v)| {
         ((name.clone(), Role::Clock), Place::at(v.anchor, (v.size, v.size), v.margin))
     });
     let sides = vm.sides.keys().map(|(name, side)| {
