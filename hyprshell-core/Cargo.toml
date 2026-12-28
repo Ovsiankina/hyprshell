@@ -13,3 +13,4 @@ tracing.workspace = true
 chrono.workspace = true
 nvml-wrapper.workspace = true
 zbus.workspace = true
+freedesktop-icons.workspace = true
