@@ -1707,6 +1707,103 @@ pictures was opened.
   One at a time. Seen with a stand-in; the line for Quickshell's script was run
   against a script that prints its arguments, never the real one.
 
+## The polkit agent, without its card: facts verified (2026-12-28)
+
+Everything of an authentication agent but the card that asks for the
+password: David designs that. Tested against stand-ins only: a made-up
+authority on a private bus and a made-up helper, in unit tests and twice in
+a shell on the bench. **Nothing was ever registered with the real polkit,
+no real request was made and PAM was never asked.** The only things read on
+this machine were polkit's installed files and logind's session id.
+
+- **Files:** `hyprshell-core/src/polkit/`. `mod.rs` is the state (`Polkit`),
+  the card's view (`PolkitView`), the hands and the orders; `helper.rs` is
+  the conversation with PAM's helper; `agent.rs` is the system bus. The top
+  comment of `mod.rs` says how a card is wired.
+- **The shell is no agent yet.** `view::answers_polkit` returns `false`, so
+  `ViewModel::polkit` is false and `subscriptions::polkit()` never runs. Seen
+  on the bench with the committed build: no line about polkit in the log, no
+  thread, and the stand-in authority heard nothing, also after `hyprshellctl
+  reload`. An agent takes every request of the session, and one without a
+  card answers none: the program that asked would wait for good. With a card
+  that draws `ViewModel::auth`, that function returns `true` and nothing else
+  changes.
+- **polkit 128 is installed, and its helper is not setuid** (`-rwxr-xr-x`).
+  systemd starts one helper per connection on
+  `/run/polkit/agent-helper.socket` (`polkit-agent-helper.socket` is active);
+  the agent writes the user's name, then the cookie, a line each. The helper
+  takes the process at the other end of the socket for the agent
+  (`SO_PEERPIDFD`), so the shell itself connects, no child. Where the socket
+  is missing, the helper is started as a program with the name as its
+  argument, as `libpolkit-agent` does; here that way would fail, and says so.
+- **The helper tells polkit, the agent does not.** Only root may call
+  `AuthenticationAgentResponse2`: the helper does it before it says
+  `SUCCESS`. The agent then returns from `BeginAuthentication`, and polkit
+  looks at what the helper told it. Read in polkit's source at tag 128
+  (`polkitagenthelper-pam.c`, `polkitbackendinteractiveauthority.c`), which
+  was fetched from GitHub for this; the task's text had the agent make that
+  call.
+- **The helper's lines:** `PAM_PROMPT_ECHO_OFF`, `PAM_PROMPT_ECHO_ON`,
+  `PAM_ERROR_MSG`, `PAM_TEXT_INFO` with a text escaped as C does it (an `é`
+  comes as `\303\251`), then `SUCCESS` or `FAILURE`. An unknown line, or the
+  end before a verdict, is a failure. An answer is one line of at most 510
+  bytes: PAM reads into 512.
+- **A wrong password** ends the helper with `FAILURE`. The cookie stays good
+  until `BeginAuthentication` returns, so the next try is a new helper with
+  the same cookie, for as long as the user likes: counting tries is PAM's
+  part (faillock). The card then says `authentication failed`, or what PAM
+  itself said. A helper that ends before it got any answer is not tried
+  again: the request fails, or a broken helper would be started in a circle.
+- **`Cancelled` is the only error polkit reads as a dismissal;** any other
+  means it failed. Esc and `CancelAuthentication` both end in it.
+- **Only the user `polkitd` may send on the agent's interface:** the bus's
+  own policy (`/usr/share/dbus-1/system.d/org.freedesktop.PolicyKit1.conf`).
+  So the sender of a request is not looked at, as in `libpolkit-agent`. And
+  a made-up request could only ask for a password that then goes to the real
+  helper with a cookie polkit does not know.
+- **The session is logind's `session/auto`:** the one of the process, or of
+  the user's display when the shell was started by the user's systemd. Read
+  here: `2`, the same as `XDG_SESSION_ID`. polkit refuses any other.
+- **polkit hands an agent two details only:** the pids of the caller and of
+  the subject. `program` in the view is the subject's name in
+  `/proc/<pid>/comm`; for `pkexec` that is the program it was started from,
+  and what would run is in the message. No command line comes.
+- **Groups among the identities are left out,** and users without a line in
+  `/etc/passwd`, as polkit's own agents do. The first one asked is the user
+  of the session when it is among them.
+- **The typed text is a `Secret`** (`little.rs`): printed as `Secret`, in no
+  view (`PolkitView::typed` is its length), written to the helper and nowhere
+  else. A `Secret` now overwrites its bytes when it is dropped, the wifi
+  password too. That holds for the copies the core keeps; iced's text field
+  makes a new string for every key, and those are freed as they are. The
+  cookie is a `Secret` as well.
+- **One thread reads polkit's calls** and blocks; a second hands them to the
+  loop; a helper that talks has a third. Seen on the bench with a request
+  waiting: 0 wakeups of all three in 5 s. After the request was taken back
+  the helper's thread and its process were gone.
+- **Seen on the bench** (the switch turned on in a build that was not
+  committed): `polkit: this shell is the agent of session 2`; a request from
+  the stand-in started the stand-in helper for `ovsiankina`; taking it back
+  answered `Cancelled`; killing the shell with a request waiting left no
+  helper behind. With the stand-in still holding an agent, a second shell
+  said `no polkit agent: ... already exists ...; hyprshellctl reload tries
+  again`, and after `reload` it was the agent. **No answer was ever typed
+  into a shell:** nothing can type one without a card. Password, wrong
+  password, a helper that dies and two requests in a line ran in unit tests.
+- **A killed shell leaves no agent:** polkit forgets one whose connection
+  ends (`...system_bus_name_owner_changed` in its source). A shell that drops
+  the agent in good order unregisters and dismisses what waits. When polkit
+  itself starts anew, the agent registers again.
+- **To try a card on the bench:** `cargo run -p hyprshell-core --example
+  polkit_bench` is polkit's stand-in (`begin COOKIE`, `cancel COOKIE`), and
+  `hyprshell-core/examples/polkit-agent-helper-1` in `HYPRSHELL_FAKES` the
+  helper's: the password is `right`. In a dry run the real helper is never
+  reached, and the agent registers only on a bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`.
+- **Not built:** a fingerprint needs nothing here (PAM says `place your
+  finger` as an info line, and the verdict follows), but none was tried.
+  Identities other than users. A limit on tries.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

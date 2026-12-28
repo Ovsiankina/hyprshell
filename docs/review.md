@@ -525,7 +525,7 @@ Written by the agent that built each surface, unedited.
 **Risks**
 
 - Screen lock: the quit menu's lock and suspend end in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd to hyprlock, the screen does not lock and nothing says so. docs/binds.md says this
-- Quickshell must stay for now: polkit prompts, clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
+- Quickshell must stay for now: polkit prompts (built here without the card, so off), clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
 - The CPU numbers are rough because a game was running: everything closed in panel mode read 31 ms/s in one run and 42 in the next
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries

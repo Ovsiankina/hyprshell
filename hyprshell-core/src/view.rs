@@ -14,6 +14,7 @@ use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
+use crate::polkit::PolkitView;
 use crate::osd::Osd;
 use crate::quit::Parts;
 use crate::readout::Fact;
@@ -105,6 +106,20 @@ pub struct ViewModel {
     pub tray: bool,
     /// The players, while something shows them: see [`crate::media::view`].
     pub media: Option<MediaView>,
+    /// The shell is the polkit agent of the session. See [`answers_polkit`].
+    pub polkit: bool,
+    /// The request polkit waits for an answer to, for its card. `None`
+    /// while nothing asks.
+    pub auth: Option<PolkitView>,
+}
+
+/// Whether the shell registers as the polkit agent of its session. An agent
+/// takes every request for root in the session, and one that shows no card
+/// answers none: the program that asked would wait for good. So not before
+/// a widget draws [`ViewModel::auth`]: nothing does, the card waits for its
+/// design. With one, this is `true`, and that is all it takes.
+fn answers_polkit() -> bool {
+    false
 }
 
 /// Whether the shell is a host for the icons of other programs. A host that
@@ -872,6 +887,7 @@ impl ViewModel {
         let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
         let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
+        let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
         let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
@@ -882,7 +898,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media }
+        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth }
     }
 }
 
@@ -1015,6 +1031,18 @@ mod tests {
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
+    }
+
+    #[test]
+    fn the_shell_is_no_polkit_agent_while_no_card_shows_what_is_asked() {
+        let mut s = state();
+        assert_eq!((s.view_model().polkit, s.view_model().auth), (false, None));
+        // What a card will draw is ready all the same.
+        let ada = crate::polkit::Identity { uid: 1000, name: "ada".into() };
+        s.polkit.begin(crate::polkit::Request { message: "Do it?".into(), identities: vec![ada], ..Default::default() });
+        let vm = s.view_model();
+        assert_eq!(vm.auth.map(|a| (a.message, a.identities)), Some(("Do it?".into(), vec!["ada".to_string()])));
+        assert!(!vm.polkit);
     }
 
     #[test]

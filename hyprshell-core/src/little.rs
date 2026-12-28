@@ -24,9 +24,21 @@ const OUT_X: f32 = 1.3;
 /// of it. Quickshell's; the browser asks gnome.org when it is pressed.
 const PORTAL: &str = "https://nmcheck.gnome.org/";
 
-/// A password: it is never printed.
+/// A password: it is never printed, and its bytes are overwritten when it
+/// goes. That holds for the copies kept in this type, not for those a text
+/// field makes while it is typed.
 #[derive(Clone, PartialEq, Eq, Default)]
 pub struct Secret(pub String);
+
+impl Drop for Secret {
+    fn drop(&mut self) {
+        let mut bytes = std::mem::take(&mut self.0).into_bytes();
+        // The whole buffer, also what a longer text left behind its end.
+        bytes.clear();
+        bytes.resize(bytes.capacity(), 0);
+        std::hint::black_box(&bytes);
+    }
+}
 
 impl std::fmt::Debug for Secret {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -271,7 +283,7 @@ impl Controls {
     fn row_calls(&self, tile: Tile, hand: &Hand, password: Option<Secret>) -> Vec<Call> {
         match (tile, &self.net, &self.bluetooth) {
             (Tile::Internet, Some(net), _) => net.calls(&match (hand, password) {
-                (Hand::Connect(id), Some(Secret(password))) => net::Action::ConnectWith { id: id.clone(), password },
+                (Hand::Connect(id), Some(mut secret)) => net::Action::ConnectWith { id: id.clone(), password: std::mem::take(&mut secret.0) },
                 (Hand::Connect(id), None) => net::Action::Connect(id.clone()),
                 (Hand::Disconnect(id), _) => net::Action::Disconnect(id.clone()),
                 (Hand::Forget(id), _) => net::Action::Forget(id.clone()),

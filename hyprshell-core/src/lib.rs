@@ -30,6 +30,7 @@ pub mod motion;
 pub mod osd;
 pub mod picker;
 pub mod pictures;
+pub mod polkit;
 pub mod pomodoro;
 pub mod readout;
 pub mod run;

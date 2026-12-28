@@ -17,6 +17,7 @@ use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
+use crate::polkit::Polkit;
 use crate::tray::Tray;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
@@ -153,6 +154,9 @@ pub struct State {
     /// The icons of other programs and the open menu of one. Empty while
     /// no host runs: see [`crate::tray`].
     pub tray: Tray,
+    /// The requests polkit waits for an answer to. Empty while the shell is
+    /// no agent: see [`crate::polkit`].
+    pub polkit: Polkit,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
     /// The temperature outside. `None` without a place or an answer.
@@ -300,6 +304,7 @@ impl State {
             covers: BTreeMap::new(),
             epoch: Instant::now(),
             tray: Tray::default(),
+            polkit: Polkit::default(),
             readout: None,
             weather: None,
             weather_more: None,

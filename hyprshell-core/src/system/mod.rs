@@ -39,7 +39,7 @@ mod disks;
 mod memory;
 mod net;
 mod order;
-mod process;
+pub(crate) mod process;
 mod table;
 pub mod text;
 
