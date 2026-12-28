@@ -271,7 +271,7 @@ pub(crate) fn pipeline(
     (pipeline, layout)
 }
 
-fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
+pub(crate) fn module(device: &wgpu::Device, label: &str, source: &str) -> wgpu::ShaderModule {
     device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
         source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -294,7 +294,7 @@ fn uniform_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGroupLayout {
     })
 }
 
-fn premultiplied(format: wgpu::TextureFormat) -> wgpu::ColorTargetState {
+pub(crate) fn premultiplied(format: wgpu::TextureFormat) -> wgpu::ColorTargetState {
     wgpu::ColorTargetState {
         format,
         blend: Some(wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
@@ -302,7 +302,7 @@ fn premultiplied(format: wgpu::TextureFormat) -> wgpu::ColorTargetState {
     }
 }
 
-fn build(
+pub(crate) fn build(
     device: &wgpu::Device,
     label: &str,
     module: &wgpu::ShaderModule,

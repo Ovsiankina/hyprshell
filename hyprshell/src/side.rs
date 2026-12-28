@@ -5,11 +5,14 @@
 //! The surface keeps its full size; every part is moved in layout by the
 //! numbers of its `SideView`, 1 away and 0 home.
 
+use crate::ask::{self, Touch};
+use crate::mark;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::mark::MARGIN;
 use hyprshell_core::side::Side;
 use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::view::{PlateView, SideView};
@@ -54,30 +57,22 @@ struct Hang {
     between: f32,
 }
 
-// shortcut: the plates of the reference with stand-in controls, so the
-// cascade can be judged; steps 6 and 8 replace them with the real ones.
-fn hangs(side: Side) -> &'static [Hang] {
-    match side {
-        Side::Right => &[
-            Hang { gap: Some(0.0), height: Some(112.0), lines: &[1, 1, 1], line: 32.0, between: 0.0 },
-            Hang { gap: Some(GAP), height: Some(218.0), lines: &[2, 2, 3, 4], line: 46.0, between: 6.0 },
-            Hang { gap: Some(52.0), height: None, lines: &[1, 1, 1], line: 68.0, between: 9.0 },
-            Hang { gap: Some(GAP), height: Some(284.0), lines: &[1, 1, 1, 1, 1, 1, 1, 1], line: 28.0, between: 6.0 },
-        ],
-        Side::Left => &[
-            Hang { gap: Some(33.0), height: Some(112.0), lines: &[1, 1, 1], line: 32.0, between: 0.0 },
-            Hang { gap: None, height: Some(52.0), lines: &[1], line: 44.0, between: 0.0 },
-        ],
-    }
-}
+// shortcut: the plates of control with stand-in controls, so the cascade can
+// be judged; step 6 replaces them with the real ones.
+const CONTROL: [Hang; 4] = [
+    Hang { gap: Some(0.0), height: Some(112.0), lines: &[1, 1, 1], line: 32.0, between: 0.0 },
+    Hang { gap: Some(GAP), height: Some(218.0), lines: &[2, 2, 3, 4], line: 46.0, between: 6.0 },
+    Hang { gap: Some(52.0), height: None, lines: &[1, 1, 1], line: 68.0, between: 9.0 },
+    Hang { gap: Some(GAP), height: Some(284.0), lines: &[1, 1, 1, 1, 1, 1, 1, 1], line: 28.0, between: 6.0 },
+];
 
-pub fn view<'a, Message: Clone + 'a>(v: &SideView, on_close: Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &SideView, on_close: Message, on_ask: fn(Touch) -> Message) -> Element<'a, Message> {
     let v = v.clone();
     // The compositor decides the height: the output's, less the bar's.
-    responsive(move |size| panel(&v, size, on_close.clone())).into()
+    responsive(move |size| panel(&v, size, on_close.clone(), on_ask)).into()
 }
 
-fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message) -> Element<'a, Message> {
+fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message, on_ask: fn(Touch) -> Message) -> Element<'a, Message> {
     let p = &v.palette;
     let f = v.frame;
     let (w, h) = (size.width, size.height);
@@ -118,17 +113,23 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message) -
     let ground = pin(slab(p.ground, w, h)).x(f.ground * w * edge);
 
     // The plates slide out from under the frame; the body leaves as one.
-    let hangs = hangs(v.side);
-    let fixed: f32 = hangs.iter().map(|g| g.gap.unwrap_or(0.0) + g.height.unwrap_or(0.0)).sum();
-    let rest = (below - 2.0 * BODY_PAD - fixed).max(0.0);
-    let mut y = BELOW + BODY_PAD;
+    let x = |plate: &PlateView| plate_x + (plate.slide * plate_w + f.body * body_w) * edge;
+    let body_h = below - 2.0 * BODY_PAD;
     let mut body = stack![].width(Length::Fill).height(Length::Fill);
-    for (i, (hang, plate)) in hangs.iter().zip(&v.plates).enumerate() {
-        y += hang.gap.unwrap_or(rest);
-        let tall = hang.height.unwrap_or(rest);
-        let x = plate_x + (plate.slide * plate_w + f.body * body_w) * edge;
-        body = body.push(pin(hung(v, i as u32, hang, plate, plate_w, tall)).x(x).y(y));
-        y += tall;
+    if let Some(a) = &v.ask {
+        for (plate, (y, what)) in v.plates.iter().zip(ask::plates(v, a, plate_w, body_h, on_ask)) {
+            body = body.push(pin(what).x(x(plate)).y(BELOW + BODY_PAD + y));
+        }
+    } else {
+        let fixed: f32 = CONTROL.iter().map(|g| g.gap.unwrap_or(0.0) + g.height.unwrap_or(0.0)).sum();
+        let rest = (body_h - fixed).max(0.0);
+        let mut y = BELOW + BODY_PAD;
+        for (i, (hang, plate)) in CONTROL.iter().zip(&v.plates).enumerate() {
+            y += hang.gap.unwrap_or(rest);
+            let tall = hang.height.unwrap_or(rest);
+            body = body.push(pin(hung(v, i as u32, hang, plate, plate_w, tall)).x(x(plate)).y(y));
+            y += tall;
+        }
     }
 
     let top = pin(stack![
@@ -176,8 +177,19 @@ fn panel<'a, Message: Clone + 'a>(v: &SideView, size: Size, on_close: Message) -
     .y(BELOW - f.column * below);
     let frame = pin(slab(p.plate, FRAME, below)).x(frame_x).y(BELOW + f.frame * below);
 
+    // The mark stands in the middle of the thread and moves with nothing. It
+    // shows only where it has room.
+    let fixture = v.mark.as_ref().and_then(|m| {
+        let (from, to) = ask::thread(body_h);
+        let (mark_w, mark_h) = m.which.size();
+        let middle = BELOW + BODY_PAD + (from + to) / 2.0;
+        // The thread's text column lies 16 from the left and 4 from the right.
+        let x = plate_x + (plate_w + 12.0 - mark_w) / 2.0;
+        (to - from >= mark_h).then(|| pin(mark::view(m, p)).x(x - MARGIN).y((middle - mark_h / 2.0).round() - MARGIN))
+    });
+
     // What hangs off the frame passes under it: the frame is drawn last.
-    stack![ground, body, top, notch, column, frame].width(Length::Fill).height(Length::Fill).into()
+    stack![ground, body, top, notch, column, frame, fixture].width(Length::Fill).height(Length::Fill).into()
 }
 
 /// A plate with its double slit and its controls.

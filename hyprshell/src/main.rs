@@ -4,7 +4,9 @@
 //! Data flow: events -> `State` -> `ViewModel` (plain data) -> per-surface
 //! diff -> only surfaces whose view changed are redrawn.
 
+mod ask;
 mod clock;
+mod mark;
 mod plate;
 mod quads;
 mod quit;
@@ -130,6 +132,12 @@ pub enum Message {
     /// The focused monitor, asked for when a side panel is to open.
     SideAt(Side, Option<String>),
     SideClose(Side),
+    /// A hand on the ask panel.
+    Ask(ask::Touch),
+    /// A piece of an answer, its end, or why there is none.
+    AskReply(hyprshell_core::ask::Reply),
+    /// A click that no widget of this surface took.
+    Pressed(window::Id),
     /// The focused monitor, asked for when the quit menu is to open.
     QuitAt(Option<String>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
@@ -561,6 +569,12 @@ impl App {
                 match (self.names.get(&id), self.state.open_quit_mut()) {
                     (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
                     (Some((_, Role::Quit)), Some(quit)) => quit.step(by),
+                    (Some((_, Role::Side(Side::Left))), _) => {
+                        // Counted from the end, where the thread is held.
+                        let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: -by as f32 * ask::SCROLL };
+                        // The widgets are not drawn again by themselves.
+                        return Task::batch([iced::widget::operation::scroll_by(ask::THREAD, by), Task::done(Message::Redraw(id))]);
+                    }
                     _ => {}
                 }
                 self.reconcile()
@@ -578,6 +592,7 @@ impl App {
             Message::Enter(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
+                Some((_, Role::Side(Side::Left))) => self.update(Message::Ask(ask::Touch::Send)),
                 _ => Task::none(),
             },
             Message::QuitPick(entry) => {
@@ -664,8 +679,31 @@ impl App {
             }
             Message::SideAt(side, Some(name)) => {
                 self.state.open_side(side, &name);
+                // A new surface waits for `Opened`, as run does.
+                let there = side == Side::Left && self.windows.contains_key(&(name, Role::Side(side)));
+                Task::batch([self.reconcile(), if there { focus_ask() } else { Task::none() }])
+            }
+            Message::Ask(touch) => {
+                let job = match touch {
+                    ask::Touch::Type(text) => {
+                        self.state.ask.field = text;
+                        return self.reconcile();
+                    }
+                    ask::Touch::Pick(question) => self.state.ask(Some(question)),
+                    ask::Touch::Send => self.state.ask(None),
+                };
+                let answer = job.map_or_else(Task::none, |job| answer(job, self.state.config.ask.clone()));
+                Task::batch([self.reconcile(), focus_ask(), answer])
+            }
+            Message::AskReply(reply) => {
+                self.state.ask_reply(reply);
                 self.reconcile()
             }
+            // A click beside the field takes its focus; it is for typing.
+            Message::Pressed(id) => match self.names.get(&id) {
+                Some((_, Role::Side(Side::Left))) => focus_ask(),
+                _ => Task::none(),
+            },
             Message::SideClose(side) => {
                 self.state.close_side(side);
                 self.reconcile()
@@ -712,6 +750,7 @@ impl App {
             // search selected so that typing replaces it.
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => focus_run(),
+                Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
             Message::Paint => {
@@ -915,7 +954,7 @@ impl App {
             Role::Clock => self.vm.surfaces.get(name).map(|view| {
                 shader(clock::ClockProgram::new(view.clone())).width(Length::Fill).height(Length::Fill).into()
             }),
-            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side))),
+            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace)),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
@@ -958,6 +997,13 @@ impl App {
                         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
                         _ => None,
                     }
+                }),
+                false => Subscription::none(),
+            },
+            match self.state.side_open(Side::Left) {
+                true => iced::event::listen_with(|event, status, id| match event {
+                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Ignored => Some(Message::Pressed(id)),
+                    _ => None,
                 }),
                 false => Subscription::none(),
             },
@@ -1124,6 +1170,39 @@ fn spawn(argv: &[String]) -> Result<(), hyprshell_core::apps::LaunchError> {
 /// Put the keyboard in run's field, its text selected.
 fn focus_run() -> Task<Message> {
     iced::widget::operation::focus(run::ID).chain(iced::widget::operation::select_all(run::ID))
+}
+
+fn focus_ask() -> Task<Message> {
+    iced::widget::operation::focus(ask::FIELD)
+}
+
+/// Get an answer on a thread of its own, which ends with it. The panel may
+/// close meanwhile: this task belongs to the shell.
+fn answer(job: hyprshell_core::ask::Job, assistant: hyprshell_core::ask::Ollama) -> Task<Message> {
+    use hyprshell_core::ask::{self, Event, Job, Reply};
+    use iced::futures::{SinkExt, channel::mpsc, executor::block_on};
+    let (mut tx, rx) = mpsc::channel(16);
+    std::thread::spawn(move || {
+        let mut emit = |reply| {
+            let _ = block_on(tx.send(reply));
+        };
+        match job {
+            Job::Assistant(request) => ask::run(&assistant, request, emit),
+            Job::Fan(id) => {
+                let mut sampler = hyprshell_core::system::Sampler::new();
+                // Loads need two samples.
+                sampler.sample(None);
+                std::thread::sleep(Duration::from_millis(700));
+                let sample = sampler.sample(None);
+                let load = |p: &hyprshell_core::system::Process| p.cpu.unwrap_or(0.0);
+                let busiest = sample.processes.iter().max_by(|a, b| load(a).total_cmp(&load(b))).map(|p| (&*p.name, load(p)));
+                let cpu = &sample.machine.cpu;
+                emit(Reply { id, event: Event::Piece(ask::fan(cpu.load, cpu.temperature, busiest)) });
+                emit(Reply { id, event: Event::Done });
+            }
+        }
+    });
+    Task::run(rx, Message::AskReply)
 }
 
 /// Do what run asked for as it closed. Whatever starts, starts detached.
