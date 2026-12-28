@@ -89,7 +89,7 @@ pub enum Message {
     HyprDefaults(hypr::Defaults),
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
-    HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>)>),
+    HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
     /// Asked once at start: how to write a dispatch, and what has the focus.
     HyprStart(hypr::ConfigProvider, Option<hypr::Client>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
@@ -310,8 +310,8 @@ impl App {
                 self.state.hypr = defaults;
                 self.reconcile()
             }
-            Message::HyprState(Some((monitors, workspaces))) => {
-                self.state.set_hypr(monitors, workspaces);
+            Message::HyprState(Some((monitors, workspaces, clients))) => {
+                self.state.set_hypr(monitors, workspaces, &clients);
                 self.reconcile()
             }
             Message::HyprState(None) => Task::none(),
@@ -362,6 +362,8 @@ impl App {
                 tracing::info!("hyprshellctl toggle -> visible={}", self.state.visible);
                 if self.state.visible {
                     self.state.snap(ClockTime::now());
+                    // No tick ran while hidden.
+                    self.state.date = hyprshell_core::clock::today();
                 }
                 self.reconcile()
             }
@@ -482,13 +484,7 @@ impl App {
                             // exclusive zones (bars), never over them.
                             exclusive_zone: (key.1 == Role::Bar).then_some(bar::HEIGHT as i32),
                             margin: Some(place.margin),
-                            keyboard_interactivity: match key.1 {
-                                // Ask is for typing. Control takes keys only
-                                // once it is clicked.
-                                Role::Field | Role::Side(Side::Left) => KeyboardInteractivity::Exclusive,
-                                Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
-                                _ => KeyboardInteractivity::None,
-                            },
+                            keyboard_interactivity: keyboard(key.1),
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop.
@@ -502,6 +498,23 @@ impl App {
                 Some(&id) => {
                     if same_view(&self.vm, &new, key) {
                         continue;
+                    }
+                    // A leaving panel lets go of the keyboard and the pointer
+                    // at once; one that turns around takes them back.
+                    if let Role::Side(side) = key.1 {
+                        let open = |vm: &ViewModel| vm.sides.get(&(key.0.clone(), side)).map(|v| v.open);
+                        if let (Some(was), Some(is)) = (open(&self.vm), open(&new))
+                            && was != is
+                        {
+                            let keyboard_interactivity = if is { keyboard(key.1) } else { KeyboardInteractivity::None };
+                            tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }));
+                            let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
+                                if is {
+                                    let _ = region.add(0, 0, i32::MAX, i32::MAX);
+                                }
+                            });
+                            tasks.push(Task::done(Message::SetInputRegion { id, callback }));
+                        }
                     }
                     if before.get(key) != Some(place) {
                         tasks.push(Task::done(Message::LayoutChange { id, anchor: place.anchor, size: place.size }));
@@ -565,7 +578,11 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::media(),
-            subscriptions::updates(self.state.config.bar.updates_minutes),
+            // Nothing shows the count while the shell is hidden.
+            match self.state.visible {
+                true => subscriptions::updates(self.state.config.bar.updates_minutes),
+                false => Subscription::none(),
+            },
             match self.vm.motion {
                 true => iced::time::every(MOTION_FRAME).map(|_| Message::Motion),
                 false => Subscription::none(),
@@ -618,10 +635,19 @@ fn fetch_defaults() -> Task<Message> {
 }
 
 /// Hyprland's events say that something changed, not what it is now: ask.
+fn keyboard(role: Role) -> KeyboardInteractivity {
+    match role {
+        // Ask is for typing. Control takes keys only once it is clicked.
+        Role::Field | Role::Side(Side::Left) => KeyboardInteractivity::Exclusive,
+        Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
+        _ => KeyboardInteractivity::None,
+    }
+}
+
 fn query_hypr() -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::workspaces()?)))
+            tokio::task::spawn_blocking(|| Ok::<_, hypr::HyprError>((hypr::monitors()?, hypr::workspaces()?, hypr::clients()?)))
                 .await
                 .ok()
                 .and_then(|r| r.map_err(|e| tracing::warn!("hyprland query: {e}")).ok())

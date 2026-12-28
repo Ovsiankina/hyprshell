@@ -102,6 +102,7 @@ pub fn hyprland_events() -> Subscription<Message> {
                     // an EOF is not always Hyprland exiting: reconnect a few
                     // times before giving up.
                     let mut failures = 0;
+                    let mut connected = false;
                     loop {
                         let reader = match hypr::EventReader::connect() {
                             Ok(r) => r,
@@ -116,6 +117,14 @@ pub fn hyprland_events() -> Subscription<Message> {
                             }
                         };
                         failures = 0;
+                        // Whatever happened while the socket was down was
+                        // missed: any event that changes workspaces makes
+                        // the shell ask for the state again.
+                        if std::mem::replace(&mut connected, true)
+                            && iced::futures::executor::block_on(tx.send(Some(hypr::Event::Fullscreen(false)))).is_err()
+                        {
+                            return;
+                        }
                         for ev in reader {
                             match ev {
                                 // Events the shell does not react to stay on
@@ -189,9 +198,13 @@ pub fn media() -> Subscription<Message> {
                 .name("mpris".into())
                 .spawn(move || {
                     let mut tx = tx;
-                    for _ in 0..MAX_EVENT_RECONNECTS {
+                    // Failures in a row: a bus that answers again starts over.
+                    let mut failures = 0;
+                    while failures < MAX_EVENT_RECONNECTS {
+                        failures += 1;
                         match MediaReader::connect() {
                             Ok(reader) => {
+                                failures = 0;
                                 for item in reader {
                                     let Ok(media) = item.map_err(|e| tracing::warn!("mpris: {e}")) else { break };
                                     if iced::futures::executor::block_on(tx.send(media)).is_err() {

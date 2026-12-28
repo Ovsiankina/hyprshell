@@ -103,6 +103,9 @@ pub struct SideView {
     pub output: (u32, u32),
     pub frame: Frame<f32>,
     pub plates: Vec<PlateView>,
+    /// False once it was told to close: it is still on screen, leaving, and
+    /// must hold neither the keyboard nor the pointer.
+    pub open: bool,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -241,6 +244,7 @@ impl ViewModel {
                     swirl: state.config.swirl.mode,
                     phase,
                     output: monitor.size,
+                    open: panel.open,
                     frame: panel.frame_at(now),
                     plates: panel
                         .plates
@@ -319,6 +323,7 @@ impl ViewModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::vitals::Reading;
     use crate::config::Config;
     use crate::hypr::Defaults;
     use std::time::Duration;
@@ -594,6 +599,50 @@ mod tests {
     }
 
     #[test]
+    fn a_leaving_panel_says_so() {
+        let mut s = state();
+        let key = ("DP-3".to_string(), Side::Left);
+        s.open_side(Side::Left, "DP-3");
+        assert!(s.view_model().sides[&key].open);
+        s.close_side(Side::Left);
+        assert!(!s.view_model().sides[&key].open, "it must let go of the keyboard and the pointer at once");
+    }
+
+    #[test]
+    fn taking_the_vitals_out_of_the_config_takes_them_off_the_bar() {
+        let mut s = state();
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(50.0), false)]);
+        assert!(s.view_model().trace);
+        let mut config = s.config.clone();
+        config.bar.vitals.clear();
+        s.set_config(Ok(config));
+        let vm = s.view_model();
+        assert!(vm.bars["DP-2"].vitals.is_empty() && !vm.trace && vm.sample.is_none());
+    }
+
+    #[test]
+    fn a_new_sampler_does_not_blank_the_cpu_number() {
+        let mut s = state();
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(50.0), false)]);
+        // The first reading of a sampler has no cpu value: it needs two.
+        s.set_vitals(vec![Reading::new(Vital::Cpu, None, false)]);
+        assert_eq!(s.vitals[0].value, Some(50.0));
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(7.0), false)]);
+        assert_eq!(s.vitals[0].value, Some(7.0));
+    }
+
+    #[test]
+    fn the_first_bar_follows_the_configured_pace() {
+        let mut config = Config::default();
+        config.motion.decor_ms = 0;
+        let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
+        let mut s = State::new(config, Defaults::default(), ClockTime::hms(10, 9, 30), date);
+        s.monitor_added("DP-2", (2560, 1440));
+        let vm = s.view_model();
+        assert!(!vm.motion && vm.bars["DP-2"].rise == 0.0 && vm.bars["DP-2"].wide == 0.0);
+    }
+
+    #[test]
     fn a_side_panel_needs_a_known_monitor_and_a_visible_shell() {
         let mut s = state();
         s.open_side(Side::Left, "HDMI-9");
@@ -720,7 +769,8 @@ mod tests {
                 {"id":4,"name":"4","monitor":"DP-2","windows":1,"hasfullscreen":false}]"#,
         )
         .unwrap();
-        s.set_hypr(monitors, workspaces);
+        let client = crate::hypr::Client { workspace: crate::hypr::WorkspaceRef { id: 2, name: "2".into() }, fullscreen: 2, ..Default::default() };
+        s.set_hypr(monitors, workspaces, &[client]);
     }
 
     #[test]

@@ -306,6 +306,12 @@ impl Config {
         if !(1..=240).contains(&self.swirl.fps) {
             p.push(format!("swirl.fps must be between 1 and 240, got {}", self.swirl.fps));
         }
+        // A leaving panel stays mapped for about half of `decor_ms`.
+        for (name, value, max) in [("controls_ms", self.motion.controls_ms, 1000), ("decor_ms", self.motion.decor_ms, 10_000)] {
+            if value > max {
+                p.push(format!("motion.{name} must be at most {max}, got {value}"));
+            }
+        }
         let b = &self.bar;
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
@@ -436,6 +442,17 @@ mod tests {
         let err = Config::parse("[bar]\nvitals = [\"cpu\", \"cpu\"]\nworkspaces = 0\nupdates_minutes = 0\n").unwrap_err();
         let ParseError::Invalid(p) = err else { panic!("{err}") };
         assert_eq!(p.len(), 3, "{p:?}");
+    }
+
+    #[test]
+    fn the_motion_section_parses_and_is_bounded() {
+        let c = Config::parse("[motion]\ncontrols_ms = 540\ndecor_ms = 5700\n").unwrap();
+        assert_eq!(c.motion.pace(), crate::motion::Pace { controls: 6.0, decor: 6.0 });
+        assert!(Config::parse("[motion]\ncontrols_ms = 0\ndecor_ms = 0\n").is_ok());
+        // A typo must not hold the keyboard for a minute while a panel leaves.
+        let err = Config::parse("[motion]\ncontrols_ms = 9000\ndecor_ms = 95000\n").unwrap_err();
+        let ParseError::Invalid(p) = err else { panic!("{err}") };
+        assert_eq!(p.len(), 2, "{p:?}");
     }
 
     #[test]

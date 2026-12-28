@@ -381,8 +381,13 @@ inside the nested compositor without moving David's pointer.
   `dispatch hl.dsp.focus({ workspace = N })`; sent by hand, it answers `ok`
   and switches. It acts on the focused monitor, whichever bar was clicked.
 - **Hyprland state is re-queried, not tracked:** any event for which
-  `Event::changes_workspaces()` holds asks `j/monitors` and `j/workspaces`
-  again. `activewindow` carries the class and the title itself.
+  `Event::changes_workspaces()` holds asks `j/monitors`, `j/workspaces` and
+  `j/clients` again. `activewindow` carries the class and the title itself.
+- **Covered means real fullscreen.** A workspace's `hasfullscreen` is also
+  true for a maximized window, which leaves the bar in sight (seen: the
+  nested kitty reports `"fullscreen": 1`). A monitor is covered only when a
+  client on its active workspace has bit 2 of `fullscreen` set (0 none,
+  1 maximized, 2 fullscreen, 3 both). This replaces the POC's rule above.
 - **Vitals** are sampled once per second on the blocking pool, only while a
   bar can be seen on an uncovered monitor. The first cpu reading has no value
   (it needs two samples). At 100% load the cpu cell turned red; at 74 degrees
@@ -430,6 +435,11 @@ has not yet compared the motion with the prototype: that is the plan's stop.
   the body and it returns in 110 ms.
 - **A closed panel stays mapped for 500 ms,** the time the last part needs,
   then its surface is unmapped. A panel that stands asks for no motion frames.
+- **A leaving panel holds nothing.** The moment it is told to close,
+  `reconcile` sends `KeyboardInteractivityChange` (none) and `SetInputRegion`
+  with an empty region; one that turns around gets both back. Seen in
+  `WAYLAND_DEBUG`: `wl_keyboard.leave` 0.2 ms after the close, with the layer
+  still mapped.
 - **Parts are placed with `pin` at negative or overflowing positions.** wgpu 27
   accepts a viewport outside the target and iced scissors it to the surface,
   so a plate can slide in from beyond the edge.
@@ -445,7 +455,7 @@ has not yet compared the motion with the prototype: that is the plan's stop.
 - **`[motion] controls_ms` and `decor_ms`** scale every duration and delay of
   their kind; 90 and 950 are the design. `controls_ms = 540`, `decor_ms = 5700`
   is the prototype's slow motion (its key `s` is six times). 0 turns that kind
-  off. The bar's rise and windows follow `decor_ms`; its 60 ms exit does not.
+  off; 1000 and 10000 are the most the config accepts. The bar's rise and windows follow `decor_ms`; its 60 ms exit does not.
 - **`grim` needs about 400 ms per full frame** in the nested compositor. Motion
   is checked with `wf-recorder -o H1 -r 60` and `ffmpeg`, or slowed six times.
 - **Cost with the control panel open,** release build, `panel` mode: 20 ms of

@@ -42,7 +42,9 @@ pub fn aur_count(code: Option<i32>, stdout: &str, stderr: &str) -> Option<u32> {
 /// What a finished command left: exit code, stdout, stderr. `None` when it
 /// could not be started.
 fn run(program: &str, args: &[&str]) -> Option<(Option<i32>, String, String)> {
-    match Command::new(program).args(args).stdin(Stdio::null()).output() {
+    // `timeout` ends a download that hangs (exit 124, which counts as no
+    // answer), so one dead network does not stop the counter for good.
+    match Command::new("timeout").arg("300").arg(program).args(args).stdin(Stdio::null()).output() {
         Ok(out) => Some((
             out.status.code(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -58,8 +60,6 @@ fn run(program: &str, args: &[&str]) -> Option<(Option<i32>, String, String)> {
 impl Updates {
     /// Runs `checkupdates`, then `yay -Qua`, and waits for both: seconds, and
     /// network. Blocking; call it from a worker thread.
-    // shortcut: no timeout of our own, a hung download blocks the caller's
-    // thread; add a kill-after if the shell ever sees one stuck.
     pub fn check() -> Self {
         Self {
             pacman: run("checkupdates", &[]).and_then(|(code, out, _)| pacman_count(code, &out)),
@@ -124,6 +124,8 @@ mod tests {
 
     #[test]
     fn a_missing_program_is_unknown() {
-        assert_eq!(run("hyprshell-test-no-such-program", &[]), None);
+        // `timeout` reports 127 for it; neither counter reads that as a number.
+        let (code, out, err) = run("hyprshell-test-no-such-program", &[]).unwrap();
+        assert_eq!((pacman_count(code, &out), aur_count(code, &out, &err)), (None, None));
     }
 }

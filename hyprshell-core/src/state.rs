@@ -6,10 +6,10 @@ use crate::clock::ClockTime;
 use crate::config::Config;
 use crate::hypr;
 use crate::media::Media;
-use crate::motion::{LINEAR, SLOW, Tween};
+use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
-use crate::vitals::Reading;
+use crate::vitals::{Reading, Vital};
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use std::collections::BTreeMap;
@@ -93,10 +93,10 @@ pub struct BarMotion {
 
 impl BarMotion {
     /// The sheet rises in 0.4 s, then the windows open outward over 0.9 s.
-    fn opening(now: Duration) -> Self {
+    fn opening(now: Duration, pace: Pace) -> Self {
         let mut bar = Self { rise: Tween::still(1.0), wide: Tween::still(1.0), drop: Tween::still(0.0) };
-        bar.rise.retarget(0.0, now, 0, 420, SLOW);
-        bar.wide.retarget(0.0, now, 260, 900, SLOW);
+        bar.rise.retarget(0.0, now, 0, pace.decor(420), SLOW);
+        bar.wide.retarget(0.0, now, pace.decor(260), pace.decor(900), SLOW);
         bar
     }
 
@@ -121,6 +121,7 @@ pub struct MonitorState {
 
 impl State {
     pub fn new(config: Config, hypr: hypr::Defaults, time: ClockTime, date: chrono::NaiveDate) -> Self {
+        let pace = config.motion.pace();
         Self {
             config,
             config_error: None,
@@ -131,7 +132,7 @@ impl State {
             ease: 1.0,
             ease_generation: 0,
             now: Duration::ZERO,
-            bar: BarMotion::opening(Duration::ZERO),
+            bar: BarMotion::opening(Duration::ZERO, pace),
             date,
             surge: 0.0,
             surge_phase: 0.0,
@@ -214,10 +215,10 @@ impl State {
         }
     }
 
-    /// A fresh pair of Hyprland replies: the workspaces of the bar and the
-    /// fullscreen flags come from the same two.
-    pub fn set_hypr(&mut self, monitors: Vec<hypr::Monitor>, workspaces: Vec<hypr::Workspace>) {
-        self.set_fullscreen_monitors(&hypr::fullscreen_monitors(&monitors, &workspaces));
+    /// Fresh Hyprland replies: the workspaces of the bar and the fullscreen
+    /// flags come from the same ones.
+    pub fn set_hypr(&mut self, monitors: Vec<hypr::Monitor>, workspaces: Vec<hypr::Workspace>, clients: &[hypr::Client]) {
+        self.set_fullscreen_monitors(&hypr::fullscreen_monitors(&monitors, &workspaces, clients));
         self.hypr_monitors = monitors;
         self.workspaces = workspaces;
     }
@@ -228,7 +229,17 @@ impl State {
         if !same {
             self.traces = readings.iter().map(|_| Trace::new(trace::CELL.cols, trace::CELL.rows)).collect();
         }
-        self.vitals = readings;
+        // A new sampler has no cpu value in its first reading (it needs
+        // two samples): keep the number on screen for that second.
+        let old = std::mem::take(&mut self.vitals);
+        self.vitals = readings
+            .into_iter()
+            .enumerate()
+            .map(|(i, new)| match old.get(i) {
+                Some(was) if same && new.vital == Vital::Cpu && new.value.is_none() => was.clone(),
+                _ => new,
+            })
+            .collect();
     }
 
     /// One column of every heartbeat that has a value.
@@ -243,6 +254,12 @@ impl State {
     pub fn set_config(&mut self, result: Result<Config, String>) {
         match result {
             Ok(config) => {
+                // No sampler runs for an empty list, so nothing would ever
+                // replace the last readings.
+                if config.bar.vitals.is_empty() {
+                    self.vitals.clear();
+                    self.traces.clear();
+                }
                 self.config = config;
                 self.config_error = None;
             }

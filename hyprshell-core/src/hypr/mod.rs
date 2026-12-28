@@ -206,6 +206,8 @@ pub struct Client {
     pub floating: bool,
     /// A member of a group that is not the one shown.
     pub hidden: bool,
+    /// 0 none, 1 maximized, 2 fullscreen, 3 both.
+    pub fullscreen: u8,
 }
 
 /// Which config manager Hyprland runs. It decides how a dispatcher is written.
@@ -275,13 +277,15 @@ pub fn workspaces() -> Result<Vec<Workspace>, HyprError> {
 
 /// Monitor names whose active workspace currently holds a fullscreen window.
 /// Pure so it can be tested on canned JSON.
-pub fn fullscreen_monitors(monitors: &[Monitor], workspaces: &[Workspace]) -> Vec<String> {
+pub fn fullscreen_monitors(monitors: &[Monitor], workspaces: &[Workspace], clients: &[Client]) -> Vec<String> {
     monitors
         .iter()
         .filter(|m| {
-            workspaces
-                .iter()
-                .any(|w| w.id == m.active_workspace.id && w.hasfullscreen)
+            let shown = m.active_workspace.id;
+            // `hasfullscreen` is also set for a maximized window, which
+            // leaves the bar in sight: only real fullscreen covers.
+            workspaces.iter().any(|w| w.id == shown && w.hasfullscreen)
+                && clients.iter().any(|c| c.workspace.id == shown && c.fullscreen & 2 != 0)
         })
         .map(|m| m.name.clone())
         .collect()
@@ -329,7 +333,13 @@ mod tests {
         assert_eq!(ws[2].monitor_id, None);
         let mut ms2 = ms.clone();
         ms2.push(Monitor { name: "DP-3".into(), active_workspace: WorkspaceRef { id: 3, name: "3".into() }, ..Default::default() });
-        assert_eq!(fullscreen_monitors(&ms2, &ws), vec!["DP-2".to_string()]);
+        // `hasfullscreen` is also set for a maximized window, which leaves
+        // the bar in sight: only a client in real fullscreen covers.
+        let client = |fullscreen| Client { workspace: WorkspaceRef { id: 1, name: "1".into() }, fullscreen, ..Default::default() };
+        assert!(fullscreen_monitors(&ms2, &ws, &[client(1)]).is_empty());
+        assert!(fullscreen_monitors(&ms2, &ws, &[]).is_empty());
+        assert_eq!(fullscreen_monitors(&ms2, &ws, &[client(1), client(2)]), vec!["DP-2".to_string()]);
+        assert_eq!(fullscreen_monitors(&ms2, &ws, &[client(3)]), vec!["DP-2".to_string()]);
     }
 
     #[test]
@@ -356,6 +366,7 @@ mod tests {
                 size: (3428, 1428),
                 floating: false,
                 hidden: false,
+                fullscreen: 0,
             }
         );
         assert!(cs[1].floating);

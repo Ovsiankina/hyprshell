@@ -150,9 +150,15 @@ impl Players {
         Some(now)
     }
 
-    /// A playing player wins; among equals, the most recently changed.
+    /// A playing player wins, then a paused one; among equals, the most
+    /// recently changed.
     pub fn current(&self) -> Option<Media> {
-        let (name, p) = self.players.iter().max_by_key(|(_, p)| (p.status == Playback::Playing, p.changed))?;
+        let rank = |s| match s {
+            Playback::Playing => 2,
+            Playback::Paused => 1,
+            Playback::Stopped => 0,
+        };
+        let (name, p) = self.players.iter().max_by_key(|(_, p)| (rank(p.status), p.changed))?;
         Some(Media {
             player: player_name(name).unwrap_or(name).to_string(),
             status: p.status,
@@ -610,6 +616,14 @@ mod tests {
         let mut p = Players::default();
         p.apply(A, change(Playback::Playing, "a"));
         p.apply(B, change(Playback::Paused, "b"));
+        assert_eq!(p.current().unwrap().player, "firefox");
+    }
+
+    #[test]
+    fn a_paused_one_wins_over_a_more_recent_stopped_one() {
+        let mut p = Players::default();
+        p.apply(A, change(Playback::Paused, "a"));
+        p.apply(B, Changes::default());
         assert_eq!(p.current().unwrap().player, "firefox");
     }
 

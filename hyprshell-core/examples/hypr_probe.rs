@@ -17,7 +17,7 @@ fn main() {
     for w in &workspaces {
         println!("workspace {} on {} fullscreen={}", w.id, w.monitor, w.hasfullscreen);
     }
-    println!("fullscreen monitors: {:?}", hypr::fullscreen_monitors(&monitors, &workspaces));
+    println!("fullscreen monitors: {:?}", hypr::fullscreen_monitors(&monitors, &workspaces, &hypr::clients().expect("clients")));
     if std::env::args().any(|a| a == "--events") {
         println!("listening on socket2 (ctrl-c to stop)...");
         for ev in hypr::EventReader::connect().expect("socket2") {
