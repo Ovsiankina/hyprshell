@@ -10,10 +10,27 @@ pub const HWMON: &str = "sys/class/hwmon";
 pub const POWER_SUPPLY: &str = "sys/class/power_supply";
 
 /// The machine's own battery.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Battery {
     pub percent: f32,
     pub charging: bool,
+    /// `bat0`. What its driver does not say is `None`, here and below.
+    pub name: Option<String>,
+    /// `discharging`.
+    pub status: Option<String>,
+    /// What goes out, or in.
+    pub watts: Option<f32>,
+    /// Until it is empty, or full, at this rate. `None` when neither is near.
+    pub hours: Option<f64>,
+    /// What it holds of what it was made for, in percent.
+    pub health: Option<f32>,
+}
+
+impl Battery {
+    /// The same time in seconds.
+    pub fn seconds(&self) -> Option<u64> {
+        self.hours.map(|hours| (hours * 3600.0).round() as u64)
+    }
 }
 
 /// Parse a supply's `uevent` file. `None` for anything that is not the
@@ -27,7 +44,29 @@ pub fn parse_battery(uevent: &str) -> Option<Battery> {
         return None;
     }
     let percent: u8 = get("POWER_SUPPLY_CAPACITY")?.trim().parse().ok().filter(|p| *p <= 100)?;
-    Some(Battery { percent: percent.into(), charging: get("POWER_SUPPLY_STATUS") == Some("Charging") })
+    let status = get("POWER_SUPPLY_STATUS");
+    let number = |key: &str| get(&format!("POWER_SUPPLY_{key}"))?.trim().parse::<f64>().ok();
+    // Millionths: watts and watt hours, or amperes and ampere hours. Some
+    // drivers give the current a sign.
+    let (unit, rate) = if number("ENERGY_FULL").is_some() { ("ENERGY", number("POWER_NOW")) } else { ("CHARGE", number("CURRENT_NOW")) };
+    let rate = rate.map(f64::abs);
+    let (now, full) = (number(&format!("{unit}_NOW")), number(&format!("{unit}_FULL")));
+    let left = match status {
+        Some("Discharging") => now,
+        Some("Charging") => full.zip(now).map(|(full, now)| (full - now).max(0.0)),
+        _ => None,
+    };
+    let watts = number("POWER_NOW").or_else(|| Some(number("CURRENT_NOW")? * number("VOLTAGE_NOW")? / 1e6));
+    let made_for = number(&format!("{unit}_FULL_DESIGN")).filter(|made_for| *made_for > 0.0);
+    Some(Battery {
+        percent: percent.into(),
+        charging: status == Some("Charging"),
+        name: get("POWER_SUPPLY_NAME").map(str::to_lowercase),
+        status: status.map(str::to_lowercase),
+        watts: watts.map(|w| (w.abs() / 1e6) as f32),
+        hours: left.zip(rate.filter(|rate| *rate > 0.0)).map(|(left, rate)| left / rate),
+        health: full.zip(made_for).map(|(full, made_for)| (100.0 * full / made_for) as f32),
+    })
 }
 
 /// Chip and label pairs that are the cpu's own temperature, best first.
@@ -122,7 +161,40 @@ mod tests {
 
     #[test]
     fn a_battery_gives_its_charge() {
-        assert_eq!(parse_battery(BAT0), Some(Battery { percent: 36.0, charging: false }));
+        let b = parse_battery(BAT0).unwrap();
+        assert_eq!((b.percent, b.charging), (36.0, false));
+        assert_eq!((b.name.as_deref(), b.status.as_deref()), (Some("bat0"), Some("discharging")));
+    }
+
+    #[test]
+    fn a_battery_says_how_long_how_much_and_how_worn() {
+        let more = BAT0.to_string() + "POWER_SUPPLY_POWER_NOW=14688000\nPOWER_SUPPLY_ENERGY_FULL_DESIGN=60000000\n";
+        let b = parse_battery(&more).unwrap();
+        assert_eq!((b.watts, b.health, b.hours, b.seconds()), (Some(14.688), Some(85.0), Some(1.25), Some(4500)));
+        let b = parse_battery(&more.replace("Discharging", "Charging")).unwrap();
+        // What is missing, at the same rate.
+        assert!((b.hours.unwrap() - 2.222).abs() < 0.001);
+        // Neither empties nor fills.
+        assert_eq!(parse_battery(&more.replace("Discharging", "Full")).unwrap().hours, None);
+        let idle = parse_battery(&more.replace("14688000", "0")).unwrap();
+        assert_eq!((idle.watts, idle.hours), (Some(0.0), None));
+    }
+
+    #[test]
+    fn a_battery_that_counts_in_charge_says_the_same() {
+        // Some drivers give the current a sign.
+        let charge = "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=50\n\
+                      POWER_SUPPLY_CHARGE_NOW=2000000\nPOWER_SUPPLY_CHARGE_FULL=4000000\nPOWER_SUPPLY_CHARGE_FULL_DESIGN=5000000\n\
+                      POWER_SUPPLY_CURRENT_NOW=-1000000\nPOWER_SUPPLY_VOLTAGE_NOW=12000000\n";
+        let b = parse_battery(charge).unwrap();
+        assert_eq!((b.watts, b.health, b.hours), (Some(12.0), Some(80.0), Some(2.0)));
+        assert_eq!(b.name, None);
+    }
+
+    #[test]
+    fn a_battery_that_says_little_leaves_the_rest_out() {
+        let b = parse_battery("POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_CAPACITY=50\n").unwrap();
+        assert_eq!((b.status, b.watts, b.health, b.hours), (None, None, None, None));
     }
 
     #[test]

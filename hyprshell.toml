@@ -33,6 +33,10 @@ max = 3                # cards at once, 1 to 6; the next ones wait
 url = "http://127.0.0.1:11434"  # the Ollama that answers; questions and answers go there and nowhere else
 model = ""             # empty: the first one installed
 
+[weather]
+place = ""             # naming one shows its temperature in the bar and sends the place to url, unencrypted, every 30 minutes; empty: no cell, no request
+url = "http://wttr.in" # asked for /<place>?format=%t; http only
+
 [snip]
 boxes = ["windows", "panels", "content"]  # what gets a box of its own; content is what is found inside the other two
 tip_ms = 1400          # how long each of the tag's two texts stays, at most 60000; 0 shows only its icon

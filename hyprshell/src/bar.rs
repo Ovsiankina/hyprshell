@@ -8,7 +8,9 @@ use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{BarView, VitalView};
-use hyprshell_core::vitals::Level;
+use hyprshell_core::readout::Touch;
+use hyprshell_core::vitals::trace::Trace;
+use hyprshell_core::vitals::{Level, Vital};
 use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
@@ -40,8 +42,17 @@ const ICON: f32 = 16.0;
 
 const NOTE: &[u8] = include_bytes!("../assets/icons/note.svg");
 const BELL: &[u8] = include_bytes!("../assets/icons/bell.svg");
+const CLOUD: &[u8] = include_bytes!("../assets/icons/cloud.svg");
+const WIRED: &[u8] = include_bytes!("../assets/icons/wired.svg");
+const BLUETOOTH: &[u8] = include_bytes!("../assets/icons/bluetooth.svg");
 
-pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Message, on_stop: Message, on_status: Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(
+    v: &BarView,
+    on_workspace: fn(u32) -> Message,
+    on_vital: impl Fn(Vital, Touch) -> Message,
+    on_stop: Message,
+    on_status: Message,
+) -> Element<'a, Message> {
     let p = &v.palette;
     let plain = Font::with_name(type_::TEXT);
     let lettering = Font::with_name(type_::LETTERING);
@@ -111,14 +122,23 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
         let fill = ink(fill);
         let number = text(n.to_string()).font(bold()).size(13.0).line_height(LineHeight::Absolute(13.0.into())).color(ink(on));
-        container(number).padding([0.0, 5.0]).center_y(16.0).style(move |_| container::Style {
+        let count = container(number).padding([0.0, 5.0]).center_y(16.0);
+        // At least 18 wide, which one digit does not fill.
+        let count = if n < 10 { count.center_x(18.0) } else { count };
+        count.style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             border: Border { radius: 3.0.into(), ..Default::default() },
             ..Default::default()
         })
     });
+    let weather = v.weather.clone().map(|degrees| {
+        cell(p.ground, row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center))
+    });
+    // What is off or not connected is as faint as the rule between two counts.
+    let off = Rgba { a: 0.5, ..p.ink_2 };
+    let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
-    let bell = row![icon(BELL, p.ink), count].spacing(GAP).align_y(Vertical::Center);
+    let bell = row![icon(BELL, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
     let status = stack![mouse_area(cell(p.ground, bell)).on_press(on_status), Hit];
 
     // The cells are there from the first frame and gone at once; only the
@@ -128,13 +148,14 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
         cells.then_some(title),
         window(v, 0, [0.2, 0.4], 18.0),
         media.filter(|_| cells),
-        (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals)),
+        (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
     ]
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
         recording.filter(|_| cells),
         cells.then_some(clock),
+        weather.filter(|_| cells),
         window(v, 1, [0.72, 0.6], 39.0),
         updates.filter(|_| cells),
         cells.then_some(status),
@@ -166,6 +187,13 @@ pub fn view<'a, Message: Clone + 'a>(v: &BarView, on_workspace: fn(u32) -> Messa
 
 fn centre_width(v: &BarView) -> f32 {
     2.0 * 4.0 + DOT_BOX * v.workspaces.len().max(1) as f32
+}
+
+/// Where a cell of the vitals starts, from the left edge of the output: they
+/// end where the workspaces' side begins.
+pub fn vital_left(v: &BarView, index: usize) -> f32 {
+    let row = v.vitals.len() as f32 * (VITAL + VITAL_GAP) - VITAL_GAP;
+    (v.output.0 as f32 - centre_width(v)) / 2.0 - size::SPACE_2 - row + index as f32 * (VITAL + VITAL_GAP)
 }
 
 /// How wide the focused window's name may be.
@@ -206,12 +234,12 @@ fn shaped<'a, Message: 'a>(
 }
 
 /// One row of equal cells cut by gaps, with cell corners only at its ends.
-fn vitals<'a, Message: 'a>(p: &Palette, cells: &[VitalView]) -> Element<'a, Message> {
+fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], on_touch: impl Fn(Vital, Touch) -> Message) -> Element<'a, Message> {
     let last = cells.len().saturating_sub(1);
     let row = cells.iter().enumerate().map(|(i, vital)| {
         // The level changes the whole cell; the number stays readable in each.
         let (fill, on, unlit) = match vital.level {
-            Level::Normal => (p.ground, p.ink, p.slit),
+            Level::Normal => (if vital.open { p.plate_hi } else { p.ground }, p.ink, p.slit),
             Level::Heavy => (p.swirl[2], p.on_swirl_3, Rgba { a: 0.18, ..p.on_swirl_3 }),
             Level::Critical => (p.red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
         };
@@ -219,7 +247,7 @@ fn vitals<'a, Message: 'a>(p: &Palette, cells: &[VitalView]) -> Element<'a, Mess
         let radius = border::Radius::default()
             .left(if i == 0 { size::CELL } else { 0.0 })
             .right(if i == last { size::CELL } else { 0.0 });
-        shaped(
+        let shape = shaped(
             fill,
             radius,
             Some(VITAL),
@@ -230,29 +258,32 @@ fn vitals<'a, Message: 'a>(p: &Palette, cells: &[VitalView]) -> Element<'a, Mess
                     .width(Length::Fill)
                     .align_x(Horizontal::Right)
                     .padding(Padding::ZERO.right(GAP)),
-                trace(vital, ink(lit), ink(unlit)),
+                trace(&vital.trace, 3.0, ink(lit), ink(unlit)),
             ]
             .align_y(Vertical::Center),
-        )
+        );
+        let on = |touch| on_touch(vital.vital, touch);
+        let area = mouse_area(shape).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave)).on_press(on(Touch::Press));
+        container(stack![area, Hit]).height(size::CELL_HEIGHT).into()
     });
-    iced::widget::Row::with_children(row).spacing(VITAL_GAP).into()
+    let row = iced::widget::Row::with_children(row).spacing(VITAL_GAP);
+    container(row).center_y(Length::Fill).into()
 }
 
 /// The heartbeat on its dot matrix.
-fn trace(vital: &VitalView, lit: Color, unlit: Color) -> Quads {
-    const PITCH: f32 = 3.0;
-    let (cols, rows) = (vital.trace.cols(), vital.trace.rows());
+pub fn trace(trace: &Trace, pitch: f32, lit: Color, unlit: Color) -> Quads {
+    let (cols, rows) = (trace.cols(), trace.rows());
     let shapes = (0..cols)
         .flat_map(|col| (0..rows).map(move |row| (col, row)))
         .map(|(col, row)| {
-            let dot = vital.trace.dot(col, row);
-            let r = dot.radius * PITCH;
-            let centre = |i: usize| (i as f32 + 0.5) * PITCH;
+            let dot = trace.dot(col, row);
+            let r = dot.radius * pitch;
+            let centre = |i: usize| (i as f32 + 0.5) * pitch;
             let rect = Rectangle { x: centre(col) - r, y: centre(row) - r, width: 2.0 * r, height: 2.0 * r };
             (rect, r, if dot.lit { lit } else { unlit })
         })
         .collect();
-    Quads { size: Size::new(cols as f32 * PITCH, rows as f32 * PITCH), shapes }
+    Quads { size: Size::new(cols as f32 * pitch, rows as f32 * pitch), shapes }
 }
 
 /// Numbered dots in one cell. Empty: the number only. Has windows: a dot.
@@ -360,10 +391,10 @@ fn bold() -> Font {
     Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT }
 }
 
-fn line<'a>(words: impl text::IntoFragment<'a>, font: Font, (size, height): (f32, f32), color: Rgba) -> iced::widget::Text<'a> {
+pub fn line<'a>(words: impl text::IntoFragment<'a>, font: Font, (size, height): (f32, f32), color: Rgba) -> iced::widget::Text<'a> {
     text(words).font(font).size(size).line_height(LineHeight::Absolute(height.into())).color(ink(color))
 }
 
-fn ink(c: Rgba) -> Color {
+pub fn ink(c: Rgba) -> Color {
     Color::from_rgba(c.r, c.g, c.b, c.a)
 }

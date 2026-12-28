@@ -17,6 +17,7 @@ mod options;
 mod plate;
 mod quads;
 mod quit;
+mod readout;
 mod wall;
 mod bar;
 mod game;
@@ -49,7 +50,8 @@ use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
-use hyprshell_core::vitals::trace;
+use hyprshell_core::readout::Touch;
+use hyprshell_core::vitals::{Vital, trace};
 use iced::{Color, Element, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
@@ -118,6 +120,10 @@ pub enum Message {
     /// Asked once at start: how to write a dispatch, and what has the focus.
     HyprStart(hypr::ConfigProvider, Option<hypr::Client>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
+    /// The pointer on a cell of the vitals, on this monitor's bar.
+    Vital(String, Vital, Touch),
+    /// The temperature outside, for the place that was asked about.
+    Weather(config::Weather, Option<String>),
     /// One column of every heartbeat.
     Trace,
     Media(Option<hyprshell_core::media::Media>),
@@ -262,6 +268,8 @@ enum Role {
     Side(Side),
     Run,
     Bar,
+    /// Above one cell of the bar. Another cell is another surface.
+    Readout(Vital),
     Wall,
     Quit,
     Game,
@@ -309,6 +317,18 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         ((name.clone(), Role::Bar), place)
     });
+    let readout = vm.readout.iter().filter_map(|r| {
+        // Above the bar without a margin: see the side panels.
+        let bar = vm.bars.get(&r.output)?;
+        let right = bar.output.0 as f32 - readout::WIDTH - 2.0 * readout::RIM;
+        let left = (bar::vital_left(bar, r.index) - readout::RIM).min(right).max(0.0).round() as i32;
+        let place = Place {
+            size: LayerSize::px((readout::WIDTH + 2.0 * readout::RIM) as u32, readout::height(r)),
+            anchor: Anchor::Bottom | Anchor::Left,
+            margin: Margin { left, ..Margin::default() },
+        };
+        Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
+    });
     let walls = vm.walls.keys().map(|name| {
         let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() };
         ((name.clone(), Role::Wall), place)
@@ -330,7 +350,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
         ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default() })
     });
-    sides.chain(run).chain(bars).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    sides.chain(run).chain(bars).chain(readout).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -338,6 +358,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Run => a.run == b.run,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
+        Role::Readout(_) => a.readout == b.readout,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
@@ -468,6 +489,14 @@ impl App {
             let ring = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
             return Task::batch([ring, self.keep_agenda(), self.update(message)]);
         }
+        // Looked at with every message too: a bar may have come in sight.
+        if let Some(asked) = self.state.weather_due() {
+            let ask = blocking(move || {
+                let answer = hyprshell_core::weather::ask(&asked);
+                (asked, answer)
+            });
+            return Task::batch([ask.map(|(asked, answer)| Message::Weather(asked, answer)), self.update(message)]);
+        }
         match message {
             // An update is a new mode or scale: the size may have changed.
             Message::Shell(ShellEvent::OutputAdded(info) | ShellEvent::OutputUpdated(info)) => {
@@ -566,6 +595,14 @@ impl App {
                 self.state.set_vitals(readings);
                 self.reconcile()
             }
+            Message::Vital(output, vital, touch) => {
+                self.state.touch_vital(&output, vital, touch);
+                self.reconcile()
+            }
+            Message::Weather(asked, answer) => {
+                self.state.weather_came(&asked, answer);
+                self.reconcile()
+            }
             Message::Trace => {
                 self.state.trace_step();
                 self.reconcile()
@@ -579,6 +616,7 @@ impl App {
                 self.reconcile()
             }
             Message::Workspace(number) => {
+                self.state.readout = None;
                 let dispatch = hyprshell_core::workspaces::dispatch(number, self.state.provider);
                 Task::future(async move {
                     let sent = tokio::task::spawn_blocking(move || hypr::request(&dispatch)).await;
@@ -792,10 +830,13 @@ impl App {
                 self.keeping = false;
                 self.keep()
             }
-            Message::Machine(sample) => self.game(|g, a| {
-                g.panel.apply(std::sync::Arc::unwrap_or_clone(sample), a.now);
-                None
-            }),
+            Message::Machine(sample) => {
+                self.state.set_sample(&sample);
+                self.game(|g, a| {
+                    g.panel.apply(std::sync::Arc::unwrap_or_clone(sample), a.now);
+                    None
+                })
+            }
             Message::Capture(kind, extent) => {
                 if self.state.snip.as_ref().is_some_and(|s| s.is_recording()) {
                     return self.update(Message::SnipStop);
@@ -1426,7 +1467,7 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Bar => Layer::Top,
+                                Role::Bar | Role::Readout(_) => Layer::Top,
                                 Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped => Layer::Overlay,
                             },
                             anchor: place.anchor,
@@ -1513,7 +1554,11 @@ impl App {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
-            Role::Bar => self.vm.bars.get(name).map(|bar| bar::view(bar, Message::Workspace, Message::SnipStop, Message::Ctl(Command::Control))),
+            Role::Bar => self.vm.bars.get(name).map(|bar| {
+                let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
+                bar::view(bar, Message::Workspace, on_vital, Message::SnipStop, Message::Ctl(Command::Control))
+            }),
+            Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
             Role::Wall => self.vm.walls.get(name).map(wall::view),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
@@ -1591,7 +1636,8 @@ impl App {
             },
             subscriptions::notifications(self.notes_attempt),
             subscriptions::lights(self.outputs.values().cloned().collect()),
-            match self.vm.control {
+            // One reader each, for the bar and the control menu.
+            match self.vm.links {
                 true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
                 false => Subscription::none(),
             },

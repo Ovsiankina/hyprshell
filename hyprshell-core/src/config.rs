@@ -25,6 +25,8 @@ pub struct Config {
     pub notifications: Notifications,
     /// Who answers in the ask panel.
     pub ask: crate::ask::Ollama,
+    /// The bar's temperature.
+    pub weather: Weather,
     pub snip: Snip,
 }
 
@@ -185,6 +187,21 @@ impl Default for Swirl {
     }
 }
 
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Weather {
+    /// Empty: no cell, and nobody is asked.
+    pub place: String,
+    /// A server that answers `/<place>?format=%t` with a temperature.
+    pub url: String,
+}
+
+impl Default for Weather {
+    fn default() -> Self {
+        Self { place: String::new(), url: "http://wttr.in".into() }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ConfigError {
     #[error("cannot read {path}: {source}")]
@@ -285,6 +302,9 @@ impl Config {
         }
         if self.ask.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("ask.url must be an http:// address, got {}", self.ask.url));
+        }
+        if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
+            p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
         }
         let s = &self.snip;
         if s.tip_ms > 60_000 {
@@ -611,6 +631,18 @@ mod tests {
             let err = Config::parse(&format!("[notifications]\nlife_ms = {}\nmax = {}\n", bad.0, bad.1)).unwrap_err();
             let ParseError::Invalid(p) = err else { panic!("{err}") };
             assert_eq!(p.len(), 2, "{p:?}");
+        }
+    }
+
+    #[test]
+    fn the_weather_is_off_until_a_place_is_named() {
+        let c = Config::default().weather;
+        assert_eq!((c.place.as_str(), c.url.as_str()), ("", "http://wttr.in"));
+        let c = Config::parse("[weather]\nplace = \"bern\"\nurl = \"http://127.0.0.1:8000\"\n").unwrap().weather;
+        assert_eq!((c.place.as_str(), c.url.as_str()), ("bern", "http://127.0.0.1:8000"));
+        for bad in ["https://wttr.in", "wttr.in", "http://", ""] {
+            let Err(ParseError::Invalid(p)) = Config::parse(&format!("[weather]\nurl = \"{bad}\"")) else { panic!("{bad}") };
+            assert_eq!(p, [format!("weather.url must be an http:// address, got {bad}")]);
         }
     }
 

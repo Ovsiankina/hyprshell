@@ -16,7 +16,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 /// One cell of the row. The config spells them in lowercase.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Vital {
     Cpu,
@@ -169,7 +169,7 @@ impl Sampler {
                 Vital::Temp => (self.temp.as_deref().and_then(sysfs::read_temp), false),
                 Vital::Bat => {
                     let battery = self.battery.as_deref().and_then(sysfs::read_battery);
-                    (battery.map(|b| b.percent), battery.is_some_and(|b| b.charging))
+                    (battery.as_ref().map(|b| b.percent), battery.is_some_and(|b| b.charging))
                 }
             };
             readings.push(Reading::new(vital, value, charging));

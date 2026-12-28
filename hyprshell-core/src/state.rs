@@ -9,7 +9,7 @@ use crate::run::{self, Run};
 use crate::color_menu::ColorMenu;
 use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
-use crate::config::Config;
+use crate::config::{self, Config};
 use crate::control::Audio;
 use crate::controls::Controls;
 use crate::game::{Around, Game, Kept, Tool};
@@ -18,16 +18,20 @@ use crate::media::Media;
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
+use crate::readout::{Readout, Touch};
 use crate::session::Action;
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
+use crate::system::Sample;
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Reading, Vital};
+use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
 use crate::wall::{Arrival, Wallpaper};
 use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -118,6 +122,12 @@ pub struct State {
     pub provider: hypr::ConfigProvider,
     /// What is playing, as MPRIS reports it.
     pub media: Option<Media>,
+    /// The readout above a vital, while one is open.
+    pub readout: Option<Readout>,
+    /// The temperature outside. `None` without a place or an answer.
+    pub weather: Option<String>,
+    /// When to ask for it again, in shell time.
+    weather_next: Duration,
     /// Pending updates, as of the last count. Unknown before the first one.
     pub updates: Updates,
     /// The last sample of the vitals, one per cell. Empty before the first.
@@ -227,6 +237,9 @@ impl State {
             focused: FocusedWindow::desktop(),
             provider: hypr::ConfigProvider::default(),
             media: None,
+            readout: None,
+            weather: None,
+            weather_next: Duration::ZERO,
             updates: Updates::default(),
             vitals: Vec::new(),
             traces: Vec::new(),
@@ -358,6 +371,7 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
+        self.readout.take_if(|r| r.output == name);
         if self.run.as_ref().is_some_and(|r| r.output == name) {
             self.run = None;
         }
@@ -465,6 +479,7 @@ impl State {
         if !self.visible || !self.monitors.contains_key(output) {
             return;
         }
+        self.readout = None;
         match side {
             Side::Left => self.take_keyboard(Keys::Ask),
             // It takes no keys before it is clicked, but snip is in its way.
@@ -627,6 +642,7 @@ impl State {
         for (name, m) in &mut self.monitors {
             m.fullscreen = fullscreen.iter().any(|f| f == name);
         }
+        self.readout.take_if(|r| fullscreen.contains(&r.output));
     }
 
     /// Fresh Hyprland replies: the workspaces of the bar and the fullscreen
@@ -656,11 +672,67 @@ impl State {
             .collect();
     }
 
+    /// The pointer on a cell of the vitals. One readout is open at a time.
+    pub fn touch_vital(&mut self, output: &str, vital: Vital, touch: Touch) {
+        let same = |r: &Readout| r.output == output && r.vital == vital;
+        let open = self.readout.as_ref().filter(|r| same(r));
+        match (touch, open) {
+            (Touch::Enter, Some(_)) | (Touch::Leave, None) => return,
+            (Touch::Leave, Some(r)) if r.pinned => return,
+            (Touch::Leave, Some(_)) => return self.readout = None,
+            (Touch::Press, Some(r)) if r.pinned => return self.readout = None,
+            _ => {}
+        }
+        let Some(reading) = self.vitals.iter().find(|r| r.vital == vital).filter(|_| self.visible) else { return };
+        let was = self.readout.take();
+        let kept = was.as_ref().filter(|r| same(r)).cloned();
+        self.readout = Some(Readout {
+            pinned: touch == Touch::Press,
+            sample: was.and_then(|r| r.sample),
+            ..kept.unwrap_or_else(|| Readout::new(output, reading))
+        });
+    }
+
+    /// The machine as the system panel reads it, for the open readout.
+    pub fn set_sample(&mut self, sample: &Arc<Sample>) {
+        if let Some(readout) = &mut self.readout {
+            readout.sample = Some(sample.clone());
+        }
+    }
+
+    /// Somebody can see a bar.
+    pub fn bar_seen(&self) -> bool {
+        self.visible && self.monitors.values().any(|m| !m.fullscreen)
+    }
+
+    /// When the weather is to be asked for, if ever.
+    pub fn weather_at(&self) -> Option<Duration> {
+        (self.bar_seen() && !self.config.weather.place.trim().is_empty()).then_some(self.weather_next)
+    }
+
+    /// It is time to ask. The next time is set here and not by the answer, so
+    /// no failure and no hiding makes the shell ask more often.
+    pub fn weather_due(&mut self) -> Option<config::Weather> {
+        self.weather_at().filter(|at| *at <= self.now)?;
+        self.weather_next = self.now + weather::EVERY;
+        Some(self.config.weather.clone())
+    }
+
+    /// The answer to a question, unless the config asks another one by now.
+    pub fn weather_came(&mut self, asked: &config::Weather, answer: Option<String>) {
+        if *asked == self.config.weather {
+            self.weather = answer;
+        }
+    }
+
     /// One column of every heartbeat that has a value.
     pub fn trace_step(&mut self) {
         for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
             if let Some(value) = reading.value {
                 trace.step(reading.vital.gauge(), value);
+                if let Some(readout) = self.readout.as_mut().filter(|r| r.vital == reading.vital) {
+                    readout.trace.step(reading.vital.gauge(), value);
+                }
             }
         }
     }
@@ -675,6 +747,10 @@ impl State {
                     self.traces.clear();
                 }
                 self.notes.limits = Limits::of(&config);
+                if config.weather != self.config.weather {
+                    self.weather = None;
+                    self.weather_next = self.now;
+                }
                 self.config = config;
                 self.config_error = None;
                 self.sync_colors();
@@ -738,6 +814,7 @@ impl State {
         }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.run = None;
+        self.readout = None;
         self.sides.clear();
         self.quit = None;
         self.snip.take_if(|s| s.is_picking());
