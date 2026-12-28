@@ -521,7 +521,13 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            if let Err(e) = action.run(self.state.provider, hyprshell_core::apps::spawn) {
+            // The test benches set this: a bench must never lock, suspend or
+            // power off the machine it runs on.
+            let run = |argv: &[String]| match std::env::var_os("HYPRSHELL_DRY_RUN") {
+                Some(_) => Ok(tracing::warn!("dry run, not started: {argv:?}")),
+                None => hyprshell_core::apps::spawn(argv),
+            };
+            if let Err(e) = action.run(self.state.provider, run) {
                 tracing::error!("{}: {e}", action.name());
             }
         }
