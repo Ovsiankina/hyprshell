@@ -258,17 +258,23 @@ impl Playing {
     }
 
     /// The players without the ones that play what another one plays: a
-    /// browser shows up twice when an extension speaks for it. The one with a
-    /// cover stands for the others.
-    pub fn listed(&self, now: Instant) -> Vec<&Media> {
-        let mut groups: Vec<Vec<&Media>> = Vec::new();
+    /// browser shows up twice when an extension speaks for it. The current one
+    /// stands for the others, so that the bar and a list agree; else the first
+    /// with a cover.
+    pub fn listed<'a>(&'a self, now: Instant) -> Vec<&'a Media> {
+        let mut groups: Vec<Vec<&'a Media>> = Vec::new();
         for media in &self.players {
             match groups.iter_mut().find(|group| same(group[0], media, now)) {
                 Some(group) => group.push(media),
                 None => groups.push(vec![media]),
             }
         }
-        groups.iter().map(|group| *group.iter().find(|m| m.cover.is_some()).unwrap_or(&group[0])).collect()
+        let current = self.current().map(|m| &m.key);
+        let best = |group: Vec<&'a Media>| {
+            let one = group.iter().find(|m| current == Some(&m.key)).or_else(|| group.iter().find(|m| m.cover.is_some()));
+            *one.unwrap_or(&group[0])
+        };
+        groups.into_iter().map(best).collect()
     }
 }
 
@@ -867,6 +873,10 @@ mod tests {
         assert_eq!(listed(vec![m(Some("go"), Some(100), 0, false), m(Some("good"), Some(200), 0, true)]), [false, true]);
         assert_eq!(listed(vec![m(None, Some(100), 7, false), m(Some("x"), Some(100), 8, true)]), [true]);
         assert_eq!(listed(vec![m(None, None, 0, false), m(None, None, 0, false)]).len(), 2);
+        // The current one is never hidden behind another.
+        let mut players = vec![m(Some("a"), None, 0, false), m(Some("a"), None, 0, true)];
+        players[0].key = "one".into();
+        assert_eq!(Playing { players, current: Some(0) }.listed(t)[0].key, "one");
     }
 
     /// The path a player takes that was there before the shell: ListNames,

@@ -38,7 +38,9 @@ pub struct PlayerView {
     pub position: Option<String>,
     /// `None` for a stream too.
     pub length: Option<String>,
-    /// How much of it is over, 0 to 1. `None` without a length.
+    /// How much of it is over, 0 to 1, in whole seconds like `position`: so
+    /// the view changes once a second and not with every message. `None`
+    /// without a length.
     pub part: Option<f32>,
     /// The length itself: a slider at `x` asks for `Do::Seek(length * x)`.
     pub whole: Option<Duration>,
@@ -95,7 +97,7 @@ impl State {
             album: m.album.clone(),
             position: position.map(face),
             length: m.length.map(face),
-            part: position.zip(m.length).map(|(at, length)| (at.as_secs_f32() / length.as_secs_f32()).min(1.0)),
+            part: position.zip(m.length).map(|(at, length)| (at.as_secs() as f32 / length.as_secs_f32()).min(1.0)),
             whole: m.length,
             cover: match &m.cover {
                 Some(Cover::File(path)) => Some(path.clone()),
@@ -173,8 +175,12 @@ mod tests {
         let view = s.media_view().players.remove(0);
         assert_eq!((view.name.as_str(), view.title.as_deref(), view.current), ("mpv", Some("a song"), true));
         assert_eq!((view.position.as_deref(), view.length.as_deref()), (Some("1:23"), Some("1:01:40")));
-        assert!((view.part.unwrap() - 83.25 / 3700.0).abs() < 1e-6);
+        assert!((view.part.unwrap() - 83.0 / 3700.0).abs() < 1e-6);
         assert_eq!((view.can_seek, view.can_next, view.can_play_pause), (true, false, false));
+        let same = s.media_view();
+        s.advance(Duration::from_millis(1990));
+        assert_eq!(s.media_view(), same, "another view would be another frame");
+        s.advance(Duration::from_millis(1250));
         // Awake again on the next second, just past it.
         assert_eq!(s.media_next(), Some(Duration::from_millis(2001)));
         s.advance(Duration::from_millis(2001));
