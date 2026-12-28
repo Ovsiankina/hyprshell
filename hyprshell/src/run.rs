@@ -165,11 +165,8 @@ fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, on: fn(Do) -
         let pressed = mouse_area(cell(p, c, i, r.cells.len(), ringed, w, h)).on_enter(on(Do::Hover(i))).on_press(on(Do::Press(i)));
         layers = layers.push(pin(pressed).x(x).y(y));
     }
-    let line = ink(p.ink, 1.0 - r.ring_faint);
-    let ring = container(Space::new()).width(CELL_W).height(CELL_H).style(move |_| container::Style {
-        border: Border { color: line, width: RING, radius: size::CELL.into() },
-        ..Default::default()
-    });
+    let line = Rgba { a: 1.0 - r.ring_faint, ..p.ink };
+    let ring = shader(Plate { ring: RING, ..plate(14, line, [[size::CELL; 2]; 4]) }).width(CELL_W).height(CELL_H);
     layers.push(pin(ring).x(cell_x(r.ring)).y(JOIN + PAD)).push(v.open.then(|| pin(hit(W, ROW_H)).y(JOIN))).into()
 }
 
@@ -187,18 +184,9 @@ fn cell<'a, Message: 'a>(p: &Palette, c: &CellView, i: usize, of: usize, ringed:
     // The row's outer cells follow the plate's corners.
     let radii = [small, small, if i + 1 == of { big } else { small }, if i == 0 { big } else { small }];
     let slot = 4 + 2 * i as u32;
-    let mut layers = match c.current {
-        // The workspace we are on: an outline, drawn as a plate under a smaller one.
-        true => stack![
-            shader(plate(slot, Rgba { a: shown, ..p.accent_fill }, radii)).width(w).height(h),
-            pin(shader(plate(slot + 1, Rgba { a: shown, ..p.ground }, radii.map(|r| r.map(|v| (v - RING).max(0.0)))))
-                .width(w - 2.0 * RING)
-                .height(h - 2.0 * RING))
-            .x(RING)
-            .y(RING),
-        ],
-        false => stack![shader(plate(slot, Rgba { a: shown, ..p.ground }, radii)).width(w).height(h)],
-    };
+    // The workspace we are on has an outline.
+    let outline = c.current.then(|| shader(Plate { ring: RING, ..plate(slot + 1, Rgba { a: shown, ..p.accent_fill }, radii) }).width(w).height(h));
+    let mut layers = stack![shader(plate(slot, Rgba { a: shown, ..p.ground }, radii)).width(w).height(h), outline];
     if c.windows.is_empty() {
         layers = layers.push(container(digits(c.number, 1.0 - c.wipe, ink(p.plate, shown))).center_x(w).center_y(h));
     }
@@ -414,7 +402,7 @@ fn held<'a, Message: 'a>(part: Option<impl Into<Element<'a, Message>>>) -> Eleme
 }
 
 fn plate(slot: u32, color: Rgba, radii: [[f32; 2]; 4]) -> Plate {
-    Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2] }
+    Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }
 }
 
 /// A piece of the surface that takes the pointer.
