@@ -22,10 +22,14 @@ pub enum Command {
     Quit,
     /// Switch the wallpaper between its two pictures, slate and swirl.
     Wallpaper,
+    /// Pick a part of the screen as a picture, or leave. Ends a recording.
+    Snip,
+    /// Pick a part of the screen as a video, or leave. Ends a recording.
+    Record,
 }
 
 impl Command {
-    pub const ALL: [Command; 7] = [
+    pub const ALL: [Command; 9] = [
         Command::Reload,
         Command::Toggle,
         Command::Run,
@@ -33,6 +37,8 @@ impl Command {
         Command::Control,
         Command::Quit,
         Command::Wallpaper,
+        Command::Snip,
+        Command::Record,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -44,6 +50,8 @@ impl Command {
             Command::Control => "control",
             Command::Quit => "quit",
             Command::Wallpaper => "wallpaper",
+            Command::Snip => "snip",
+            Command::Record => "record",
         }
     }
 

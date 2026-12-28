@@ -30,6 +30,11 @@ const MAX_ACTIONS: usize = 8;
 /// of an earlier connection keep theirs to themselves.
 static LAST_ID: AtomicU32 = AtomicU32::new(0);
 
+/// An id for a note of the shell's own, which comes from no program.
+pub fn next_id() -> u32 {
+    LAST_ID.fetch_add(1, Ordering::Relaxed) + 1
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum NotifyError {
     /// Another program shows the notifications of this session.
@@ -122,7 +127,7 @@ impl Daemon {
     ) -> u32 {
         // An id from before the shell started may since belong to another note.
         let known = (1..=LAST_ID.load(Ordering::Relaxed)).contains(&replaces_id);
-        let id = if known { replaces_id } else { LAST_ID.fetch_add(1, Ordering::Relaxed) + 1 };
+        let id = if known { replaces_id } else { next_id() };
         let call = Call { app: app_name, icon: app_icon, title: summary, body, actions, hints, timeout: expire_timeout };
         let _ = self.events.send(Event::Arrived(call.note(id, Local::now())));
         id

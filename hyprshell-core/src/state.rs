@@ -12,6 +12,7 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::quit::Quit;
 use crate::session::Action;
+use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Reading, Vital};
@@ -69,6 +70,10 @@ pub struct State {
     pub sides: BTreeMap<Side, Panel>,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
+    /// Snip or record, from the first frame to the last.
+    pub snip: Option<Snip>,
+    /// How many tips snip has shown: each time has another one.
+    pub snip_tips: usize,
     /// The notifications: the cards on screen and the list of all of them.
     pub notes: Notes,
     /// The monitor the cards on screen hang on.
@@ -163,6 +168,8 @@ impl State {
             icons: HashMap::new(),
             sides: BTreeMap::new(),
             quit: None,
+            snip: None,
+            snip_tips: 0,
             notes,
             notes_output: None,
             wallpaper: Wallpaper::default(),
@@ -182,6 +189,54 @@ impl State {
     pub fn advance(&mut self, now: Duration) {
         self.now = now;
         self.notes.advance(now);
+        let pace = self.config.motion.pace();
+        if let Some(snip) = &mut self.snip {
+            snip.settle(now, pace);
+        }
+        self.snip.take_if(|s| s.gone(now));
+    }
+
+    /// The screens were captured: show them, and pick from them. Not over
+    /// one that is there already.
+    pub fn open_snip(&mut self, kind: Kind, screens: Vec<Screen>, pointer: (i32, i32)) {
+        if screens.is_empty() || self.snip.is_some() {
+            return;
+        }
+        let tip = Duration::from_millis(self.config.snip.tip_ms.into());
+        let selection = Selection::new(kind, screens, pointer, tip, self.snip_tips, self.now);
+        self.snip_tips = selection.tips();
+        self.snip = Some(Snip::picking(selection, self.now));
+    }
+
+    /// Input for the selection. What comes back is to be done.
+    pub fn snip_do(&mut self, input: impl FnOnce(&mut Selection, Duration) -> Act) -> Option<Job> {
+        let (now, pace) = (self.now, self.config.motion.pace());
+        let snip = self.snip.as_mut()?;
+        let act = input(snip.selection()?, now);
+        if act == Act::Close {
+            self.snip = None;
+            return None;
+        }
+        snip.follow(act, now, pace)
+    }
+
+    /// The recorder runs. It comes back when nobody wants it any more.
+    pub fn snip_started(&mut self, video: Video) -> Option<Video> {
+        match &mut self.snip {
+            Some(snip) => snip.started(video),
+            None => Some(video),
+        }
+    }
+
+    /// End a recording, or one that is about to start. The recorder comes
+    /// back, to be told.
+    pub fn snip_stop(&mut self) -> Option<Video> {
+        self.snip.take_if(|s| s.is_recording())?.video().cloned()
+    }
+
+    /// The recorder is gone, whoever ended it.
+    pub fn snip_over(&mut self, video: &Video) {
+        self.snip.take_if(|s| s.video() == Some(video));
     }
 
     /// A notification, and the monitor that has the focus. All cards hang on
@@ -219,6 +274,8 @@ impl State {
         }
         self.sides.retain(|_, panel| panel.output != name);
         self.quit.take_if(|q| q.output == name);
+        // The frames no longer fit the outputs. A recorder ends by itself.
+        self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.hush_notes();
     }
 
@@ -469,6 +526,7 @@ impl State {
         self.run = None;
         self.sides.clear();
         self.quit = None;
+        self.snip.take_if(|s| s.is_picking());
         self.hush_notes();
     }
 

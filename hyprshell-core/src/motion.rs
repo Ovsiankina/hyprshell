@@ -71,6 +71,11 @@ impl Tween {
         self.from + (self.to - self.from) * self.ease.at(elapsed.as_secs_f32() / self.duration.as_secs_f32())
     }
 
+    /// Where it is heading, or rests.
+    pub fn target(&self) -> f32 {
+        self.to
+    }
+
     /// Head for a new value from wherever this one is right now.
     pub fn retarget(&mut self, to: f32, now: Duration, delay_ms: u64, duration_ms: u64, ease: Ease) {
         *self = Self {

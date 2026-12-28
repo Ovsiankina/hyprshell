@@ -126,6 +126,15 @@ impl Selection {
         self.screens.iter().find(|s| s.name == output)
     }
 
+    /// Where the pointer is, on the screen it is on.
+    pub fn at(&self) -> (i32, i32) {
+        self.at
+    }
+
+    pub fn screens(&self) -> &[Screen] {
+        &self.screens
+    }
+
     /// For the next [`Selection::new`].
     pub fn tips(&self) -> usize {
         self.tips + 1
@@ -240,7 +249,8 @@ impl Selection {
         })
     }
 
-    fn own(&self) -> Option<Rect> {
+    /// The box being drawn.
+    pub fn own(&self) -> Option<Rect> {
         let p = self.press.as_ref().filter(|p| p.dragging)?;
         let (x, y) = (p.from.0.min(self.at.0), p.from.1.min(self.at.1));
         Some(Rect { x, y, w: (p.from.0 - self.at.0).abs(), h: (p.from.1 - self.at.1).abs() })
@@ -266,6 +276,14 @@ impl Selection {
         }
     }
 
+    /// What the tag says; `None` when it is only its icon.
+    pub fn says(&self, now: Duration) -> Option<Says> {
+        match (self.own(), self.screens.get(self.on)) {
+            (Some(own), Some(screen)) => Some(Says::Size(screen.size_text(own))),
+            _ => self.hint(now).map(|(words, _)| Says::Words(words)),
+        }
+    }
+
     /// How long until the tag changes by itself; `None` when it will not.
     pub fn wake(&self, now: Duration) -> Option<Duration> {
         self.hint(now).map(|(_, rest)| rest)
@@ -276,9 +294,9 @@ impl Selection {
         let screen = &self.screens[i];
         let here = i == self.on;
         let own = self.own().filter(|_| here);
-        let tag = |anchor, says| Some(Tag { kind: self.kind, anchor, says });
+        let tag = |anchor| Some(Tag { kind: self.kind, anchor, says: self.says(now) });
         if let Some(own) = own {
-            return Look { own: Some(own), tag: tag(self.at, Some(Says::Size(screen.size_text(own)))), ..Look::default() };
+            return Look { own: Some(own), tag: tag(self.at), ..Look::default() };
         }
         let press = self.press.as_ref().filter(|_| here);
         let lit = if let Some(p) = press { p.lit.clone() } else if here { self.lit() } else { None };
@@ -293,7 +311,7 @@ impl Selection {
             lines: screen.targets.iter().filter(|t| t.offered).map(|t| t.rect).filter(others).collect(),
             parts: holder.map_or(Vec::new(), |t| t.kids.iter().copied().filter(others).collect()),
             own: None,
-            tag: if here { tag(anchor, self.hint(now).map(|(words, _)| Says::Words(words))) } else { None },
+            tag: if here { tag(anchor) } else { None },
             lit,
         }
     }

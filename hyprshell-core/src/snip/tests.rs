@@ -1,5 +1,6 @@
 use super::*;
 use crate::hypr::{Client, Layer, Monitor, WorkspaceRef};
+use crate::motion::Pace;
 use chrono::{NaiveDate, NaiveDateTime};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -675,7 +676,7 @@ fn wf_recorder_gets_the_region_in_global_logical_pixels() {
     let (dir, fake) = (Dir::new("wf"), Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() }));
     let video = record(&fake, &dir.0, false).unwrap();
     assert_eq!(video.path, dir.0.join("recording_2026-12-28_11.40.05.mp4"));
-    let want = format!("start wf-recorder --pixel-format yuv420p -g 1400,400 900x560 -f {}", video.path.display());
+    let want = format!("start wf-recorder --no-damage --pixel-format yuv420p -g 1400,400 900x560 -f {}", video.path.display());
     assert_eq!(*fake.log.lock().unwrap(), [want]);
 }
 
@@ -700,6 +701,22 @@ fn gpu_screen_recorder_is_preferred() {
 }
 
 #[test]
+fn the_recorder_ends_with_the_shell() {
+    let (dir, fake) = (Dir::new("pdeath"), Arc::new(Fake { installed: &["wf-recorder", "setpriv"], ..Default::default() }));
+    record(&fake, &dir.0, false).unwrap();
+    let log = fake.log.lock().unwrap();
+    assert!(log[0].starts_with("start setpriv --pdeathsig INT wf-recorder "), "{log:?}");
+}
+
+#[test]
+fn a_stopped_recording_keeps_its_time() {
+    let (dir, fake) = (Dir::new("stopped"), Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() }));
+    let video = record(&fake, &dir.0, false).unwrap();
+    video.clone().stop(ms(4100)).unwrap();
+    assert_eq!(video.time(ms(9000)), "00:03");
+}
+
+#[test]
 fn without_a_recorder_nothing_starts() {
     let (dir, fake) = (Dir::new("none"), Arc::new(Fake::default()));
     assert!(record(&fake, &dir.0, false).unwrap_err().to_string().contains("gpu-screen-recorder"));
@@ -711,7 +728,7 @@ fn a_stopped_video_is_done_when_its_file_is() {
     let (dir, fake) = (Dir::new("stop"), Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() }));
     let video = record(&fake, &dir.0, false).unwrap();
     assert!(video.wait().is_err(), "it ended by itself, with an error");
-    video.stop().unwrap();
+    video.stop(ms(5200)).unwrap();
     assert!(video.wait().is_err(), "no file was written");
     std::fs::write(&video.path, b"mp4").unwrap();
     video.wait().unwrap();
@@ -728,6 +745,68 @@ fn the_time_of_a_recording_is_data() {
     assert_eq!(video.time(ms(1000 + 6_000_000)), "100:00");
     assert_eq!(video.wake(ms(2300)), ms(700));
     assert_eq!(video.wake(ms(3000)), ms(1000));
+}
+
+// ── from the first frame to the last ──
+
+fn open(kind: Kind) -> Snip {
+    Snip::picking(selection(kind), ms(0))
+}
+
+/// One call on the selection and what the layer makes of it.
+fn act(s: &mut Snip, now: u64, f: impl FnOnce(&mut Selection) -> Act) -> Option<Job> {
+    let act = f(s.selection().unwrap());
+    s.follow(act, ms(now), Pace::DESIGN)
+}
+
+#[test]
+fn the_tag_is_open_in_the_first_frame_and_folds_once() {
+    let mut s = open(Kind::Picture);
+    let fold = |s: &Snip, now| match s.sight("DP-3", ms(now)) {
+        Some(Sight::Pick { fold, says, .. }) => (fold, says.is_some()),
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(fold(&s, 0), (1.0, true));
+    assert_eq!(s.deadline(ms(100)), Some(ms(1400)));
+    s.settle(ms(1400), Pace::DESIGN);
+    assert!(!s.moving(ms(1400)), "another tip does not fold it");
+    s.settle(ms(2800), Pace::DESIGN);
+    assert!(s.moving(ms(2801)));
+    assert_eq!(fold(&s, 2800).0, 1.0);
+    assert_eq!(fold(&s, 2800 + FOLD_MS), (0.0, true));
+    assert_eq!(s.deadline(ms(2900)), None, "nothing is due any more");
+    assert!(!s.moving(ms(2800 + FOLD_MS)));
+}
+
+#[test]
+fn a_picture_flashes_and_is_gone() {
+    let mut s = open(Kind::Picture);
+    let whole = r(0, 0, 1920, 1080);
+    let job = act(&mut s, 1000, |s| s.key(Key::Space, ms(1000)));
+    assert_eq!(job, Some(Job::Shot { screen: with_text(screen()), rect: whole, how: How::Copy }));
+    assert_eq!(s.sight("DP-3", ms(1000)), Some(Sight::Flash { rect: whole, alpha: FLASH_ALPHA }));
+    assert!(!s.is_picking() && !s.painted() && s.moving(ms(1100)) && !s.gone(ms(1199)));
+    assert!(s.gone(ms(1000 + FLASH_MS)));
+    // Without motion there is no flash at all.
+    let mut s = open(Kind::Picture);
+    let act = s.selection().unwrap().key(Key::Space, ms(0));
+    s.follow(act, ms(0), Pace { controls: 0.0, decor: 0.0 });
+    assert!(s.gone(ms(0)));
+}
+
+#[test]
+fn a_recording_shows_its_time_until_it_stops() {
+    let mut s = open(Kind::Video);
+    let job = act(&mut s, 0, |s| s.key(Key::Space, ms(0)));
+    assert!(matches!(job, Some(Job::Record { .. })) && s.is_recording() && s.video().is_none() && s.painted());
+    let (dir, fake) = (Dir::new("stage"), Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() }));
+    let video = record(&fake, &dir.0, false).unwrap();
+    assert_eq!(s.started(video.clone()), None);
+    assert_eq!(s.sight("DP-3", ms(3500)), Some(Sight::Record { rect: video.rect, time: "00:02".into() }));
+    assert_eq!(s.sight("DP-2", ms(3500)), None);
+    assert_eq!(s.deadline(ms(3500)), Some(ms(4000)));
+    // One that arrives when nobody waits for it is handed back.
+    assert_eq!(open(Kind::Video).started(video.clone()), Some(video));
 }
 
 // ── the real runner, on programs the test starts itself ──
