@@ -486,13 +486,14 @@ impl App {
                 let current = playing.current().filter(|m| m.title.as_deref().is_some_and(|t| !t.trim().is_empty())).cloned();
                 let same = self.media.take().filter(|(old, _)| current.as_ref().is_some_and(|m| m.cover == old.cover));
                 let new = if same.is_none() { current.as_ref().and_then(|m| m.cover.clone()) } else { None };
+                // One on the web comes by `awaited`.
+                let file = |cover| if let Cover::File(path) = cover { Some(path) } else { None };
                 self.media = current.map(|m| (m, same.and_then(|(_, picture)| picture)));
-                new.map_or_else(Task::none, |cover| {
+                new.and_then(file).map_or_else(Task::none, |path| {
                     blocking(move || {
-                        let picture = picture(&cover);
-                        (cover, picture)
+                        let picture = crate::music::picture(&path);
+                        Message::Cover(Cover::File(path), picture)
                     })
-                    .map(|(cover, picture)| Message::Cover(cover, picture))
                 })
             }
             Message::Cover(cover, picture) => {
@@ -819,6 +820,10 @@ impl App {
             if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
             if self.exit == Exit::No && self.config.lock.media { Subscription::run(playing) } else { Subscription::none() },
             if self.exit == Exit::No { Subscription::run(countdown) } else { Subscription::none() },
+            match &self.media {
+                Some((Media { cover: Some(Cover::Remote(url)), .. }, None)) if self.exit == Exit::No => Subscription::run_with(url.clone(), awaited),
+                _ => Subscription::none(),
+            },
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
@@ -962,17 +967,31 @@ fn countdown() -> impl iced::futures::Stream<Item = Message> {
     })
 }
 
-/// The picture of what plays: a file the player names, or one the shell
-/// fetched before. The lock itself asks nothing of the web. The bytes say
-/// what kind it is: a fetched cover has no ending. Blocking.
-fn picture(cover: &Cover) -> Option<iced::widget::image::Handle> {
-    let path = match cover {
-        Cover::File(path) => path.clone(),
-        Cover::Remote(url) => media::cover::fetched(url, &media::cover::folder()?)?,
-    };
-    let bytes = std::fs::read(path).ok()?;
-    image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
-    Some(iced::widget::image::Handle::from_bytes(bytes))
+/// The picture of a cover on the web, once the shell has fetched it: it begins
+/// when the track does. The lock itself asks nothing of the web.
+fn awaited(url: &String) -> impl iced::futures::Stream<Item = Message> + use<> {
+    let url = url.clone();
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let Some(dir) = media::cover::folder() else { return };
+        let path = media::cover::kept(&url, &dir);
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel(1);
+        let watcher = std::fs::create_dir_all(&dir).map_err(|e| e.to_string());
+        let _watcher = match watcher.and_then(|()| crate::subscriptions::watch_file(&path, None, tx).map_err(|e| e.to_string())) {
+            Ok(watcher) => watcher,
+            Err(e) => return tracing::warn!("lock: no cover: {e}"),
+        };
+        loop {
+            let file = path.clone();
+            let picture = tokio::task::spawn_blocking(move || crate::music::picture(&file)).await.ok().flatten();
+            if picture.is_some() {
+                let _ = iced::futures::SinkExt::send(&mut out, Message::Cover(Cover::Remote(url), picture)).await;
+                return;
+            }
+            if iced::futures::StreamExt::next(&mut rx).await.is_none() {
+                return;
+            }
+        }
+    })
 }
 
 /// One order to the player, off the loop. In a dry run a player on the
@@ -1038,26 +1057,6 @@ mod tests {
     fn a_message_is_never_printed_with_what_was_typed() {
         let typed = press(letter("q"), Some("hunter2"), Modifiers::empty()).unwrap();
         assert_eq!(format!("{typed:?}"), "lock::Message");
-    }
-
-    #[test]
-    fn a_cover_is_known_by_its_bytes() {
-        let dir = std::env::temp_dir().join(format!("hyprshell-lock-cover-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let shown = |name: &str, bytes: &[u8]| {
-            let path = dir.join(name);
-            std::fs::write(&path, bytes).unwrap();
-            picture(&Cover::File(path)).is_some()
-        };
-        let one = image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 90]));
-        for format in [image::ImageFormat::Jpeg, image::ImageFormat::Png, image::ImageFormat::WebP] {
-            let mut bytes = std::io::Cursor::new(Vec::new());
-            one.write_to(&mut bytes, format).unwrap();
-            // As the shell keeps a fetched one, and with the wrong ending.
-            assert!(shown("00ff", bytes.get_ref()) && shown("cover.png", bytes.get_ref()), "{format:?}");
-        }
-        assert!(!shown("words.jpg", b"not a picture") && picture(&Cover::File(dir.join("gone.jpg"))).is_none());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

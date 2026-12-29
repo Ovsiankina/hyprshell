@@ -15,8 +15,10 @@ use hyprshell_core::theme::{Palette, size, text as type_};
 use iced::alignment::Horizontal;
 use iced::widget::{Space, container, image, pin, shader, stack, svg};
 use iced::{ContentFit, Element};
-use std::path::Path;
+use std::cell::RefCell;
+use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
+use std::time::SystemTime;
 
 pub const HEIGHT: f32 = 158.0;
 const COVER: f32 = 92.0;
@@ -46,18 +48,16 @@ static ARROWS: LazyLock<[svg::Handle; 2]> = LazyLock::new(|| {
 
 pub fn view<'a, Message: Clone + 'a>(m: &MusicView, p: &Palette, screen: (u32, u32), on: impl Fn(Hand) -> Message + Clone + 'a) -> Element<'a, Message> {
     let v = &m.player;
-    let cover: Element<'a, Message> = match (&v.cover, m.paint) {
+    let cover: Element<'a, Message> = match (v.cover.as_deref().and_then(known_picture), m.paint) {
         // An image has round corners only: the plate's own color, as a ring
         // around it, cuts the design's ellipse out of it.
-        // shortcut: a picture that changes under one name stays the old one;
-        // know it by its bytes, as the lock does, when a player does that.
-        (Some(path), _) => {
+        (Some(handle), _) => {
             let ring = Plate { slot: 1, color: p.plate, radii: [[size::CORNER_SM_X + RING, size::CORNER_SM_Y + RING]; 4], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: RING };
             let side = COVER + 2.0 * RING;
             stack![
                 // A stack is as large as its first layer.
                 Space::new().width(side).height(side),
-                pin(image(path).width(COVER).height(COVER).content_fit(ContentFit::Cover)).x(RING).y(RING),
+                pin(image(handle).width(COVER).height(COVER).content_fit(ContentFit::Cover)).x(RING).y(RING),
                 shader(ring).width(side).height(side),
             ]
             .into()
@@ -140,7 +140,23 @@ pub fn view<'a, Message: Clone + 'a>(m: &MusicView, p: &Palette, screen: (u32, u
 /// fetched has no ending, and other programs give theirs a wrong one or none.
 /// `None` when it is no picture.
 pub fn picture(path: &Path) -> Option<image::Handle> {
-    Some(image::Handle::from_path(path))
+    let bytes = std::fs::read(path).ok()?;
+    ::image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some(image::Handle::from_bytes(bytes))
+}
+
+/// [`picture`] for a view, which asks for the same one every second. A handle
+/// made anew would be decoded anew.
+fn known_picture(path: &Path) -> Option<image::Handle> {
+    type Last = (PathBuf, Option<SystemTime>, Option<image::Handle>);
+    thread_local!(static LAST: RefCell<Option<Last>> = const { RefCell::new(None) });
+    let changed = std::fs::metadata(path).and_then(|m| m.modified()).ok();
+    LAST.with_borrow_mut(|last| {
+        if last.as_ref().is_none_or(|(of, at, _)| of != path || *at != changed) {
+            *last = Some((path.into(), changed, picture(path)));
+        }
+        last.as_ref().and_then(|(.., handle)| handle.clone())
+    })
 }
 
 #[cfg(test)]

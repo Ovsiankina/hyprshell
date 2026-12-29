@@ -1,6 +1,6 @@
 //! What the readout above the media cell shows: one player, the bar's own
 //! until a hand asks for another. The shell wakes once per second of its
-//! track and fetches its cover only while that readout is open.
+//! track only while that readout is open.
 
 use super::{Cover, Do, Media, Playback, Playing};
 use crate::config::SwirlMode;
@@ -214,12 +214,13 @@ impl State {
         Some(MusicView { player, more: self.listed().len() > 1, paint, moves })
     }
 
-    /// A cover on the web that the open readout shows and nobody asked for yet.
+    /// A cover on the web that nobody asked for yet: of the open readout, or of
+    /// the bar's player, whose picture the lock shows and never fetches.
     pub(crate) fn cover_wanted(&self) -> Option<String> {
-        match &self.on_deck()?.cover {
+        self.on_deck().into_iter().chain(self.playing()).find_map(|m| match &m.cover {
             Some(Cover::Remote(url)) if !self.covers.contains_key(url) => Some(url.clone()),
             _ => None,
-        }
+        })
     }
 
     /// When the open readout is on another second, in shell time.
@@ -328,18 +329,21 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_cover_on_the_web_is_wanted_while_it_is_shown_and_once() {
+    fn the_cover_of_the_bars_player_is_wanted_once_and_another_while_it_is_shown() {
         let with = |key: &str| Media { cover: Some(Cover::Remote(format!("http://x/{key}"))), ..song(key, key) };
         let mut s = open(vec![with("1"), with("2")]);
         assert_eq!(s.view_model().cover.as_deref(), Some("http://x/1"), "not the one nobody looks at");
         s.touch_cell("H1", Cell::Music, Touch::Leave, 0.0);
         s.advance(S);
-        assert_eq!(s.view_model().cover, None, "closed");
+        assert_eq!(s.view_model().cover.as_deref(), Some("http://x/1"), "the lock wants it when nothing is open");
         s.touch_cell("H1", Cell::Music, Touch::Enter, 0.0);
         s.covers.insert("http://x/1".into(), None);
         assert_eq!((s.view_model().cover, shown(&s).player.cover, shown(&s).paint.is_some()), (None, None, true), "it did not come");
         s.covers.insert("http://x/1".into(), Some("/run/1".into()));
         assert_eq!((shown(&s).player.cover, shown(&s).paint), (Some("/run/1".into()), None));
+        assert_eq!(s.view_model().cover, None);
+        s.readout_hand(Hand::Another);
+        assert_eq!(s.view_model().cover.as_deref(), Some("http://x/2"));
         s.set_media(Playing::default());
         assert!(s.covers.is_empty());
         assert!(s.view_model().readout.is_none(), "it goes with the last player");
