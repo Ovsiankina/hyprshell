@@ -11,7 +11,7 @@ Four wallpapers made of slate's parts in other places. **Every position and size
 
 ## The parts, from back to front
 
-1. **Ground,** then the **dot field** in `plate` (pitch 40, see `living-dots.md`) and the **ghost clock** in `plate` (pitch 9).
+1. **Ground,** then the **dot field** in `plate` (pitch 40, see `living-dots.md`) and the **ghost clock** in `plate` (pitch 9). The **number of the monitor's workspace** is a ghost of half that size, 48 from the right and 60 from the top of the ground; on `corner`, where the band is on top, in the angle under it (David, 2026-12-30).
 2. **Sheets:** flat, in `plate`. A round corner is an ellipse of 30 x 19.
 3. **Inner corner:** only `corner` has one. `plate` outside an ellipse of 30 x 19 around the box's bottom left corner, empty inside.
 4. **Paint** in two windows. They look onto **one** picture: `eye` is in parts of the whole screen, 30 field units across the diagonal, `seed` from the file. At night it is dimmed to 80%.

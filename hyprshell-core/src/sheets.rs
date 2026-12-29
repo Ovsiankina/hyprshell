@@ -39,6 +39,9 @@ pub struct Part {
     pub from: Edge,
 }
 
+/// How far the workspace's number is from the right and from the top.
+pub const WORKSPACE: [f32; 2] = [48.0, 60.0];
+
 #[derive(PartialEq, Debug)]
 pub struct Design {
     pub about: &'static str,
@@ -193,6 +196,13 @@ impl Sheets {
     pub fn clock(self, size: (f32, f32)) -> [f32; 2] {
         let ([x, y], k) = (self.design().clock, self.scale(size));
         [size.0 - (1920.0 - x) * k, y * k]
+    }
+
+    /// The top right corner of the workspace's number: as far in the ground's
+    /// top right corner everywhere. That of corner is under its band (David).
+    pub fn workspace(self, size: (f32, f32)) -> [f32; 2] {
+        let ([right, top], k) = (if self == Sheets::Corner { [1540.0, 152.0] } else { [1920.0, 0.0] }, self.scale(size));
+        [size.0 - (1920.0 - right + WORKSPACE[0]) * k, (top + WORKSPACE[1]) * k]
     }
 }
 

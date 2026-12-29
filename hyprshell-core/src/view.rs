@@ -384,6 +384,9 @@ pub struct WallView {
     pub date: String,
     /// `11:39`, for the ghost clock.
     pub time: String,
+    /// The number of the workspace, a ghost as the clock. Empty where there is
+    /// no clock, and for a workspace with a name instead.
+    pub workspace: String,
     pub arrival: Arrival<f32>,
     /// The dot field of this wallpaper.
     pub dots: Arc<Drawn>,
@@ -1011,6 +1014,7 @@ impl ViewModel {
                     day: word(state.date.format("%A").to_string()),
                     date: word(state.date.format("%-d %B").to_string()),
                     time: word(time.clone()),
+                    workspace: word(state.hypr_monitors.iter().find(|m| m.name == *name && m.active_workspace.id > 0).map_or_else(String::new, |m| m.active_workspace.id.to_string())),
                     arrival: scene.arrival(now),
                     dots: state.dots(name, &base),
                     // Nor does the disc turn where nobody sees it.
@@ -1575,6 +1579,17 @@ mod tests {
             active_workspace: crate::hypr::WorkspaceRef { id: workspace, ..Default::default() },
             ..Default::default()
         }]
+    }
+
+    #[test]
+    fn the_wallpaper_has_the_number_of_its_own_monitors_workspace() {
+        let mut s = state();
+        let number = |s: &State, name: &str| s.view_model().walls[name].workspace.clone();
+        assert_eq!(number(&s, "DP-3"), "", "Hyprland has not said it yet");
+        s.set_hypr(focus_on("DP-3", 12), vec![], &[]);
+        assert_eq!((number(&s, "DP-3"), number(&s, "DP-2")), ("12".into(), "".into()));
+        s.set_hypr(focus_on("DP-3", -1337), vec![], &[]);
+        assert_eq!(number(&s, "DP-3"), "", "a workspace with a name");
     }
 
     fn app(name: &str, icon: &str) -> crate::apps::App {

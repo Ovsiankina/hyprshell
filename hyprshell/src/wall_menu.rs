@@ -227,7 +227,7 @@ fn sheets<'a>(v: &WallMenuView, s: &SlatView, kind: Sheets) -> Element<'a, Hand>
     let (w, k) = (SLAT.0 as f32, kind.scale((SLAT.0 as f32, TALL)));
     let slot = SHEETS + SLOTS * kind as u32;
     let x = (s.w / 2.0 - if s.open { w / 2.0 } else { kind.design().slat * k }).round();
-    let small = Scene { sheets: kind, palette: p, size: (w, TALL), slot, time: &v.time, date: None, away: Arrival::default(), player: None };
+    let small = Scene { sheets: kind, palette: p, size: (w, TALL), slot, time: &v.time, workspace: "", date: None, away: Arrival::default(), player: None };
     let field = wall::ghost(FIELDS[kind as usize].clone(), p.plate, k);
     let paint = |slot, eye: [f32; 2], seed| {
         let paint = paint(v, s, slot, seed, 60.0, [[0.0; 2]; 4]);

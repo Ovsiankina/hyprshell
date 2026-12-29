@@ -14,7 +14,7 @@ use hyprshell_core::Rgba;
 use hyprshell_core::cd as cd_core;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::dots;
-use hyprshell_core::sheets::Sheets;
+use hyprshell_core::sheets::{Sheets, WORKSPACE};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::WallView;
 use hyprshell_core::wall::{Arrival, Base, COLUMN, Fit, LATE_MS, Pic};
@@ -95,7 +95,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, disc: Option<&cd
     let coming = || v.coming.iter().enumerate().filter_map(|(i, c)| picture(i + 1, &c.pic, c.fit, c.ms));
 
     if let Some(sheets) = v.base.sheets() {
-        let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, date: Some([&v.day, &v.date]), away: a, player };
+        let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, workspace: &v.workspace, date: Some([&v.day, &v.date]), away: a, player };
         let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * sheets.scale((w, h)));
         // In `screen` mode it is the paint of every other surface.
         let paint = |slot, eye, seed| Swirl { phase: v.phase + if screen { SEED } else { seed }, ..swirl(slot, 0.0, [w, h], eye, [[0.0; 2]; 4], [0.0; 4]) };
@@ -133,6 +133,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, disc: Option<&cd
         ground,
         pin(living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32)).x(x + COLUMN + FIELD.0).y(FIELD.1),
         pin(ghost(clock(&v.time), p.plate, 1.0)).x(x - GHOST.0).y(GHOST.1),
+        number(&v.workspace, [w - WORKSPACE[0], WORKSPACE[1]], p.plate, 1.0),
         feed::view(v),
         pin(pillar).x(x).y(-a.column * h),
         the_cd(),
@@ -150,6 +151,7 @@ pub struct Scene<'s> {
     /// The first of three slots, for the plates and for the paint.
     pub slot: u32,
     pub time: &'s str,
+    pub workspace: &'s str,
     pub date: Option<[&'s str; 2]>,
     pub away: Arrival<f32>,
     /// Where the player is, and how far the second window has parted for it.
@@ -166,6 +168,7 @@ pub fn scene<'a, Message: 'a>(s: &Scene, field: Element<'a, Message>, paint: imp
         slab(p.ground, w, h),
         pin(field).x(d.dots[0] * k).y(d.dots[1] * k),
         pin(ghost(clock(s.time), p.plate, k)).x(clock_at[0]).y(clock_at[1]),
+        number(s.workspace, s.sheets.workspace(s.size), p.plate, k),
     ];
     for (part, slot) in d.sheets.iter().zip(s.slot..) {
         let [x, y, w, h] = s.sheets.place(part.at, s.size);
@@ -239,18 +242,30 @@ pub fn drawn(rows: &[impl AsRef<str>], pitch: f64) -> Dots {
     (svg::Handle::from_memory(svg.into_bytes()), w, h)
 }
 
-/// The time in dots. It is drawn anew once per minute, not once per view.
+/// The workspace in the clock's dots, half as large, from its top right corner.
+fn number<'a, Message: 'a>(workspace: &str, [right, top]: [f32; 2], color: Rgba, scale: f32) -> Option<Element<'a, Message>> {
+    let scale = scale / 2.0;
+    (!workspace.is_empty()).then(|| {
+        let dots = clock(workspace);
+        let x = right - dots.1 * scale;
+        pin(ghost(dots, color, scale)).x(x).y(top).into()
+    })
+}
+
+/// The time or a workspace in dots. The last few are kept: each is drawn once,
+/// not once per view.
 fn clock(time: &str) -> Dots {
-    static LAST: Mutex<Option<(String, Dots)>> = Mutex::new(None);
+    static LAST: Mutex<Vec<(String, Dots)>> = Mutex::new(Vec::new());
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    match &*last {
-        Some((shown, picture)) if shown == time => picture.clone(),
-        _ => {
-            let picture = drawn(&dots::digits(time), dots::DIGIT_PITCH);
-            *last = Some((time.to_string(), picture.clone()));
-            picture
-        }
+    if let Some((_, picture)) = last.iter().find(|(shown, _)| shown == time) {
+        return picture.clone();
     }
+    let picture = drawn(&dots::digits(time), dots::DIGIT_PITCH);
+    if last.len() == 8 {
+        last.remove(0);
+    }
+    last.push((time.to_string(), picture.clone()));
+    picture
 }
 
 pub fn slab(color: Rgba, w: f32, h: f32) -> Quads {
