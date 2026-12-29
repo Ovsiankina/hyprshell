@@ -21,6 +21,7 @@ mod quads;
 mod quit;
 mod readout;
 mod wall;
+mod tray;
 mod bar;
 mod game;
 mod grain;
@@ -61,7 +62,7 @@ use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
 use hyprshell_core::osk;
 use hyprshell_core::polkit;
-use hyprshell_core::tray;
+use hyprshell_core::tray::{self as programs, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
@@ -175,10 +176,9 @@ pub enum Message {
     /// The file of a cover on the web, `None` when it did not come.
     Cover(String, Option<PathBuf>),
     /// From the tray's host; `None` when it has ended.
-    Tray(Option<tray::Update>),
-    /// A hand on an icon of the tray or on a row of its menu.
-    #[allow(dead_code)] // No widget sends it: the tray waits for its design.
-    TrayOrder(tray::Order),
+    Tray(Option<programs::Update>),
+    /// A hand on the tray of this monitor, or on what hangs over it.
+    TrayHand(String, TrayHand),
     Updates(hyprshell_core::updates::Updates),
     /// A click on a numbered dot of the bar.
     Workspace(u32),
@@ -393,6 +393,11 @@ enum Role {
     /// which comes up over it.
     Edge,
     Bar,
+    /// Everything beside a menu of the tray: a click there closes it. It is
+    /// there before the menu, which lies over it.
+    Away,
+    /// What hangs over the tray. With the keyboard, or only a name.
+    Tray(bool),
     /// Above one cell of the bar. Another cell is another surface.
     Readout(Vital),
     Wall,
@@ -464,6 +469,14 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
     });
+    let tray = vm.tray_pop.iter().filter_map(|t| {
+        let ((width, height), left) = tray::place(t, vm.bars.get(&t.output)?);
+        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom | Anchor::Left, margin: Margin { left, ..lift }, zone: 0 };
+        Some(((t.output.clone(), Role::Tray(t.pinned())), place))
+    });
+    let away = vm.away.iter().map(|name| {
+        ((name.clone(), Role::Away), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: lift, zone: 0 })
+    });
     let walls = vm.walls.keys().map(|name| {
         let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
         ((name.clone(), Role::Wall), place)
@@ -501,7 +514,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
         })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -514,7 +527,9 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
         Role::Toasts => a.toasts == b.toasts,
-        Role::Edge | Role::Corner(..) => true,
+        // The place in the pattern follows the bar's cells.
+        Role::Tray(_) => a.tray_pop == b.tray_pop,
+        Role::Edge | Role::Away | Role::Corner(..) => true,
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
 }
@@ -533,6 +548,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
         Role::Run => vm.run.as_ref()?.open,
         Role::Quit => vm.quit.as_ref()?.open,
         Role::Game => vm.game.as_ref()?.open,
+        Role::Tray(pinned) => *pinned,
         _ => return None,
     };
     Some(if open { keyboard(*role) } else { KeyboardInteractivity::None })
@@ -567,7 +583,7 @@ struct App {
     chat_kept: u64,
     chat_keeping: bool,
     /// The way to the tray's host, while it runs.
-    tray: Option<tray::Orders>,
+    tray: Option<programs::Orders>,
     /// The polkit agent, while the shell is one.
     polkit: Option<polkit::Door>,
     /// Counts the tries to become it.
@@ -980,27 +996,33 @@ impl App {
             }
             Message::Tray(update) => {
                 match update {
-                    Some(tray::Update::Ready(orders)) => self.tray = Some(orders),
-                    Some(tray::Update::Now(tray)) => {
+                    Some(programs::Update::Ready(orders)) => self.tray = Some(orders),
+                    Some(programs::Update::Now(tray)) => {
                         tracing::debug!("tray: {} items, menu {}", tray.items.len(), tray.menu.is_some());
-                        self.state.tray = tray;
+                        self.state.set_tray(tray);
                     }
-                    None => (self.tray, self.state.tray) = (None, tray::Tray::default()),
+                    None => {
+                        self.tray = None;
+                        self.state.set_tray(programs::Tray::default());
+                    }
                 }
                 self.reconcile()
             }
-            Message::TrayOrder(order) => {
-                if let Some(orders) = &self.tray {
+            Message::TrayHand(output, hand) => {
+                let pins = self.state.config.bar.tray.clone();
+                let order = self.state.tray_hand(&output, hand);
+                if let (Some(orders), Some(order)) = (&self.tray, order) {
                     orders.send(order);
                 }
-                Task::none()
+                let keep = if pins == self.state.config.bar.tray { Task::none() } else { self.keep_look() };
+                Task::batch([self.reconcile(), keep])
             }
             Message::Updates(updates) => {
                 self.state.updates = updates;
                 self.reconcile()
             }
             Message::Workspace(number) => {
-                self.state.readout = None;
+                self.state.close_pops(|_| true);
                 dispatch(hyprshell_core::workspaces::dispatch(number, self.state.provider), Duration::ZERO)
             }
             Message::Ctl(Command::Reload) => {
@@ -1649,6 +1671,10 @@ impl App {
                     Some((_, Role::Side(Side::Right))) if self.state.back() => {}
                     Some((_, Role::Side(side))) => self.state.close_side(*side),
                     Some((_, Role::Quit)) => self.state.close_quit(),
+                    Some((output, Role::Tray(_))) => {
+                        let hand = Message::TrayHand(output.clone(), TrayHand::Back);
+                        return self.update(hand);
+                    }
                     _ => {}
                 }
                 self.reconcile()
@@ -2381,6 +2407,9 @@ impl App {
         }
         self.state.end_quit_warning();
         self.state.settle_bars();
+        if self.state.stray_menu() && let Some(orders) = &self.tray {
+            orders.send(programs::Order::Close);
+        }
         let mut new = self.state.view_model();
         // An agent that may show no card is none: polkit hears a dismissal
         // for what waits, and the next agent of the session gets the rest.
@@ -2435,7 +2464,7 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
+                                Role::Edge | Role::Bar | Role::Readout(_) | Role::Away | Role::Tray(_) => Layer::Top,
                                 Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
@@ -2544,8 +2573,12 @@ impl App {
                         Part::Right => Command::Control,
                     })
                 };
+                let on_tray = {
+                    let name = name.clone();
+                    move |hand| Message::TrayHand(name.clone(), hand)
+                };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_pointer)
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2558,6 +2591,11 @@ impl App {
                 Some(edge::view(enter, None, wheel))
             }
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
+            Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close))),
+            Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
+                let output = name.as_str();
+                tray::view(t, tray::place(t, bar).1, move |hand| Message::TrayHand(output.to_string(), hand))
+            }),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
@@ -2706,7 +2744,7 @@ const MOTION_FRAME: Duration = Duration::from_micros(8333);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }

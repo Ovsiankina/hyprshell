@@ -1,6 +1,6 @@
 //! Surfaces that only feel the pointer: the strip along the bottom edge that
-//! brings the bar back, and the corners that open the side panels. Nothing is
-//! drawn on them.
+//! brings the bar back, the corners that open the side panels, and the rest of
+//! the screen beside an open menu of the tray. Nothing is drawn on them.
 
 use crate::hit::Hit;
 use crate::options::NOTCH;
@@ -32,4 +32,10 @@ pub fn view<'a, Message: Clone + 'a>(
         area = area.on_scroll(move |delta| wheel(notches(delta)));
     }
     stack![area, Hit].into()
+}
+
+/// Everything beside a menu that hangs over the bar: a press there closes it.
+pub fn away<'a, Message: Clone + 'a>(close: Message) -> Element<'a, Message> {
+    let area = mouse_area(Space::new().width(Length::Fill).height(Length::Fill));
+    stack![area.on_press(close.clone()).on_right_press(close.clone()).on_middle_press(close), Hit].into()
 }

@@ -135,12 +135,11 @@ impl Sampler {
     /// Looks once for a battery and, if temp is shown, for the cpu's sensor.
     /// Nothing else is read until `sample`.
     pub fn new(configured: &[Vital]) -> Sampler {
-        Sampler::at(configured, Path::new("/"))
+        Sampler::at(configured, Path::new("/"), crate::battery::find())
     }
 
     /// `root` stands for `/`, so tests can hand it a directory of their own.
-    fn at(configured: &[Vital], root: &Path) -> Sampler {
-        let battery = sysfs::find_battery(&root.join(sysfs::POWER_SUPPLY));
+    fn at(configured: &[Vital], root: &Path, battery: Option<PathBuf>) -> Sampler {
         let shown = shown(configured, battery.is_some());
         let temp = if shown.contains(&Vital::Temp) { sysfs::find_cpu_temp(&root.join(sysfs::HWMON)) } else { None };
         Sampler { shown, stat: root.join("proc/stat"), cpu: None, temp, battery, gpu: gpu::Gpu::default() }
@@ -187,6 +186,10 @@ mod tests {
     struct Root(PathBuf);
 
     impl Root {
+        fn battery(&self) -> Option<PathBuf> {
+            sysfs::find_battery(&self.0.join(sysfs::POWER_SUPPLY))
+        }
+
         fn new(test: &str) -> Root {
             let dir = std::env::temp_dir().join(format!("hyprshell-vitals-{}-{test}", std::process::id()));
             let _ = fs::remove_dir_all(&dir);
@@ -214,7 +217,7 @@ mod tests {
     fn cpu_has_no_load_on_the_first_sample_and_one_on_the_second() {
         let root = Root::new("cpu");
         root.write("proc/stat", STAT_A);
-        let mut sampler = Sampler::at(&[Cpu], &root.0);
+        let mut sampler = Sampler::at(&[Cpu], &root.0, root.battery());
         assert_eq!(sampler.sample(), [Reading::new(Cpu, None, false)]);
         root.write("proc/stat", STAT_B);
         let second = sampler.sample();
@@ -230,7 +233,7 @@ mod tests {
         root.write("sys/class/power_supply/AC/uevent", "POWER_SUPPLY_NAME=AC\nPOWER_SUPPLY_TYPE=Mains\n");
         let bat = "sys/class/power_supply/BAT0/uevent";
         root.write(bat, "POWER_SUPPLY_TYPE=Battery\nPOWER_SUPPLY_STATUS=Discharging\nPOWER_SUPPLY_CAPACITY=12\n");
-        let mut sampler = Sampler::at(&[Bat], &root.0);
+        let mut sampler = Sampler::at(&[Bat], &root.0, root.battery());
         assert_eq!(sampler.shown(), [Bat]);
         assert_eq!(
             sampler.sample(),
@@ -255,7 +258,7 @@ mod tests {
         root.write("sys/class/hwmon/hwmon2/temp1_label", "Tctl\n");
         root.write("sys/class/hwmon/hwmon2/temp3_input", "29750\n");
         root.write("sys/class/hwmon/hwmon2/temp3_label", "Tccd1\n");
-        let mut sampler = Sampler::at(&[Bat], &root.0);
+        let mut sampler = Sampler::at(&[Bat], &root.0, root.battery());
         assert_eq!(sampler.shown(), [Temp]);
         assert_eq!(sampler.sample(), [Reading::new(Temp, Some(42.125), false)]);
     }
@@ -263,7 +266,7 @@ mod tests {
     #[test]
     fn a_machine_with_nothing_gives_empty_cells() {
         let root = Root::new("bare");
-        let mut sampler = Sampler::at(&[Cpu, Temp, Bat], &root.0);
+        let mut sampler = Sampler::at(&[Cpu, Temp, Bat], &root.0, root.battery());
         assert_eq!(sampler.shown(), [Cpu, Temp]);
         assert_eq!(sampler.sample(), [Reading::new(Cpu, None, false), Reading::new(Temp, None, false)]);
     }
@@ -274,7 +277,7 @@ mod tests {
         root.write("sys/class/hwmon/hwmon0/name", "k10temp\n");
         root.write("sys/class/hwmon/hwmon0/temp1_input", "42125\n");
         root.write("sys/class/hwmon/hwmon0/temp1_label", "Tctl\n");
-        let mut sampler = Sampler::at(&[Temp], &root.0);
+        let mut sampler = Sampler::at(&[Temp], &root.0, root.battery());
         fs::remove_dir_all(root.0.join("sys")).unwrap();
         assert_eq!(sampler.sample(), [Reading::new(Temp, None, false)]);
     }

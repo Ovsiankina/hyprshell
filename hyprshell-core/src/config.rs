@@ -202,6 +202,9 @@ pub struct Bar {
     /// The bar is only there while the pointer is at the bottom edge or a
     /// menu is open, and then lies over the windows.
     pub autohide: bool,
+    /// The programs with a place in the bar, by their name. The others are
+    /// behind the arrow. The pin of the list writes it.
+    pub tray: Vec<String>,
 }
 
 impl Default for Bar {
@@ -212,6 +215,7 @@ impl Default for Bar {
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
             autohide: false,
+            tray: Vec::new(),
         }
     }
 }
@@ -530,6 +534,9 @@ impl Config {
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
         }
+        if b.tray.iter().any(|name| name.trim().is_empty()) {
+            p.push("bar.tray must be names of programs, got an empty one".to_string());
+        }
         let tools = &self.game.tools;
         if let Some((_, twice)) = tools.iter().enumerate().find(|(i, t)| tools[..*i].contains(t)) {
             p.push(format!("game.tools lists {} twice", twice.name()));
@@ -645,17 +652,18 @@ pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
 }
 
 /// What the shell itself changes in the file: the colors, how the swirl is
-/// painted and the wallpaper. Same rules as [`write_colors`].
+/// painted, the wallpaper and the pins of the tray. Same rules as [`write_colors`].
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
     pub swirl: SwirlMode,
     pub wallpaper: Wall,
+    pub tray: Vec<String>,
 }
 
 impl Look {
     pub fn of(config: &Config) -> Self {
-        Self { colors: config.colors.clone(), swirl: config.swirl.mode, wallpaper: config.wallpaper.clone() }
+        Self { colors: config.colors.clone(), swirl: config.swirl.mode, wallpaper: config.wallpaper.clone(), tray: config.bar.tray.clone() }
     }
 
     pub fn put(self, config: &mut Config) {
@@ -663,11 +671,12 @@ impl Look {
         config.swirl.mode = self.swirl;
         config.wallpaper.kind = self.wallpaper.kind;
         config.wallpaper.picture = self.wallpaper.picture;
+        config.bar.tray = self.tray;
     }
 }
 
 pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
-    edit(path, |text| edit_wall(&edit_swirl(&edit_colors(text, &look.colors)?, look.swirl)?, &look.wallpaper))
+    edit(path, |text| edit_tray(&edit_wall(&edit_swirl(&edit_colors(text, &look.colors)?, look.swirl)?, &look.wallpaper)?, &look.tray))
 }
 
 fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
@@ -823,6 +832,13 @@ fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
         text = put(&text, "wallpaper", "kind", kind.into())?;
     }
     Ok(text)
+}
+
+fn edit_tray(text: &str, tray: &[String]) -> Result<String, String> {
+    if Config::parse(text).is_ok_and(|c| c.bar.tray == tray) {
+        return Ok(text.to_string());
+    }
+    put(text, "bar", "tray", tray.iter().collect::<toml_edit::Value>())
 }
 
 /// The text with this value in the place of the old one, or as a new key.
@@ -1267,9 +1283,29 @@ mod tests {
     }
 
     #[test]
+    fn a_pin_changes_its_line_and_nothing_else() {
+        let path = std::env::temp_dir().join(format!("hyprshell-pins-{}.toml", std::process::id()));
+        let write = |file: &str, tray: &[&str]| {
+            std::fs::write(&path, file).unwrap();
+            let mut look = Look::of(&Config::parse(file).unwrap());
+            look.tray = tray.iter().map(|s| s.to_string()).collect();
+            write_look(&path, &look).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        let file = "# mine\n[bar]\ntray = [\"chat\"]  # the bar\nworkspaces = 5\n";
+        assert_eq!(write(file, &["chat", "mail"]), file.replace("[\"chat\"]", "[\"chat\", \"mail\"]"));
+        assert_eq!(write(file, &[]), file.replace("[\"chat\"]", "[]"));
+        assert_eq!(write(file, &["chat"]), file);
+        assert_eq!(write("[bar]\nworkspaces = 5\n", &["mail"]), "[bar]\nworkspaces = 5\ntray = [\"mail\"]\n");
+        assert_eq!(write("", &[]), "");
+        std::fs::remove_file(&path).unwrap();
+        assert!(Config::parse("[bar]\ntray = [\"a\", \" \"]\n").is_err());
+    }
+
+    #[test]
     fn a_file_the_shell_rejects_is_not_written() {
         let path = std::env::temp_dir().join(format!("hyprshell-rejected-{}.toml", std::process::id()));
-        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still, wallpaper: Wall::default() };
+        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still, wallpaper: Wall::default(), tray: Vec::new() };
         for problem in ["[bar]\nworkspcaes = 5\n", "[bar]\nworkspaces = 0\n"] {
             let file = format!("[colors]\naccent = \"#222222\"\n{problem}");
             std::fs::write(&path, &file).unwrap();
