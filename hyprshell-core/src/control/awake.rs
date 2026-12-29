@@ -82,6 +82,9 @@ mod tests {
         lock.set_nonblocking(true).unwrap();
         assert_eq!(lock.read(&mut [0]).unwrap_err().kind(), std::io::ErrorKind::WouldBlock);
         drop(awake);
+        // A child of another test holds a copy between its fork and its exec.
+        lock.set_nonblocking(false).unwrap();
+        lock.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
         assert_eq!(lock.read(&mut [0]).unwrap(), 0);
     }
 }

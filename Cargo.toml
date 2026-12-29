@@ -58,12 +58,14 @@ minreq = { version = "3", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel, and a timer
 # on the wall clock. zbus already builds it.
-rustix = { version = "1.1", features = ["event", "fs", "param", "process", "time"] }
+rustix = { version = "1.1", features = ["event", "fs", "net", "param", "process", "stdio", "time"] }
 # One setting of the allocator. Half the tree builds it already.
 libc = "0.2"
 # The lock asks PAM through it: safe bindings over libpam, no bindgen, and the
 # only crate for it with a release in the last year.
 nonstick = "0.1"
+# Where a word ends, for a double click. iced's text already pulls it in.
+unicode-segmentation = "1"
 # Writes snips. The version iced's svg renderer already pulls in.
 png = "0.17"
 # The on-screen keyboard: its protocol, and the keymap that says what a key

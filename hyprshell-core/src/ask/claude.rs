@@ -2,18 +2,20 @@
 //! to. One process per question, in a folder of its own under /tmp; its
 //! stream was read from version 2.1.358.
 //!
-//! It is a chat here, not a coding session: no tools, no MCP servers, none of
-//! the user's or a project's settings, hooks, skills or CLAUDE.md, and
-//! nothing that asks for a permission can get one.
+//! It is a chat here, not a coding session: none of the user's or a project's
+//! settings, hooks, skills, MCP servers or CLAUDE.md, and none of its own
+//! tools but the search of the web and the reading of a page. The others it
+//! gets are the shell's, see `door.rs`.
 //!
 //! The program adds a few lines by itself, and has no switch for them: the
 //! folder, the platform, shell and kernel version, today's date and the
 //! account's address. It keeps each conversation under ~/.claude/projects.
 
+use super::door::{self, Door, OnCall};
 use super::start::{Stop, start};
-use super::{Answer, AskError, Backend, Message, Part, Request, Role};
+use super::{Answer, AskError, Backend, Did, Icon, Message, Part, Request, Role, Tool};
 use crate::snip::{Runner, System};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, PipeReader, Read};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::path::{Path, PathBuf};
@@ -36,27 +38,48 @@ pub struct Claude {
     /// How long it thinks. Empty: as it likes.
     pub effort: String,
     pub stop: Stop,
+    /// Gets what it wants of the shell's tools. `None`: it has none of them.
+    pub on_call: Option<OnCall>,
 }
 
 impl Default for Claude {
     fn default() -> Self {
-        Self { program: crate::control::stand_in("claude"), folder: FOLDER.into(), model: String::new(), effort: String::new(), stop: Stop::default() }
+        Self { program: crate::control::stand_in("claude"), folder: FOLDER.into(), model: String::new(), effort: String::new(), stop: Stop::default(), on_call: None }
     }
 }
 
 impl Claude {
-    fn ask(&self, first: &str, prompt: &str, resume: Option<&str>) -> Result<Stream, AskError> {
+    fn ask(&self, first: &str, prompt: &str, resume: Option<&str>, tools: &[Tool]) -> Result<Stream, AskError> {
         let program = self.program.as_deref().ok_or_else(|| AskError::Claude("dry run, not started".into()))?;
         if !program.contains('/') && !System.has(program) {
             return Err(AskError::NoClaude);
         }
         let local = |e: std::io::Error| AskError::Local(format!("{}: {e}", self.folder.display()));
         own_folder(&self.folder).map_err(local)?;
-        // A file named with @ in a question stays a name.
-        let mut argv = vec!["env", "CLAUDE_CODE_DISABLE_ATTACHMENTS=1", program, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
-        argv.extend(["--safe-mode", "--setting-sources", "", "--strict-mcp-config", "--no-chrome", "--disable-slash-commands"]);
-        argv.extend(["--tools", "", "--permission-mode", "dontAsk", "--permission-prompts", "none"]);
-        argv.extend(["--system-prompt", first]);
+        let ours: Vec<Tool> = tools.iter().copied().filter(|t| *t != Tool::Web).collect();
+        let on_call = self.on_call.as_ref().filter(|_| !ours.is_empty());
+        let door = on_call.map(|_| Door::open(&self.folder)).transpose().map_err(local)?;
+        let servers = door.as_ref().map(|door| {
+            let carrier = json!({ "command": carrier(), "args": ["tools", door.path], "alwaysLoad": true });
+            json!({ "mcpServers": { door::NAME: carrier } }).to_string()
+        });
+        let web = if tools.contains(&Tool::Web) { "WebSearch,WebFetch" } else { "" };
+        let mine = format!("mcp__{}", door::NAME);
+        // A file named with @ in a question stays a name. A tool waits for as
+        // long as the user does.
+        let mut argv = vec!["env", "CLAUDE_CODE_DISABLE_ATTACHMENTS=1", "CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0", program, "-p", "--output-format", "stream-json", "--verbose", "--include-partial-messages"];
+        // Not `--safe-mode`: it takes no tool server at all.
+        argv.extend(["--restricted", "--setting-sources", "", "--strict-mcp-config", "--no-chrome", "--disable-slash-commands"]);
+        argv.extend(["--tools", web, "--permission-mode", "dontAsk", "--permission-prompts", "none"]);
+        // What is allowed is asked for here, not there: the panel has the permit.
+        if !tools.is_empty() {
+            argv.extend(["--allowedTools", web, &mine].into_iter().filter(|a| !a.is_empty()));
+        }
+        if let Some(servers) = &servers {
+            argv.extend(["--mcp-config", servers]);
+        }
+        // A conversation from before goes on with today's words.
+        argv.extend(["--system-prompt-snapshot", "off", "--system-prompt", first]);
         if !self.model.is_empty() {
             argv.extend(["--model", &self.model]);
         }
@@ -68,8 +91,17 @@ impl Claude {
         }
         // Through its input: every user of the machine can read an argument.
         let out = start(&argv, Some(&self.folder), prompt, &self.stop).map_err(|e| AskError::Claude(e.to_string()))?;
-        Ok(Stream { lines: BufReader::new(out), stop: self.stop.clone(), spoke: false, other: String::new(), end: None })
+        if let (Some(door), Some(on_call)) = (&door, on_call) {
+            door.serve(&self.stop, &ours, on_call.clone()).map_err(local)?;
+        }
+        Ok(Stream { lines: BufReader::new(out), stop: self.stop.clone(), spoke: false, other: String::new(), end: None, _door: door })
     }
+}
+
+/// The `hyprshellctl` that belongs to this shell.
+fn carrier() -> PathBuf {
+    let beside = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("hyprshellctl")));
+    beside.filter(|p| p.is_file()).unwrap_or_else(|| "hyprshellctl".into())
 }
 
 /// /tmp is everybody's: a folder somebody else put there is not used.
@@ -101,11 +133,11 @@ fn tell(messages: &[Message]) -> String {
 impl Backend for Claude {
     fn answer(&self, request: &Request) -> Answer {
         let first = request.messages.first().map_or("", |m| &m.content);
-        let anew = || self.ask(first, &tell(&request.messages), None);
+        let anew = || self.ask(first, &tell(&request.messages), None, &request.tools);
         let question = request.messages.last().map_or("", |m| &m.content);
         let stream = match request.resume.as_deref() {
             None => anew(),
-            Some(session) => self.ask(first, question, Some(session)),
+            Some(session) => self.ask(first, question, Some(session), &request.tools),
         };
         let started = stream.and_then(|mut stream| {
             let part = stream.next();
@@ -136,6 +168,7 @@ struct Stream {
     other: String,
     /// How it went, once it said so.
     end: Option<Result<(), AskError>>,
+    _door: Option<Door>,
 }
 
 impl Stream {
@@ -143,6 +176,17 @@ impl Stream {
         let text = |v: &Value| v.as_str().filter(|t| !t.is_empty()).map(|t| Part::Text(t.into()));
         match line["type"].as_str()? {
             "system" if line["subtype"] == "init" => Some(Part::Session(line["session_id"].as_str()?.into())),
+            // It goes on after a tool.
+            "stream_event" if self.spoke && line["event"]["content_block"]["type"] == "text" => Some(Part::Text("\n\n".into())),
+            "assistant" => {
+                let used = line["message"]["content"].as_array()?.iter().find(|c| c["type"] == "tool_use")?;
+                let on_web = |what, key: &str| Some(Part::Did(Did::new(Icon::Look, what, used["input"][key].as_str().unwrap_or_default())));
+                match used["name"].as_str()? {
+                    "WebSearch" => on_web("searched the web", "query"),
+                    "WebFetch" => on_web("read a page", "url"),
+                    _ => None,
+                }
+            }
             "stream_event" if line["event"]["delta"]["type"] == "text_delta" => {
                 self.spoke = true;
                 text(&line["event"]["delta"]["text"])
@@ -276,13 +320,51 @@ END
         put(&mut ask, &Claude { model: "sonnet".into(), effort: "high".into(), ..fake.claude() }, "-p why?");
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("ok", &Status::Done));
         let args = fake.read("args");
-        for flag in ["[-p]", "[--safe-mode]", "[--tools][]", "[--strict-mcp-config]", "[--setting-sources][]", "[--permission-mode][dontAsk]", "[--model][sonnet]", "[--effort][high]"] {
+        for flag in ["[-p]", "[--restricted]", "[--tools][WebSearch,WebFetch]", "[--allowedTools][WebSearch,WebFetch][mcp__desktop]", "[--strict-mcp-config]", "[--setting-sources][]", "[--permission-mode][dontAsk]", "[--model][sonnet]", "[--effort][high]"] {
             assert!(args.contains(flag), "{flag} in {args}");
         }
         assert!(!args.contains("why?") && !args.contains("dangerously") && !args.contains("--resume"), "{args}");
         assert_eq!(fake.read("input"), "-p why?\n");
         let mode = std::fs::metadata(fake.dir.join("work")).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o700);
+    }
+
+    #[test]
+    fn a_look_at_the_web_is_a_line_and_the_answer_goes_on_below() {
+        // As the real one sends it, cut.
+        let fake = Fake::new(
+            "web",
+            r#"cat <<'END'
+{"type":"system","subtype":"init","session_id":"s-1"}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"i look."}}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"i look."}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"WebSearch","input":{"query":"newest hyprland"}}]}}
+{"type":"assistant","message":{"role":"assistant","content":[{"type":"tool_use","id":"t2","name":"mcp__desktop__read_file","input":{"path":"/x"}}]}}
+{"type":"stream_event","event":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"it is 1."}}}
+{"type":"result","subtype":"success","is_error":false,"result":"it is 1."}
+END
+"#,
+        );
+        let mut ask = Ask::default();
+        put(&mut ask, &fake.claude(), "why?");
+        let e = &ask.thread()[0];
+        assert_eq!((e.answer.as_str(), &e.status), ("i look.\n\nit is 1.", &Status::Done));
+        assert_eq!(e.did, [Did::new(Icon::Look, "searched the web", "newest hyprland")]);
+    }
+
+    #[test]
+    fn it_gets_the_shells_tools_through_a_door_that_goes_with_it() {
+        let fake = Fake::new("door", &format!("ls {}/work > $d/there\n{OK}", std::env::temp_dir().join(format!("hyprshell-claude-door-{}", std::process::id())).display()));
+        let on_call: OnCall = std::sync::Arc::new(|_, _| ());
+        let mut ask = Ask::default();
+        put(&mut ask, &Claude { on_call: Some(on_call), ..fake.claude() }, "why?");
+        assert_eq!(ask.thread()[0].status, Status::Done);
+        let args = fake.read("args");
+        assert!(args.contains(r#"[--mcp-config][{"mcpServers":{"desktop":{"#) && args.contains(r#""args":["tools","#), "{args}");
+        assert!(fake.read("there").starts_with("tools-"));
+        assert_eq!(std::fs::read_dir(fake.dir.join("work")).unwrap().count(), 0);
     }
 
     #[test]

@@ -11,6 +11,10 @@ fn main() -> ExitCode {
         // Hyprland is asked from here: it works without the shell too.
         return print(hyprshell_core::keys::read().map(|sheet| sheet.filter(&args[1..].join(" ")).to_string()));
     }
+    // Claude's tools: the `claude` program that answers in ask starts this one.
+    if let [word, socket] = args.as_slice() && word == "tools" {
+        return print(hyprshell_core::ask::carry(socket.as_ref()).map(|()| String::new()));
+    }
     let mut command = match args.join(" ").parse::<Command>() {
         Ok(c) => c,
         Err(e) => return usage(&e),

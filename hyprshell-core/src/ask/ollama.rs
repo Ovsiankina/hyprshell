@@ -456,11 +456,9 @@ mod tests {
         let mut ask = Ask::default();
         let mut job = ask.put("why?", &[], &config);
         while let Some(now) = job.take() {
-            work(now, &config, std::path::Path::new("/nowhere"), &Stop::default(), |reply| {
-                if let Some(next) = ask.apply(reply, &config) {
-                    job = Some(next);
-                }
-            });
+            for reply in worked(now, &config, std::path::Path::new("/nowhere")) {
+                job = ask.apply(reply, &config).or(job);
+            }
         }
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("The é", &Status::Done));
         let requests = server.join().unwrap();
@@ -551,8 +549,7 @@ mod tests {
     fn put(ask: &mut Ask, question: &str, config: &Config, then: &Config) {
         let (mut job, mut config) = (ask.put(question, &[], config), config);
         while let Some(now) = job.take() {
-            let mut came = Vec::new();
-            work(now, config, std::path::Path::new("/nowhere"), &Stop::default(), |reply| came.push(reply));
+            let came = worked(now, config, std::path::Path::new("/nowhere"));
             config = then;
             for reply in came {
                 job = ask.apply(reply, config).or(job);

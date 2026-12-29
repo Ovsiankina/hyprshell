@@ -19,6 +19,7 @@ pub const HIBERNATE: &[u8] = include_bytes!("../assets/icons/hibernate.svg");
 pub const HOUR: &[u8] = include_bytes!("../assets/icons/hour.svg");
 pub const KEYS: &[u8] = include_bytes!("../assets/icons/keys.svg");
 pub const LOCK: &[u8] = include_bytes!("../assets/icons/lock.svg");
+pub const LOOK: &[u8] = include_bytes!("../assets/icons/look.svg");
 pub const MIC: &[u8] = include_bytes!("../assets/icons/mic.svg");
 pub const MOON: &[u8] = include_bytes!("../assets/icons/moon.svg");
 pub const MUTE: &[u8] = include_bytes!("../assets/icons/mute.svg");

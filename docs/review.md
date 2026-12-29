@@ -67,7 +67,7 @@ What is only content (your 24 threads and five disks, no battery, the time) is l
 | control | `gamma` 1.00 fills the slider; in the picture it is half full | 1.00 is the most hyprsunset gives without `max-gamma` |
 | control, power | `saver` and `performance` have no time | only the profile in use can be measured |
 | color | a row `preset` and the word `save as preset`; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
-| ask | `not yet` beside `search the web` and `see the screen`; no version behind `claude sonnet`; `no tools` with Claude; the field stays free while something waits for a yes | see "The ask panel" |
+| ask | `not yet` beside `see the screen`; no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
 | battery | one card at a time, the picture has two | a new warning takes the place of the last |
 | system panel | the user's column is 16 wider, the pid's 8, the program's narrower | `ovsiankina` and long pids |
 | tray list | a program without a second line has none | your programs often say nothing |
@@ -730,8 +730,8 @@ What this part said of the popup, the corners and the battery is replaced by
 **Decided**
 
 - Ollama stays the default, so nothing leaves the machine until you choose Claude. Cost: one value
-- Claude gets no tools. An Ollama gets them only on this machine
-- Reading the config needs no approval, at most four times a question; changing it does
+- An Ollama gets tools only on this machine. Claude has them since "The first day"
+- An Ollama reads the config without approval, at most four times a question; changing it needs one
 - With several proposals `/approve` wants a number. `/deny` does not make it go on
 - Claude's own conversation goes on only when it has seen what the thread has. Cost: more tokens after a switch
 - What starts with `/` is a command and goes to nobody. Cost: a question that starts with a path needs a word before it
@@ -1111,7 +1111,7 @@ this machine: `clean the package cache`, read what it wants to run, press `no`.
 Rulings, and what each costs if it is wrong:
 
 - The names say `claude opus`, without a version: the shell does not know it. Cost: one function (`shown`)
-- `search the web` and `see the screen` say `not yet`. Cost: the tools have to be written
+- `see the screen` says `not yet`, and so does `search the web` with an Ollama. Cost: the tools have to be written
 - A command that waits for a yes wraps, where the design scrolls it sideways: all of it is in sight. Cost: one argument
 - `change shell settings` says `asks first`; the picture says `on`. It does ask. Cost: a word
 - `find a chat` has the ring, as it has the keyboard; the picture keeps it on the field below. Cost: one line
@@ -1878,3 +1878,57 @@ The last entry. It is what your old Super+M did, at once.
 - Only the countdown ends. The next password goes to PAM as every other
 - **Nobody saw** it with the real record or with PAM: a written file and the test build
   stood in
+
+### Ask
+
+Drag over the text of the thread and press ctrl+c. A double click takes a word. The mark
+goes over several paragraphs, tables, code and your own bubbles. Typing goes to the field
+as before. Backticks in what you type are code in the bubble.
+
+Claude can search the web and use the shell's tools: read a file, read and change the
+settings, run a command. It waits for your yes before each, except for the web.
+
+**Try it**
+
+1. `what is new in the last hyprland release?` It searches, and a line says so.
+2. `which package owns /usr/bin/hyprctl?` Read what it wants to run, press `run`.
+   **That runs for real.**
+3. The tools button, `ask before each`: off means it no longer waits.
+
+**With `ask before each` off, a web page can make Claude run a command.** Claude reads the
+page, and a page can hold text that is written to talk it into something. It is told not to
+obey such text, which helps and is no guarantee. The command then runs as you, without a
+question: it can delete your files, or send one of them away. You see it in the thread
+afterwards. Commands that name `sudo`, `pkexec`, `doas`, `su` or `run0` still wait, and so
+do settings that start a program later. A script that calls sudo inside is not recognised;
+sudo then asks for the password itself. If you want `auto`, turn off `search the web` or
+`run commands`.
+
+**Decided**
+
+- Claude also asks before it reads a file or the settings, because they go to Anthropic.
+  Cost: one more press
+- A web search never asks. With your yes to a file, Claude could put its content into the
+  address of a page. Cost if wrong: `Tool::asks`
+- No assistant can change its own tools or `ask before each`. Cost: you do it in the list
+- A yes for Claude's question is given on the panel only. Another program can neither give
+  it nor ask through this way
+- `run` on a block of code runs at once on `auto`. Cost: one line in `tools.rs`
+- A text file in `[ask] prompt` replaces the shell's own words, "no coding from here"
+  included. Cost: write it into yours
+
+**Nobody saw** a command of an assistant run for real, and no real Ollama has answered.
+
+### Album pictures
+
+Spotify's pictures have no file ending, and the shell went by that ending. It looks at the
+content now, in the readout over the bar and on the lock. The shell fetches the picture
+when the track changes. The lock never goes to the web, and shows a picture that comes
+while it is up.
+
+**Try it:** play something in Spotify, click the song in the bar, then lock.
+
+**Decided:** the picture of each track is fetched, also when nobody looks at it. The last 20
+are kept until you log out. Cost: about 100 kB a track.
+
+**Nobody saw** the real Spotify: a stand-in gave addresses like Spotify's.

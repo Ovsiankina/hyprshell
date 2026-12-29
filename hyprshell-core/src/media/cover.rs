@@ -1,11 +1,15 @@
 //! The picture of what is playing. Most players hand over a file; some name
 //! an address on the web, theirs to choose, and that is fetched with `curl`
-//! as Quickshell does. [`fetch`] is only called for a cover something shows:
-//! see [`crate::view::ViewModel::cover`].
+//! as Quickshell does: for the bar's player when its track changes, because
+//! the lock shows it and asks nothing of the web, and for another player while
+//! the readout shows it. See [`crate::view::ViewModel::cover`].
 
 use crate::control::Runner;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
+
+/// So many covers are kept: each lies in memory.
+const KEEP: usize = 20;
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum Cover {
@@ -54,17 +58,12 @@ pub fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hyprshell-covers"))
 }
 
-/// Where the cover of this address is kept once it was fetched.
-fn kept(url: &str, dir: &Path) -> PathBuf {
+/// Where the cover of this address is once [`fetch`] has put it there. The
+/// lock, which never goes to the web, looks for it.
+pub fn kept(url: &str, dir: &Path) -> PathBuf {
     let mut hash = DefaultHasher::new();
     url.hash(&mut hash);
     dir.join(format!("{:016x}", hash.finish()))
-}
-
-/// A cover that was fetched before. Asks nobody: for the lock, which never
-/// goes to the web.
-pub fn fetched(url: &str, dir: &Path) -> Option<PathBuf> {
-    Some(kept(url, dir)).filter(|path| path.exists())
 }
 
 /// The file of a cover on the web, fetched once. Blocks for up to 10 s.
@@ -90,7 +89,18 @@ pub fn fetch(runner: &dyn Runner, url: &str, dir: &Path) -> Option<PathBuf> {
         tracing::warn!("no cover: {e}");
         return None;
     }
+    forget(dir);
     Some(path)
+}
+
+/// Every track leaves a picture: only the newest stay.
+fn forget(dir: &Path) {
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut files: Vec<_> = files.filter_map(|f| Some((f.metadata().ok()?.modified().ok()?, f.path()))).collect();
+    files.sort();
+    for (_, old) in files.iter().rev().skip(KEEP) {
+        let _ = std::fs::remove_file(old);
+    }
 }
 
 #[cfg(test)]
@@ -140,9 +150,13 @@ mod tests {
         let one = fetch(&good, "http://x/1", &dir).unwrap();
         assert_eq!(std::fs::read_to_string(&one).unwrap(), "http://x/1");
         assert_eq!(fetch(&good, "http://x/1", &dir), Some(one.clone()));
-        assert_eq!((fetched("http://x/1", &dir), fetched("http://x/3", &dir)), (Some(one.clone()), None));
         assert_eq!(*good.0.lock().unwrap(), 1);
         assert_ne!(fetch(&good, "http://x/2", &dir), Some(one));
+        for i in 10..40 {
+            fetch(&good, &format!("http://x/{i}"), &dir);
+        }
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), KEEP);
+        assert!(kept("http://x/39", &dir).exists());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

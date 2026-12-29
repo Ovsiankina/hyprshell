@@ -124,7 +124,7 @@ pub struct ViewModel {
     pub tray_pop: Option<TrayPopView>,
     /// The monitors where a click anywhere else closes that, or a readout.
     pub away: BTreeSet<String>,
-    /// The address of a cover to fetch, for the open readout.
+    /// The address of a cover to fetch, for the open readout or the lock.
     pub cover: Option<String>,
     /// The permission card, on one monitor, until it has left.
     pub auth: Option<AuthView>,
@@ -755,8 +755,8 @@ impl AskView {
         };
         Self {
             field: a.field.clone(),
-            send: if a.busy() { Some("stop") } else { a.can_send().then_some("send") },
-            title: a.title().map(Into::into),
+            send: if a.stops() { Some("stop") } else { a.can_send().then_some("send") },
+            title: a.title(),
             thread: a.thread().iter().map(exchange).collect(),
             model: a.model_label(settings),
             tools: a.tools_label(settings),

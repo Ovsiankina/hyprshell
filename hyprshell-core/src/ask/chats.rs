@@ -105,9 +105,9 @@ pub(super) fn stamp() -> String {
 }
 
 /// What a conversation is called: its first question.
-pub(super) fn title(thread: &[Exchange]) -> Option<&str> {
+pub(super) fn title(thread: &[Exchange]) -> Option<String> {
     let first = thread.iter().map(|e| e.question.as_str()).find(|q| !q.starts_with('/'))?;
-    Some(first.strip_suffix('?').unwrap_or(first))
+    Some(first.strip_suffix('?').unwrap_or(first).replace('`', ""))
 }
 
 /// The folder `[ask] chats` names. A dry run has none under the user's home:
@@ -142,7 +142,7 @@ pub(super) fn entries(dir: &Path) -> Vec<Entry> {
             let at = file.metadata().ok()?.modified().ok()?;
             let (group, time) = when(at.into(), now);
             let text: Vec<&str> = thread.iter().flat_map(|e| [e.question.as_str(), e.answer.as_str()]).collect();
-            Some((at, Entry { title: title(&thread)?.to_string(), name, time, group, text: text.join("\n").to_lowercase() }))
+            Some((at, Entry { title: title(&thread)?, name, time, group, text: text.join("\n").to_lowercase() }))
         })
         .collect();
     all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.name.cmp(&a.1.name)));

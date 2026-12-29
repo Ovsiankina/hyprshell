@@ -7,16 +7,18 @@ use crate::answer::{self, Follow, Inks};
 use crate::face::Face;
 use crate::icons;
 use crate::lettering::{chip, faded, icon, ink, known_width, words};
+use crate::passage::{Marker, Passage};
 use crate::plate::Plate;
 use hyprshell_core::Rgba;
+use hyprshell_core::ask::md;
 use hyprshell_core::ask::{Did, Hand, Icon, List, MenuView, QUESTIONS, Verdict};
 use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{AskView, ExchangeView, PermitView, SideView};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::scrollable::{self, Direction, Rail, Scrollbar, Scroller};
-use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Column, Space, column, container, row, shader, stack, text, text_input};
+use iced::widget::text::LineHeight;
+use iced::widget::{Column, Space, column, container, row, shader, stack, text_input};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
 
 /// The widget to focus as soon as the surface opens.
@@ -139,7 +141,7 @@ fn messages<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, w: f32, h: f32, o
     let slit = ink(p.slit);
     let none = Background::Color(Color::TRANSPARENT);
     let rail = move |background| Rail { background: None, border: Border::default(), scroller: Scroller { background, border: Border::default() } };
-    let list = iced::widget::scrollable(column)
+    let list = iced::widget::scrollable(Marker(column.into()))
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
         .id(THREAD)
         .width(w)
@@ -158,7 +160,8 @@ fn messages<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, w: f32, h: f32, o
 fn exchange<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, nth: u32, e: &ExchangeView, copied: Option<(usize, Option<usize>)>, on: fn(Touch) -> Message) -> Element<'a, Message> {
     let hand = move |hand| on(Touch::Hand(hand));
     let copied = copied.filter(|(id, _)| *id == e.id).map(|(_, block)| block);
-    let asked = container(wrapped(e.question.clone(), type_::BODY, p.on_swirl_2)).padding(Padding { top: 6.0, right: 16.0, bottom: 7.0, left: 16.0 });
+    let asked = answer::line(inks, &md::typed(&e.question), type_::BODY, (p.on_swirl_2, p.ink), on);
+    let asked = container(Passage { width: Length::Shrink, on_plate: true, ..asked }).padding(Padding { top: 6.0, right: 16.0, bottom: 7.0, left: 16.0 });
     let asked = Face::new(asked.max_width(INNER * 0.88)).plate(chip(MESSAGE_SLOT + nth, p.swirl[1]));
     let mut column = Column::new().spacing(GAP).width(INNER).push(container(asked).width(Length::Fill).align_x(Horizontal::Right));
     if !e.did.is_empty() {
@@ -176,7 +179,8 @@ fn exchange<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, nth: u32, e: &Exc
         column = column.push(column![answer::blocks(inks, &e.blocks, e.id, copied.flatten(), on), acts].spacing(answer::GAP));
     }
     if let Some(error) = &e.error {
-        column = column.push(wrapped(error.clone(), type_::SMALL, p.ink_2));
+        let error = [md::Span { text: error.clone(), ..Default::default() }];
+        column = column.push(answer::line(inks, &error, type_::SMALL, (p.ink_2, p.ink_2), on));
     }
     for permit_ in &e.permits {
         column = column.push(permit(p, inks, permit_, hand));
@@ -192,6 +196,7 @@ fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Messa
         Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
         Icon::Folder => icons::FOLDER,
         Icon::Keys => icons::KEYS,
+        Icon::Look => icons::LOOK,
     };
     let cut = |words: &str, room: f32| {
         let words: String = words.chars().take(80).collect();
@@ -216,7 +221,8 @@ fn permit<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, v: &PermitView, han
     let acts = row![act(0, v.yes, Verdict::Yes), always, act(2, "no", Verdict::No)].spacing(14.0);
     column![
         caption(p, PERMIT_SLOT + n, v.caption),
-        answer::well(inks, None, &v.shown, true),
+        // A name is no command, and has none of its colors.
+        if v.yes == "read" { answer::printed(inks, &v.shown) } else { answer::well(inks, None, &v.shown, true) },
         // The words start where the text above them does, not their light.
         container(iced::widget::pin(acts).x(-4.0)).padding(Padding::ZERO.top(3.0)).height(35.0),
     ]
@@ -293,15 +299,6 @@ pub fn ring(slot: u32, p: &Palette) -> Plate {
 pub fn hung(slot: u32, p: &Palette) -> Plate {
     let (big, none, s) = ([size::CORNER_X, size::CORNER_Y], [0.0; 2], size::SPACE_1);
     Plate { radii: [none, big, big, none], slits: [[10.0, s], [22.0, s]], ..chip(slot, p.plate) }
-}
-
-fn wrapped<'a>(words: String, (size, height): (f32, f32), color: Rgba) -> iced::widget::Text<'a> {
-    text(words)
-        .font(Font::with_name(type_::TEXT))
-        .size(size)
-        .line_height(LineHeight::Absolute(height.into()))
-        .wrapping(Wrapping::WordOrGlyph)
-        .color(ink(color))
 }
 
 /// A part that may be absent, keeping its place among its siblings: the
