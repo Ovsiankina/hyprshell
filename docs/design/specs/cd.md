@@ -3,7 +3,7 @@
 David's idea and picture, 2026-12-30: the drive of a "loading" screen, set into the swirl. It shows what plays and takes no input. In the shell: `cd.rs` in both crates.
 
 - **The paint makes room.** While there is a track, the largest window onto the paint parts (560 ms, SLOW) and closes again when the player is gone. The new edges have the usual round corners, 12px of plate lie between them and the case. The pattern does not move.
-- **The case** is a square in `plate` with a line in `ink`. It is never wider than the paint (David, 2026-12-30).
+- **The case** is a square in `plate` with a line in `ink`. It has **one size on every wallpaper,** 296 a side as on slate, whatever the paint measures (David, 2026-12-30); only where the paint is narrower than that it is as wide as the paint.
 - **The cover** is the track's own, cut round from its middle. It turns once in 9 seconds, clockwise, while the music plays, and stops where it is in a pause. Without a cover the disc is bare. A soft shade lies on it and does not turn.
 - **The arm** is `well` with lines in `on-well`, as the disc. It goes **straight off the screen, without a bend** (David): to the right, or to the floor with the whole drawing turned over. In a pause it leaves the way it came (480 ms), and the hole of the disc is seen.
 - **Slate:** 296 a side, as wide as the paint, its middle 280 above the floor; the arm goes straight down. On a low screen it takes at most 40% of the height.

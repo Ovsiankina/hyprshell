@@ -89,7 +89,7 @@ static SHELF: Design = Design {
     seed: 52.0,
     inner: None,
     slat: 760.0,
-    cd: Spot { middle: [1330.0, 730.0], side: 260.0, exit: Exit::Right },
+    cd: Spot { middle: [1330.0, 730.0], exit: Exit::Right },
 };
 
 static RAILS: Design = Design {
@@ -108,7 +108,7 @@ static RAILS: Design = Design {
     seed: 31.0,
     inner: None,
     slat: 1460.0,
-    cd: Spot { middle: [1460.0, 850.0], side: 320.0, exit: Exit::Right },
+    cd: Spot { middle: [1460.0, 850.0], exit: Exit::Right },
 };
 
 static PAIR: Design = Design {
@@ -123,7 +123,7 @@ static PAIR: Design = Design {
     seed: 77.0,
     inner: None,
     slat: 960.0,
-    cd: Spot { middle: [1120.0, 850.0], side: 296.0, exit: Exit::Floor },
+    cd: Spot { middle: [1120.0, 850.0], exit: Exit::Floor },
 };
 
 static CORNER: Design = Design {
@@ -138,7 +138,7 @@ static CORNER: Design = Design {
     seed: 63.0,
     inner: Some([1510.0, 151.0, 31.0, 20.0]),
     slat: 1640.0,
-    cd: Spot { middle: [1736.0, 850.0], side: 320.0, exit: Exit::Right },
+    cd: Spot { middle: [1736.0, 850.0], exit: Exit::Right },
 };
 
 /// The fields where nothing moves, in the order of [`Sheets::ALL`].

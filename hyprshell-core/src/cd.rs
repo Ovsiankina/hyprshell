@@ -8,6 +8,7 @@ use crate::media::Playback;
 use crate::motion::{EASE, Pace, SLOW, Tween};
 use crate::sheets::{Box4, Sheets};
 use crate::state::State;
+use crate::theme::size::BAR_HEIGHT;
 use crate::wall::Base;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -19,8 +20,8 @@ const TURN: f64 = 9.0;
 pub const COVER: f32 = 0.868;
 /// Plate between the case and the paint.
 const GAP: f32 = 12.0;
-/// The case on slate, as wide as the paint; how far its middle is above the floor, and the most it
-/// takes of a low screen.
+/// The case, as wide as slate's paint and of that size on every wallpaper; how
+/// far its middle is above slate's floor, and the most it takes of a low screen.
 const CASE: f32 = 296.0;
 const ABOVE: f32 = 280.0;
 const MOST: f32 = 0.4;
@@ -32,11 +33,10 @@ pub enum Exit {
     Right,
 }
 
-/// The case in a design of 1920 x 1080: its middle, its side and its arm.
+/// The case in a design of 1920 x 1080: its middle and its arm.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Spot {
     pub middle: [f32; 2],
-    pub side: f32,
     pub exit: Exit,
 }
 
@@ -51,27 +51,31 @@ pub struct Place {
 /// Where the case is on this wallpaper; `None` where there is no paint in a
 /// window to part.
 pub fn place(base: &Base, (w, h): (f32, f32)) -> Option<Place> {
+    let most = CASE.min(h * MOST);
     let ([x, y], side, exit) = match base {
-        Base::Slate => {
-            let side = CASE.min(h * MOST);
-            ([w / 2.0, h - ABOVE * side / CASE], side, Exit::Floor)
+        Base::Slate => ([w / 2.0, h - ABOVE * most / CASE], most, Exit::Floor),
+        Base::Sheets(sheets) => {
+            let (middle, paint, exit) = sheets.cd((w, h));
+            (middle, most.min(paint), exit)
         }
-        Base::Sheets(sheets) => sheets.cd((w, h)),
         Base::Bare | Base::Swirl | Base::Picture(..) => return None,
     };
     let side = side.round();
-    Some(Place { at: [(x - side / 2.0).round(), (y - side / 2.0).round()], side, exit })
+    // Never under the bar.
+    let y = (y - side / 2.0).min(h - BAR_HEIGHT - GAP - side);
+    Some(Place { at: [(x - side / 2.0).round(), y.round()], side, exit })
 }
 
 impl Sheets {
-    /// As the clock and the windows: from the right edge, and from the floor
-    /// where the window stands on it.
+    /// The middle, how narrow the paint is there, and the arm. As the clock and
+    /// the windows: from the right edge, and from the floor where the window
+    /// stands on it.
     fn cd(self, size: (f32, f32)) -> ([f32; 2], f32, Exit) {
         let (spot, k) = (self.design().cd, self.scale(size));
         let [x, y] = spot.middle;
         let window = self.design().paint[1].at;
         let y = if window[1] + window[3] == 1080.0 { size.1 - (1080.0 - y) * k } else { y * k };
-        ([size.0 - (1920.0 - x) * k, y], spot.side * k, spot.exit)
+        ([size.0 - (1920.0 - x) * k, y], window[2].min(window[3]) * k, spot.exit)
     }
 }
 
@@ -321,6 +325,9 @@ mod tests {
         let slate = place(&Base::Slate, (2560.0, 1440.0)).unwrap();
         assert_eq!((slate.at, slate.side), ([1132.0, 1012.0], 296.0));
         assert_eq!(slate.side, COLUMN - 24.0, "as wide as the paint");
+        for sheets in Sheets::ALL {
+            assert_eq!(place(&Base::Sheets(sheets), (3440.0, 1440.0)).unwrap().side, slate.side, "{sheets:?}");
+        }
     }
 
     #[test]
