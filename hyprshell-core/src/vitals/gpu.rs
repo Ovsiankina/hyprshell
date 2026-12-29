@@ -5,16 +5,19 @@
 
 use nvml_wrapper::Nvml;
 use nvml_wrapper::enum_wrappers::device::{Clock, PcieUtilCounter, TemperatureSensor};
+use std::sync::OnceLock;
+
+/// Started once, tried once, never shut down: NVML opens a file at each start
+/// that its shutdown does not close.
+static NVML: OnceLock<Option<Nvml>> = OnceLock::new();
 
 #[derive(Debug, Default)]
 pub(crate) enum Gpu {
     #[default]
-    Untried,
-    /// Tried once and failed. Not tried again: opening a library every
-    /// second is not idle.
+    Nvml,
+    /// A test's machine has none.
+    #[cfg(test)]
     Missing,
-    // Boxed: the table of NVML symbols is 12 kB.
-    Ready(Box<Nvml>),
 }
 
 /// What the system panel shows of the gpu. A value the card or its driver
@@ -45,7 +48,7 @@ pub struct Card {
 impl Gpu {
     /// Everything the panel shows. Blocks for about 40 ms: the driver counts
     /// the pcie traffic of 20 ms, once in and once out.
-    pub fn card(&mut self) -> Option<Card> {
+    pub fn card(&self) -> Option<Card> {
         let gpu = self.nvml()?.device_by_index(0).ok()?;
         let name = gpu.name().unwrap_or_default();
         let name = name.strip_prefix("NVIDIA ").unwrap_or(&name);
@@ -69,24 +72,17 @@ impl Gpu {
     /// Load in percent, as NVML averages it over its own last sample period.
     // shortcut: the first NVIDIA gpu only, and no other vendor. amdgpu and
     // i915 have `gpu_busy_percent` in sysfs when someone needs them.
-    pub fn load(&mut self) -> Option<f32> {
+    pub fn load(&self) -> Option<f32> {
         let rates = self.nvml()?.device_by_index(0).and_then(|gpu| gpu.utilization_rates()).ok()?;
         Some(rates.gpu.min(100) as f32)
     }
 
-    fn nvml(&mut self) -> Option<&Nvml> {
-        if matches!(self, Gpu::Untried) {
-            *self = match Nvml::init() {
-                Ok(nvml) => Gpu::Ready(Box::new(nvml)),
-                Err(error) => {
-                    tracing::info!("no gpu load: nvml did not start: {error}");
-                    Gpu::Missing
-                }
-            };
+    fn nvml(&self) -> Option<&'static Nvml> {
+        #[cfg(test)]
+        if matches!(self, Gpu::Missing) {
+            return None;
         }
-        match self {
-            Gpu::Ready(nvml) => Some(nvml),
-            _ => None,
-        }
+        let start = || Nvml::init().map_err(|error| tracing::info!("no gpu load: nvml did not start: {error}")).ok();
+        NVML.get_or_init(start).as_ref()
     }
 }
