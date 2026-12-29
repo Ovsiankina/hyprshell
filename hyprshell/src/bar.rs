@@ -2,8 +2,9 @@
 //! move, and two low windows onto the paint between them.
 
 use crate::edge::notches;
+use crate::icons;
+use crate::lettering::{known_width, width_in};
 use crate::hit::Hit;
-use crate::lettering::width_in;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
@@ -12,7 +13,8 @@ use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::media::Do;
 use hyprshell_core::osd::Part;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{BarView, VitalView};
+use hyprshell_core::tray::{Button, Hand};
+use hyprshell_core::view::{BarView, TrayView, VitalView};
 use hyprshell_core::readout::Touch;
 use hyprshell_core::vitals::trace::Trace;
 use hyprshell_core::vitals::{Level, Vital};
@@ -20,7 +22,7 @@ use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Space, container, mouse_area, responsive, row, shader, stack, svg, text};
+use iced::widget::{Space, button, container, mouse_area, responsive, row, shader, stack, svg, text};
 use iced::{Background, Border, Color, Element, Font, Length, Padding, Rectangle, Size, border};
 
 pub const HEIGHT: u32 = size::BAR_HEIGHT as u32;
@@ -38,15 +40,26 @@ const UNITS: f32 = 74.0;
 /// One heartbeat cell, and the gap that cuts the row of them.
 const VITAL: f32 = 124.0;
 const VITAL_GAP: f32 = 2.0;
+/// About as much as the battery takes, which is only its number.
+const PLAIN: f32 = 70.0;
 /// One numbered dot of the workspaces: its box and the dot inside.
 const DOT_BOX: f32 = 24.0;
 const DOT: f32 = 20.0;
 /// What is playing gets this much room at most.
 const MEDIA_MAX: f32 = 200.0;
 const ICON: f32 = 16.0;
+/// Between the app's name and the rest of its title: a wide and a thin space.
+const TITLE_GAP: f32 = 6.3;
+/// The tray: padding, one icon, one that wants something, its height.
+const TRAY_PAD: f32 = 3.0;
+const TRAY: f32 = 24.0;
+const WANTS: (f32, f32) = (22.0, 20.0);
+/// The number beside the bell: padding and least width.
+const COUNT: (f32, f32) = (5.0, 18.0);
 
 const NOTE: &[u8] = include_bytes!("../assets/icons/note.svg");
 const BELL: &[u8] = include_bytes!("../assets/icons/bell.svg");
+const BELL_QUIET: &[u8] = include_bytes!("../assets/icons/quiet.svg");
 const CLOUD: &[u8] = include_bytes!("../assets/icons/cloud.svg");
 const WIRED: &[u8] = include_bytes!("../assets/icons/wired.svg");
 const BLUETOOTH: &[u8] = include_bytes!("../assets/icons/bluetooth.svg");
@@ -64,10 +77,8 @@ pub fn view<'a, Message: Clone + 'a>(
     on_upgrade: impl Fn(bool) -> Message,
     // In notches upwards.
     on_wheel: impl Fn(Part, f32) -> Message + Clone + 'a,
-    // The left button where the bar has nothing else to press, the right one
-    // over the workspaces and the weather.
-    on_press: impl Fn(Part) -> Message,
     on_weather: Message,
+    on_tray: impl Fn(Hand) -> Message + 'a,
     // Whether the pointer is on the bar, for one that hides by itself.
     on_pointer: Option<impl Fn(bool) -> Message>,
 ) -> Element<'a, Message> {
@@ -81,7 +92,7 @@ pub fn view<'a, Message: Clone + 'a>(
             line(v.window.app.clone(), lettering, type_::HEAD, p.ink),
             (!v.window.rest.is_empty()).then(|| line(v.window.rest.clone(), plain, type_::BAR, p.ink_2).wrapping(Wrapping::None)),
         ]
-        .spacing(PAD)
+        .spacing(TITLE_GAP)
         .align_y(Vertical::Center),
     )
     .padding(Padding::ZERO.left(4.0).right(6.0))
@@ -93,12 +104,14 @@ pub fn view<'a, Message: Clone + 'a>(
 
     // As in Quickshell. The left button waits for the popup; the back button,
     // for the track before, reaches iced as a left one (`iced_exwlshell`).
+    // Paused it is quieter, and stays.
+    let (note, on_media_cell) = if v.playing { (NOTE, p.ink) } else { (icons::PAUSE, p.ink_2) };
     let media = v.media.clone().map(|playing| {
         let shown = cell(
             p.ground,
             row![
-                icon(NOTE, p.ink),
-                container(line(playing, plain, type_::BAR, p.ink).wrapping(Wrapping::None))
+                icon(note, on_media_cell),
+                container(line(playing, plain, type_::BAR, on_media_cell).wrapping(Wrapping::None))
                     .max_width(MEDIA_MAX - 2.0 * PAD - ICON - GAP)
                     .clip(true),
             ]
@@ -129,33 +142,32 @@ pub fn view<'a, Message: Clone + 'a>(
             (true, _) => (p.swirl[2], p.on_swirl_3),
             (false, open) => (if open { p.plate_hi } else { p.ground }, if t.running { p.ink } else { p.ink_2 }),
         };
-        let shown = cell(fill, row![icon(crate::icons::HOUR, on), line(t.text, bold(), type_::BAR, on)].spacing(GAP).align_y(Vertical::Center));
-        let area = mouse_area(shown).on_enter(on_timer(Touch::Enter)).on_exit(on_timer(Touch::Leave)).on_press(on_timer(Touch::Press));
-        stack![area.on_middle_press(on_pause), Hit]
+        let over = if t.over { fill } else { p.plate_hi };
+        let shown = container(row![icon(icons::HOUR, on), line(t.text, bold(), type_::BAR, on)].spacing(GAP).align_y(Vertical::Center));
+        let shown = lift(fill, over, size::CELL.into(), shown.align_y(Vertical::Center).height(size::CELL_HEIGHT), on_timer(Touch::Press));
+        let area = mouse_area(shown.padding([0.0, PAD])).on_enter(on_timer(Touch::Enter)).on_exit(on_timer(Touch::Leave)).on_middle_press(on_pause);
+        container(stack![area, Hit].height(size::CELL_HEIGHT)).center_y(Length::Fill)
     });
     let updates = v.updates.map(|u| {
-        let count = |n: Option<u32>, of: &'static str| {
-            n.map(|n| row![line(n.to_string(), bold(), type_::BAR, p.ink), line(of, plain, type_::BAR, p.ink)].spacing(4.0))
+        let count = |n: Option<u32>, of: &'static [u8]| {
+            n.map(|n| row![icon(of, p.ink), line(n.to_string(), bold(), type_::BAR, p.ink)].spacing(size::SPACE_2).align_y(Vertical::Center))
         };
         let rule = Quads {
             size: Size::new(1.0, 12.0),
             shapes: vec![(Rectangle::with_size(Size::new(1.0, 12.0)), 0.0, ink(Rgba { a: 0.5, ..p.ink_2 }))],
         };
-        let shown = cell(
-            p.ground,
-            row![count(u.pacman, "pacman"), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, "aur")]
-                .spacing(GAP)
-                .align_y(Vertical::Center),
-        );
-        stack![mouse_area(shown).on_press(on_upgrade(true)).on_right_press(on_upgrade(false)), Hit]
+        let shown = row![count(u.pacman, icons::PACMAN), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, icons::ARCH)]
+            .spacing(GAP)
+            .align_y(Vertical::Center);
+        mouse_area(lifts(p, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
     });
     let count = v.notes.map(|(n, urgent)| {
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
         let fill = ink(fill);
         let number = text(n.to_string()).font(bold()).size(13.0).line_height(LineHeight::Absolute(13.0.into())).color(ink(on));
-        let count = container(number).padding([0.0, 5.0]).center_y(16.0);
+        let count = container(number).padding([0.0, COUNT.0]).center_y(16.0);
         // At least 18 wide, which one digit does not fill.
-        let count = if n < 10 { count.center_x(18.0) } else { count };
+        let count = if n < 10 { count.center_x(COUNT.1) } else { count };
         count.style(move |_| container::Style {
             background: Some(Background::Color(fill)),
             border: Border { radius: 3.0.into(), ..Default::default() },
@@ -163,22 +175,25 @@ pub fn view<'a, Message: Clone + 'a>(
         })
     });
     let weather = v.weather.clone().map(|degrees| {
-        let shown = cell(p.ground, row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center));
-        mouse_area(shown).on_press(on_press(Part::Right)).on_right_press(on_weather)
+        let shown = row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center);
+        mouse_area(lifts(p, shown, on_status.clone())).on_right_press(on_weather)
     });
     // What is off or not connected is as faint as the rule between two counts.
     let off = Rgba { a: 0.5, ..p.ink_2 };
     let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
-    let bell = row![icon(BELL, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
-    let status = stack![mouse_area(cell(p.ground, bell)).on_press(on_status), Hit];
+    let bell = row![icon(if v.quiet { BELL_QUIET } else { BELL }, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
+    let status = lifts(p, bell, on_status.clone());
+    // A click that no cell took is one elsewhere.
+    let elsewhere = on_tray(Hand::Close);
+    let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
 
     // The cells are there from the first frame and gone at once; only the
     // sheet and the windows move.
     let cells = v.cells;
     let left = row![
-        cells.then(|| mouse_area(title).on_press(on_press(Part::Left))),
-        mouse_area(window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right))).on_press(on_press(Part::Left)),
+        cells.then_some(title),
+        window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right)),
         media.filter(|_| cells),
         (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
     ]
@@ -187,10 +202,11 @@ pub fn view<'a, Message: Clone + 'a>(
     let right = row![
         recording.filter(|_| cells),
         timer.filter(|_| cells),
-        cells.then(|| mouse_area(clock).on_press(on_press(Part::Right))),
+        cells.then(|| mouse_area(clock).on_press(on_status.clone())),
         weather.filter(|_| cells),
-        mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_press(Part::Right)),
+        mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_status.clone()),
         updates.filter(|_| cells),
+        tray.filter(|_| cells),
         cells.then_some(status),
     ]
     .spacing(size::SPACE_2)
@@ -200,7 +216,6 @@ pub fn view<'a, Message: Clone + 'a>(
             let on_wheel = on_wheel.clone();
             mouse_area(workspaces(p, &v.workspaces, on_workspace))
                 .on_scroll(move |delta| on_wheel(Part::Centre, notches(delta)))
-                .on_right_press(on_press(Part::Centre))
                 .into()
         }
         false => Space::new().width(centre_width(v)).into(),
@@ -215,7 +230,7 @@ pub fn view<'a, Message: Clone + 'a>(
     // The wheel works over a whole side, and a leaving bar takes no pointer.
     let side = |part: Part, cells_of: Element<'a, Message>| -> Element<'a, Message> {
         let on_wheel = on_wheel.clone();
-        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(part, notches(delta)));
+        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(part, notches(delta))).on_press(elsewhere.clone());
         stack![area, cells.then_some(Hit)].width(Length::FillPortion(1)).height(Length::Fill).into()
     };
     let bar = stack![
@@ -238,11 +253,36 @@ fn centre_width(v: &BarView) -> f32 {
     2.0 * 4.0 + DOT_BOX * v.workspaces.len().max(1) as f32
 }
 
+/// How wide a cell of the vitals is.
+fn vital_width(vital: &VitalView) -> f32 {
+    match vital.vital {
+        Vital::Bat => 2.0 * PAD + GAP + known_width(vital.name, type_::TEXT, type_::BAR.0) + width_in(&vital.text, bold(), type_::BAR.0),
+        _ => VITAL,
+    }
+}
+
 /// Where a cell of the vitals starts, from the left edge of the output: they
 /// end where the workspaces' side begins.
 pub fn vital_left(v: &BarView, index: usize) -> f32 {
-    let row = v.vitals.len() as f32 * (VITAL + VITAL_GAP) - VITAL_GAP;
-    (v.output.0 as f32 - centre_width(v)) / 2.0 - size::SPACE_2 - row + index as f32 * (VITAL + VITAL_GAP)
+    let from = v.vitals.iter().skip(index);
+    let row: f32 = from.map(|vital| vital_width(vital) + VITAL_GAP).sum();
+    (v.output.0 as f32 - centre_width(v)) / 2.0 - size::SPACE_2 - row + VITAL_GAP
+}
+
+/// The middle of one of the tray's cells, or of the whole tray, from the left
+/// edge of the output. The status cell and the tray stand at the right end.
+pub fn tray_middle(v: &BarView, index: Option<usize>) -> f32 {
+    let count = v.notes.map_or(0.0, |(n, _)| GAP + if n < 10 { COUNT.1 } else { width_in(&n.to_string(), bold(), 13.0) + 2.0 * COUNT.0 });
+    let links = if v.bluetooth.is_some() { 2.0 } else { 1.0 };
+    let status = 2.0 * PAD + ICON + count + links * (GAP + ICON);
+    let cells = v.tray.as_ref().map_or(&[][..], |t| &t.cells);
+    let wide = |wants| if wants { WANTS.0 } else { TRAY };
+    let all = 2.0 * TRAY_PAD + TRAY + cells.iter().map(|c| wide(c.wants)).sum::<f32>();
+    let left = v.output.0 as f32 - EDGE - status - size::SPACE_2 - all;
+    match index.and_then(|i| Some((i, cells.get(i)?))) {
+        Some((i, cell)) => left + TRAY_PAD + cells[..i].iter().map(|c| wide(c.wants)).sum::<f32>() + wide(cell.wants) / 2.0,
+        None => left + all / 2.0,
+    }
 }
 
 /// The middle of the timer's cell, from the left edge of the output.
@@ -256,38 +296,76 @@ pub fn timer_middle(v: &BarView) -> f32 {
 /// How wide the focused window's name may be.
 fn title_room(v: &BarView) -> f32 {
     let side = (v.output.0 as f32 - 2.0 * EDGE - centre_width(v) - 2.0 * size::SPACE_2) / 2.0;
-    let n = v.vitals.len() as f32;
-    let vitals = if v.vitals.is_empty() { 0.0 } else { n * VITAL + (n - 1.0) * VITAL_GAP + size::SPACE_2 };
+    let wide = |vital: &VitalView| VITAL_GAP + if vital.vital == Vital::Bat { PLAIN } else { VITAL };
+    let vitals = if v.vitals.is_empty() { 0.0 } else { v.vitals.iter().map(wide).sum::<f32>() - VITAL_GAP + size::SPACE_2 };
     let media = if v.media.is_some() { MEDIA_MAX + size::SPACE_2 } else { 0.0 };
     (side * 0.46).min(side - vitals - media - size::SPACE_2).max(0.0)
 }
 
 /// A cell: the same shape everywhere, `ground` on the bar's `plate`.
 fn cell<'a, Message: 'a>(fill: Rgba, content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
-    shaped(fill, size::CELL.into(), None, content)
+    let fill = ink(fill);
+    let inner = container(content).height(size::CELL_HEIGHT).padding([0.0, PAD]).align_y(Vertical::Center).style(move |_| container::Style {
+        background: Some(Background::Color(fill)),
+        border: border::rounded(size::CELL),
+        ..Default::default()
+    });
+    container(inner).center_y(Length::Fill).into()
 }
 
-fn shaped<'a, Message: 'a>(
-    fill: Rgba,
+/// A cell to press, which lifts under the pointer.
+fn lifts<'a, Message: Clone + 'a>(p: &Palette, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
+    let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
+    let cell = container(lift(p.ground, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill);
+    stack![cell, Hit].into()
+}
+
+/// Something to press with one fill at rest and another under the pointer.
+fn lift<'a, Message: Clone + 'a>(
+    rest: Rgba,
+    over: Rgba,
     radius: border::Radius,
-    width: Option<f32>,
     content: impl Into<Element<'a, Message>>,
-) -> Element<'a, Message> {
-    let fill = ink(fill);
-    let inner = container(content)
-        .height(size::CELL_HEIGHT)
-        .padding(Padding::ZERO.left(PAD).right(PAD))
-        .align_y(Vertical::Center)
-        .style(move |_| container::Style {
-            background: Some(Background::Color(fill)),
-            border: Border { radius, ..Default::default() },
-            ..Default::default()
-        });
-    let inner = match width {
-        Some(width) => inner.width(width),
-        None => inner,
+    on_press: Message,
+) -> iced::widget::Button<'a, Message> {
+    let (rest, over) = (ink(rest), ink(over));
+    button(content).padding(0).on_press(on_press).style(move |_, status| button::Style {
+        background: Some(Background::Color(if matches!(status, button::Status::Hovered | button::Status::Pressed) { over } else { rest })),
+        border: border::rounded(radius),
+        ..Default::default()
+    })
+}
+
+/// The programs of the tray and the arrow behind which all of them are.
+fn tray<'a, Message: Clone + 'a>(p: &Palette, v: &TrayView, on: impl Fn(Hand) -> Message + 'a) -> Element<'a, Message> {
+    let on = std::rc::Rc::new(on);
+    let none = Rgba { a: 0.0, ..p.ground };
+    let program = |cell: &hyprshell_core::view::TrayCell| {
+        let (size, rest, over, color) = match cell.wants {
+            true => (WANTS, p.swirl[2], p.swirl[2], p.on_swirl_3),
+            false => ((TRAY, TRAY), none, p.plate_hi, p.ink),
+        };
+        let hand = |hand: fn(String, Button) -> Hand, button| on(hand(cell.key.clone(), button));
+        let shown = container(crate::tray::icon(cell.ink.as_ref(), cell.letter, color)).center_x(size.0).center_y(size.1);
+        let (scrolled, key) = (on.clone(), cell.key.clone());
+        let area = mouse_area(lift(rest, over, size::CELL.into(), shown, hand(Hand::Press, Button::Left)))
+            .on_enter(on(Hand::Enter(cell.key.clone())))
+            .on_right_press(hand(Hand::Press, Button::Right))
+            .on_middle_press(hand(Hand::Press, Button::Middle))
+            .on_scroll(move |delta| scrolled(Hand::Scroll(key.clone(), notches(delta))));
+        container(stack![area, Hit]).center_y(size::CELL_HEIGHT).into()
     };
-    container(inner).center_y(Length::Fill).into()
+    let arrow = container(icon(icons::UP, p.accent)).center(TRAY);
+    let arrow = lift(if v.all { p.plate_hi } else { none }, p.plate_hi, size::CELL.into(), arrow, on(Hand::All));
+    let ground = ink(p.ground);
+    let row = iced::widget::Row::with_children(v.cells.iter().map(program)).push(stack![arrow, Hit]);
+    let cell = container(row).padding([0.0, TRAY_PAD]).height(size::CELL_HEIGHT).style(move |_| container::Style {
+        background: Some(Background::Color(ground)),
+        border: border::rounded(size::CELL),
+        ..Default::default()
+    });
+    let area = mouse_area(cell).on_exit(on(Hand::Leave));
+    container(area).height(Length::Fill).align_y(Vertical::Center).into()
 }
 
 /// One row of equal cells cut by gaps, with cell corners only at its ends.
@@ -304,23 +382,26 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], on_touch: i
         let radius = border::Radius::default()
             .left(if i == 0 { size::CELL } else { 0.0 })
             .right(if i == last { size::CELL } else { 0.0 });
-        let shape = shaped(
-            fill,
-            radius,
-            Some(VITAL),
-            row![
-                line(vital.name, Font::with_name(type_::TEXT), type_::BAR, on),
+        let name = line(vital.name, Font::with_name(type_::TEXT), type_::BAR, on);
+        let number = line(vital.text.clone(), bold(), type_::BAR, on);
+        let content: Element<'a, Message> = match vital.vital {
+            // Its dots would say nothing: they are in the readout.
+            Vital::Bat => row![name, number].spacing(GAP).into(),
+            _ => row![
+                name,
                 // The number ends where the trace begins, whatever its width.
-                container(line(vital.text.clone(), bold(), type_::BAR, on))
-                    .width(Length::Fill)
-                    .align_x(Horizontal::Right)
-                    .padding(Padding::ZERO.right(GAP)),
+                container(number).width(Length::Fill).align_x(Horizontal::Right).padding(Padding::ZERO.right(GAP)),
                 trace(&vital.trace, 3.0, ink(lit), ink(unlit)),
             ]
-            .align_y(Vertical::Center),
-        );
+            .align_y(Vertical::Center)
+            .width(VITAL - 2.0 * PAD)
+            .into(),
+        };
+        let over = if vital.level == Level::Normal { p.plate_hi } else { fill };
+        let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
+        let shape = lift(fill, over, radius, content, on_touch(vital.vital, Touch::Press)).padding([0.0, PAD]);
         let on = |touch| on_touch(vital.vital, touch);
-        let area = mouse_area(shape).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave)).on_press(on(Touch::Press));
+        let area = mouse_area(shape).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave));
         container(stack![area, Hit]).height(size::CELL_HEIGHT).into()
     });
     let row = iced::widget::Row::with_children(row).spacing(VITAL_GAP);
@@ -381,7 +462,20 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
             .size(type_::BAR.0)
             .line_height(LineHeight::Absolute(type_::BAR.0.into()))
             .color(ink(color));
-        mouse_area(container(number).center(DOT_BOX)).on_press(on_press(dot.number)).into()
+        // The ring around the dot under the pointer.
+        let (fill, ring) = (ink(if dot.state == WorkspaceState::Active { p.accent_fill } else { p.plate_hi }), ink(p.accent));
+        button(container(number).center(DOT_BOX))
+            .padding(0)
+            .on_press(on_press(dot.number))
+            .style(move |_, status| match status {
+                button::Status::Hovered | button::Status::Pressed => button::Style {
+                    background: Some(Background::Color(fill)),
+                    border: Border { color: ring, width: inset, radius: (DOT_BOX / 2.0).into() },
+                    ..Default::default()
+                },
+                _ => button::Style { background: None, ..Default::default() },
+            })
+            .into()
     });
     let ground = ink(p.ground);
     let width = DOT_BOX * dots.len() as f32;

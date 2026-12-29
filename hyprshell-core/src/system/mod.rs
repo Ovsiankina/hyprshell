@@ -91,6 +91,16 @@ pub struct Sample {
     pub processes: Vec<Process>,
 }
 
+/// The name of a process is cut to this, so that its load fits beside it.
+const NAME: usize = 16;
+
+/// The process that takes the most of the whole cpu, by its name in lowercase
+/// and percent. `None` while there is only one sample: a load needs two.
+pub fn busiest(processes: &[Process]) -> Option<(String, f32)> {
+    let (top, load) = processes.iter().filter_map(|p| Some((p, p.cpu?))).max_by(|a, b| a.1.total_cmp(&b.1))?;
+    Some((top.name.chars().take(NAME).collect::<String>().to_lowercase(), load))
+}
+
 /// Reads the machine. Keeps the counters of the last sample.
 #[derive(Debug)]
 pub struct Sampler {
@@ -133,15 +143,17 @@ impl Sampler {
         }
     }
 
-    /// Only what the lock shows: cpu, gpu, memory, battery. No process is
-    /// read, no disk and no network. Blocking; loads are since the last call.
-    pub fn vitals(&mut self) -> Machine {
+    /// Only what the lock shows: cpu, gpu, memory, battery, and the busiest
+    /// process if `busy` asks for it: that reads every one of them. No disk
+    /// and no network. Blocking; loads are since the last call.
+    pub fn vitals(&mut self, busy: bool) -> (Machine, Option<(String, f32)>) {
         let now = Instant::now();
         let elapsed = self.at.replace(now).map(|at| (now - at).as_secs_f64());
         let memory = fs::read_to_string(self.root.join("proc/meminfo")).ok().and_then(|text| memory::parse_meminfo(&text));
-        let (cpu, _) = self.cpu.sample(elapsed);
+        let (cpu, ticks) = self.cpu.sample(elapsed);
+        let busiest = busy.then(|| busiest(&self.processes.scan(ticks, None))).flatten();
         let battery = self.battery.as_deref().and_then(sysfs::read_battery);
-        Machine { cpu, battery, memory, gpu: self.gpu.card(), ..Machine::default() }
+        (Machine { cpu, battery, memory, gpu: self.gpu.card(), ..Machine::default() }, busiest)
     }
 
     /// Everything, once. Blocking. Loads and rates are since the last call,

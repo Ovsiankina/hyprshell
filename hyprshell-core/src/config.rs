@@ -5,6 +5,8 @@
 
 use crate::color::Rgba;
 use crate::snip;
+use crate::lock::SHAPES;
+use crate::lock::readings::Info;
 use crate::vitals::Vital;
 use crate::wall::Wallpaper;
 use serde::{Deserialize, Serialize};
@@ -74,11 +76,35 @@ impl Wall {
 pub struct Lock {
     /// The PAM service that checks the password: a file under /etc/pam.d.
     pub pam: String,
+    /// The readings under the clock, in this order. Without a battery `bat`
+    /// is `temp`.
+    pub info: Vec<Info>,
+    /// Whether what plays has a plate.
+    pub media: bool,
+    /// What can stand for a letter.
+    pub shapes: Shapes,
 }
 
 impl Default for Lock {
     fn default() -> Self {
-        Self { pam: "hyprlock".into() }
+        Self { pam: "hyprlock".into(), info: Info::DEFAULT.to_vec(), media: true, shapes: Shapes::Word("all".into()) }
+    }
+}
+
+/// `"all"`, or a list of names.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Shapes {
+    Word(String),
+    Names(Vec<String>),
+}
+
+impl Shapes {
+    pub fn names(&self) -> Vec<&'static str> {
+        match self {
+            Shapes::Word(_) => SHAPES.to_vec(),
+            Shapes::Names(own) => own.iter().filter_map(|name| SHAPES.into_iter().find(|s| s == name)).collect(),
+        }
     }
 }
 
@@ -314,6 +340,9 @@ pub struct Bar {
     /// The bar is only there while the pointer is at the bottom edge or a
     /// menu is open, and then lies over the windows.
     pub autohide: bool,
+    /// The programs with a place in the bar, by their name. The others are
+    /// behind the arrow. The pin of the list writes it.
+    pub tray: Vec<String>,
 }
 
 impl Default for Bar {
@@ -324,6 +353,7 @@ impl Default for Bar {
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
             autohide: false,
+            tray: Vec::new(),
         }
     }
 }
@@ -644,6 +674,9 @@ impl Config {
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
         }
+        if b.tray.iter().any(|name| name.trim().is_empty()) {
+            p.push("bar.tray must be names of programs, got an empty one".to_string());
+        }
         let tools = &self.game.tools;
         if let Some((_, twice)) = tools.iter().enumerate().find(|(i, t)| tools[..*i].contains(t)) {
             p.push(format!("game.tools lists {} twice", twice.name()));
@@ -723,6 +756,22 @@ impl Config {
         if pam.is_empty() || !pam.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || pam.starts_with('.') {
             p.push(format!("lock.pam must be the name of a file under /etc/pam.d, got {pam:?}"));
         }
+        let lock = &self.lock;
+        if let Some((_, twice)) = lock.info.iter().enumerate().find(|(i, info)| lock.info[..*i].contains(info)) {
+            p.push(format!("lock.info lists {} twice", twice.name()));
+        }
+        match &lock.shapes {
+            Shapes::Word(all) if all == "all" => {}
+            Shapes::Names(own) if !own.is_empty() => {
+                if let Some(name) = own.iter().find(|name| !SHAPES.contains(&name.as_str())) {
+                    p.push(format!("lock.shapes has no shape {name:?}; there are {}", SHAPES.join(", ")));
+                }
+                if let Some((_, twice)) = own.iter().enumerate().find(|(i, name)| own[..*i].contains(name)) {
+                    p.push(format!("lock.shapes lists {twice} twice"));
+                }
+            }
+            _ => p.push("lock.shapes must be \"all\" or a list of names".to_string()),
+        }
         let song = &self.song;
         if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
             p.push(format!("song.every_s must be at least 1 and song.timeout_s from there to 120, got {} and {}", song.every_s, song.timeout_s));
@@ -760,12 +809,13 @@ pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
 
-/// What the shell itself changes in the file: the colors, the wallpaper and
-/// what the control menu switches. Same rules as [`write_colors`].
+/// What the shell itself changes in the file: the colors, the wallpaper,
+/// the pins of the tray and what the control menu switches. Same rules as [`write_colors`].
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
     pub wallpaper: Wall,
+    pub tray: Vec<String>,
     pub bar_hides: bool,
     pub saver_below: u32,
     pub game_mode: GameMode,
@@ -778,6 +828,7 @@ impl Look {
         Self {
             colors: config.colors.clone(),
             wallpaper: config.wallpaper.clone(),
+            tray: config.bar.tray.clone(),
             bar_hides: config.bar.autohide,
             saver_below: config.battery.saver_below,
             game_mode: config.game.mode.clone(),
@@ -790,6 +841,7 @@ impl Look {
         config.colors = self.colors;
         config.wallpaper.kind = self.wallpaper.kind;
         config.wallpaper.picture = self.wallpaper.picture;
+        config.bar.tray = self.tray;
         config.bar.autohide = self.bar_hides;
         config.battery.saver_below = self.saver_below;
         config.game.mode = self.game_mode;
@@ -802,14 +854,16 @@ pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
     edit(path, |text| edit_switches(&edit_wall(&edit_colors(text, &look.colors)?, &look.wallpaper)?, look))
 }
 
-/// What the buttons and little menus of the control menu change.
+/// What the pins of the tray, and the buttons and little menus of the control
+/// menu change.
 fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
     // Two digits, not the tail of an `f32`.
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 8] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 9] = [
+        (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
         (now.game_mode.starts != look.game_mode.starts, "game.mode", "starts", look.game_mode.starts.name().into()),
@@ -1270,6 +1324,29 @@ mod tests {
     }
 
     #[test]
+    fn the_lock_shows_what_it_is_told_to() {
+        use crate::lock::{SHAPES, readings::Info};
+        let lock = |text: &str| Config::parse(&format!("[lock]\n{text}\n")).map(|c| c.lock);
+        let plain = Config::default().lock;
+        assert_eq!((plain.info.as_slice(), plain.media, plain.shapes.names()), ([Info::Cpu, Info::Gpu, Info::Mem, Info::Bat].as_slice(), true, SHAPES.to_vec()));
+        let own = lock("info = [\"temp\", \"mem\"]\nmedia = false\nshapes = [\"star\", \"blob\"]").unwrap();
+        assert_eq!((own.info, own.media, own.shapes.names()), (vec![Info::Temp, Info::Mem], false, vec!["star", "blob"]));
+        assert_eq!(lock("shapes = \"all\"").unwrap(), plain);
+        assert_eq!(lock("info = []").unwrap().info, []);
+        for (bad, says) in [
+            ("info = [\"cpu\", \"cpu\"]", "lock.info lists cpu twice"),
+            ("shapes = \"some\"", "lock.shapes must be \"all\" or a list"),
+            ("shapes = []", "lock.shapes must be \"all\" or a list"),
+            ("shapes = [\"blob\", \"circle\"]", "\"circle\""),
+            ("shapes = [\"blob\", \"blob\"]", "lock.shapes lists blob twice"),
+        ] {
+            let problems = lock(bad).unwrap_err().to_string();
+            assert!(problems.contains(says), "{bad}: {problems}");
+        }
+        assert!(lock("info = [\"fan\"]").is_err());
+    }
+
+    #[test]
     fn the_wallpaper_is_checked_and_written() {
         let problems = |text: &str| Config::parse(text).unwrap_err().to_string();
         assert!(problems("[wallpaper]\nkind = \"picture\"\n").contains("names none"));
@@ -1429,6 +1506,26 @@ mod tests {
         write_colors(&fresh, &night).unwrap();
         assert_eq!(Config::load(&fresh).unwrap().colors, night);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pin_changes_its_line_and_nothing_else() {
+        let path = std::env::temp_dir().join(format!("hyprshell-pins-{}.toml", std::process::id()));
+        let write = |file: &str, tray: &[&str]| {
+            std::fs::write(&path, file).unwrap();
+            let mut look = Look::of(&Config::parse(file).unwrap());
+            look.tray = tray.iter().map(|s| s.to_string()).collect();
+            write_look(&path, &look).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        let file = "# mine\n[bar]\ntray = [\"chat\"]  # the bar\nworkspaces = 5\n";
+        assert_eq!(write(file, &["chat", "mail"]), file.replace("[\"chat\"]", "[\"chat\", \"mail\"]"));
+        assert_eq!(write(file, &[]), file.replace("[\"chat\"]", "[]"));
+        assert_eq!(write(file, &["chat"]), file);
+        assert_eq!(write("[bar]\nworkspaces = 5\n", &["mail"]), "[bar]\nworkspaces = 5\ntray = [\"mail\"]\n");
+        assert_eq!(write("", &[]), "");
+        std::fs::remove_file(&path).unwrap();
+        assert!(Config::parse("[bar]\ntray = [\"a\", \" \"]\n").is_err());
     }
 
     #[test]

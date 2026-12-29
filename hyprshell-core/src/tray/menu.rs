@@ -163,7 +163,7 @@ fn label(raw: &str) -> String {
 }
 
 /// The picture of a row comes as a png file in the message itself.
-fn png(bytes: &[u8]) -> Option<Pixels> {
+pub(super) fn png(bytes: &[u8]) -> Option<Pixels> {
     let mut decoder = png::Decoder::new(bytes);
     decoder.set_transformations(png::Transformations::normalize_to_color8());
     let mut reader = decoder.read_info().ok()?;

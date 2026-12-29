@@ -24,6 +24,7 @@ use crate::snip::Sight;
 use crate::state::State;
 use crate::theme::Palette;
 use std::sync::Arc;
+use crate::tray::{self, ink::Mask};
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
@@ -110,6 +111,10 @@ pub struct ViewModel {
     pub osd: Option<Osd>,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
+    /// The name, the list or the menu over its cells, on one monitor.
+    pub tray_pop: Option<TrayPopView>,
+    /// The monitors where a click anywhere else closes that.
+    pub away: BTreeSet<String>,
     /// The players, while something shows them: see [`crate::media::view`].
     pub media: Option<MediaView>,
     /// The shell is the polkit agent of the session. See [`answers_polkit`].
@@ -134,13 +139,11 @@ fn answers_polkit() -> bool {
     false
 }
 
-/// Whether the shell is a host for the icons of other programs. A host that
-/// registers makes programs believe their icon is in sight, and some then
-/// close their window to it. So not before a widget draws `State::tray`:
-/// nothing does, the design has no tray. With one, this is "a bar is on
-/// screen".
-fn hosts_tray(_bars: &BTreeMap<String, BarView>) -> bool {
-    false
+/// Whether the shell is a host for the icons of other programs: while it has
+/// bars, also while they hide by themselves, because a program whose icon
+/// comes and goes may close for good.
+fn hosts_tray(state: &State) -> bool {
+    state.visible
 }
 
 /// One heartbeat cell of the bar.
@@ -178,6 +181,72 @@ pub struct ReadoutView {
     pub facts: Vec<Fact>,
 }
 
+/// The tray's cell: the programs with a place in the bar, then the arrow.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TrayView {
+    pub cells: Vec<TrayCell>,
+    /// The list is open.
+    pub all: bool,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct TrayCell {
+    /// [`crate::tray::Item::key`].
+    pub key: String,
+    pub ink: Option<Mask>,
+    pub letter: char,
+    /// It asks for attention.
+    pub wants: bool,
+}
+
+/// What hangs over the tray's cells.
+#[derive(Clone, PartialEq, Debug)]
+pub struct TrayPopView {
+    pub output: String,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    /// Paint time times speed. The strip adds its own seed.
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// The cell it hangs over. `None`: the whole tray.
+    pub cell: Option<usize>,
+    pub sheet: TraySheet,
+}
+
+impl TrayPopView {
+    /// It has the keyboard, and a click elsewhere closes it.
+    pub fn pinned(&self) -> bool {
+        !matches!(self.sheet, TraySheet::Name { .. })
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum TraySheet {
+    Name { name: String, says: String },
+    All(Vec<TrayRow>),
+    Menu {
+        name: String,
+        says: String,
+        /// Its place among the programs: each has another cut.
+        turn: usize,
+        /// The row the shown submenu lies under.
+        back: Option<String>,
+        rows: Vec<tray::Row>,
+    },
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct TrayRow {
+    pub key: String,
+    pub name: String,
+    pub says: String,
+    pub ink: Option<Mask>,
+    pub letter: char,
+    /// It has a place in the bar.
+    pub pinned: bool,
+}
+
 /// The bottom bar of one monitor.
 #[derive(Clone, PartialEq, Debug)]
 pub struct BarView {
@@ -191,8 +260,9 @@ pub struct BarView {
     pub output: (u32, u32),
     /// The focused window, the same on every monitor.
     pub window: FocusedWindow,
-    /// The title of what is playing.
+    /// The title of what is playing, and whether it does or is paused.
     pub media: Option<String>,
+    pub playing: bool,
     /// Empty before the first sample and on a covered monitor.
     pub vitals: Vec<VitalView>,
     /// Empty until Hyprland has answered.
@@ -202,6 +272,10 @@ pub struct BarView {
     /// How many notifications are on the list, and whether one is urgent.
     /// `None` for an empty list.
     pub notes: Option<(usize, bool)>,
+    /// Only the urgent ones pop up.
+    pub quiet: bool,
+    /// `None` without a program in the tray.
+    pub tray: Option<TrayView>,
     /// How long a recording has been running.
     pub recording: Option<String>,
     /// A clock of the agenda is under way.
@@ -682,6 +756,9 @@ impl ViewModel {
                         vitals: if monitor.fullscreen { Vec::new() } else { vitals },
                         workspaces: dots.remove(name).unwrap_or_default(),
                         updates,
+                        playing: state.media.current().is_some_and(|m| m.status == media::Playback::Playing),
+                        quiet: state.notes.quiet(),
+                        tray: state.tray_view(name),
                         notes,
                         recording: recording.clone(),
                         timer: state.timer_cell(name).filter(|_| !monitor.fullscreen),
@@ -859,12 +936,20 @@ impl ViewModel {
                 },
             );
         }
+        // It hangs over a bar, so there is one.
+        let tray_pop = state.tray_sheet().filter(|(output, ..)| bars.contains_key(*output)).and_then(|(output, cell, sheet)| {
+            let size = state.monitors.get(output)?.size;
+            Some(TrayPopView { output: output.into(), palette: palette.clone(), swirl: state.swirl_mode(), phase, size, cell, sheet })
+        });
+        let held = tray_pop.as_ref().is_some_and(TrayPopView::pinned);
+        let away = state.monitors.keys().filter(|_| held).cloned().collect();
         let wake = [state.notes.next_deadline(now), state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
             || run.is_some()
             || toasts.is_some()
             || quit.is_some()
+            || held
             || state.snip.as_ref().is_some_and(|s| s.painted())
             || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.swirl_mode() {
@@ -914,7 +999,7 @@ impl ViewModel {
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
-        let tray = hosts_tray(&bars);
+        let tray = hosts_tray(state);
         let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let osk = state.osk.as_ref().map(|k| k.view());
         let media = media::view::shown(state).then(|| state.media_view());
@@ -928,7 +1013,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
+        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -1746,6 +1831,22 @@ mod tests {
 
         s.updates = crate::updates::Updates { pacman: Some(12), aur: None };
         assert_eq!(s.view_model().bars["DP-2"].updates, Some(s.updates), "one known count is enough, the other stays unknown");
+    }
+
+    #[test]
+    fn a_paused_song_and_a_quiet_bell_say_so() {
+        let mut s = state();
+        use crate::media::{Changes, Playback, Players, Track};
+        let mut players = Players::default();
+        for (status, playing) in [(Playback::Playing, true), (Playback::Paused, false)] {
+            let track = Track { title: Some("mist".into()), ..Track::default() };
+            players.apply("org.mpris.MediaPlayer2.mpv", Changes { status: Some(status), track: Some(track), ..Changes::default() });
+            s.set_media(players.playing());
+            assert_eq!(s.view_model().bars["DP-2"].playing, playing);
+        }
+        assert!(!s.view_model().bars["DP-2"].quiet);
+        s.notes.set_quiet(true);
+        assert!(s.view_model().bars["DP-2"].quiet);
     }
 
     #[test]

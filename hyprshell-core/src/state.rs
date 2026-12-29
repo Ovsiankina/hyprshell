@@ -19,7 +19,7 @@ use crate::hypr;
 use crate::media::Playing;
 use crate::osk::Osk;
 use crate::polkit::Polkit;
-use crate::tray::Tray;
+use crate::tray::{Pop, Tray};
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
@@ -164,6 +164,10 @@ pub struct State {
     /// The icons of other programs and the open menu of one. Empty while
     /// no host runs: see [`crate::tray`].
     pub tray: Tray,
+    /// What hangs over the tray's cells: see [`crate::tray::pop`].
+    pub tray_pop: Option<Pop>,
+    /// The monitor and the program a hand asked for its menu.
+    pub(crate) tray_asked: Option<(String, String)>,
     /// The requests polkit waits for an answer to. Empty while the shell is
     /// no agent: see [`crate::polkit`].
     pub polkit: Polkit,
@@ -241,6 +245,8 @@ pub enum Keys {
     Quit,
     Game,
     Control,
+    /// The tray's list, or the menu of one of its programs.
+    Tray,
 }
 
 /// A mark comes once its panel stands.
@@ -324,6 +330,8 @@ impl State {
             covers: BTreeMap::new(),
             epoch: Instant::now(),
             tray: Tray::default(),
+            tray_pop: None,
+            tray_asked: None,
             polkit: Polkit::default(),
             osk: None,
             readout: None,
@@ -373,6 +381,9 @@ impl State {
         }
         if who != Keys::Game {
             self.close_game();
+        }
+        if who != Keys::Tray {
+            self.tray_pop.take_if(|p| p.pinned());
         }
         // The control menu stays, but nobody types in it: as after esc, what
         // was not entered is not taken.
@@ -467,7 +478,7 @@ impl State {
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
         self.bar_under.retain(|(n, _)| n != name);
-        self.close_pops(|on| on == name);
+        self.close_pops(|output| output == name);
         if self.run.as_ref().is_some_and(|r| r.output == name) {
             self.run = None;
         }
@@ -822,13 +833,7 @@ impl State {
         for (name, m) in &mut self.monitors {
             m.fullscreen = fullscreen.iter().any(|f| f == name);
         }
-        self.close_pops(|on| fullscreen.iter().any(|f| f == on));
-    }
-
-    /// Whatever hangs over the bars of these monitors goes.
-    pub fn close_pops(&mut self, on: impl Fn(&str) -> bool) {
-        self.readout.take_if(|r| on(&r.output));
-        self.clock_pop.take_if(|p| on(&p.output));
+        self.close_pops(|output| fullscreen.iter().any(|name| name == output));
     }
 
     /// Fresh Hyprland replies: the workspaces of the bar and the fullscreen
@@ -873,6 +878,7 @@ impl State {
             _ => {}
         }
         let Some(reading) = self.vitals.iter().find(|r| r.vital == vital).filter(|_| self.visible) else { return };
+        self.tray_pop = None;
         let was = self.readout.take();
         let kept = was.as_ref().filter(|r| same(r)).cloned();
         self.clock_pop = None;

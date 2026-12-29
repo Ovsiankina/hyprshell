@@ -72,14 +72,3 @@ pub fn dots<'a, Message: 'a>(
     grain::slider(Grain::new(p, slot, Grid::row(width), at, muted), ROW - 2.0, on_slide, on_step)
 }
 
-/// The dots under the name the dashed line had, for the one slider of the
-/// lock, which is a process of its own: slot 0, never muted.
-pub fn dash<'a, Message: 'a>(
-    p: &Palette,
-    width: f32,
-    at: f32,
-    on_slide: impl Fn(f32) -> Message + 'a,
-    on_step: impl Fn(f32) -> Message + 'a,
-) -> Element<'a, Message> {
-    dots(p, 0, width, at, false, on_slide, on_step)
-}

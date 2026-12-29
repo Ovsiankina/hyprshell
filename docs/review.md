@@ -9,7 +9,7 @@ design from him first, and where the new design and the code differ, is in
 
 ## State
 
-- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
+- 1006 tests pass, 17 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -78,15 +78,17 @@ Then:
 5. Lock again, type one wrong password, on purpose and only one. The caption
    must say `wrong password, 2 tries left`. Then the right one: it opens, and
    `faillock --user $USER` is empty again.
-6. While locked: caps lock (a caption must say `caps lock is on`: **this one
-   was never seen**, the bench cannot press that key), Escape (clears the
+6. While locked: caps lock (a caption must say `caps lock is on`), Escape (clears the
    field), a click on `night mode` and back (the shell follows when you are
    back in), a click on `unlock`.
 6a. The look, with music playing in any player: the player's plate must show
    title, artist, cover (or a piece of paint), and its three controls and the
    seek line must act on the player. Stop the player and lock again: the plate
    must be gone and the password plate must hang right above `night mode`.
-   The readings must be cpu, gpu and mem, with heartbeats that move.
+   The readings must be cpu, gpu, mem and temp, with heartbeats that move.
+   The password plate, `night mode` and the emblem are on the monitor that had
+   the focus; the other one has the clock, the readings and the player. Keys
+   count on both.
 6b. The motion, beside `docs/design/lock/lock-unlock.mp4`: dots from the
    bottom left, the column falls, the plates come out from under the rail, the
    swirls are uncovered last; letters land torn in red and cyan; a wrong word
@@ -205,14 +207,14 @@ end of a pomodoro, anti-flash, a click on the bar's name.
   asked to end before the session does.
 - **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
   that proposes changes and waits for your `/approve`.
-- **Also:** `song`, `keys`, `tray` (prints only), and a card when the config
+- **Also:** `song`, `keys`, `tray` (prints; the bar draws it, see "The bar and the tray"), and a card when the config
   cannot be used.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, password card, tray, cheatsheet, on-screen
+The volume popup, media popup, password card, cheatsheet, on-screen
 keyboard, wallpaper picker, translation card and the rest of
-`docs/to-design.md`. Off means off: no tray host, no polkit agent, no question
+`docs/to-design.md`. Off means off: no polkit agent, no question
 for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
 bench: neither name on the bus, no thread, no line in the log.
 
@@ -411,15 +413,12 @@ From the reports of the agents that built them.
 - The wheel is 120 a notch, negative for down, as Plasma sends it
 - `hyprshellctl tray` looks at the bus itself, not at the shell
 - In a dry run orders to a program are logged; reading and `AboutToShow` happen
-- No config keys: which icons are pinned is a question of the design. Cost: your list, one name, is not carried over
 - An item goes with its connection, or with the name it registered
 - 64 items, 1000 rows, 9 levels, labels of 120 and tooltips of 500 characters. Cost: a huge menu is cut without a sign
 
 **Not done or not seen**
 
-- Pins, an overflow, hiding quiet items
 - Beside Quickshell's watcher; with a Qt or an Electron program; with your one real item; on `dbus-broker`, which your session runs
-- The committed shell never ran it: one that was not committed did. No order went through the shell's loop
 - `ContextMenu`, a second action, overlay and attention icons of a real program. `opened` and `closed` are not sent
 - What it costs with real programs
 
@@ -668,7 +667,7 @@ From the reports of the agents that built them.
 **Risks**
 
 - If the shell is killed with a finger on a key, Hyprland repeats that key until the next one and swallows its next press
-- A stray click on the window's name or a swirl opens a panel now
+- A stray click on the clock or the right swirl opens the control menu
 - Super down and up each start one `hyprshellctl`, once you add the binds
 - In a dry run its keys, and the wheel and clicks on workspaces, are real inside the bench
 
@@ -713,7 +712,7 @@ Deleting one is done in the file only.
   - While the color menu takes the control menu's place, its paint stands on a
     plate of its own, so that its gaps never show the paint below. The design
     has no picture of that moment.
-- **Nobody saw:** the lock's cuts (its agent adds them), `gap` on a real
+- **Nobody saw:** `gap` on a real
   window (the keyboard), a strip under 14 high on a real window (the bar's
   popups), any of it on your own monitors, the code style on a machine
   without `Noto Sans Mono`.
@@ -754,12 +753,68 @@ times slower. Pictures: `slider-*-compare.png` in the scratchpad's `final4`.
   without `max-gamma`). The reference has volume first: the control menu's
   layout is separate work.
 
-**Not seen.** David's monitors. The lock's position slider, which draws the
-dots now through the old name `options::dash` (the lock's own files were left
-alone). The game menu's sliders at scale 1.25 (covered
+**Not seen.** David's monitors. The game menu's sliders at scale 1.25 (covered
 by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.
+
+## The lock screen as designed now
+
+Try it only in the order of "The lock: try it yourself". Side by side with the
+design, mine on the left:
+`/tmp/claude-1000/s/490133829970/scratchpad/final4/lock-day-compare.png`,
+`lock-night-compare.png` and `lock-wrong-day-compare.png`.
+
+**What is new.** The paint of the column is cut, what plays has the slider of
+dots, the fourth reading is the temperature (no battery here), the field is on
+one monitor, a jpeg cover shows, and an unlock before the lock has fully arrived
+turns around in place. Three keys: `[lock] info`, `media`, `shapes`.
+
+**Rulings**
+
+- The field goes to the monitor that had the focus when it locked, and stays
+  there. The spec says one output, not which. Cost if wrong: `lock::has_field`
+- Without the field the player's plate hangs where the lowest plate ends. The
+  design has no picture of the second monitor. Cost: one line in `place.rs`
+- The line of `temp` names the busiest process, as the design says, on a locked
+  screen. If that is too much to show: leave `bat` out of `info`. Cost: none
+- The shell leaves the name of the player it shows in a file beside Hyprland's
+  sockets, for the lock. Without a running shell the lock picks by itself
+- `lock before sleep` stays hypridle's (`docs/binds.md`, section 5), and the quit
+  menu's own. The lock holds no inhibitor. Cost if wrong: a `PrepareForSleep`
+  listener in the shell; until then a suspend without hypridle is unlocked
+- The player's plate starts after 400 ms also when it is the first of the plates
+- A shape list may have one name; then every letter looks the same
+
+**Not seen.** Your monitors, your keyboard, PAM (never asked). A battery cell.
+Plain ground when a still comes late. A cover the shell had fetched from the web
+(a test holds that a file without an ending is read). Two monitors in motion.
+
+**Risk.** With `temp` shown the lock reads all processes once a second; at rest it
+took 8 to 9 ms of CPU per second more than before on the bench.
+
+## The bar and the tray
+
+The bar is as designed on 2026-12-29: updates as two counts with their icons, the
+battery as a number, a paused song in the quiet ink, a stroke through the bell when
+quiet, and the tray. Its icons are in one ink. The arrow lists every program; the pin
+writes `[bar] tray`.
+
+**Try it:** next to Quickshell both show the same icons. Point at one, press left,
+right, middle, turn the wheel; press the arrow, pin one, look at `hyprshell.toml`.
+
+**Rulings**
+
+- A hidden bar (`autohide`) keeps the tray's host. Cost if wrong: one function, `view::hosts_tray`
+- The menu's rows, checks, radios and submenus are made of parts the design has elsewhere; it shows only plain rows. Submenus replace the rows, with the way back on top. Cost if wrong: `option` in `tray.rs`
+- The list and a menu take the keyboard, so that esc works. The window has it back when they close
+- They lie over an open control menu; the design does not say. Cost if wrong: one layer
+- The arrow is lit only while its list is open; the prototype lights it for a name too, as a side effect
+- `[bar] tray` starts empty: a program has no place until you pin it, but one that wants something always shows
+- A clock, weather or swirl click still opens the control menu; the window's name and the left swirl open nothing any more
+
+**Not seen:** a real program of yours (Discord, Nextcloud, Steam), two real monitors. No
+click landed on a row of a menu that had been rolled.
 
 ## The control menu
 
@@ -1124,13 +1179,13 @@ Written by the agent that built each surface, unedited.
 **Decided**
 
 - The lock is `hyprshell lock`: the same executable, a process of its own, named `hyprshell-lock`. A second binary would have needed the plates, the paint, the fonts and the marks moved into a library first. Cost if wrong: a new `[[bin]]` and that move; the code is already apart in `hyprshell/src/lock/`
-- Every output shows the whole lock with the same state: what is typed on one shows on all. Cost if wrong: one condition in `App::view`
+- Every output shows the same state; the field is on one of them since the new design, see "The lock screen as designed now"
 - A normal build refuses to lock while `HYPRSHELL_DRY_RUN` is set, so that no bench can reach PAM. Cost if wrong: a session that exports it never locks, and `hyprshell lock` says why
-- No environment variable, config key, signal or command opens the lock; `loginctl unlock-session` does nothing to it. Only `[lock] pam` is configurable, and a missing service file refuses to lock rather than lock with something nobody can open
+- No environment variable, config key, signal or command opens the lock; `loginctl unlock-session` does nothing to it. Of the check only `[lock] pam` is configurable, and a missing service file refuses to lock rather than lock with something nobody can open
 - One check at a time: enter during a check is ignored (the prototype starts a second one). Enter before the compositor says `locked` is ignored, letters are kept
 - The password goes to the first hidden prompt only. Anything else a PAM module asks for ends the check as `could not check the password`, never as a success
 - DESIGN: the texts the design does not have: `wrong password, N tries left`, `too many tries. again in m:ss`, `too many tries` (when faillock gives no time), `could not check the password`, `caps lock is on`, and `wait` in the field during the countdown
-- The still under the dots is given up after 400 ms: a lock that comes late is worse than dots over nothing
+- The still under the dots is given up after 50 ms, as the design says (400 before): a lock that comes late is worse than plain ground
 
 **Not done or not seen**
 
@@ -1151,7 +1206,7 @@ Written by the agent that built each surface, unedited.
 
 **Decided**
 
-- No battery: three readings (cpu, gpu, mem) share the row's width, by the prototype's own formula. No fourth cell is made up: a temperature would only repeat the cpu's line, and a process name does not belong on a locked screen. Cost if wrong: one entry in `lock::readings::readings`
+- Overruled by the new design: without a battery the fourth reading is the temperature, and its line names the busiest process. Without a sensor three share the width
 - No player with a title: no player plate, and the password plate hangs directly above the day and night plate, as `lock.js` does. Cost if wrong: an empty plate is one branch in `look.rs`
 - The lock never fetches a cover from the web: a locked screen should not open connections because a player names a URL. It shows a file cover or one the shell fetched before, else a piece of the paint. Cost if wrong: one call to `cover::fetch`
 - The player gets four orders only: play or pause, next, previous, seek. Never `Raise`, never a volume
@@ -1166,8 +1221,7 @@ Written by the agent that built each surface, unedited.
 
 **Not done or not seen**
 
-- `caps lock is on` was never seen on a screen: `wtype` cannot turn caps lock on for Hyprland
-- A cover from a real player was not seen: only a png file named by the stand-in player, day and night. A jpeg is not decoded (the `image` crate's `jpeg` feature is off), so such a cover shows as the paint
+- A cover from a real player was not seen: only a png and a jpeg file named by the stand-in player
 - A battery cell: no battery here. Its text is unit-tested
 - The first frame without motion, and the arrival with every output presenting at once
 - 2560 x 1440 and 3440 x 1440 were seen at rest only, not in motion
