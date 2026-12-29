@@ -463,7 +463,7 @@ mod tests {
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("The é", &Status::Done));
         let requests = server.join().unwrap();
         let (first, second) = (body(&requests[1]), body(&requests[3]));
-        assert_eq!(first["tools"].as_array().unwrap().len(), 4);
+        assert_eq!(first["tools"].as_array().unwrap().len(), 5);
         assert_eq!(first["options"]["temperature"], 0.5);
         assert_eq!(second["messages"][2]["tool_calls"][0]["function"]["name"], "get_shell_config");
         assert_eq!((&second["messages"][3]["role"], &second["messages"][3]["tool_name"]), (&"tool".into(), &"get_shell_config".into()));
@@ -580,7 +580,7 @@ mod tests {
         let config = with(&url, "");
         put(&mut Ask::default(), "why?", &config, &config);
         let asked = heard.lock().unwrap()[0].clone();
-        assert_eq!((asked["model"].as_str(), tools(&asked)), (Some("qwen3:4b"), 4));
+        assert_eq!((asked["model"].as_str(), tools(&asked)), (Some("qwen3:4b"), 5));
         let (url, heard) = stand_in("127.0.0.1", r#"{"models":[{"name":"gpt-oss:120b-cloud"}]}"#, vec![says()]);
         let (mut ask, config) = (Ask::default(), with(&url, ""));
         put(&mut ask, "why?", &config, &config);

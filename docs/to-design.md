@@ -197,17 +197,9 @@ work. Dragging does not.
 
 ## 4. Command suggestions
 
-- **Shows:** the commands that fit what is typed after `/`, 0 to 10, each with a
-  short description (the longest: `list the kept conversations, or go back to
-  one`).
-- **Lets you:** tab writes one out, today already. Quickshell also moves through
-  them with up and down, and offers the names after `/model` and `/load`.
-- **States:** none fits; one; all ten.
-- **Limits:** up and down scroll the thread today. Above the field, inside the
-  panel, without taking the field's place.
-- **Lives:** in ask. **Nearest part:** run's list, or ask's three questions.
-- **Ready:** `AskView::commands`, and `Ask::models` for the names; `Ask::complete()` in
-  `hyprshell-core/src/ask/mod.rs`.
+Built on 2026-12-29 in David's words ("a little drop down menu"), out of the parts of
+the list of models. Not drawn by the design; see CLAUDE.md, "The assistant sees the
+screen".
 
 ## 5. Translation card
 

@@ -11,6 +11,7 @@
 // with it, which wgpu 27 cannot take in; when it can, the copy gets cheaper.
 
 use super::{COLS, Picture, ROWS};
+use crate::snip::Frame;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{MemfdFlags, memfd_create};
 use std::fs::File;
@@ -55,6 +56,20 @@ const PATIENCE: Duration = Duration::from_millis(500);
 /// The windows of the workspace with this name. Blocking, until the output
 /// draws its next frame.
 pub fn look(workspace: &str) -> Result<Picture, String> {
+    let (file, width, height) = take(workspace)?;
+    read(&file, width, height).map_err(|e| e.to_string())
+}
+
+/// The same windows in full, for the assistant. As [`look`].
+// shortcut: an open special workspace is not in it, nor is a panel of the
+// shell; take them from grim when somebody misses them.
+pub fn windows(workspace: &str) -> Result<Frame, String> {
+    let (file, width, height) = take(workspace)?;
+    pixels(&file, width, height)
+}
+
+/// The pixels as they come, with their size.
+fn take(workspace: &str) -> Result<(File, u32, u32), String> {
     let connection = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let (globals, mut queue) = registry_queue_init::<Seen>(&connection).map_err(|e| e.to_string())?;
     let qh = queue.handle();
@@ -84,7 +99,7 @@ pub fn look(workspace: &str) -> Result<Picture, String> {
     frame.capture();
     wait(&mut queue, &mut seen, end, |s| s.taken.is_some())?;
     match seen.taken {
-        Some(true) => read(&file, width, height).map_err(|e| e.to_string()),
+        Some(true) => Ok((file, width, height)),
         _ => Err("Hyprland gave no picture".into()),
     }
 }
@@ -104,6 +119,16 @@ fn wait(queue: &mut EventQueue<Seen>, seen: &mut Seen, end: Instant, done: impl 
             read.read().map_err(|e| e.to_string())?;
         }
     }
+}
+
+/// Blue, green, red and alpha on black. An error when nothing is there.
+fn pixels(file: &impl FileExt, width: u32, height: u32) -> Result<Frame, String> {
+    let mut all = vec![0; width as usize * height as usize * 4];
+    file.read_exact_at(&mut all, 0).map_err(|e| e.to_string())?;
+    if all.iter().all(|b| *b == 0) {
+        return Err("no window is there".into());
+    }
+    Ok(Frame { width, height, rgb: all.chunks_exact(4).flat_map(|p| [p[2], p[1], p[0]]).collect() })
 }
 
 /// Rows of blue, green, red and alpha, the colors already multiplied with it.
@@ -209,6 +234,15 @@ mod tests {
                 _ => {}
             }
         }
+    }
+
+    #[test]
+    fn the_pixels_of_a_look_lie_on_black_and_nothing_is_no_picture() {
+        let file = File::from(memfd_create("test", MemfdFlags::CLOEXEC).unwrap());
+        file.write_all_at(&[1, 2, 3, 255, 0, 0, 100, 100], 0).unwrap();
+        assert_eq!(pixels(&file, 2, 1).unwrap().rgb, [3, 2, 1, 100, 0, 0]);
+        file.write_all_at(&[0; 8], 0).unwrap();
+        assert_eq!(pixels(&file, 2, 1).unwrap_err(), "no window is there");
     }
 
     #[test]

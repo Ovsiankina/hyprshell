@@ -2,7 +2,7 @@
 //! which slide out from behind the column as every little menu does, and the
 //! models and the tools, which grow over the button that opened them.
 
-use crate::ask::{CELL, LEFT, Touch, cell_plate, held, hung, raised, ring, word};
+use crate::ask::{CELL, FIELD_H, LEFT, Touch, cell_plate, held, hung, raised, ring, word};
 use crate::face::Face;
 use crate::icons;
 use crate::lettering::{self, CROSS_SIZE, chip, faded, field, icon, ink, known_width, words};
@@ -57,9 +57,11 @@ pub fn view<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, w: (f32, f32, f32
         }
         Some((MenuView::Drop { list, rows, sel }, away)) => {
             let p = &p.faded(1.0 - away);
+            // What is typed stays in sight under its list.
+            let below = if *list == List::Commands { FIELD_H } else { DROP_BELOW };
             let height = 2.0 * PAD + rows.iter().map(tall).sum::<f32>();
-            let height = height.min(h - DROP_BELOW - 2.0 * EDGE);
-            let y = at.1 + h - DROP_BELOW - height + away * GROW;
+            let height = height.min(h - below - 2.0 * EDGE);
+            let y = at.1 + h - below - height + away * GROW;
             (None, Some(pin(self::drop(p, *list, rows, *sel, height, on)).x(at.0 + LEFT - EDGE).y(y - EDGE)))
         }
         None => (None, None),

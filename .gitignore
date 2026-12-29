@@ -1,7 +1,8 @@
 /target
 
-# Worktrees of agents working in parallel.
-/.claude/worktrees/
+# Claude's notes and worktrees stay on this machine.
+/.claude/
+CLAUDE.md
 
 # The shell keeps to do and timer next to its config, which may be this folder.
 /agenda.toml*

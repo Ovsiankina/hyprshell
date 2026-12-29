@@ -47,7 +47,7 @@ notification server and its polkit agent. The tray needs nothing.
   and of the tray and was the polkit agent. Hidden, it gave the tray back and took it
   again when it was shown. Ended, all three were free.
 - **Hidden costs nothing:** 0 wakeups of the main thread, and no thread of a closed
-  surface is left. The table is in `CLAUDE.md`, "The join of the second design".
+  surface is left. The table is in `.claude/rules/whole-shell.md`, "The join of the second design".
 
 ### Changed at the end
 
@@ -67,7 +67,7 @@ What is only content (your 24 threads and five disks, no battery, the time) is l
 | control | `gamma` 1.00 fills the slider; in the picture it is half full | 1.00 is the most hyprsunset gives without `max-gamma` |
 | control, power | `saver` and `performance` have no time | only the profile in use can be measured |
 | color | a row `preset` and the word `save as preset`; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
-| ask | `not yet` beside `see the screen`; no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
+| ask | no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
 | battery | one card at a time, the picture has two | a new warning takes the place of the last |
 | system panel | the user's column is 16 wider, the pid's 8, the program's narrower | `ovsiankina` and long pids |
 | tray list | a program without a second line has none | your programs often say nothing |
@@ -116,7 +116,7 @@ The other rulings are in the section of each surface, with what each costs if wr
 
 ### The second final review
 
-26 findings, 19 fixed; `CLAUDE.md` has the list under the same title. What you would
+26 findings, 19 fixed; `.claude/rules/whole-shell.md` has the list under the same title. What you would
 have met: a model of Ollama's cloud read your config and could propose commands,
 the second click of a double click approved the next command, letters typed into run
 landed in the window after run, quit, run, and a config file that was away for a moment
@@ -391,7 +391,7 @@ The cheatsheet, the translation card, the notes page and the rest of
   | after, hidden | 0 ms/s | 138 /s | 0 in 30 s | 38 | 386 MB |
 
   The bench was empty and no game ran, so these are lower than the table in
-  `CLAUDE.md`.
+  `.claude/rules/whole-shell.md`.
 - **Every new command was given once,** in a dry run. All did what
   `docs/binds.md` says. `profile` said that `power-profiles-daemon` does not run,
   `media` found no player, `tray` no watcher, `lock` refused because of the dry
@@ -843,7 +843,7 @@ Deleting one is done in the file only.
 (`docs/design/specs/options.md`): the control menu's three, the warmth in the
 night light's menu, the lightness in the color menu, the crosshair's size and
 the mixer's apps. The math is `hyprshell-core/src/grain.rs` (15 tests), the
-drawing `hyprshell/src/grain.rs` and `shaders/grain.wgsl`. CLAUDE.md, "The new
+drawing `hyprshell/src/grain.rs` and `shaders/grain.wgsl`. `.claude/rules/paint-and-sliders.md`, "The new
 slider", says how to put one into a surface.
 
 **Try it.** `hyprshellctl control`: drag a slider, turn the wheel over it, then
@@ -1111,7 +1111,7 @@ this machine: `clean the package cache`, read what it wants to run, press `no`.
 Rulings, and what each costs if it is wrong:
 
 - The names say `claude opus`, without a version: the shell does not know it. Cost: one function (`shown`)
-- `see the screen` says `not yet`, and so does `search the web` with an Ollama. Cost: the tools have to be written
+- `see the screen` and `search the web` say `not yet` with an Ollama. Cost: the tools have to be written
 - A command that waits for a yes wraps, where the design scrolls it sideways: all of it is in sight. Cost: one argument
 - `change shell settings` says `asks first`; the picture says `on`. It does ask. Cost: a word
 - `find a chat` has the ring, as it has the keyboard; the picture keeps it on the field below. Cost: one line

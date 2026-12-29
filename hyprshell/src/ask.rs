@@ -13,13 +13,16 @@ use hyprshell_core::Rgba;
 use hyprshell_core::ask::md;
 use hyprshell_core::ask::{Did, Hand, Icon, List, MenuView, QUESTIONS, Verdict};
 use hyprshell_core::notify::fit;
+use hyprshell_core::snip::Frame;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{AskView, ExchangeView, PermitView, SideView};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::scrollable::{self, Direction, Rail, Scrollbar, Scroller};
 use iced::widget::text::LineHeight;
-use iced::widget::{Column, Space, column, container, row, shader, stack, text_input};
+use iced::widget::{Column, Space, column, container, image, row, shader, stack, text_input};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 
 /// The widget to focus as soon as the surface opens.
 pub const FIELD: &str = "ask";
@@ -37,6 +40,8 @@ pub enum Touch {
     Copy(usize, Option<usize>),
     /// A link in an answer.
     Link(String),
+    /// A picture in an exchange, by the line it belongs to.
+    Picture(usize, usize),
 }
 
 /// Everything starts right of the slits.
@@ -48,7 +53,7 @@ const CAPTION_Y: f32 = 49.0;
 const ROW: f32 = 32.0;
 const PAD: f32 = 8.0;
 /// The field's plate: the field, and under it the two buttons.
-const FIELD_H: f32 = 86.0;
+pub const FIELD_H: f32 = 86.0;
 const INPUT_H: f32 = 44.0;
 const CELL_H: f32 = 28.0;
 /// Between two messages.
@@ -136,6 +141,7 @@ fn caption<'a, Message: Clone + 'a>(p: &Palette, slot: u32, said: &str) -> Face<
 
 fn messages<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, w: f32, h: f32, on: fn(Touch) -> Message) -> Element<'a, Message> {
     let inks = Inks::of(p);
+    HANDLES.with_borrow_mut(|known| known.retain(|(of, _)| of.strong_count() > 0));
     let said = a.thread.iter().enumerate().map(|(i, e)| exchange(p, &inks, i as u32, e, a.copied, on));
     let column = Column::with_children(said).spacing(GAP).padding(Padding { top: 14.0, right: 4.0, bottom: 14.0, left: 16.0 }).width(w);
     let slit = ink(p.slit);
@@ -165,7 +171,7 @@ fn exchange<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, nth: u32, e: &Exc
     let asked = Face::new(asked.max_width(INNER * 0.88)).plate(chip(MESSAGE_SLOT + nth, p.swirl[1]));
     let mut column = Column::new().spacing(GAP).width(INNER).push(container(asked).width(Length::Fill).align_x(Horizontal::Right));
     if !e.did.is_empty() {
-        let lines = e.did.iter().enumerate().map(|(i, d)| did(p, inks, d, hand(Hand::Unfold(e.id, i))));
+        let lines = e.did.iter().enumerate().map(|(i, d)| did(p, inks, d, hand(Hand::Unfold(e.id, i)), on(Touch::Picture(e.id, i))));
         column = column.push(Column::with_children(lines).spacing(GAP / 2.0));
     }
     if e.loading {
@@ -189,8 +195,8 @@ fn exchange<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, nth: u32, e: &Exc
 }
 
 /// One quiet line for each thing that was done. A press shows all that came
-/// back, on the ground of code.
-fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Message) -> Element<'a, Message> {
+/// back, on the ground of code, or the picture; a press on that opens it.
+fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Message, open: Message) -> Element<'a, Message> {
     let sign = match d.icon {
         Icon::Tool => icons::TOOL,
         Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
@@ -206,12 +212,35 @@ fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Messa
     let what = cut(&d.what, INNER - 26.0 - GAP - known_width(&came, type_::TEXT, type_::SMALL.0));
     let quiet = |said: String| words(said, type_::TEXT, type_::SMALL, ink(p.ink_2));
     let line = row![container(icon(sign, 16.0, ink(p.accent))).width(26.0), quiet(what), Space::new().width(Length::Fill), quiet(came)].width(INNER).align_y(Vertical::Center);
-    let line = Face::new(line).on_press((!d.full.is_empty()).then_some(unfold));
-    match d.open {
-        true => column![line, answer::printed(inks, &d.full)].spacing(PAD).into(),
-        false => line.into(),
+    let line = Face::new(line).on_press((!d.full.is_empty() || d.picture.is_some()).then_some(unfold));
+    match (d.open, &d.picture) {
+        (true, Some(shown)) => {
+            let frame = &shown.small.0;
+            let (w, h) = (frame.width as f32, frame.height as f32);
+            let scale = (INNER / w).min(INNER / h).min(1.0);
+            let picture = image(handle(frame)).width(w * scale).height(h * scale).border_radius(size::CELL);
+            column![line, Face::new(picture).on_press(Some(open))].spacing(PAD).into()
+        }
+        (true, None) if !d.full.is_empty() => column![line, answer::printed(inks, &d.full)].spacing(PAD).into(),
+        // Folded, or its picture went with a restart.
+        _ => line.into(),
     }
 }
+
+/// The one handle of a picture: made anew it would be uploaded anew with
+/// every view. It goes with the first view after its picture has gone.
+fn handle(frame: &Arc<Frame>) -> image::Handle {
+    HANDLES.with_borrow_mut(|known| {
+        if let Some((_, handle)) = known.iter().find(|(of, _)| std::ptr::eq(of.as_ptr(), Arc::as_ptr(frame))) {
+            return handle.clone();
+        }
+        let handle = image::Handle::from_rgba(frame.width, frame.height, frame.rgba());
+        known.push((Arc::downgrade(frame), handle.clone()));
+        handle
+    })
+}
+
+thread_local!(static HANDLES: RefCell<Vec<(Weak<Frame>, image::Handle)>> = const { RefCell::new(Vec::new()) });
 
 /// What waits for a yes, in full, and the words that decide.
 fn permit<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, v: &PermitView, hand: impl Fn(Hand) -> Message) -> Element<'a, Message> {
@@ -222,7 +251,7 @@ fn permit<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, v: &PermitView, han
     column![
         caption(p, PERMIT_SLOT + n, v.caption),
         // A name or a sentence is no command, and has none of its colors.
-        if matches!(v.yes, "read" | "search") { answer::printed(inks, &v.shown) } else { answer::well(inks, None, &v.shown, true) },
+        if matches!(v.yes, "read" | "search" | "look") { answer::printed(inks, &v.shown) } else { answer::well(inks, None, &v.shown, true) },
         // The words start where the text above them does, not their light.
         container(iced::widget::pin(acts).x(-4.0)).padding(Padding::ZERO.top(3.0)).height(35.0),
     ]
@@ -255,17 +284,17 @@ fn field<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, drop: f32, w: f32, o
         container(words("ask anything".into(), type_::DOTS, (type_::QUIET.0, INPUT_H), ink(p.ink_2))).padding(Padding::ZERO.left(12.0).top(1.0))
     });
     // The field has the keyboard for as long as no list does.
-    let ring = a.menu.is_none().then(|| shader(ring(RING_SLOT, p)).width(Length::Fill).height(INPUT_H));
+    let list = a.menu.as_ref().and_then(|(menu, _)| match menu {
+        MenuView::Drop { list, .. } => Some(*list),
+        MenuView::Chats { .. } => None,
+    });
+    let ring = (a.menu.is_none() || list == Some(List::Commands)).then(|| shader(ring(RING_SLOT, p)).width(Length::Fill).height(INPUT_H));
     let whole = stack![Space::new().width(Length::Fill).height(INPUT_H), held(quiet), input, held(ring)];
     let send = a.send.map(|name| container(word(p, WORD_SLOT + 2, name, type_::MENU_SM, [0.0, 0.0], hand(Hand::Send))).padding(Padding::ZERO.left(GAP)));
     let line = Face::new(row![whole, held(send)].align_y(Vertical::Center)).drop(drop);
     let line = container(line).padding(Padding::ZERO.right(PAD)).height(INPUT_H);
 
     let (name, effort) = &a.model;
-    let list = a.menu.as_ref().and_then(|(menu, _)| match menu {
-        MenuView::Drop { list, .. } => Some(*list == List::Tools),
-        MenuView::Chats { .. } => None,
-    });
     let name = fit(name, 160.0, 1, "…", |s| known_width(s, type_::TEXT, CELL.0)).pop().unwrap_or_default();
     let name = words(name, type_::TEXT, CELL, ink(p.ink));
     let effort = (!effort.is_empty()).then(|| words((*effort).into(), type_::TEXT, CELL, ink(p.ink_2)));
@@ -276,7 +305,7 @@ fn field<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, drop: f32, w: f32, o
         let lit = cell_plate(CELL_SLOT + 2 * i + 1, p.plate_hi);
         Face::new(what).plate(cell_plate(CELL_SLOT + 2 * i, if open { p.plate_hi } else { p.ground })).hover(lit).on_press(Some(hand(Hand::Open(list))))
     };
-    let low = row![cell(0, model, list == Some(false), List::Models), cell(1, tools, list == Some(true), List::Tools)];
+    let low = row![cell(0, model, matches!(list, Some(List::Models | List::Efforts | List::More)), List::Models), cell(1, tools, list == Some(List::Tools), List::Tools)];
     let low = low.spacing(6.0).padding(Padding::ZERO.left(4.0).top(2.0));
 
     let all = column![line, low].padding(Padding { top: 4.0, right: PAD, bottom: PAD, left: LEFT }).width(w).height(FIELD_H);
