@@ -3455,7 +3455,7 @@ impl App {
             match self.state.snip.as_ref().is_some_and(|s| s.is_picking()) {
                 true => iced::event::listen_with(|event, status, id| match event {
                     // On a button of the plate with the tools.
-                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Captured => None,
+                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_) | iced::mouse::Event::WheelScrolled { .. }) if status == iced::event::Status::Captured => None,
                     iced::Event::Mouse(_) => Some(Message::SnipInput(id, snip::input(&event)?)),
                     _ => None,
                 }),

@@ -426,7 +426,7 @@ wide, ctrl+P pins it.
 Both work, made of parts the design has: the plate of a recording, the tab of a lit box,
 its line. Nobody designed them.
 
-- **Shows and lets you:** a row with pen, marker, arrow, box, hide, text, five inks, three
+- **Shows and lets you:** a row with pen, marker, arrow, box, hide, text, five inks and a small color wheel, three
   widths, undo, redo, pin, save, copy. A pin is the picture with a line and a tab with a cross.
 - **States:** a chosen tool, ink and width; nothing to undo; a text being typed; the row
   below the box, above it, or inside it when there is no room. A pin at rest, in the hand,

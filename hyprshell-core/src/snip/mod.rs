@@ -65,12 +65,12 @@ mod wheel;
 pub use content::content;
 #[cfg(test)]
 use content::without_twins;
-pub use draw::{Hand, INKS, Shape, Tool, WIDTHS, inks};
+pub use draw::{Hand, INKS, OWN, Shape, Tool, WIDTHS, inks};
 pub use frame::{Frame, cut};
 pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, runner, save_shot};
 pub use paint::{paint, painted};
 pub use pins::{Pin, Pins};
-pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate, tools_plate};
+pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate, tools_plate, wheel_plate};
 pub use read::{Translation, copy_text, search, translate};
 pub use scroll::{End, Halt, scroll};
 pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};

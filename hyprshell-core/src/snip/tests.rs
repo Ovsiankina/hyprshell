@@ -940,7 +940,7 @@ fn open(kind: Kind) -> Snip {
 /// One call on the selection and what the layer makes of it.
 fn act(s: &mut Snip, now: u64, f: impl FnOnce(&mut Selection) -> Act) -> Option<Job> {
     let act = f(s.selection().unwrap());
-    s.follow(act, inks(&crate::theme::DAY), ms(now), Pace::DESIGN)
+    s.follow(act, inks(&crate::theme::DAY, None), ms(now), Pace::DESIGN)
 }
 
 #[test]
@@ -974,7 +974,7 @@ fn a_picture_flashes_and_is_gone() {
     // Without motion there is no flash at all.
     let mut s = open(Kind::Picture);
     let act = s.selection().unwrap().key(Key::Space, ms(0));
-    s.follow(act, inks(&crate::theme::DAY), ms(0), Pace { controls: 0.0, decor: 0.0 });
+    s.follow(act, inks(&crate::theme::DAY, None), ms(0), Pace { controls: 0.0, decor: 0.0 });
     assert!(s.gone(ms(0)));
 }
 
@@ -1051,7 +1051,7 @@ fn pixel(f: &Frame, x: i32, y: i32) -> [u8; 3] {
 }
 
 fn drawing() -> draw::Drawing {
-    draw::Drawing::new(r(100, 50, 400, 300), (1.0, 1.0), inks(&crate::theme::DAY))
+    draw::Drawing::new(r(100, 50, 400, 300), (1.0, 1.0), inks(&crate::theme::DAY, None))
 }
 
 fn stroke(d: &mut draw::Drawing, tool: Tool, places: &[(i32, i32)]) {
@@ -1383,4 +1383,65 @@ fn a_gif_that_fails_leaves_the_video() {
     assert!(video.path.exists());
     let none = Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() });
     assert!(matches!(record_as(&none, &dir.0, Kind::Gif), Err(SnipError::NoGif)));
+}
+
+// ── a color from the wheel ──
+
+#[test]
+fn the_wheel_gives_any_color_and_the_next_stroke_has_it() {
+    let mut d = drawing();
+    d.hand(Hand::Ink(OWN));
+    assert!(d.mixing);
+    // Hue 90, half strength.
+    d.hand(Hand::Mix(0.0, crate::wheel::RADIUS / 2.0));
+    d.hand(Hand::Light(0.5));
+    assert_eq!(d.inks[OWN].hex(), "#80BF40");
+    // Without light it is black, and has its hue again after.
+    d.hand(Hand::Light(0.0));
+    assert_eq!(d.inks[OWN].hex(), "#000000");
+    d.hand(Hand::LightStep(25.0));
+    assert_eq!(d.inks[OWN].hex(), "#80BF40");
+    stroke(&mut d, Tool::Pen, &[(150, 100), (160, 110)]);
+    assert_eq!((d.shapes()[0].color.hex(), d.mixing), ("#80BF40".into(), false), "drawing closes the wheel");
+    // Far outside is full strength, not more.
+    d.hand(Hand::Mix(9000.0, 0.0));
+    assert_eq!(d.inks[OWN].hex(), "#FF0000");
+    assert_eq!(d.shapes()[0].color.hex(), "#80BF40", "what is drawn stays");
+}
+
+#[test]
+fn the_wheel_closes_before_the_drawing_and_colors_a_text() {
+    let mut d = drawing();
+    stroke(&mut d, Tool::Text, &[(200, 200)]);
+    d.hand(Hand::Type("a".into()));
+    d.hand(Hand::Ink(OWN));
+    d.hand(Hand::Mix(crate::wheel::RADIUS, 0.0));
+    assert_eq!(d.shapes()[0].color, d.inks[OWN]);
+    assert_eq!(d.hand(Hand::Escape), draw::Then::Nothing);
+    assert!(!d.mixing && d.typing());
+    d.hand(Hand::Ink(OWN));
+    d.hand(Hand::Ink(OWN));
+    assert!(!d.mixing, "a second click closes it");
+    d.hand(Hand::Ink(OWN));
+    d.hand(Hand::Ink(0));
+    assert!(!d.mixing);
+}
+
+#[test]
+fn a_mixed_color_is_there_for_the_next_drawing() {
+    let mut state = crate::state::State::new(config::Config::default(), crate::clock::ClockTime::hms(10, 0, 0), NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+    for want in ["#6F1FD0", "#FF0000"] {
+        state.snip = Some(open(Kind::Draw));
+        state.snip_do(|s, now| s.key(Key::Space, now));
+        assert_eq!(state.snip.as_mut().unwrap().drawing().unwrap().2.inks[OWN].hex(), want);
+        state.snip_draw(Hand::Mix(crate::wheel::RADIUS, 0.0));
+        state.snip_draw(Hand::Light(0.5));
+    }
+}
+
+#[test]
+fn the_wheel_has_room_beside_the_tools() {
+    let tools = r(400, 900, 1200, 40);
+    assert_eq!(wheel_plate(tools, 900, (146, 180), SCREEN), r(827, 710, 146, 180));
+    assert_eq!(wheel_plate(r(3, 100, 1200, 40), 20, (146, 180), SCREEN), r(3, 150, 146, 180));
 }
