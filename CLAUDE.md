@@ -2524,6 +2524,8 @@ helper and PAM were never asked.** What "The polkit agent, without its card"
 says about the switch, tries without a limit and `State::polkit.typed()` is
 history: `answers_polkit` is gone, the subscription always runs.
 
+- **The real polkit works too:** on 2026-12-29 David ran `pkexec true` in their own session
+  and it went through with the card. The rest of this section was seen against stand-ins.
 - **Files:** `hyprshell-core/src/polkit/card.rs` has the card's state, motion and
   `AuthView`; `hyprshell/src/permission.rs` draws it (`Role::Auth`, `overlay`, the
   whole output, exclusive keyboard). `hyprshell-core/src/shapes.rs` (`Row`) and
