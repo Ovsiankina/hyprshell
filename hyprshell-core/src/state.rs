@@ -20,7 +20,7 @@ use crate::edges::{Peek, Place};
 use crate::flash::{self, Picture, Shades};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
-use crate::media::Playing;
+use crate::media::{self, Playing};
 use crate::osk::Osk;
 use crate::polkit::{self, Polkit};
 use crate::tray::{Pop, Tray};
@@ -199,6 +199,8 @@ pub struct State {
     /// The file of every cover on the web that was fetched, by address;
     /// `None` for one that did not come.
     pub covers: BTreeMap<String, Option<PathBuf>>,
+    /// The small cover in the bar.
+    pub art: media::Art,
     /// Where `now` counts from: a player's position is kept in this clock.
     pub epoch: Instant,
     /// The icons of other programs and the open menu of one. Empty while
@@ -404,6 +406,7 @@ impl State {
             provider: hypr::ConfigProvider::default(),
             media: Playing::default(),
             covers: BTreeMap::new(),
+            art: media::Art::default(),
             epoch: Instant::now(),
             tray: Tray::default(),
             tray_pop: None,

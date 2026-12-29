@@ -14,7 +14,7 @@ pub mod view;
 
 pub use cover::Cover;
 pub use order::Do;
-pub use view::{Deck, MusicView, PlayerView};
+pub use view::{Art, ArtOf, Deck, MusicView, PlayerView};
 
 use crate::sysbus::{Stop, builder, hang_up};
 use std::collections::{BTreeMap, BTreeSet, HashMap};

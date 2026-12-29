@@ -222,6 +222,8 @@ pub enum Message {
     MediaDo(Option<String>, media::Do),
     /// The file of a cover on the web, `None` when it did not come.
     Cover(String, Option<PathBuf>),
+    /// The small cover in the bar.
+    Art(media::ArtOf, Result<iced::widget::image::Handle, String>),
     /// From the tray's host; `None` when it has ended.
     Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
@@ -792,6 +794,8 @@ struct App {
     wall_pictures: wall::Pictures,
     /// The small ones of the wallpaper menu.
     small: wall_menu::Small,
+    /// The small cover in the bar.
+    art: Option<iced::widget::image::Handle>,
     /// When the wallpaper last changed by itself, as the file has it.
     change_kept: Option<String>,
     /// What the other programs were told last, and whether they are being told.
@@ -901,6 +905,7 @@ impl App {
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
             small: wall_menu::Small::new(),
+            art: None,
             change_kept: mark,
             news: told.clone(),
             told,
@@ -1336,6 +1341,16 @@ impl App {
             Message::MediaDo(key, what) => self.tell_player(key.as_deref(), what).discard(),
             Message::Cover(url, file) => {
                 self.state.covers.insert(url, file);
+                self.reconcile()
+            }
+            Message::Art(of, made) => {
+                if let Err(e) = &made {
+                    tracing::warn!("no small cover: {}: {e}", of.0.display());
+                }
+                let made = made.ok();
+                if self.state.art_came(of, made.is_some()) {
+                    self.art = made;
+                }
                 self.reconcile()
             }
             Message::Tray(update) => {
@@ -3271,6 +3286,7 @@ impl App {
         if self.state.stray_menu() && let Some(orders) = &self.tray {
             orders.send(tray_core::Order::Close);
         }
+        let art = self.state.next_art();
         let mut new = self.state.view_model();
         // What was down goes up with it.
         if !self.state.osk_open() {
@@ -3289,6 +3305,9 @@ impl App {
         let mut tasks = Vec::new();
         if self.state.look_news() {
             tasks.push(self.keep_look());
+        }
+        if let Some(of) = art {
+            tasks.push(blocking(move || (small_cover(&of.0), of)).map(|(made, of)| Message::Art(of, made)));
         }
         while let Some(path) = self.state.next_small() {
             tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
@@ -3476,7 +3495,7 @@ impl App {
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_cell, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, self.art.as_ref(), Message::Workspace, on_cell, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -4093,6 +4112,11 @@ fn small_picture(path: &std::path::Path) -> Result<(wall_small::Small, iced::wid
     let (picture, size) = hyprshell_core::pictures::small(path, wall_small::SLAT, config::cache_dir().as_deref())?;
     let inks = hyprshell_core::inks::of(&picture);
     Ok((wall_small::Small { size, inks }, iced::widget::image::Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())))
+}
+
+fn small_cover(path: &std::path::Path) -> Result<iced::widget::image::Handle, String> {
+    let art = hyprshell_core::pictures::art(path)?;
+    Ok(iced::widget::image::Handle::from_rgba(art.width(), art.height(), art.into_raw()))
 }
 
 fn focus_walls() -> Task<Message> {

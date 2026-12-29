@@ -146,6 +146,26 @@ pub fn cover(picture: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
     if part.dimensions() == (w, h) { part } else { imageops::resize(&part, w, h, imageops::FilterType::Lanczos3) }
 }
 
+/// A side of the small cover in the bar, one pixel for each of the screen's.
+pub const ART: u32 = 24;
+/// The shades of each color in it. With 4 it is all noise, with 8 none is seen.
+const SHADES: f32 = 6.0;
+
+/// A record's cover as the bar has it: few pixels in few shades, and an ordered
+/// dither (Bayer, 4 x 4) between them.
+pub fn art(path: &Path) -> Result<RgbaImage, String> {
+    let mut art = cover(&decode(path, (ART, ART))?, (ART, ART));
+    for (x, y, p) in art.enumerate_pixels_mut() {
+        let across = x ^ y;
+        let step = ((across & 1) << 3) | ((y & 1) << 2) | (across & 2) | ((y & 2) >> 1);
+        let push = (step as f32 + 0.5) / 16.0;
+        for c in &mut p.0[..3] {
+            *c = ((*c as f32 / 255.0 * (SHADES - 1.0) + push).floor() / (SHADES - 1.0) * 255.0) as u8;
+        }
+    }
+    Ok(art)
+}
+
 /// The picture as it covers this size, and its own size; a drawing has none.
 /// Made once for each state of the file and kept as a PNG in the cache. Two
 /// calls for one file must not overlap.
@@ -249,6 +269,25 @@ mod tests {
         }
         assert_eq!(random(&dir, &dir.join("old.PNG")), Ok(dir.join("old.PNG")), "the only one stays");
         assert!(random(&dir.join("sea.png"), Path::new("")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_cover_in_the_bar_has_few_shades_and_keeps_its_lightness() {
+        let dir = folder("art");
+        let of = |shade: u8| {
+            let file = dir.join("cover");
+            RgbaImage::from_pixel(100, 60, Rgba([shade, shade, shade, 255])).save_with_format(&file, image::ImageFormat::Png).unwrap();
+            art(&file).unwrap()
+        };
+        let grey = of(120);
+        assert_eq!(grey.dimensions(), (ART, ART));
+        let shades: std::collections::BTreeSet<u8> = grey.pixels().map(|p| p[0]).collect();
+        assert_eq!(Vec::from_iter(shades), [102, 153]);
+        let mean = grey.pixels().map(|p| p[0] as f32).sum::<f32>() / (ART * ART) as f32;
+        assert!((mean - 120.0).abs() < 3.0, "{mean}");
+        assert!(of(0).pixels().all(|p| p[0] == 0) && of(255).pixels().all(|p| p[0] == 255), "no dots on black or white");
+        assert!(art(&dir.join("gone")).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

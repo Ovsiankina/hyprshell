@@ -318,6 +318,8 @@ pub struct BarView {
     /// The title of what is playing, and whether it does or is paused.
     pub media: Option<String>,
     pub playing: bool,
+    /// Whose small cover stands before it.
+    pub art: Option<media::ArtOf>,
     /// The cell with the open readout.
     pub open: Option<Cell>,
     /// Empty before the first sample and on a covered monitor.
@@ -947,6 +949,7 @@ impl ViewModel {
                         output: monitor.size,
                         window: state.focused.clone(),
                         media: state.playing().and_then(|m| m.title.clone()),
+                        art: state.art.shown.clone(),
                         open: state.readout.as_ref().filter(|r| r.output == *name).map(Readout::cell),
                         // Nobody sees a covered bar: its heartbeats stand still.
                         vitals: if monitor.fullscreen { Vec::new() } else { vitals },

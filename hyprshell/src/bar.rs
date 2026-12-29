@@ -26,7 +26,7 @@ use iced::advanced::widget::{Tree, Widget};
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Space, button, container, mouse_area, responsive, row, shader, stack, svg, text};
+use iced::widget::{Space, button, container, image, mouse_area, responsive, row, shader, stack, svg, text};
 use iced::{Background, Border, Color, Element, Font, Length, Padding, Rectangle, Renderer, Size, Theme, border, mouse};
 
 pub const HEIGHT: u32 = size::BAR_HEIGHT as u32;
@@ -53,6 +53,11 @@ const DOT: f32 = 20.0;
 const MEDIA_MAX: f32 = 200.0;
 const MEDIA_TEXT: f32 = MEDIA_MAX - 2.0 * PAD - ICON - GAP;
 const ICON: f32 = 16.0;
+/// The small cover takes the room of the note and the padding before it, so
+/// the cell is as wide with either. Paused it is this much there.
+const ART: f32 = hyprshell_core::pictures::ART as f32;
+const _: () = assert!(ART == PAD + ICON && ART == size::CELL_HEIGHT);
+const ART_PAUSED: f32 = 0.5;
 /// Between the app's name and the rest of its title: a wide and a thin space.
 const TITLE_GAP: f32 = 6.3;
 /// The tray: padding, one icon, one that wants something, its height.
@@ -70,6 +75,8 @@ const BLUETOOTH: &[u8] = include_bytes!("../assets/icons/bluetooth.svg");
 
 pub fn view<'a, Message: Clone + 'a>(
     v: &BarView,
+    // The small cover of what is playing.
+    art: Option<&image::Handle>,
     on_workspace: fn(u32) -> Message,
     // The pointer on a cell with a readout.
     on_cell: impl Fn(Cell, Touch) -> Message,
@@ -108,23 +115,35 @@ pub fn view<'a, Message: Clone + 'a>(
     .clip(true);
 
     // Its readout opens under the pointer, and the left button pins that.
-    let opens = |cell: Cell, content: Element<'a, Message>| {
+    let opens = |cell: Cell, left: f32, content: Element<'a, Message>| {
         let on = |touch| on_cell(cell, touch);
-        mouse_area(lifts(p, v.open == Some(cell), content, on(Touch::Press))).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave))
+        mouse_area(lifts(p, v.open == Some(cell), left, content, on(Touch::Press))).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave))
     };
     // As in Quickshell; its back button, for the track before, reaches iced as
     // a left one (`iced_exwlshell`). Paused the cell is quieter, and stays.
     let (note, on_media_cell) = if v.playing { (NOTE, p.ink) } else { (icons::PAUSE, p.ink_2) };
     let media = v.media.clone().map(|playing| {
+        let art = art.filter(|_| v.art.is_some());
+        let before: Element<'a, Message> = match art {
+            Some(art) => image(art.clone())
+                .width(ART)
+                .height(ART)
+                .filter_method(image::FilterMethod::Nearest)
+                // All four: for the left ones alone iced rounds the right ones.
+                .border_radius(size::CELL)
+                .opacity(if v.playing { 1.0 } else { ART_PAUSED })
+                .into(),
+            None => icon(note, on_media_cell).into(),
+        };
         let shown = row![
-            icon(note, on_media_cell),
+            before,
             container(line(playing, plain, type_::BAR, on_media_cell).wrapping(Wrapping::None))
                 .max_width(MEDIA_TEXT)
                 .clip(true),
         ]
         .spacing(GAP)
         .align_y(Vertical::Center);
-        opens(Cell::Music, shown.into()).on_middle_press(on_media(Do::PlayPause)).on_right_press(on_media(Do::Next))
+        opens(Cell::Music, if art.is_some() { 0.0 } else { PAD }, shown.into()).on_middle_press(on_media(Do::PlayPause)).on_right_press(on_media(Do::Next))
     });
 
     let clock = cell(
@@ -165,7 +184,7 @@ pub fn view<'a, Message: Clone + 'a>(
         let shown = row![count(u.pacman, icons::PACMAN), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, icons::ARCH)]
             .spacing(GAP)
             .align_y(Vertical::Center);
-        mouse_area(lifts(p, false, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
+        mouse_area(lifts(p, false, PAD, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
     });
     let count = v.notes.map(|(n, urgent)| {
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
@@ -182,14 +201,14 @@ pub fn view<'a, Message: Clone + 'a>(
     });
     let weather = v.weather.clone().map(|(sky, degrees)| {
         let shown = row![icon(crate::weather::icon(sky), p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center);
-        opens(Cell::Weather, shown.into()).on_right_press(on_weather)
+        opens(Cell::Weather, PAD, shown.into()).on_right_press(on_weather)
     });
     // What is off or not connected is as faint as the rule between two counts.
     let off = Rgba { a: 0.5, ..p.ink_2 };
     let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
     let bell = row![icon(if v.quiet { BELL_QUIET } else { BELL }, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
-    let status = lifts(p, false, bell, on_status.clone());
+    let status = lifts(p, false, PAD, bell, on_status.clone());
     // A click that no cell took is one elsewhere.
     let elsewhere = on_tray(Hand::Close);
     let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
@@ -367,9 +386,10 @@ fn cell<'a, Message: 'a>(fill: Rgba, content: impl Into<Element<'a, Message>>) -
 }
 
 /// A cell to press, which lifts under the pointer and while its readout is open.
-fn lifts<'a, Message: Clone + 'a>(p: &Palette, open: bool, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
+/// `left` is the padding before what is in it.
+fn lifts<'a, Message: Clone + 'a>(p: &Palette, open: bool, left: f32, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
     let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
-    let cell = container(lift(if open { p.plate_hi } else { p.ground }, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill);
+    let cell = container(lift(if open { p.plate_hi } else { p.ground }, p.plate_hi, size::CELL.into(), content, on_press).padding(Padding::ZERO.left(left).right(PAD))).center_y(Length::Fill);
     stack![cell, Hit].into()
 }
 
@@ -620,7 +640,7 @@ mod tests {
     /// Every part of the two sides, as the bar lays them out.
     fn parts(v: &BarView) -> Vec<Rectangle> {
         let renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))).unwrap();
-        let mut bar = view(v, |_| (), |_, _| (), |_| (), |_| (), (), (), (), |_| (), |_, _| (), (), |_| (), None::<fn(bool)>);
+        let mut bar = view(v, None, |_| (), |_, _| (), |_| (), |_| (), (), (), (), |_| (), |_, _| (), (), |_| (), None::<fn(bool)>);
         let mut tree = Tree::new(&bar);
         let limits = layout::Limits::new(Size::ZERO, Size::new(v.output.0 as f32, size::BAR_HEIGHT));
         let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);

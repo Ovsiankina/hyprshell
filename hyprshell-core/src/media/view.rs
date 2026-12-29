@@ -103,7 +103,49 @@ impl PlayerView {
     }
 }
 
+/// A cover's file and the track it is of: some players write every cover into
+/// the same file.
+pub type ArtOf = (PathBuf, Option<String>);
+
+/// The small cover in the bar. The shell has its pixels.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Art {
+    asked: Option<ArtOf>,
+    /// The last one that was made: it stays until the next is there.
+    pub shown: Option<ArtOf>,
+}
+
 impl State {
+    /// The file of a player's cover, once it is on this machine.
+    fn cover_file(&self, m: &Media) -> Option<PathBuf> {
+        match m.cover.as_ref()? {
+            Cover::File(path) => Some(path.clone()),
+            Cover::Remote(url) => self.covers.get(url).cloned().flatten(),
+        }
+    }
+
+    /// The small cover to make for the bar, once for each track.
+    pub fn next_art(&mut self) -> Option<ArtOf> {
+        let of = self.playing().and_then(|m| Some((self.cover_file(m)?, m.title.clone())));
+        if of == self.art.asked {
+            return None;
+        }
+        if of.is_none() {
+            self.art.shown = None;
+        }
+        self.art.asked = of.clone();
+        of
+    }
+
+    /// It is made, or cannot be. False for one that comes too late.
+    pub fn art_came(&mut self, of: ArtOf, made: bool) -> bool {
+        let wanted = self.art.asked.as_ref() == Some(&of);
+        if wanted {
+            self.art.shown = made.then_some(of);
+        }
+        wanted
+    }
+
     /// What the players say now. A cover nobody has any more is forgotten.
     pub fn set_media(&mut self, media: Playing) {
         self.media = media;
@@ -194,11 +236,7 @@ impl State {
 
     pub(crate) fn music_view(&self) -> Option<MusicView> {
         let m = self.on_deck()?;
-        let cover = match &m.cover {
-            Some(Cover::File(path)) => Some(path.clone()),
-            Some(Cover::Remote(url)) => self.covers.get(url).cloned().flatten(),
-            None => None,
-        };
+        let cover = self.cover_file(m);
         let mut player = PlayerView::of(m, self.media_now(), self.playing().is_some_and(|c| c.key == m.key), cover);
         let position = self.deck_position();
         player.position = position.map(face);
@@ -326,6 +364,32 @@ pub(crate) mod tests {
         assert_eq!(s.view_model().wake, Some(Duration::from_millis(2001)));
         s.advance(Duration::from_millis(2001));
         assert_eq!(shown(&s).player.position.as_deref(), Some("1:24"));
+    }
+
+    #[test]
+    fn the_bars_small_cover_is_made_once_a_track_and_stays_until_the_next() {
+        let with = |title: &str, cover: Option<Cover>| playing(vec![Media { cover, ..song("1", title) }]);
+        let file = || Some(Cover::File("/c".into()));
+        let of = |title: &str| Some((PathBuf::from("/c"), Some(title.to_string())));
+        let mut s = open(vec![]);
+        let art = |s: &State| s.art.shown.clone();
+        s.set_media(with("a", file()));
+        assert_eq!((s.next_art(), s.next_art(), art(&s)), (of("a"), None, None));
+        assert!(s.art_came(of("a").unwrap(), true));
+        assert_eq!(art(&s), of("a"));
+        s.set_media(with("b", file()));
+        assert_eq!((s.next_art(), art(&s)), (of("b"), of("a")), "the same file may be another picture");
+        assert!(!s.art_came(of("a").unwrap(), true), "too late");
+        assert!(s.art_came(of("b").unwrap(), false));
+        assert_eq!(art(&s), None, "no picture");
+
+        s.set_media(with("c", Some(Cover::Remote("http://x/c".into()))));
+        assert_eq!(s.next_art(), None, "not fetched yet");
+        s.covers.insert("http://x/c".into(), Some("/c".into()));
+        assert_eq!(s.next_art(), of("c"));
+        s.art_came(of("c").unwrap(), true);
+        s.set_media(with("d", None));
+        assert_eq!((s.next_art(), art(&s)), (None, None));
     }
 
     #[test]
