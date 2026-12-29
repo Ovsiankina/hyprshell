@@ -28,6 +28,8 @@ The Hyprcustom widget and shell system
 | `keyboard` | opens or closes the on-screen keyboard |
 | `caps` | the bar says whether caps lock is on; for a bind on the key |
 | `keys [words]`, `tray` | print the keybinds Hyprland has, and the icons of the tray with their menus |
+| `healthcheck` | is everything there that the shell needs, and does it answer? One line each with `ok`, `warn` or `FAIL` and what to do; it only reads. Ends with 1 when something failed |
+| `healthcheck full` | tries every command, about half a minute: in a Hyprland nobody sees, with stand-ins for what would change the machine. Needs `dbus-daemon` and `wtype` |
 | `peek on`, `peek off` | show a bar that hides by itself, while Super is held |
 | `toggle` | hides or shows everything |
 | `reload` | reads the config and Hyprland's options again |

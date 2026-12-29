@@ -5,6 +5,20 @@ of `docs/design/PLAN.md`) and "the missing parts of the shell", built in the nig
 2026-12-29. Nothing was pushed and no remote exists. This part is about that night.
 The first review follows below it.
 
+## Ask the machine first: `hyprshellctl healthcheck`
+
+- **`hyprshellctl healthcheck`** (2 s) asks what the shell needs on this machine: Hyprland, the
+  surfaces of each monitor, sound, light, network, bluetooth, the names on the bus, logind,
+  polkit's helper, PAM's file, every program it calls, your binds. It reads only.
+- **`hyprshellctl healthcheck full`** (half a minute) gives every command to a shell in a hidden
+  Hyprland and looks at what comes of it: the surface, the file, the program that would start.
+  Run it after a change to the shell or an update of Hyprland, in place of trying commands by hand.
+
+Both end with 1 when a line says `FAIL`. **What is left for you:** how it looks and moves, a real
+key, pointer or finger, a typed password (lock and permission card), a real sleep and shutdown,
+what a real device or player does when it is told something, `snip scroll` on a page, a video
+with sound. Claude, Ollama, Shazam, the image search and the weather are never asked.
+
 ## This wave: start here
 
 **Try these first, in this order.** Each has its own steps further down.
@@ -78,6 +92,9 @@ It is readable when the menu closes. Not fixed: the order of two layers is the o
 in which they opened.
 
 ### Nobody ever ran this for real
+
+`hyprshellctl healthcheck` says whether these answer on your machine. Whether they do the
+right thing when told is still to try.
 
 - **Your machine:** your two monitors, a real keyboard, bind or pointer, your session bus.
 - **Passwords:** the real polkit and its helper, PAM, a fingerprint.
@@ -180,8 +197,8 @@ after the design's own steps is in "The second wave".
 2. Add the layer rule and the binds from `docs/binds.md`, sections 1 and 2.
 3. Start `hyprshell`. Two bars lie at the bottom until Quickshell's bar is
    turned off (`docs/binds.md`, section 3, in that order).
-4. Try each command: `hyprshellctl run | ask | control | game | quit | snip | record | wallpaper | toggle | reload`,
-   then those of the second wave: `emoji | clipboard | ocr | keys | media | volume` and the rest of `docs/binds.md`, section 2.
+4. `hyprshellctl healthcheck`, then `hyprshellctl healthcheck full`: they try each command, so you
+   need not. Look at the surfaces once for how they look.
 5. Read the first list below before pressing enter on anything in the quit menu.
 
 ## Look at these first: they act on the real machine and were never run for real
