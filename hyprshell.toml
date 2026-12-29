@@ -53,6 +53,8 @@ life_ms = 1200         # how long the bar says what a key or a program just chan
 [corners]
 top_left = "ask"       # ask | control: what the pointer opens while it is held in this corner of the desktop; "" turns it off
 top_right = "control"
+bottom_left = "ask"    # where two monitors meet the pointer passes through, so only the outer corners count
+bottom_right = "control"
 hold_ms = 220          # how long it is held there, 50 to 5000; a click does not wait
 scroll = true          # the wheel in a corner does what it does on that half of the bar
 

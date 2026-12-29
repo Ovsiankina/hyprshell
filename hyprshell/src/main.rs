@@ -60,7 +60,7 @@ use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
 use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::Turn;
 use hyprshell_core::battery::{self, Handover};
-use hyprshell_core::edges;
+use hyprshell_core::edges::{self, CornerAt};
 use hyprshell_core::flash;
 use hyprshell_core::osd::{Need, Part, Press, Step, Value, What};
 use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner, session_allowed};
@@ -366,9 +366,8 @@ pub enum Message {
     /// A click on the updates: everything, or only pacman's.
     Upgrade(bool),
     BarPointer(String, edges::Place, bool),
-    /// The pointer reached a corner.
     /// The pointer came into this corner of the desktop, or left it.
-    Corner(Side, String, bool),
+    Corner(CornerAt, String, bool),
     CornerPress,
     Level(levels::Touch),
     /// Whether caps lock is on.
@@ -496,8 +495,8 @@ enum Role {
     Snipped,
     /// The bulge of the bar.
     Level,
-    /// A top corner that opens a panel.
-    Corner(Side),
+    /// A corner that opens a panel.
+    Corner(CornerAt),
     /// The permission card. The last of them that takes the
     /// keyboard: see [`App::regrab`].
     Auth,
@@ -616,10 +615,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         ((name.clone(), Role::Edge), place)
     });
-    let corners = vm.corners.iter().map(|(name, side)| {
-        let anchor = Anchor::Top | if *side == Side::Left { Anchor::Left } else { Anchor::Right };
+    let corners = vm.corners.iter().map(|(name, at)| {
+        let anchor = if at.bottom { Anchor::Bottom } else { Anchor::Top } | if at.side == Side::Left { Anchor::Left } else { Anchor::Right };
         let place = Place { size: LayerSize::px(corner::SIZE.0, corner::SIZE.1), anchor, margin: Margin::default(), zone: -1 };
-        ((name.clone(), Role::Corner(*side)), place)
+        ((name.clone(), Role::Corner(*at)), place)
     });
     let level = vm.osd.iter().map(|l| {
         let place = Place { size: LayerSize::px(levels::SIZE.0, levels::SIZE.1), anchor: Anchor::Bottom, margin: Margin::default(), zone: -1 };
@@ -656,13 +655,13 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Away => hole(a, name) == hole(b, name),
         Role::Edge => true,
         Role::Level => a.osd == b.osd,
-        Role::Corner(side) => in_corner(a, name, *side) == in_corner(b, name, *side),
+        Role::Corner(at) => in_corner(a, name, *at) == in_corner(b, name, *at),
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
 }
 
-fn in_corner<'a>(vm: &'a ViewModel, name: &str, side: Side) -> Option<&'a CornerView> {
-    vm.corner.as_ref().filter(|c| c.output == name && c.side == side)
+fn in_corner<'a>(vm: &'a ViewModel, name: &str, at: CornerAt) -> Option<&'a CornerView> {
+    vm.corner.as_ref().filter(|c| c.output == name && c.at == at)
 }
 
 /// Where the pinned readout of this monitor is: see [`edge::away`].
@@ -1095,8 +1094,8 @@ impl App {
                 self.state.bar_pointer(&output, place, inside);
                 self.reconcile()
             }
-            Message::Corner(side, output, inside) => {
-                self.state.corner_pointer(side, &output, inside);
+            Message::Corner(at, output, inside) => {
+                self.state.corner_pointer(at, &output, inside);
                 self.reconcile()
             }
             Message::CornerPress => {
@@ -3178,15 +3177,15 @@ impl App {
                 Some(edge::view(at(true), at(false)))
             }
             Role::Level => self.vm.osd.as_ref().map(|l| levels::view(l, Message::Level)),
-            Role::Corner(side) => {
-                let on_pointer = |inside| Message::Corner(*side, name.clone(), inside);
-                let (name, left) = (name.clone(), *side == Side::Left);
-                let shown = in_corner(&self.vm, &name, *side);
+            Role::Corner(at) => {
+                let on_pointer = |inside| Message::Corner(*at, name.clone(), inside);
+                let (name, left) = (name.clone(), at.side == Side::Left);
+                let shown = in_corner(&self.vm, &name, *at);
                 let wheel = self.state.config.corners.scroll.then_some({
                     let name = name.clone();
                     move |up| Message::Wheel(name.clone(), left, up)
                 });
-                Some(corner::view(*side, shown, on_pointer, Message::CornerPress, wheel))
+                Some(corner::view(*at, shown, on_pointer, Message::CornerPress, wheel))
             }
             Role::Readout(_) => {
                 let v = self.vm.readout.as_ref();

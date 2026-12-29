@@ -2629,11 +2629,15 @@ flag, on or off, or words.
 - **A step is `[bar] step`,** five points, for keys and wheel. A key or a drag unmutes.
 - **Hyprland has no event for caps lock.** `hyprshellctl caps` asks `j/devices` and
   says it. It belongs on the release of the key (`docs/binds.md`).
-- **Corners** (`edges.rs`, `corner.rs`, role `Corner(Side)`, `overlay`): the surface
+- **Corners** (`edges.rs`, `corner.rs`, role `Corner(CornerAt)`, `overlay`): the surface
   is mapped once at 280 x 99. Its input region is 6 x 6 at rest and follows the paint.
   220 ms open the panel, a click opens it at once, 90 ms empty the corner from where
-  it is. Only the outer top corners of the whole desktop count: between two monitors
+  it is. Only the outer corners of the whole desktop count: between two monitors
   the pointer passes through.
+- **The bottom corners do the same** since 2026-12-29 (`bottom_left`, `bottom_right`),
+  because a monitor below a wider one has no outer corner at its top. Their input
+  region stays 6 x 6, so every cell of the bar takes its clicks, and one that is held
+  counts as the edge for a bar that hides. Seen with DP-2 below DP-3, as David has them.
 - **A corner does nothing** while its panel is there, for 400 ms after its surface has
   gone, and while the game menu, a picking snip, a permission or a real fullscreen
   window is there. The 400 ms are needed: Hyprland tells a surface under a resting

@@ -1794,3 +1794,14 @@ The cells keep it now, and windows that are still opening stop where they are.
 - Without the `no_anim` rule of `docs/binds.md` Hyprland fades and slides every
   surface of the shell once more, over the shell's own motion. Your config has no
   such rule: add it, or the bar leaves slower than its 60 ms
+
+### The corners
+
+The lower monitor lies under the wider one, so the pointer passes through both its
+top corners. The bottom ones open ask and control too now, on every monitor.
+
+- **Ruling:** the design leaves the bottom corners to the bar. David's words win.
+  The paint is the design's own, mirrored as its prototype does. Cost if wrong:
+  `bottom_left = ""` and `bottom_right = ""` turn them off
+- **Ruling:** at the bottom the paint takes no clicks, only the outermost 6 x 6 do,
+  so that the bar's cells keep theirs

@@ -227,7 +227,7 @@ Quickshell reads its files again when they are saved.
    for the given subject`, and nothing is lost: Quickshell asks. Then follow
    "The permission card" in `review.md`: the first try has a safe order.
 6. **The popup and the corners**: comment out `OnScreenDisplay {}` and
-   `ScreenCorners {}`. The bar says what a key changed, and the two top corners
+   `ScreenCorners {}`. The bar says what a key changed, and the outer corners
    open ask and control while the pointer is held there (`[corners]`).
 7. **The on-screen keyboard**: comment out `OnScreenKeyboard {}` once Super+K points
    to hyprshell.
@@ -292,7 +292,7 @@ when Quickshell goes.
 | bar: keyboard layout | no cell, by design: the bar says it when it changes. Yours has one layout |
 | bar: hover popups | those of the vitals, the player and the weather work. The clock's: **waiting for its design** |
 | bar: muted speaker and microphone | no sign, by design: the bar says it when it changes |
-| hot corners | work, **on by default**: hold the pointer in a top corner for 220 ms, or click; the wheel there is light and volume. `[corners] top_left = ""` turns one off. Going there again does not close the panel |
+| hot corners | work, **on by default**: hold the pointer in an outer corner of the desktop, top or bottom, for 220 ms, or click; the wheel there is light and volume. `[corners] top_left = ""` turns one off. Going there again does not close the panel |
 | the assistant's tools, model list, saved chats | work in the ask panel: `chats`, `new`, the two buttons under the field, and `run`, `always`, `no` under what it wants to do. The typed commands still work |
 | the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |

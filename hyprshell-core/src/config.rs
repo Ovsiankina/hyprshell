@@ -4,10 +4,12 @@
 //! are `Option<T>`; they are resolved in the view-model, never here.
 
 use crate::color::Rgba;
+use crate::edges::CornerAt;
 use crate::programs::Apps;
 use crate::snip;
 use crate::lock::SHAPES;
 use crate::lock::readings::Info;
+use crate::side::Side;
 use crate::vitals::Vital;
 use crate::wall::{Change, Fit, Show};
 use serde::{Deserialize, Serialize};
@@ -424,12 +426,14 @@ pub enum Opens {
     Nothing,
 }
 
-/// The two top corners of the desktop: the pointer held there opens a panel.
+/// The outer corners of the desktop: the pointer held there opens a panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Corners {
     pub top_left: Opens,
     pub top_right: Opens,
+    pub bottom_left: Opens,
+    pub bottom_right: Opens,
     /// How long the pointer is held there.
     pub hold_ms: u32,
     /// The wheel in one does what it does on that half of the bar.
@@ -438,7 +442,18 @@ pub struct Corners {
 
 impl Default for Corners {
     fn default() -> Self {
-        Self { top_left: Opens::Ask, top_right: Opens::Control, hold_ms: 220, scroll: true }
+        Self { top_left: Opens::Ask, top_right: Opens::Control, bottom_left: Opens::Ask, bottom_right: Opens::Control, hold_ms: 220, scroll: true }
+    }
+}
+
+impl Corners {
+    pub fn at(&self, at: CornerAt) -> Opens {
+        match (at.bottom, at.side) {
+            (false, Side::Left) => self.top_left,
+            (false, Side::Right) => self.top_right,
+            (true, Side::Left) => self.bottom_left,
+            (true, Side::Right) => self.bottom_right,
+        }
     }
 }
 
@@ -1469,9 +1484,9 @@ mod tests {
 
     #[test]
     fn the_levels_and_the_corners_are_bounded_and_a_corner_can_be_off() {
-        let c = Config::parse("[bar]\nstep = 2\n[levels]\nlife_ms = 3000\n[corners]\ntop_left = \"\"\ntop_right = \"ask\"\nhold_ms = 400\nscroll = false").unwrap();
+        let c = Config::parse("[bar]\nstep = 2\n[levels]\nlife_ms = 3000\n[corners]\ntop_left = \"\"\ntop_right = \"ask\"\nbottom_left = \"control\"\nhold_ms = 400\nscroll = false").unwrap();
         assert_eq!((c.bar.step, c.levels.life_ms), (2, 3000));
-        assert_eq!(c.corners, Corners { top_left: Opens::Nothing, top_right: Opens::Ask, hold_ms: 400, scroll: false });
+        assert_eq!(c.corners, Corners { top_left: Opens::Nothing, top_right: Opens::Ask, bottom_left: Opens::Control, bottom_right: Opens::Control, hold_ms: 400, scroll: false });
         let e = Config::parse("[bar]\nstep = 0\n[levels]\nlife_ms = 0\n[corners]\nhold_ms = 0").unwrap_err().to_string();
         assert!(["bar.step", "levels.life_ms", "corners.hold_ms"].iter().all(|key| e.contains(key)), "{e}");
         assert!(Config::parse("[corners]\ntop_left = \"quit\"").is_err());

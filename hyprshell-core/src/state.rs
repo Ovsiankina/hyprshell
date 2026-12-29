@@ -131,7 +131,7 @@ pub struct State {
     /// The corner the pointer is held in.
     pub(crate) corner: Option<crate::edges::Corner>,
     /// Since when each corner would open its panel.
-    pub(crate) corners_free: BTreeMap<(String, Side), Duration>,
+    pub(crate) corners_free: BTreeMap<(String, crate::edges::CornerAt), Duration>,
     /// What the battery said last, and the countdown when it is empty.
     pub(crate) watch: crate::battery::Watch,
     /// The profile the shell turned to by itself: that is not said.

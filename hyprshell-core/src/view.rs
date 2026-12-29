@@ -14,7 +14,7 @@ use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
-use crate::edges::Corner;
+use crate::edges::{Corner, CornerAt};
 use crate::notify::{Alarm, CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
 use crate::polkit::AuthView;
@@ -111,7 +111,7 @@ pub struct ViewModel {
     /// The monitors whose bottom edge brings the bar back, and those whose
     /// corners open the panels.
     pub edges: BTreeSet<String>,
-    pub corners: Vec<(String, Side)>,
+    pub corners: Vec<(String, CornerAt)>,
     /// The corner the pointer is held in, while its paint shows.
     pub corner: Option<CornerView>,
     /// The bars lie over the windows and keep no room for themselves.
@@ -540,7 +540,7 @@ impl LevelView {
 #[derive(Clone, PartialEq, Debug)]
 pub struct CornerView {
     pub output: String,
-    pub side: Side,
+    pub at: CornerAt,
     pub palette: Palette,
     pub swirl: SwirlMode,
     pub phase: f32,
@@ -1104,7 +1104,7 @@ impl ViewModel {
         let corner = state.corner.as_ref().and_then(|c| {
             Some(CornerView {
                 output: c.output.clone(),
-                side: c.side,
+                at: c.at,
                 palette: palette.clone(),
                 swirl: state.swirl_mode(),
                 phase,
@@ -1191,7 +1191,7 @@ impl ViewModel {
             .chain(state.watch.count.as_ref().map(|c| now + c.next(state.unix)))
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
-        let corners = state.corners().map(|(name, side)| (name.clone(), side)).collect();
+        let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
         Self { shades, hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
