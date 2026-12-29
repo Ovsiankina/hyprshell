@@ -632,7 +632,7 @@ impl Ask {
     }
 
     /// The name of the conversation: its first question.
-    pub fn title(&self) -> Option<&str> {
+    pub fn title(&self) -> Option<String> {
         chats::title(&self.thread)
     }
 

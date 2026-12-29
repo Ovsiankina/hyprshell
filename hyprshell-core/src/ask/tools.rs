@@ -4,7 +4,7 @@
 //! Ollama on this machine reads is answered at once.
 //!
 //! With `[ask] approve = "auto"` a proposal needs no yes, unless it wants to
-//! be root. What is refused is refused in both: characters nobody can see,
+//! be root or sets what acts later ([`LATER`]). What is refused is refused in both: characters nobody can see,
 //! and the assistant's hand on its own tools.
 //!
 //! Quickshell's names for the config; there a change needed no yes.
@@ -105,6 +105,12 @@ fn wants_root(argv: &[String]) -> bool {
     let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
     argv.iter().flat_map(|a| a.split(move |c| !word(c))).any(|w| ["sudo", "sudoedit", "doas", "su", "pkexec", "run0"].contains(&w))
 }
+
+/// Keys that act later and unseen: a program the shell will start, a place it
+/// will send something to, who opens the lock.
+const LATER: [&str; 10] = [
+    "ask.url", "lock.pam", "ocr.reader", "ocr.translate", "snip.editor", "snip.other_editor", "snip.search_host", "snip.search_page", "song.recognize", "weather.url",
+];
 
 /// A program that runs what its arguments say: a yes to it is no yes to them.
 // shortcut: by name only, so another program that starts programs is not known; make it a config list if that bites.
@@ -364,8 +370,12 @@ impl Ask {
         }
         self.proposed += 1;
         self.moved = self.now;
-        let root = matches!(&what, What::Run(argv) if wants_root(argv));
-        let auto = (config.ask.approve == Approve::Auto && !root) || what.program().is_some_and(|p| self.always.contains(&p));
+        let held = match &what {
+            What::Run(argv) => wants_root(argv),
+            What::Set { key, .. } => LATER.contains(&key.as_str()),
+            What::Look(_) | What::Config => false,
+        };
+        let auto = (config.ask.approve == Approve::Auto && !held) || what.program().is_some_and(|p| self.always.contains(&p));
         self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked, auto, to });
         Ok(())
     }
@@ -851,6 +861,11 @@ mod tests {
             assert_eq!(wish(&mut ask, run(argv)).0, None, "{argv:?}");
             assert_eq!(ask.proposals().len(), i + 1);
         }
+        assert_eq!(wish(&mut ask, call(SET, json!({ "key": "snip.editor", "value": "sh -c true" }))).0, None);
+        assert_eq!(ask.proposals().last().unwrap().what.shown(), "snip.editor = sh -c true");
+        // None of them is misspelled.
+        let now = toml::Table::try_from(Config::default()).unwrap();
+        assert!(LATER.iter().all(|key| key.split_once('.').is_some_and(|(section, name)| now[section].get(name).is_some())));
         assert!(!wants_root(&["ls".into(), "/usr/share/sudoku".into(), "result".into()]));
         let (job, hears) = wish(&mut ask, run(&["ls", "\u{200b}"]));
         assert!(job.is_none() && hears.recv().unwrap().contains("nobody can see"));

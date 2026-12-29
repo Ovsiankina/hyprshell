@@ -627,7 +627,7 @@ mod tests {
         let mut ask = Ask::default();
         let c = Config::default();
         let id = ask.hand(Hand::Pick(2), &[], &c).unwrap().id();
-        assert_eq!(ask.title(), Some("how do i float a window"));
+        assert_eq!(ask.title().as_deref(), Some("how do i float a window"));
         ask.hand(Hand::Type("more".into()), &[], &c);
         // Nothing came yet: the exchange says so.
         assert_eq!(ask.hand(Hand::Send, &[], &c), None);
