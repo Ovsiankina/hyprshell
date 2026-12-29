@@ -321,6 +321,31 @@ pub fn keyboard() -> Result<Option<crate::layout::Rules>, HyprError> {
     Ok(crate::layout::Rules::of(&request_json("j/devices")?))
 }
 
+/// How the keys of the on-screen keyboard repeat in a window: times a second,
+/// and ms before the first. Said before the keyboard is made, a running one
+/// does not hear it.
+fn osk_repeat(provider: ConfigProvider) -> String {
+    // Hyprland's name for the virtual keyboard of a program called hyprshell.
+    // The second one is there while a new layout takes the place of the last.
+    let names = ["hl-virtual-keyboard-hyprshell", "hl-virtual-keyboard-hyprshell-1"];
+    let (rate, delay) = (29, 380);
+    match provider {
+        ConfigProvider::Lua => {
+            let line = |name| format!("hl.device({{ name = \"{name}\", repeat_rate = {rate}, repeat_delay = {delay} }})");
+            format!("eval {}", names.map(line).join(" "))
+        }
+        ConfigProvider::Legacy => {
+            let lines = |name| format!("keyword device[{name}]:repeat_rate {rate};keyword device[{name}]:repeat_delay {delay}");
+            format!("[[BATCH]]{}", names.map(lines).join(";"))
+        }
+    }
+}
+
+/// Blocking. Without it the keys repeat as those of any other keyboard.
+pub fn set_osk_repeat(provider: ConfigProvider) -> Result<(), HyprError> {
+    modes::tell(&osk_repeat(provider))
+}
+
 pub fn workspaces() -> Result<Vec<Workspace>, HyprError> {
     request_json("j/workspaces")
 }
@@ -343,6 +368,13 @@ pub fn fullscreen_monitors(monitors: &[Monitor], workspaces: &[Workspace], clien
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn both_languages_say_how_the_on_screen_keyboard_repeats() {
+        use super::{ConfigProvider::*, osk_repeat};
+        assert!(osk_repeat(Lua).starts_with(r#"eval hl.device({ name = "hl-virtual-keyboard-hyprshell", repeat_rate = 29, repeat_delay = 380 }) hl.device("#));
+        assert!(osk_repeat(Legacy).starts_with("[[BATCH]]keyword device[hl-virtual-keyboard-hyprshell]:repeat_rate 29;keyword device[hl-virtual-keyboard-hyprshell]:repeat_delay 380;keyword"));
+    }
+
     #[test]
     fn caps_lock_is_read_from_the_devices() {
         let reply = |a: bool, b: bool| format!(r#"{{"mice": [], "keyboards": [{{"name": "a", "capsLock": {a}, "main": false}}, {{"name": "b", "capsLock": {b}}}]}}"#);

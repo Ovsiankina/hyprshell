@@ -24,6 +24,7 @@ use hyprshell_core::notify::{Event, Server};
 use hyprshell_core::session;
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
+use hyprshell_core::osk::touch::Touches;
 use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
@@ -234,8 +235,7 @@ pub fn hyprland_events() -> Subscription<Message> {
             // Nothing reacts to these. They stay on the reader's thread:
             // crossing into the loop would rebuild every widget tree.
             let used = |event: &std::io::Result<hypr::Event>| {
-                (hyprshell_core::layout::shown() || !matches!(event, Ok(hypr::Event::ActiveLayout)))
-                    && !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
+                !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
             };
             Ok((missed.chain(events.filter(used)), stop))
         };
@@ -536,6 +536,15 @@ pub fn audio() -> Subscription<Message> {
             Ok((reader, stop))
         };
         reader("audio", connect, Message::Audio)
+    })
+}
+
+/// The fields that a finger gave the focus, for the on-screen keyboard.
+pub fn touches(devices: Vec<PathBuf>) -> Subscription<Message> {
+    Subscription::run_with(devices, |devices| {
+        let devices = devices.clone();
+        let connect = move || Touches::connect(&devices);
+        reader("touch", connect, Message::OskTouched)
     })
 }
 

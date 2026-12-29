@@ -59,11 +59,10 @@ pub struct Stroke {
     pub down: bool,
 }
 
-/// The key under the finger: what the compositor knows it as, and the
-/// modifiers that went down for it.
+/// What the compositor knows to be down: a key, and the modifiers that went
+/// down for it.
 #[derive(Clone, PartialEq, Debug)]
 struct Held {
-    key: u16,
     code: u16,
     mods: Vec<u16>,
 }
@@ -83,6 +82,8 @@ pub struct Osk {
     /// The accent that waits for its letter.
     dead: Option<u16>,
     held: Option<Held>,
+    /// The key under the finger.
+    finger: Option<u16>,
     over: Option<u16>,
 }
 
@@ -90,7 +91,7 @@ impl Osk {
     pub fn new(output: String, board: Board, now: Duration, pace: Pace) -> Self {
         let mut away = Tween::still(1.0);
         away.retarget(0.0, now, 0, pace.control(RISE), FAST);
-        Self { output, open: true, away, board, mods: Default::default(), caps: false, function: false, dead: None, held: None, over: None }
+        Self { output, open: true, away, board, mods: Default::default(), caps: false, function: false, dead: None, held: None, finger: None, over: None }
     }
 
     /// Back up from wherever it is, with the keys as they are now.
@@ -126,7 +127,10 @@ impl Osk {
         match hand {
             _ if !self.open => Vec::new(),
             Hand::Down(code) => self.down(code, now, pace),
-            Hand::Up => self.up(),
+            Hand::Up => {
+                self.finger = None;
+                self.up()
+            }
             Hand::Over(key) => {
                 self.over = key;
                 Vec::new()
@@ -137,7 +141,7 @@ impl Osk {
 
     fn close(&mut self, now: Duration, pace: Pace) -> Vec<Stroke> {
         self.open = false;
-        self.over = None;
+        (self.over, self.finger) = (None, None);
         self.away.retarget(1.0, now, 0, pace.control(SINK), LINEAR);
         self.up()
     }
@@ -146,6 +150,10 @@ impl Osk {
         let (level, f) = (self.level(), self.function_key(key));
         let Some(k) = self.board.key(key) else { return Vec::new() };
         let accent = f.is_none() && k.dead[level] && ![Mod::Ctrl, Mod::Alt, Mod::Super].iter().any(|m| self.on(*m));
+        if k.kind == Kind::Text && f.is_none() && k.labels[level].is_empty() {
+            return Vec::new();
+        }
+        self.finger = Some(key);
         match k.kind {
             Kind::Mod(m) => {
                 let latch = &mut self.mods[m as usize];
@@ -161,7 +169,6 @@ impl Osk {
                 return Vec::new();
             }
             Kind::Hide => return self.close(now, pace),
-            Kind::Text if f.is_none() && k.labels[level].is_empty() => return Vec::new(),
             Kind::Caps => self.caps = !self.caps,
             Kind::Text | Kind::Named => self.dead = Some(key).filter(|_| accent && self.dead.is_none()),
         }
@@ -170,7 +177,7 @@ impl Osk {
         let code = f.map_or(key, |n| board::FUNCTION[n]);
         let mods: Vec<u16> = Mod::ALL.into_iter().filter(|m| self.on(*m)).filter_map(|m| self.board.code(m)).collect();
         strokes.extend(mods.iter().chain([&code]).map(|&code| Stroke { code, down: true }));
-        self.held = Some(Held { key, code, mods });
+        self.held = Some(Held { code, mods });
         strokes
     }
 
@@ -185,7 +192,7 @@ impl Osk {
     }
 
     fn up(&mut self) -> Vec<Stroke> {
-        let Some(Held { code, mods, .. }) = self.held.take() else { return Vec::new() };
+        let Some(Held { code, mods }) = self.held.take() else { return Vec::new() };
         for latch in self.mods.iter_mut().filter(|l| **l == Latch::Next) {
             *latch = Latch::Off;
         }
@@ -211,7 +218,7 @@ impl Osk {
                 Kind::Fn if self.function => Latch::Kept,
                 _ => Latch::Off,
             },
-            down: self.held.as_ref().is_some_and(|h| h.key == k.code) || self.dead == Some(k.code),
+            down: self.finger == Some(k.code) || self.dead == Some(k.code),
         };
         OskView {
             output: self.output.clone(),
@@ -355,7 +362,10 @@ mod tests {
     #[test]
     fn a_modifier_waits_for_one_key_and_wraps_it() {
         let mut o = osk();
-        assert_eq!(tap(&mut o, SHIFT), " ", "the compositor hears nothing yet");
+        assert_eq!(down(&mut o, SHIFT), "", "the compositor hears nothing yet");
+        assert!(key(&o, SHIFT).down && !key(&o, RIGHT_SHIFT).down);
+        up(&mut o);
+        assert!(!key(&o, SHIFT).down);
         assert_eq!((label(&o, A), o.latch(Mod::Shift)), ("A".into(), Latch::Next));
         assert_eq!(key(&o, RIGHT_SHIFT).latch, Latch::Next, "both of them show it");
         tap(&mut o, CTRL);

@@ -33,6 +33,7 @@ mod grain;
 mod graph;
 mod hit;
 mod icons;
+mod osk;
 mod run;
 mod sheet;
 mod shapes;
@@ -68,7 +69,7 @@ use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::media;
 use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
-use hyprshell_core::osk;
+use hyprshell_core::osk::{Board, Door, Hand as OskHand};
 use hyprshell_core::polkit;
 use hyprshell_core::tray::{self as programs, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
@@ -340,9 +341,14 @@ pub enum Message {
     Layout(Option<hyprshell_core::layout::Layout>),
     /// The keys of the on-screen keyboard and the way to the window, for the
     /// monitor that has the focus.
-    OskAt(Option<String>, Result<(osk::Board, osk::Door), String>),
+    OskAt(Option<String>, Result<(Board, Door), String>),
+    /// The keyboard has another layout, while the on-screen one is open.
+    OskKeys(Result<(Board, Door), String>),
+    /// A finger gave a text field the focus. `None`: nobody listens any more.
+    OskTouched(Option<()>),
+    OskPointer(sheet::Pointer<u16>),
     #[allow(dead_code)] // No widget sends it: the keys wait for their design.
-    Osk(osk::Hand),
+    Osk(OskHand),
     /// A hand on the control menu.
     Touch(control::Touch),
     /// The outputs that can be dimmed.
@@ -440,8 +446,13 @@ enum Role {
     /// One pixel that opens and closes this panel. Another surface while the
     /// panel is there: the last one mapped lies on top.
     Corner(Side, bool),
-    /// The permission card. The last of them: see [`App::regrab`].
+    /// The permission card. The last of them that takes the keyboard: see
+    /// [`App::regrab`].
     Auth,
+    /// The on-screen keyboard. Another surface when something else lies over
+    /// the whole output: the last one mapped lies on top, and that one wants
+    /// its keys.
+    Osk(bool),
 }
 
 /// Output name and role.
@@ -460,6 +471,7 @@ struct Place {
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
+    let osk_room = |name: &str| if vm.osk.as_ref().is_some_and(|k| k.open && k.output == name) { hyprshell_core::osk::HEIGHT as i32 } else { 0 };
     // A bar that hides by itself has no exclusive zone to stop at.
     let lift = Margin { bottom: if vm.over { bar::HEIGHT as i32 } else { 0 }, ..Margin::default() };
     let sides = vm.sides.keys().map(|(name, side)| {
@@ -469,7 +481,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         // The bar's room stays free whether the bar is there or not. Out of
         // reach of its exclusive zone, or the panel would jump with it.
-        let margin = Margin { bottom: bar::HEIGHT as i32, ..Margin::default() };
+        let margin = Margin { bottom: bar::HEIGHT as i32 + osk_room(name), ..Margin::default() };
         let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin, zone: -1 };
         ((name.clone(), Role::Side(*side)), place)
     });
@@ -560,7 +572,12 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let auth = vm.auth.iter().map(|a| {
         ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
+    let osk = vm.osk.iter().map(|k| {
+        let (width, height) = osk::surface(k.size.0);
+        let below = vm.auth.as_ref().is_some_and(|a| a.output == k.output) || vm.game.as_ref().is_some_and(|g| g.open && g.output == k.output);
+        ((k.output.clone(), Role::Osk(below)), Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom, margin: lift, zone: osk_room(&k.output) })
+    });
+    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).chain(osk).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -573,6 +590,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Auth => a.auth == b.auth,
+        Role::Osk(_) => a.osk == b.osk,
         Role::Game => a.game == b.game,
         Role::Toasts => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
@@ -641,7 +659,8 @@ struct App {
     /// Counts the tries to become it.
     polkit_attempt: u32,
     /// The way of the on-screen keyboard to the window, while it is open.
-    osk: Option<osk::Door>,
+    osk: Option<Door>,
+    touchscreens: Vec<PathBuf>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -731,6 +750,7 @@ impl App {
             polkit: None,
             polkit_attempt: 0,
             osk: None,
+            touchscreens: hyprshell_core::osk::touch::devices(),
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
@@ -871,11 +891,11 @@ impl App {
                     Task::batch([self.reconcile(), query_hypr()])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
-                hypr::Event::ActiveLayout => ask_layout(),
+                hypr::Event::ActiveLayout => Task::batch([ask_layout(), self.follow_layout()]),
                 // What was set at run time went with it.
                 hypr::Event::ConfigReloaded => {
                     self.effects_off = false;
-                    Task::batch([self.set_effects(), ask_layout()])
+                    Task::batch([self.set_effects(), ask_layout(), self.follow_layout()])
                 }
                 hypr::Event::ActiveWindow { class, title } => {
                     self.state.focused = FocusedWindow::new(&class, &title);
@@ -1407,18 +1427,28 @@ impl App {
                 self.reconcile()
             }
             Message::Ctl(Command::Keyboard) => {
-                if self.state.osk.is_some() {
-                    return self.update(Message::Osk(osk::Hand::Close));
+                if self.state.osk_open() {
+                    return self.update(Message::Osk(OskHand::Close));
                 }
-                match osk::shown() {
-                    true => blocking(|| Message::OskAt(hypr::ask_focused_monitor(), open_osk())),
-                    false => Task::none(),
-                }
+                let provider = self.state.provider;
+                blocking(move || Message::OskAt(hypr::ask_focused_monitor(), open_osk(provider)))
             }
+            Message::OskTouched(Some(())) if !self.state.osk_open() => self.update(Message::Ctl(Command::Keyboard)),
+            Message::OskTouched(_) => Task::none(),
+            Message::OskPointer(what) => match what {
+                sheet::Pointer::Press(key, ..) => self.update(Message::Osk(OskHand::Down(key))),
+                sheet::Pointer::Release => self.update(Message::Osk(OskHand::Up)),
+                sheet::Pointer::Over(key) => self.update(Message::Osk(OskHand::Over(key))),
+                sheet::Pointer::Drag(_) | sheet::Pointer::Wheel(..) => Task::none(),
+            },
+            Message::OskKeys(opened) => match self.state.osk.as_ref().filter(|k| k.open).map(|k| k.output.clone()) {
+                Some(output) => self.update(Message::OskAt(Some(output), opened)),
+                None => Task::none(),
+            },
             Message::OskAt(output, opened) => {
                 match (output, opened) {
                     (Some(output), Ok((board, door))) => {
-                        self.state.osk = Some(osk::Osk::new(output, board));
+                        self.state.open_osk(&output, board);
                         self.osk = Some(door);
                     }
                     (_, Err(e)) => tracing::warn!("on-screen keyboard: {e}"),
@@ -1427,12 +1457,10 @@ impl App {
                 self.reconcile()
             }
             Message::Osk(hand) => {
-                let now = self.state.now;
-                let strokes = self.state.osk.as_mut().map(|k| k.hand(hand, now)).unwrap_or_default();
+                let strokes = self.state.osk_hand(hand);
                 // The compositor may have ended it.
-                let heard = self.osk.as_ref().is_some_and(|door| door.send(strokes));
-                if hand == osk::Hand::Close || !heard {
-                    self.state.osk = None;
+                if !self.osk.as_ref().is_some_and(|door| door.send(strokes)) {
+                    self.state.osk_hand(OskHand::Close);
                 }
                 self.reconcile()
             }
@@ -2587,6 +2615,16 @@ impl App {
             .fold(Task::none(), Task::chain)
     }
 
+    /// Hyprland says that some keyboard has another layout, also when the
+    /// on-screen one itself appeared: only other keys are news.
+    fn follow_layout(&self) -> Task<Message> {
+        let Some(shown) = self.state.osk.as_ref().filter(|k| k.open).map(|k| k.rules().clone()) else { return Task::none() };
+        worker(move || {
+            let rules = hypr::keyboard().ok().flatten().filter(|rules| *rules != shown)?;
+            Some(Message::OskKeys(keys_of(&rules)))
+        })
+    }
+
     /// The helper and polkit hear what the state decided.
     fn polkit_obey(&mut self, orders: Vec<polkit::Order>) -> Task<Message> {
         if let Some(door) = &self.polkit {
@@ -2608,7 +2646,7 @@ impl App {
         }
         let mut new = self.state.view_model();
         // What was down goes up with it.
-        if new.osk.is_none() {
+        if !self.state.osk_open() {
             self.osk = None;
         }
         if new.run.is_none() {
@@ -2656,7 +2694,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
                                 // The tray's sheets lie where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) | Role::Auth => Layer::Overlay,
+                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) | Role::Auth | Role::Osk(_) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -2786,6 +2824,7 @@ impl App {
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
+            Role::Osk(_) => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
@@ -2870,6 +2909,10 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::polkit(self.polkit_attempt),
+            match self.state.visible && self.state.config.keyboard.touch && !self.touchscreens.is_empty() {
+                true => subscriptions::touches(self.touchscreens.clone()),
+                false => Subscription::none(),
+            },
             Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
             match self.vm.power {
                 true => subscriptions::power(),
@@ -3355,10 +3398,16 @@ fn act(action: Action) -> Task<Message> {
 }
 
 /// Blocks. The keys are those of the main keyboard as it is now.
-fn open_osk() -> Result<(osk::Board, osk::Door), String> {
-    let rules = hypr::keyboard().map_err(|e| e.to_string())?.ok_or("Hyprland has no keyboard")?;
-    let board = osk::Board::of(&rules)?;
-    let door = osk::Door::open(board.keymap.clone())?;
+fn open_osk(provider: hypr::ConfigProvider) -> Result<(Board, Door), String> {
+    if let Err(e) = hypr::set_osk_repeat(provider) {
+        tracing::warn!("on-screen keyboard: {e}");
+    }
+    keys_of(&hypr::keyboard().map_err(|e| e.to_string())?.ok_or("Hyprland has no keyboard")?)
+}
+
+fn keys_of(rules: &hyprshell_core::layout::Rules) -> Result<(Board, Door), String> {
+    let board = Board::of(rules)?;
+    let door = Door::open(board.keymap.clone())?;
     Ok((board, door))
 }
 

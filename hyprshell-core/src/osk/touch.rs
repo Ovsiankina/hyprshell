@@ -41,8 +41,9 @@ const ABS_MT_POSITION_X: usize = 0x35;
 /// The size of a `struct input_event`.
 const EVENT: usize = 24;
 
-/// The touchscreens and the switches of a tablet, from the kernel's list. A
-/// dry run looks into its folder of stand-ins first, for `input/devices`.
+/// The touchscreens and the switches of a tablet, from the kernel's list.
+/// A dry run looks into its folder of stand-ins first, for `input/devices`.
+// shortcut: asked once at start; watch /dev/input when somebody plugs one in.
 pub fn devices() -> Vec<PathBuf> {
     let fakes = std::env::var_os("HYPRSHELL_FAKES").filter(|_| crate::control::dry_run());
     let fake = fakes.map(|dir| Path::new(&dir).join("input")).filter(|dir| dir.join("devices").is_file());
@@ -50,7 +51,9 @@ pub fn devices() -> Vec<PathBuf> {
         Some(dir) => (dir.join("devices"), dir),
         None => ("/proc/bus/input/devices".into(), "/dev/input".into()),
     };
-    named(&std::fs::read_to_string(list).unwrap_or_default()).into_iter().map(|name| folder.join(name)).collect()
+    let found = named(&std::fs::read_to_string(list).unwrap_or_default()).into_iter().map(|name| folder.join(name)).collect::<Vec<_>>();
+    // Only the group `input` may read them, and that does not change by itself.
+    found.into_iter().filter(|path| File::open(path).inspect_err(|e| tracing::warn!("no on-screen keyboard by touch: {}: {e}", path.display())).is_ok()).collect()
 }
 
 /// `event5`, for every touchscreen and every such switch in
@@ -110,11 +113,11 @@ pub struct Touches {
     fields: Fields,
     /// Closed when nobody listens any more.
     ended: UnixStream,
-    stop: Option<Stop>,
 }
 
 impl Touches {
-    pub fn connect(devices: &[PathBuf]) -> Result<Self, String> {
+    /// Dropping the [`Stop`] ends it.
+    pub fn connect(devices: &[PathBuf]) -> Result<(Self, Stop), String> {
         let open = |path: &PathBuf| File::open(path).map_err(|e| format!("{}: {e}", path.display()));
         let devices = devices.iter().map(open).collect::<Result<Vec<_>, _>>()?;
         let tablet = devices.iter().any(folded);
@@ -125,12 +128,8 @@ impl Touches {
         let seat: WlSeat = globals.bind(&qh, 1..=1, ()).map_err(|e| e.to_string())?;
         manager.get_input_method(&seat, &qh, ());
         let (ended, end) = UnixStream::pair().map_err(|e| e.to_string())?;
-        let stop = Some(Stop::new(move || drop(end)));
-        Ok(Self { devices, glass: Glass { tablet, touched: None }, queue, fields: Fields::default(), ended, stop })
-    }
-
-    pub fn stop(&mut self) -> Option<Stop> {
-        self.stop.take()
+        let stop = Stop::new(move || drop(end));
+        Ok((Self { devices, glass: Glass { tablet, touched: None }, queue, fields: Fields::default(), ended }, stop))
     }
 
     /// `false` at the end.

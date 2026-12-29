@@ -46,7 +46,7 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
     }
 }
 
-/// What hangs from an edge flares out into it: a hollow corner beside each of
+/// What stands on an edge flares out into it: a hollow corner beside each of
 /// its two sides, down to `bottom`. One bar for each column of pixels, and all
 /// of them reach in to the side: bars side by side show seams at a fractional
 /// scale. So `color` must be opaque.
@@ -58,6 +58,12 @@ pub fn flare(left: f32, right: f32, bottom: f32, color: Color) -> Vec<Shape> {
         [left - width, right - 1.0].map(|x| (Rectangle { x, y: hollow, width: width + 1.0, height: bottom - hollow }, 0.0, color))
     };
     (0..rx as usize).flat_map(bars).collect()
+}
+
+/// The same for what hangs from the edge above it.
+pub fn flare_up(left: f32, right: f32, color: Color) -> Vec<Shape> {
+    let turned = |(rect, radius, color): Shape| (Rectangle { y: size::CORNER_Y - rect.y - rect.height, ..rect }, radius, color);
+    flare(left, right, size::CORNER_Y, color).into_iter().map(turned).collect()
 }
 
 /// A column of dots as tall as what stands beside it: a quote's left edge.

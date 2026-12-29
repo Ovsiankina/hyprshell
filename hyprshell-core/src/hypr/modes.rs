@@ -56,7 +56,11 @@ pub fn effects_off() -> Result<bool, HyprError> {
 
 /// Turn them off, or give them back. Blocking.
 pub fn set_effects_off(yes: bool, provider: ConfigProvider) -> Result<(), HyprError> {
-    let reply = request(&if yes { off(provider) } else { "reload".into() })?;
+    tell(&if yes { off(provider) } else { "reload".into() })
+}
+
+pub(super) fn tell(line: &str) -> Result<(), HyprError> {
+    let reply = request(line)?;
     // One `ok` for each request of a batch.
     match reply.split_whitespace().all(|word| word == "ok") {
         true => Ok(()),
