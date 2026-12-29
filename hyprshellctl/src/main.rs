@@ -1,9 +1,12 @@
 //! `hyprshellctl <command>`: send one command to the running shell.
 
 use hyprshell_core::ctl::{self, Command};
-use std::io::{BufRead, BufReader, Write};
-use std::os::unix::net::UnixStream;
+use std::io::Write;
 use std::process::ExitCode;
+use std::time::Duration;
+
+/// The shell answers at once. One that does not in this time hangs.
+const WAIT: Duration = Duration::from_secs(10);
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -44,7 +47,7 @@ fn main() -> ExitCode {
             }
         }
     }
-    match send(command) {
+    match command.line().and_then(|line| ctl::send(&line, WAIT)) {
         Ok(reply) if reply == ctl::reply_ok() => ExitCode::SUCCESS,
         Ok(reply) => {
             eprintln!("hyprshell: {reply}");
@@ -58,10 +61,10 @@ fn main() -> ExitCode {
 }
 
 /// Text on stdout. Whoever reads it may stop early, as `head` does.
-fn print(text: Result<String, impl std::fmt::Display>) -> ExitCode {
+fn print(text: Result<impl std::fmt::Display, impl std::fmt::Display>) -> ExitCode {
     match text {
         Ok(text) => {
-            let _ = std::io::stdout().write_all(text.as_bytes());
+            let _ = write!(std::io::stdout(), "{text}");
             ExitCode::SUCCESS
         }
         Err(e) => {
@@ -69,17 +72,6 @@ fn print(text: Result<String, impl std::fmt::Display>) -> ExitCode {
             ExitCode::FAILURE
         }
     }
-}
-
-fn send(command: Command) -> Result<String, String> {
-    let line = command.line()?;
-    let path = ctl::socket_path().map_err(|e| e.to_string())?;
-    let mut stream = UnixStream::connect(&path)
-        .map_err(|e| format!("cannot connect to {}: {e} (is hyprshell running?)", path.display()))?;
-    writeln!(stream, "{line}").map_err(|e| e.to_string())?;
-    let mut reply = String::new();
-    BufReader::new(stream).read_line(&mut reply).map_err(|e| e.to_string())?;
-    Ok(reply.trim_end().to_string())
 }
 
 fn usage(problem: &str) -> ExitCode {

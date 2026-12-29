@@ -5,8 +5,11 @@ use crate::clocks::{Clock, Do as Timed};
 use crate::media::Do;
 use crate::osd::{Press, Turn};
 use crate::session::Action;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::str::FromStr;
+use std::time::Duration;
 
 pub const SOCKET_NAME: &str = ".hyprshell.sock";
 
@@ -269,6 +272,27 @@ impl FromStr for Command {
 /// `$XDG_RUNTIME_DIR/hypr/$HYPRLAND_INSTANCE_SIGNATURE/.hyprshell.sock`.
 pub fn socket_path() -> Result<PathBuf, crate::hypr::HyprError> {
     Ok(crate::hypr::instance_dir()?.join(SOCKET_NAME))
+}
+
+/// Send one line to the shell and read the one it answers. Neither may take
+/// longer than `wait`: a shell that hangs still takes the connection.
+pub fn send(line: &str, wait: Duration) -> Result<String, String> {
+    let path = socket_path().map_err(|e| e.to_string())?;
+    let mut stream = UnixStream::connect(&path).map_err(|e| format!("cannot connect to {}: {e} (is hyprshell running?)", path.display()))?;
+    let mut reply = String::new();
+    let mut talk = || {
+        stream.set_read_timeout(Some(wait))?;
+        stream.set_write_timeout(Some(wait))?;
+        writeln!(stream, "{line}")?;
+        BufReader::new(&stream).read_line(&mut reply)
+    };
+    match talk() {
+        // It ended before it answered.
+        Ok(0) => Err("the shell hung up without an answer".into()),
+        Ok(_) => Ok(reply.trim_end().to_string()),
+        Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => Err(format!("the shell does not answer within {} s", wait.as_secs())),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// Reply line for a handled command.
