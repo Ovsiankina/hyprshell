@@ -326,19 +326,24 @@ impl State {
     fn all_walls(&self) -> Vec<Show> {
         let mut all = vec![Show::Slate, Show::Swirl];
         for show in self.config.wallpaper.all() {
-            let known = show.path().is_none_or(|path| self.wall_files.contains(&path));
+            let known = show.path().is_none_or(|path| self.found_walls().contains(&path));
             if !known && !all.iter().any(|s| s.same(show)) {
                 all.push(show.clone());
             }
         }
         // The config cannot hold a name that is no text.
-        all.extend(self.wall_files.iter().filter_map(|path| Some(Show::File(path.to_str()?.into()))));
+        all.extend(self.found_walls().iter().filter_map(|path| Some(Show::File(path.to_str()?.into()))));
         all
     }
 
-    /// The pictures in the folder, the newest first.
-    pub fn walls_found(&mut self, files: Vec<PathBuf>) {
-        self.wall_files = files;
+    fn found_walls(&self) -> &[PathBuf] {
+        self.wall_files.as_ref().and_then(|found| found.as_deref().ok()).unwrap_or_default()
+    }
+
+    /// The pictures in the folder, the newest first; or what is wrong
+    /// with it.
+    pub fn walls_found(&mut self, files: Result<Vec<PathBuf>, &'static str>) {
+        self.wall_files = Some(files);
         let all = self.all_walls();
         if let Some(menu) = &mut self.wall_menu {
             menu.list(all);
@@ -478,7 +483,14 @@ impl State {
         });
         let wall = &self.config.wallpaper;
         let selected = found.get(menu.at).copied();
+        let empty = self.wall_files.as_ref().and_then(|found| match found {
+            Ok(files) => files.is_empty().then(|| format!("no picture in {}", wall.folder)),
+            Err(wrong) => Some(format!("{} {wrong}", wall.folder)),
+        });
         let line = |show: &Show| {
+            if let (Show::Slate | Show::Swirl, Some(empty)) = (show, &empty) {
+                return empty.clone();
+            }
             let line = match show {
                 Show::Slate => "the date, the dots and the paint. moves".to_string(),
                 Show::Swirl => "paint from edge to edge. moves".to_string(),
@@ -506,7 +518,7 @@ impl State {
             parts: menu.at(self.now),
             slats: slats.collect(),
             name: selected.map_or_else(|| "no picture by that name".into(), Show::name),
-            line: selected.map_or_else(|| wall.folder.clone(), line),
+            line: selected.map_or_else(|| empty.clone().unwrap_or_else(|| wall.folder.clone()), line),
             usable: selected.is_some_and(|show| !show.same(used) && !menu.broken(show)),
             fit: wall.fit.key(),
             colors: self.config.colors.from_picture,
@@ -549,7 +561,7 @@ mod tests {
 
     fn open(config: &str) -> State {
         let mut s = state(&format!("[wallpaper]\nfolder = \"/w\"\n{config}"));
-        s.walls_found(files());
+        s.walls_found(Ok(files()));
         s.open_wall_menu("DP-2");
         s
     }
@@ -597,7 +609,7 @@ mod tests {
         assert_eq!((view(&s).name.as_str(), view(&s).slats[15].open), ("noon", true));
         hands(&mut s, &[Hand::Scroll(1.0), Hand::Step(1), Hand::Step(1)]);
         assert_eq!(view(&s).name, "swirl");
-        s.walls_found((0..300).map(|i| format!("/w/{i}.png").into()).collect());
+        s.walls_found(Ok((0..300).map(|i| format!("/w/{i}.png").into()).collect()));
         hands(&mut s, &[Hand::End]);
         let v = view(&s);
         assert_eq!((v.slats.len(), v.slats[15].open, v.name.as_str()), (16, true, "299"));
@@ -622,6 +634,23 @@ mod tests {
         assert_eq!((v.name.as_str(), v.line.as_str(), v.usable, v.slats.len()), ("no picture by that name", "/w", false, 0));
         hands(&mut s, &[Hand::Step(1), Hand::Press, Hand::End, Hand::Use]);
         assert!(s.wall_menu_open() && s.config.wallpaper.show == Show::Slate, "nothing to use");
+    }
+
+    #[test]
+    fn a_folder_without_pictures_is_named() {
+        let mut s = state("[wallpaper]\nfolder = \"~/none\"\n");
+        s.open_wall_menu("DP-2");
+        assert_eq!(view(&s).line, "the date, the dots and the paint. moves. in use", "nobody has looked yet");
+        s.walls_found(Ok(Vec::new()));
+        assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("slate", "no picture in ~/none"));
+        hands(&mut s, &[Hand::Step(1)]);
+        assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("swirl", "no picture in ~/none"));
+        hands(&mut s, &[typed("sea")]);
+        assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("no picture by that name", "no picture in ~/none"));
+        s.walls_found(Err("cannot be made"));
+        assert_eq!(view(&s).line, "~/none cannot be made");
+        s.walls_found(Ok(files()));
+        assert_eq!(view(&s).name, "sea");
     }
 
     #[test]
@@ -686,7 +715,7 @@ mod tests {
     #[test]
     fn small_pictures_are_made_two_at_a_time_the_nearest_first() {
         let mut s = open("");
-        s.walls_found((0..300).map(|i| format!("/w/{i}.png").into()).collect());
+        s.walls_found(Ok((0..300).map(|i| format!("/w/{i}.png").into()).collect()));
         hands(&mut s, &[Hand::Step(102)]);
         let (a, b) = (s.next_small().unwrap(), s.next_small().unwrap());
         assert_eq!((a.to_str(), s.next_small()), (Some("/w/100.png"), None));

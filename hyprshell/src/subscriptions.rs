@@ -237,7 +237,11 @@ pub fn hyprland_events() -> Subscription<Message> {
             // Nothing reacts to these. They stay on the reader's thread:
             // crossing into the loop would rebuild every widget tree.
             let used = |event: &std::io::Result<hypr::Event>| {
-                !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_)))
+                match event {
+                    Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_)) => false,
+                    Ok(hypr::Event::LayerOpened(namespace)) => namespace != crate::NAMESPACE,
+                    _ => true,
+                }
             };
             Ok((missed.chain(events.filter(used)), stop))
         };
@@ -359,7 +363,8 @@ pub fn wallpaper(want: wall::Want) -> Subscription<Message> {
     })
 }
 
-/// The pictures in this folder, now and after every change in it.
+/// The pictures in this folder, now and after every change in it. A folder that
+/// is not there is made.
 pub fn wall_folder(folder: PathBuf) -> Subscription<Message> {
     Subscription::run_with(folder, |folder| {
         let folder = folder.clone();
@@ -375,15 +380,22 @@ pub fn wall_folder(folder: PathBuf) -> Subscription<Message> {
                 Ok(watcher) => watcher,
                 Err(e) => return tracing::warn!("wallpaper: {e}"),
             };
+            let dir = folder.clone();
+            let Ok(made) = tokio::task::spawn_blocking(move || pictures::make(&dir)).await else { return };
+            if let Err(e) = made {
+                tracing::warn!("wallpaper: cannot make {}: {e}", folder.display());
+                let _ = out.send(Message::WallFiles(Err("cannot be made"))).await;
+                return;
+            }
             if let Err(e) = notify::Watcher::watch(&mut watcher, &folder, notify::RecursiveMode::NonRecursive) {
                 tracing::warn!("wallpaper: cannot watch {}: {e}", folder.display());
             }
             loop {
                 let dir = folder.clone();
                 let Ok(found) = tokio::task::spawn_blocking(move || pictures::list(&dir)).await else { return };
-                let found = found.unwrap_or_else(|e| {
+                let found = found.map_err(|e| {
                     tracing::warn!("wallpaper: {}: {e}", folder.display());
-                    Vec::new()
+                    "cannot be read"
                 });
                 if out.send(Message::WallFiles(found)).await.is_err() || rx.next().await.is_none() {
                     return;

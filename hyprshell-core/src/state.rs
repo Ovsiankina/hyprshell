@@ -169,7 +169,7 @@ pub struct State {
     pub(crate) session: String,
     /// The wallpaper menu, until it has left, and the pictures it last found.
     pub wall_menu: Option<WallMenu>,
-    pub(crate) wall_files: Vec<PathBuf>,
+    pub(crate) wall_files: Option<Result<Vec<PathBuf>, &'static str>>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
     /// Hyprland has answered.
     pub hypr_monitors: Vec<hypr::Monitor>,
@@ -368,7 +368,7 @@ impl State {
             change_mark: None,
             session: String::new(),
             wall_menu: None,
-            wall_files: Vec::new(),
+            wall_files: None,
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),

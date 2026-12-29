@@ -56,6 +56,8 @@ pub enum Event {
     ActiveLayout,
     /// `configreloaded>>`: what was set at run time is gone.
     ConfigReloaded,
+    /// `openlayer>>NAMESPACE`: somebody mapped a layer surface.
+    LayerOpened(String),
     Other { name: String, data: String },
 }
 
@@ -127,6 +129,7 @@ impl Event {
             }
             "activelayout" => Event::ActiveLayout,
             "configreloaded" => Event::ConfigReloaded,
+            "openlayer" => Event::LayerOpened(data.to_string()),
             "closewindow" => Event::WindowClosed { address: address(data)? },
             "movewindowv2" => {
                 let (addr, rest) = data.split_once(',')?;
@@ -242,6 +245,7 @@ mod tests {
             Event::parse("submap>>resize"),
             Some(Event::Other { name: "submap".into(), data: "resize".into() })
         );
+        assert_eq!(Event::parse("openlayer>>quickshell:background"), Some(Event::LayerOpened("quickshell:background".into())));
         assert_eq!(Event::parse("garbage"), None);
         assert_eq!(Event::parse("monitoraddedv2>>notanumber,DP-1,x"), None);
     }

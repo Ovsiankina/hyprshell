@@ -1,6 +1,6 @@
 //! Image files as wallpaper: what is in a folder, decoding one for an output,
 //! and small pictures of them for the menu. Everything here blocks: call it off
-//! the loop. A file is only read.
+//! the loop. A file is only read, and nothing is written but the folder itself.
 
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage, imageops};
 use resvg::{tiny_skia, usvg};
@@ -14,6 +14,17 @@ const ENDINGS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg"];
 
 fn ending(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
+}
+
+/// Make the folder when it is not there. A dry run makes none in the user's home.
+pub fn make(dir: &Path) -> Result<(), String> {
+    if dir.is_dir() {
+        return Ok(());
+    }
+    if crate::control::dry_run() && std::env::home_dir().is_some_and(|home| dir.starts_with(home)) {
+        return Err("a dry run makes no folder in the user's home".into());
+    }
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())
 }
 
 /// The pictures in `dir`, the newest first. Hidden ones are left out, and names
@@ -169,6 +180,17 @@ mod tests {
     /// Red on the left, blue on the right.
     fn halves(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, _| if x < w / 2 { Rgba([200, 0, 0, 255]) } else { Rgba([0, 0, 200, 255]) })
+    }
+
+    #[test]
+    fn a_folder_that_is_not_there_is_made_with_all_above_it() {
+        let dir = folder("make");
+        let deep = dir.join("Pictures/Wallpapers");
+        assert_eq!((make(&deep), list(&deep)), (Ok(()), Ok(Vec::new())));
+        std::fs::write(deep.join("a.png"), "").unwrap();
+        assert_eq!((make(&deep), list(&deep).map(|all| all.len())), (Ok(()), Ok(1)), "one that is there stays as it is");
+        assert!(make(&deep.join("a.png/b")).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

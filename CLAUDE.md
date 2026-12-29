@@ -211,8 +211,7 @@ nor sent frame callbacks. Details under "Facts verified".
 - **Same-level z-order is mapping order.** The current shell (quickshell) puts
   its wallpaper on the `bottom` layer too. On the physical monitors hyprshell
   mapped later and draws on top; on a hotplugged output quickshell mapped later
-  and covered the clock. This goes away once hyprshell owns the wallpaper; until
-  then a hotplugged output may hide the clock behind quickshell's background.
+  and covered the clock. The wallpaper raises itself since, see step 8.
 - **Surface format:** `Rgba8Unorm`, alpha mode `PreMultiplied`, adapter NVIDIA
   RTX 5070 via Vulkan. The shader writes premultiplied colors.
 - **Hyprland IPC:** request = raw bytes, `j/` prefix for JSON, reply until EOF,
@@ -494,7 +493,7 @@ Seen in the nested Hyprland on the headless 1920 x 1080 output beside
 and on a second headless output at scale 1.25. Not yet run on David's real
 monitors. No pointer ever moved over the quit menu or clicked it.
 
-- **The wallpaper** (`wall.rs` in both crates, role `Wall`, `background`, all
+- **The wallpaper** (`wall.rs` in both crates, role `Wall`, `bottom`, all
   four edges, exclusive zone -1 so it lies under the bar too, no input): the
   swirl column in the middle with the date in its notch, the dot field, the
   ghost clock. The dot field, the ghost clock and the date have the
@@ -513,9 +512,13 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   window. A maximized window (`fullscreen: 1`) does not count: the bar is in
   sight. With the wallpaper, the bar and the POC's clock (since removed) on
   one 1920 x 1080 output: 19 ms of CPU per second in `panel`, 8 in `still`.
-- **Quickshell's wallpaper is on `bottom`,** above this one. While both
-  shells run on the real session, this wallpaper is painted and not seen;
-  `[swirl] mode = "still"` stops the cost until Quickshell goes.
+- **It is on `bottom`, not on `background` as the design says,** because
+  Quickshell's is there too (since 2026-12-29). Hyprland draws a layer in the
+  order its surfaces were mapped. When another wallpaper maps later (`openlayer`
+  on socket2), `wall::covered` finds ours under it in `j/layers` and the shell
+  sends it to `background` and back, which counts as mapped anew. Something
+  smaller than the screen stays over it. Seen with a stand-in mapped before,
+  after, and on a new output; a hide, a show and a change of the config keep the order.
 - **The POC's clock is gone** (2026-12-28), code and config: a `[clock]` section
   left in a config file is an unknown key, so that file is rejected.
 - **The quit menu** (`quit.rs` in both crates, role `Quit`, `overlay`,
@@ -2492,6 +2495,10 @@ Seen on the bench's H1 (1920 x 1080) beside `wallpaper-menu-*` and
 output at 1.25; typed at with `wtype`, clicked and scrolled with `wlpointer`. All
 pictures were drawn for it. None of David's was opened.
 
+- **A folder that is missing is made** with all above it when the menu opens
+  (`pictures::make`), never below the home in a dry run. An empty one is named in
+  the second line of slate and swirl, `no picture in ~/Pictures/Wallpapers`, and
+  `cannot be made` or `cannot be read` stands there when that is what happened.
 - **Files:** `wall.rs` in the core has what is on each output (`Scene`: a base and what
   is coming over it), the change by hour, day or login, and whose inks are used;
   `wall_menu.rs` the menu; `inks.rs` the four inks and the accent of a picture.
@@ -2873,8 +2880,7 @@ Left as they are, all minor: `docs/review.md`, "The second final review".
   repo tag was cloned to read them. No `custom_shader` example exists for
   iced 0.14 either; the `Primitive`/`Pipeline` split was taken from the traits.
 - quickshell (the current shell) keeps its wallpaper on the `bottom` layer, so
-  on a hotplugged output it maps after hyprshell and hides the clock. Not fixable
-  from this side without moving to a different layer; `toggle` twice re-maps on top.
+  on a hotplugged output it maps after hyprshell and hid the clock.
 - strace is blocked (`ptrace_scope = 1`), so wakeups were attributed with
   `/proc/<pid>/task/*/status` deltas, `wchan` sampling and `WAYLAND_DEBUG=1`.
 - A physical monitor unplug was not performed (nobody at the machine); the

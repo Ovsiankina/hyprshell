@@ -1768,3 +1768,20 @@ night, the three buttons, the drag and the wheel. It did not see the rest:
 - `place` is only the label in the readout. `url` is a key the design lacks.
 - Snow has no icon in the design: the rain icon stands there, the word is `snow`.
 - The readouts do not move: `motion.json` has no entry for them.
+
+## The first day
+
+What David met on his first day with the shell, and what was done about it.
+
+### The wallpaper
+
+It was painted under Quickshell's all along. It is on the layer `bottom` now and
+stays the last one mapped there.
+
+- **Ruling:** the design says `background`. David's words win. Cost if wrong: one
+  word in `reconcile()`. A desktop widget of another program that was mapped on
+  `bottom` before the shell is hidden by it; one mapped later is not
+- **Ruling:** an empty folder is named where a wallpaper's description stands,
+  and only for slate and swirl, which are then the only two there are
+- The folder is made when the menu opens, not at start: nothing is written for
+  somebody who never opens it

@@ -194,8 +194,9 @@ The lines are in `~/.config/quickshell/ii/panelFamilies/IllogicalImpulseFamily.q
 Quickshell reads its files again when they are saved.
 
 1. **Background**: comment out `PanelLoader { component: Background {} }`.
-   Its wallpaper is on the `bottom` layer and covers hyprshell's. Its desktop
-   clock and weather widget go with it.
+   hyprshell's wallpaper lies over its one, so this only saves the memory. Its
+   desktop clock and weather widget are drawn in the same surface and are hidden
+   already.
 2. **Bar**: comment out the line with `Bar {}`. Until then two bars lie at the
    bottom. Its weather popup goes with it. hyprshell's tray takes over by itself
    when Quickshell ends; while it runs, both show the same icons.

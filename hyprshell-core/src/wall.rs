@@ -10,6 +10,7 @@
 
 use crate::color::Rgba;
 use crate::config::{Colors, home};
+use crate::hypr::Layer;
 use crate::inks::Inks;
 use crate::motion::{Pace, SLOW, Tween};
 use crate::state::State;
@@ -62,6 +63,18 @@ impl fmt::Display for Show {
             Show::File(path) => path,
         })
     }
+}
+
+/// The outputs whose wallpaper lies under another one: Hyprland draws the
+/// surfaces of a layer in the order they were mapped, and another shell may
+/// map its wallpaper after ours. Something smaller than the screen may stay.
+pub fn covered(layers: &[Layer], own_pid: i64) -> Vec<String> {
+    let bottom: Vec<_> = layers.iter().filter(|l| l.level == 1).collect();
+    let ours = bottom.iter().enumerate().filter(|(_, l)| l.pid == own_pid);
+    let over = |at: usize, own: &Layer| {
+        bottom[at + 1..].iter().any(|l| (&l.monitor, l.x, l.y, l.w, l.h) == (&own.monitor, own.x, own.y, own.w, own.h))
+    };
+    ours.filter(|(at, own)| over(*at, own)).map(|(_, own)| own.monitor.clone()).collect()
 }
 
 impl Show {
@@ -585,6 +598,16 @@ mod tests {
             s.monitor_added(name, (width, 1440));
         }
         s
+    }
+
+    #[test]
+    fn another_wallpaper_over_ours_is_noticed_and_a_small_surface_is_not() {
+        let layer = |monitor: &str, level, pid, w| Layer { monitor: monitor.into(), level, pid, w, h: 1440, ..Default::default() };
+        let (ours, theirs) = (layer("DP-3", 1, 7, 3440), layer("DP-3", 1, 9, 3440));
+        let (small, other) = (layer("DP-3", 1, 9, 300), layer("DP-2", 1, 9, 2560));
+        assert_eq!(covered(&[theirs.clone(), ours.clone(), small, other], 7), [""; 0]);
+        assert_eq!(covered(&[ours.clone(), theirs], 7), ["DP-3"]);
+        assert_eq!(covered(&[ours, layer("DP-3", 2, 9, 3440)], 7), [""; 0], "above the windows");
     }
 
     const PICTURE: &str = "[wallpaper]\nshow = \"/x/a.png\"\n";

@@ -84,7 +84,7 @@ use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::{CornerView, ViewModel};
 use hyprshell_core::inks::Inks;
-use hyprshell_core::wall::{Show, Want};
+use hyprshell_core::wall::{self as wall_core, Show, Want};
 use hyprshell_core::wall_menu::{self as wall_small, Button as WallButton, Hand as WallHand};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
@@ -173,6 +173,8 @@ pub enum Message {
     ConfigChanged,
     Hypr(hypr::Event),
     HyprDisconnected,
+    /// Another wallpaper lies over the one on these outputs.
+    WallsCovered(Vec<String>),
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
@@ -231,7 +233,7 @@ pub enum Message {
     /// pictures in its folder, and a small one.
     WallsAt(Option<String>),
     Walls(WallHand),
-    WallFiles(Vec<PathBuf>),
+    WallFiles(Result<Vec<PathBuf>, &'static str>),
     WallSmall(PathBuf, Result<(wall_small::Small, iced::widget::image::Handle), String>),
     /// Another picture out of the folder, for one screen or for all.
     WallRandom(Option<String>, PathBuf),
@@ -1008,9 +1010,19 @@ impl App {
                     let look = self.state.focus(&class, &title);
                     Task::batch([self.reconcile(), if look { query_hypr() } else { Task::none() }])
                 }
+                // It may be another shell's wallpaper, mapped after this one.
+                hypr::Event::LayerOpened(_) if !self.vm.walls.is_empty() => blocking(|| {
+                    let layers = hypr::layers().map_err(|e| tracing::warn!("layers: {e}")).unwrap_or_default();
+                    wall_core::covered(&layers, std::process::id().into())
+                })
+                .map(Message::WallsCovered),
                 event if event.changes_workspaces() => query_hypr(),
                 _ => Task::none(),
             },
+            Message::WallsCovered(outputs) => {
+                let walls = outputs.into_iter().filter_map(|name| self.windows.get(&(name, Role::Wall)).copied());
+                Task::batch(walls.flat_map(|id| [Layer::Background, Layer::Bottom].map(|layer| Task::done(Message::LayerChange { id, layer }))))
+            }
             Message::HyprDisconnected => {
                 tracing::error!("hyprland event socket closed; fullscreen and reload events are gone");
                 Task::none()
@@ -3027,7 +3039,9 @@ impl App {
                         settings: NewLayerShellSettings {
                             size: place.size,
                             layer: match key.1 {
-                                Role::Wall => Layer::Background,
+                                // Not on `background`: Quickshell's wallpaper is on `bottom`, and
+                                // would lie over it. See `Event::LayerOpened`.
+                                Role::Wall => Layer::Bottom,
                                 Role::Shade | Role::Edge | Role::Bar | Role::Clock => Layer::Top,
                                 // What hangs over the bar lies where the control menu may be, and over it.
                                 Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk(_) => Layer::Overlay,
