@@ -96,6 +96,11 @@ impl Alarm {
 }
 
 impl Note {
+    /// The last warning of the battery.
+    pub fn counts(&self) -> bool {
+        self.alarm.is_some_and(Alarm::counts)
+    }
+
     /// The one action a card has room for: the first that is not the click
     /// on the note itself.
     pub fn button(&self) -> Option<&Action> {

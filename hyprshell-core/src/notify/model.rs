@@ -304,7 +304,7 @@ impl Notes {
     /// A new note, or a new text for one with the same id.
     pub fn arrive(&mut self, note: Note, now: Duration) -> Vec<Signal> {
         let (id, life) = (note.id, self.limits.life);
-        let shows = note.alarm.is_some() || !self.menu_open && (!self.quiet || note.urgent);
+        let shows = note.counts() || !self.menu_open && (!self.quiet || note.urgent);
         self.history.retain(|n| n.id != id);
         self.history.insert(0, note.clone());
         self.changed();
@@ -403,7 +403,7 @@ impl Notes {
 
     fn drop_popups(&mut self, now: Duration) {
         self.waiting.clear();
-        self.popups.iter_mut().filter(|p| p.note.alarm.is_none()).for_each(|p| p.leave(now));
+        self.popups.iter_mut().filter(|p| !p.note.counts()).for_each(|p| p.leave(now));
         self.advance(now);
     }
 
@@ -792,13 +792,14 @@ mod tests {
     }
 
     #[test]
-    fn an_alarm_stands_over_the_control_menu_and_after_a_clear() {
+    fn a_countdown_stands_over_the_control_menu_and_after_a_clear() {
         let mut n = filled(1);
+        n.arrive(Note { alarm: Some(Alarm::Low), ..urgent(8) }, ms(0));
         n.arrive(Note { alarm: Some(Alarm::Counts), ..urgent(9) }, ms(0));
         n.set_menu_open(true, ms(0));
         n.set_quiet(true);
         n.clear(ms(0));
-        assert_eq!((up(&n), list(&n)), (vec![9], vec![9]));
+        assert_eq!((up(&n), list(&n)), (vec![9], vec![9, 8]), "the list has the other one");
         assert_eq!(n.act(9, DEFAULT_ACTION, ms(0)), []);
         n.reword(9, "in 5 s".into());
         assert_eq!((n.popups().last().unwrap().note.card.body.as_slice(), n.history()[0].body.as_str()), (["in 5 s".to_string()].as_slice(), "in 5 s"));

@@ -784,6 +784,8 @@ pub struct NoteView {
     pub body: String,
     pub action: Option<String>,
     pub urgent: bool,
+    /// The last warning of the battery.
+    pub counts: bool,
     /// A click on the title does something.
     pub opens: bool,
     /// How far a hand has pulled it to the right.
@@ -981,7 +983,7 @@ impl ViewModel {
                         second: note.second().map(|a| Action { key: a.key.clone(), label: note.card.second.clone() }),
                         urgent: note.urgent,
                         alarm: note.alarm,
-                        trace: state.watch.count.as_ref().filter(|_| note.alarm.is_some_and(Alarm::counts)).map(|c| c.trace.clone()),
+                        trace: state.watch.count.as_ref().filter(|_| note.counts()).map(|c| c.trace.clone()),
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
                         pulled: state.notes.pulled(note.id, now),
@@ -1186,6 +1188,7 @@ fn note_view(state: &State, n: &Note) -> NoteView {
         body: n.body.clone(),
         action: n.button().map(|_| n.card.action.clone()),
         urgent: n.urgent,
+        counts: n.counts(),
         opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
         pulled: state.notes.pulled(n.id, state.now),
     }

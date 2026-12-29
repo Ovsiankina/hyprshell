@@ -59,7 +59,7 @@ pub fn view<'a, Message: Clone + 'a>(
         page = page
             .push(pin(ring).x(x(NAME_AT.0 - RING, width + 2.0 * RING)).y(NAME_AT.1 - RING))
             .push(pin(shader(plate(2, p.plate, 0.0)).width(width).height(NAME_HEIGHT)).x(x(NAME_AT.0, width)).y(NAME_AT.1))
-            .push(pin(container(words(v.name.into(), type_::LETTERING, type_::HEAD, ink(p.ink))).center_x(width).padding([4.0, 0.0])).x(x(NAME_AT.0, width)).y(NAME_AT.1));
+            .push(pin(container(words(v.name.into(), type_::LETTERING, type_::HEAD, ink(p.ink))).center_x(width).padding([3.0, 0.0])).x(x(NAME_AT.0, width)).y(NAME_AT.1));
     }
     // The area is always the last but one, so that it keeps what it knows of
     // the pointer.

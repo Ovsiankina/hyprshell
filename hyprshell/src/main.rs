@@ -436,7 +436,9 @@ enum Role {
     Wall,
     Quit,
     Game,
-    Toasts,
+    /// Another surface while the control menu is there: the last one mapped
+    /// lies on top, and a battery that is nearly empty is said over it.
+    Toasts(bool),
     /// The frozen screen, while something is picked.
     Snip,
     /// What stays of it: the flash, or the border of a recording. A surface
@@ -521,7 +523,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let toasts = vm.toasts.iter().map(|t| {
         let (width, height) = toasts::size(t.max);
         let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default(), zone: 0 };
-        ((t.output.clone(), Role::Toasts), place)
+        ((t.output.clone(), Role::Toasts(vm.sides.contains_key(&(t.output.clone(), Side::Right)))), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
         let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
@@ -557,7 +559,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
-        Role::Toasts => a.toasts == b.toasts,
+        Role::Toasts(_) => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
         Role::Tray(_) => a.tray_pop == b.tray_pop,
         Role::Away => hole(a, name) == hole(b, name),
@@ -2740,7 +2742,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Edge | Role::Bar => Layer::Top,
                                 // What hangs over the bar lies where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) => Layer::Overlay,
+                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -2891,7 +2893,7 @@ impl App {
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
-            Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
+            Role::Toasts(_) => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }

@@ -188,7 +188,9 @@ impl State {
             Opens::Control => Side::Right,
             Opens::Nothing => return None,
         };
-        let there = self.sides.get(&panel).is_some_and(|p| p.open && p.output == name);
+        // Also while it leaves: a pointer that rests there comes to the corner
+        // when the panel's surface goes.
+        let there = self.sides.get(&panel).is_some_and(|p| !p.gone(self.now) && p.output == name);
         let busy = self.game.as_ref().is_some_and(|g| g.open) || self.snip.as_ref().is_some_and(|s| s.is_picking()) || self.polkit.view().is_some();
         (!there && !busy && self.corners().any(|c| c == (&name.to_string(), side))).then_some(panel)
     }
@@ -474,7 +476,9 @@ mod tests {
         s.close_side(Side::Left);
         look(&mut s, 0);
         s.corner_pointer(Side::Left, "DP-2", true);
-        assert_eq!(look(&mut s, 100).corner, None, "the pointer was at rest there");
+        assert_eq!(look(&mut s, 600).corner, None, "it is still leaving");
+        s.corner_pointer(Side::Left, "DP-2", true);
+        assert_eq!(look(&mut s, 0).corner, None, "the pointer was at rest there");
         look(&mut s, 400);
         s.corner_pointer(Side::Left, "DP-2", true);
         assert!(look(&mut s, 50).corner.is_some());

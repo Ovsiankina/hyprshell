@@ -134,6 +134,8 @@ pub fn view<'a, Message: Clone + 'a>(v: &LevelView, on_touch: fn(Touch) -> Messa
         stack![pin(row).x(left).y(top)],
         last,
     ];
-    let hit = if v.open { (width, (edge - top).clamp(0.0, HEIGHT)) } else { (0.0, 0.0) };
+    // Without a bar below it, it leaves the strip free that brings the bar.
+    let free = if v.base > 0.0 { 0.0 } else { 2.0 };
+    let hit = if v.open { (width, (edge - top).clamp(0.0, HEIGHT) - free) } else { (0.0, 0.0) };
     stack![container(inside).width(SIZE.0 as f32).height(edge).clip(true), pin(container(Hit).width(hit.0).height(hit.1)).x(left).y(top)].into()
 }
