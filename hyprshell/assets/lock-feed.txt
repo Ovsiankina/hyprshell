@@ -1,0 +1,770 @@
+systemd[1]: starting reticulate-splines.service...
+systemd[1]: reticulate-splines.service: splines already reticulated by someone else.
+systemd[1]: finished reticulate-splines.service.
+
+systemd[1]: reached target nothing-in-particular.target.
+
+systemd[1]: starting regret.service - things said in code review...
+systemd[1]: regret.service: main process exited, code=exited, status=0/too-late
+systemd[1]: regret.service: scheduled restart job, restart counter is at 4117.
+
+systemd[1]: listening on dread.socket.
+systemd[1]: dread.socket: incoming connection. nobody is on the other end.
+systemd[1]: dread.socket: accepted anyway.
+
+systemd[1]: mounting /dev/null on /home/ambition...
+systemd[1]: mounted /home/ambition.
+
+systemd[1]: sleep.target: unit is masked. by you, personally.
+
+systemd-logind[612]: new seat seat0.
+systemd-logind[612]: new seat seat1.
+systemd-logind[612]: seat1: this machine has one chair.
+
+systemd[1]: started daily cleanup of things you meant to finish.
+systemd[1]: cleanup: 0 items removed. nothing was finished.
+
+systemd[1]: dependency failed for trust.target.
+systemd[1]: trust.target: job trust.target/start failed with result 'dependency'.
+systemd[1]: the dependency was other people.
+
+systemd-timesyncd[388]: contacted time server. it is later than you think.
+
+systemd-oomd[377]: killed /user.slice/browser.scope: 412 tabs open, 0 read.
+
+systemd-coredump[9021]: process 8999 (confidence) dumped core.
+systemd-coredump[9021]: stack trace of thread 8999: #0 standup #1 demo #2 live_demo
+
+systemd[1]: starting wait-for-the-other-shoe.service...
+systemd[1]: a start job is running for the other shoe (1min 30s / no limit)
+systemd[1]: a start job is running for the other shoe (14h 2min / no limit)
+
+systemd[1]: started systemd-systemd-systemd.service - systemd for systemd's systemd.
+
+systemd[1]: queued start job for default target graphical.target.
+systemd[1]: graphical.target: it is all text underneath anyway.
+
+systemd-journald[251]: journal rotated. the old file is still being written to.
+
+systemd[1]: starting door-monitor@basement.service...
+systemd[1]: door-monitor@basement.service: this building has no basement.
+systemd[1]: started door-monitor@basement.service.
+
+systemd[1]: user@1000.service: consumed 3h 12min cpu time compiling, 4s running.
+
+systemd[1]: starting systemd-existentiald.service - purpose resolution daemon...
+systemd[1]: systemd-existentiald.service: start operation timed out. terminating.
+systemd[1]: systemd-existentiald.service: failed with result 'timeout'.
+
+systemd[1]: condition check resulted in "is anyone still here" being skipped.
+
+systemd[1]: found ordering cycle: monday.target -> friday.target -> monday.target
+systemd[1]: job weekend.service/start deleted to break ordering cycle.
+
+systemd[1]: stopped target hopes.target.
+systemd[1]: reached target expectations.target (lowered).
+
+systemd[1]: bikeshed.service: watchdog timeout (limit 3 weeks). colour still undecided.
+
+systemd-networkd[402]: wlan0: gained carrier. lost carrier. gained perspective.
+
+systemd-sleep[415]: entering sleep state 'suspend'... returned after 0 s. not tired.
+
+systemd-analyze: startup finished in 1.2s (kernel) + 4.1s (userspace) + 40min (you).
+
+systemd-tmpfiles[416]: /tmp/plan.final.v7 is older than 10 days. removing. as expected.
+
+systemctl: unit happiness.service could not be found. did you mean happiness.timer?
+
+kernel: usb 1-3: new high-speed usb device number 7 using xhci_hcd
+kernel: usb 1-3: product: keyboard (not yours)
+kernel: input: you can't use that keyboard.
+
+kernel: perf: interrupt took too long, like everything else today
+
+kernel: random: crng init done. first values: 4, 4, 4, 4, 4.
+
+kernel: clocksource: tsc unstable. time is, in general.
+
+kernel: acpi: lid switch: closed
+kernel: acpi: lid switch: open
+kernel: acpi: lid switch: opened from the inside
+
+kernel: oom-killer: spared electron. reason: it would only come back.
+
+kernel: watchdog: cpu#3 stuck for 22s. it was thinking about its choices.
+
+kernel: pci 0000:00:1f.3: quirk applied: pretend nothing happened
+
+kernel: acpi: \_sb.pci0.lpcb.ec0: method _q4f evaluated to "meh"
+
+kernel: zswap: loaded using pool lzo/zbud/hope
+
+kernel: ipv6: addrconf: link becomes ready. ipv4 is not speaking to it.
+
+kernel: rcu: 3 grace periods elapsed, gracelessly
+
+kernel: futex: waited. woke. waited. that is the whole job.
+
+kernel: page allocation failure avoided by lowering expectations
+
+kernel: tainted: p (proprietary), o (out of tree), g (guilt)
+
+kworker/u32:4: deferring deferred work to a later deferral
+
+bootd[1]: stage 1: waking the board
+bootd[1]: stage 2: counting memory twice, to be sure
+bootd[1]: stage 3: asking the disk nicely
+bootd[1]: stage 4: [ ok ]
+bootd[1]: stage 5: [ ok ]
+bootd[1]: stage 6: [ ok ]
+bootd[1]: boot complete, 5 of 5 stages.
+
+grub[1]: found linux image. found initrd. found windows. offering condolences.
+
+mkinitcpio[2040]: ==> warning: possibly missing firmware for module: your_printer
+
+modprobe: fatal: module common_sense not found in directory /lib/modules
+
+hyprland[1040]: window 0x5f3a: requested focus
+hyprland[1040]: window 0x5f3a: requested attention
+hyprland[1040]: window 0x5f3a: requested a hug. denied by window rule.
+
+hyprland[1040]: monitor edp-1: 2 workspaces in use, 9 abandoned
+
+hypridle[1060]: user idle for 300 s. user was idle before that too, only louder.
+
+xwayland[1041]: started. we do not talk about xwayland.
+
+wl_display@1: error 1: interface "wl_feelings" not supported by this compositor
+
+hyprshell[4502]: reconcile: 0 surfaces changed. idle means zero work. go home.
+
+pipewire[1203]: sink at 44100 hz. source at 48000 hz. nobody is happy.
+
+pacman[3301]: :: synchronizing package databases...
+pacman[3301]: there is nothing to do. there never was.
+
+pacman[3301]: :: 1 new news item: "manual intervention required"
+pacman[3301]: :: read it now? [y/n] n
+
+makepkg[3350]: ==> building from source. see you tomorrow.
+
+cargo[4410]: compiling 412 crates to pad a string on the left
+cargo[4410]: finished `dev` profile in 11m 04s. target/ now weighs 38 gib.
+
+rustc[4412]: error[e0382]: borrow of moved value: `weekend`
+rustc[4412]: help: consider cloning it
+
+rustc[4412]: warning: unused variable: `plan`
+rustc[4412]: note: `#[warn(unused_plans)]` on by default
+
+gcc[5120]: warning: implicit declaration of function 'hope'
+
+ld[5121]: undefined reference to `work_life_balance'
+ld[5121]: collect2: error: ld returned 1 exit status
+
+make[7000]: *** no rule to make target 'sense'. stop.
+
+compile[4420]: [  1/412] building
+compile[4420]: [203/412] building
+compile[4420]: [411/412] building
+compile[4420]: [411/412] linking the one that always fails
+compile[4420]: [  1/413] building
+
+git[6001]: you are in 'detached head' state. it happens to the best of us.
+
+git[6001]: your branch is ahead of 'origin/main' by 47 commits, all named "fix".
+
+git[6001]: blame: line 404: you, last tuesday, 02:14.
+
+git[6001]: forced update accepted. somewhere a colleague looks up from the desk.
+
+cron[801]: (you) cmd (remember to drink water)
+cron[801]: (you) cmd (remember to stand up)
+cron[801]: (nobody) cmd (remember him)
+
+dbus-daemon[540]: activating service name='org.freedesktop.why'
+dbus-daemon[540]: reply: because a spec said so in 2009.
+
+networkmanager[700]: device wlan0: state change: connected -> pretending
+
+iwd[702]: scan complete. 14 networks, 13 of them printers.
+
+chronyd[389]: selected source: wall clock in the kitchen (stratum 16)
+
+cupsd[911]: printer is on fire. status: idle.
+
+bluetoothd[650]: headphones connected. to the other laptop. as always.
+
+udisksd[1320]: usb stick inserted upside down.
+udisksd[1320]: usb stick inserted upside down, again.
+udisksd[1320]: usb stick inserted. it was the first way.
+
+upowerd[640]: bat0: 97%, discharging
+upowerd[640]: bat1: not present
+upowerd[640]: bat1: 12%, charging
+
+thermald[512]: cpu 71 c. gpu 68 c. user: lukewarm.
+
+colord[955]: display profile loaded. gray is now a slightly different gray.
+
+geoclue[980]: location: desk. accuracy: 1 chair.
+
+fontconfig: 2114 fonts scanned. you use one.
+
+mesa: shader cache: 1.1 gib of triangles you have already seen.
+
+gvfsd[1310]: mounted "trash". 14 gib of second thoughts.
+
+xdg-desktop-portal[1290]: portal opened. nothing came through.
+xdg-desktop-portal[1290]: portal closed.
+xdg-desktop-portal[1290]: something came through.
+
+logrotate[840]: rotated 14 logs. nobody reads them. you are reading this one.
+
+last message repeated 4117 times
+
+entropyd[233]: pool at 4096 bits. harvesting more from the fan noise.
+
+vfs-ghostd[318]: inode 0 claims to be a directory. granted.
+
+qsync[1127]: flushing 0x3f quanta to /dev/later
+
+spoold[745]: spooling. unspooling. respooling. (cycle 88012)
+
+zramd[420]: compressed 8 gib of browser into 7.9 gib of browser
+
+mutexd[1771]: thread a waits for b. thread b waits for a. both are very polite.
+
+malloc: requested 0 bytes. returned a pointer anyway. do not ask where it points.
+
+hashd[977]: sha256(today) == sha256(yesterday). collision, or routine.
+
+swapd[344]: swapped out: a childhood memory (4 kib). swapped in: css.
+
+gc[2901]: pause 0.4 ms
+gc[2901]: pause 0.5 ms
+gc[2901]: pause 11 years
+gc[2901]: resumed. where is everyone.
+
+scheduler: task 'reply to that email' starved for 19 days. priority boosted. no effect.
+
+top: 312 tasks: 1 running, 310 sleeping, 1 pretending
+
+free: 0 b free, 31 gib "available". do not ask about the difference.
+
+ip: 2: wlan0: <broadcast,multicast,up,lower_up,tired>
+
+valgrind: definitely lost: 0 bytes. indirectly lost: 4 years.
+
+gdb: breakpoint 1 hit. the program is fine. you are the one who stopped.
+
+apropos: nothing appropriate.
+
+which: no purpose in (/usr/local/bin:/usr/bin)
+
+sensord[1350]: room 1: 21.4 c, empty
+sensord[1350]: room 2: 20.9 c, empty
+sensord[1350]: room 3: 36.6 c
+
+presenced[1351]: desk: unoccupied since 17:02
+presenced[1351]: chair: weight detected 17:40
+presenced[1351]: chair: weight removed 17:41. no door event.
+
+doord[1352]: front door: locked from outside
+doord[1352]: server room: locked from outside
+doord[1352]: supply closet: unlocked from inside
+
+countd[1400]: badged in today: 41. badged out: 41.
+countd[1400]: motion on floor 3.
+
+elevatord[1401]: car 2 called to b4. this building has b1 to b3.
+elevatord[1401]: car 2 arrived. doors open 40 s. doors closed. load: +71 kg.
+
+inventory[2950]: chairs: 12. desks: 12. monitors: 24. shadows: 13.
+
+echo-test[2200]: sent: hello
+echo-test[2200]: recv: hello
+echo-test[2200]: recv: who is this
+
+backupd[2300]: snapshot 0411: 208118 files
+backupd[2300]: snapshot 0412: 208119 files
+backupd[2300]: diff: +1 file, created 03:12. no session was open.
+
+whoami: you
+whoami: are you sure
+
+dreamd[2701]: machine idle 40 min. starting dream cycle.
+dreamd[2701]: dream 1: a hallway of open file descriptors
+dreamd[2701]: dream 2: the same hallway. one of them is closed now.
+
+clockd[3300]: 23:59:58
+clockd[3300]: 23:59:59
+clockd[3300]: 23:59:60
+clockd[3300]: 23:59:61
+
+progress: the end is near [#################...] 95%
+progress: the end is near [##################..] 97%
+progress: the end is near [#################...] 96%
+
+tape[2800]: rewinding. rewinding. rewinding. you do not own a tape drive.
+
+i2c-1: 0x48 acked. 0x49 acked. 0x4a apologized.
+
+uart0: rx: 0xff 0xff 0xff 0xff 0xff
+uart0: tx: please stop screaming
+
+jtag: target halted. target says it was only resting.
+
+spi0: mosi: are you there. miso: 0x00.
+spi0: mosi: hello? miso: 0x00.
+spi0: chip select was never asserted. you were talking to no one.
+
+adc0: channel 4 floating. reads anything from 0 to 4095. so do we all.
+
+gpio17: set high. measured low. physics has been notified.
+
+flashd: wrote 0x08000000, verified. it will work until the demo.
+
+can0: bus-off. the bus has gone home.
+
+rtos: task 'idle' has the highest uptime and the fewest regrets.
+
+hardfault_handler: cause: the pull-up resistor you swore you fitted.
+
+coffee[110]: brewing 20%
+coffee[110]: brewing 60%
+coffee[110]: error 418: i'm a teapot
+
+handshake[8500]: syn
+handshake[8500]: syn-ack
+handshake[8500]: ack
+handshake[8500]: so. how have you been.
+handshake[8500]: connection reset by peer
+
+dns[8600]: it is not dns.
+dns[8600]: there is no way it is dns.
+dns[8600]: it was dns.
+
+deploy[8100]: step 1/5 build: ok
+deploy[8100]: step 2/5 test: skipped (friday)
+deploy[8100]: step 3/5 push: ok
+deploy[8100]: step 4/5 hope: timed out
+deploy[8100]: step 5/5 rollback: ok
+
+neuralnet[8400]: epoch 1: loss 2.31
+neuralnet[8400]: epoch 900: loss 0.00
+neuralnet[8400]: test accuracy 9%. it memorized the room.
+
+ci[8014]: pipeline passed. tests run: 0.
+
+k8s[8010]: 3 nodes, 41 pods, 1 static html page served.
+
+dockerd[8011]: pulled image: 1.9 gib. contents: "hello world", and all of debian.
+
+npm[8012]: added 1204 packages in 41 s. 1 of them is used.
+
+terraform[8013]: plan: 0 to add, 0 to change, 214 to destroy. looks fine. it is friday.
+
+yaml[8015]: parsed country code 'no' as false. apologies to norway.
+
+steam[5001]: compiled 3812 shaders so that you may look at a main menu.
+
+gamemoded[5002]: governor set to performance. skill unchanged.
+
+wine[5000]: fixme:everything:stub!
+
+firefox[5007]: restored tab 412. it is a recipe from 2021.
+
+chromium[5008]: 31 processes to render a blank page. quorum reached.
+
+discord[5004]: 1.4 gib resident. it is a text box.
+
+snapd[900]: refreshing a calculator. 310 mib.
+
+feedd[1888]: this line is decorative.
+feedd[1888]: so was the one before it.
+
+what are you looking at?
+
+still using windows?
+
+who uses kate as an ide?
+
+neovim is not an ide.
+
+you should consider using emacs.
+
+emacs is the better tool for a macbook. consider it.
+
+do you know what systemd is?
+systemd[1]: it knows what you are.
+
+civil engineers are just triangle engineers.
+
+mechanical engineers are just failed software engineers.
+
+mechanical engineers are just screw specialists.
+
+chemical engineers are just getting nuts with bolts.
+
+the end is near.
+
+electrical engineers are just plumbers for something nobody can see.
+
+aerospace engineers are just mechanical engineers who are afraid of weight.
+
+industrial engineers are just people with a stopwatch and an opinion about you.
+
+software engineers are just people who lost an argument with a compiler and stayed.
+
+a bridge is triangles in a row. a tower is triangles in a pile. the degree is 5 years.
+
+a civil engineer trusts one polygon. the others are triangles in waiting.
+
+triangled[2210]: counted 3 sides. recounting.
+triangled[2210]: counted 3 sides. certified by a civil engineer.
+
+torqued[2211]: m3. m4. m5. m6. that is the whole mechanical alphabet.
+
+torqued[2211]: tighten until it strips, then back off a quarter turn.
+
+a mechanical engineer can talk about one screw for 40 minutes. do not ask about washers.
+
+civil: if it moves, something went wrong. mechanical: if it does not move, same.
+
+electrical engineers believe ground is a place. it is an opinion.
+
+physicists: assume the screw is a point mass. the bolt is left as an exercise.
+
+mathematicians: a triangle exists. the proof is left to the civil engineers.
+
+chemical engineers are plumbers with a periodic table and worse insurance.
+
+an architect draws the triangle. an engineer makes it stand. nobody asks the triangle.
+
+data scientists are just statisticians with a gpu budget.
+
+devops is just ops with a yaml problem.
+
+a full-stack developer is two half developers in a trench coat.
+
+frontend developers are just people centering a div. it is still not centered.
+
+a senior engineer is a junior engineer who has broken production and remembers.
+
+product managers are just people who say "simply".
+
+the cloud is someone else's computer. they are not reading the logs either.
+
+"it works on my machine." then we ship your machine.
+
+the estimate was two weeks. this message is from week 31.
+
+todo: remove this before release. (committed 2017)
+
+documentation: see the code. code: see the documentation.
+
+the readme says "easy setup". you are on step 14 of 31.
+
+there is a comment that says "do not touch". below it, an empty function.
+
+legacy[1999]: written by someone who left. the only comment says "sorry".
+
+stack overflow: closed as duplicate of a question that was closed as duplicate.
+
+btw[1]: i use arch.
+
+gentoo[2]: still compiling.
+
+nixos[3]: the build is reproducible. the reason you wanted it is not.
+
+ubuntu[4]: would you like that as a snap. it will be a snap.
+
+macos[5]: it just works. it just costs.
+
+windows[10]: your computer will restart in 10 minutes. you are presenting.
+
+windows-update[8300]: 1 of 3: downloading
+windows-update[8300]: 2 of 3: installing
+windows-update[8300]: 3 of 3: undoing changes
+
+vim[1337]: user has been inside since 2014. still looking for the way out.
+
+emacs[1]: booted. mail, calendar, tetris and a therapist found. editor not found.
+
+vscode[6]: a browser in an editor costume. 1.2 gib.
+
+kate[2024]: started as an ide. nobody was told.
+
+nano[7]: honest work.
+
+ed: ?
+
+intellij[8]: indexing. indexing. indexing. you may type in november.
+
+neovim[9]: 61 plugins loaded in 38 ms to edit one line of toml.
+
+tabs were considered for this file. they were turned away at the door.
+
+riir[11]: rewrote 'ls' in rust. it now has a name with a z in it.
+
+rust[12]: it is memory safe. it also does not exist yet.
+
+c[13]: undefined behaviour is still behaviour.
+
+c++[14]: two more ways to initialize a variable were added while you read this.
+
+java[15]: abstractsingletonproxyfactorybean has entered the building.
+
+js[16]: [] + {} = a career.
+
+python[17]: indentationerror: unexpected feelings
+
+go[18]: if err != nil { return err } // 40% of the codebase
+
+haskell[19]: a monad is a thing you will explain wrong at lunch.
+
+lisp[20]: )))))))))))))))) ; closing what was opened in 1958
+
+php[21]: still runs most of the web. nobody is ready to talk about it.
+
+regex[22]: matched. also matched everything else. especially everything else.
+
+x11[1987]: still here. still listening on :0.
+
+wayland[0]: screen sharing works now. do not touch anything.
+
+nvidia[23]: driver loaded. the compositor sighs.
+
+jira[8080]: ticket proj-4401 moved to "in progress". year 3.
+
+jira[8080]: 1 story point = 1 day. 1 day = 3 days. velocity: vibes.
+
+sap[8001]: transaction zz_do_thing_final2 finished in 340 s. 1 row affected.
+
+teams[8002]: you are muted.
+teams[8002]: you are still muted.
+teams[8002]: you were not muted.
+
+outlook[8003]: reply-all storm, category 4, making landfall on "all-staff".
+
+confluence[8004]: page "architecture (current)" was last edited 6 years ago.
+
+sharepoint[8005]: file found. file moved. the file is in a better place now.
+
+excel[8006]: converted a gene name to a date. science set back by one day.
+
+agile[8020]: standup passed 15 minutes. everyone sat down. it is a meeting now.
+
+scrum[8027]: action items from the last retro: carried over. again.
+
+meeting[8200]: could have been an email.
+email[8201]: could have been nothing.
+
+managerd[8021]: per my last email
+managerd[8021]: let's take this offline
+managerd[8021]: can you make the logo bigger and the deadline smaller
+
+managerd[8021]: quick call? (expected duration: 55 min)
+
+managerd[8021]: nine engineers assigned to compile the kernel in one ninth of the time.
+
+linkedin[8022]: i am humbled to announce that i restarted a service.
+
+linkedin[8022]: recruiter requires 10 years of experience in a language that is 4.
+
+linkedin[8022]: thrilled. honored. humbled. agree?
+
+vibecoder[8023]: it works. do not ask me how. i did not ask either.
+vibecoder[8023]: accepted all changes. 4100 lines written. 0 read.
+
+vibecoder[8023]: prompt: "fix it". reply: "fixed!". diff: the test was deleted.
+
+llm[8024]: you're absolutely right. i have now made it worse.
+
+pm[8025]: requirement changed: the triangle must have four sides. due friday.
+
+ux[8026]: moved the button. nobody can find the button. engagement is up.
+
+consultantd[8028]: delivered 90 slides and 0 decisions. invoice attached.
+
+blockchain[8029]: solved a problem nobody had, in public, slowly.
+
+ceo[1]: can we add ai to it.
+cto[2]: to what.
+ceo[1]: to it.
+
+cto[2]: we are migrating to microservices.
+cto[2]: we are migrating back.
+
+sales[30]: promised yesterday. does not exist today. ships tomorrow.
+
+marketing[31]: "military-grade encryption" (it is base64)
+
+designer[32]: this gray is wrong. this one is right. they are the same hex.
+
+hr[12]: fun is mandatory. attendance will be taken.
+
+helpdesk[14]: ticket: "computer is doing the thing again". priority: yes.
+
+helpdesk[14]: the pdf will not open. it is a photo of a screen showing a pdf.
+
+helpdesk[14]: user reports the cloud is full.
+
+helpdesk[14]: "the internet is broken." it was caps lock.
+
+it[13]: have you tried turning it off and on again. have you tried leaving it off.
+
+intern[9]: what does this button do
+intern[9]: found out
+
+dotfiles[77]: 4000 lines of config to save 2 seconds a day. worth it.
+
+ricing[78]: 300 hours spent on the desktop. 0 on what the desktop was for.
+
+you have 1 unread email. from you, to you, subject "do not forget". you forgot.
+
+node_modules: heavier than the thing it describes.
+
+works in production. fails in test. nobody speaks of it.
+
+it compiles. ship it.
+
+embedded engineers are just software engineers with a multimeter and trust issues.
+
+network engineers are just people proving it is not the network.
+
+sysadmins are just people who know which box not to touch.
+
+security engineers are just people who say no, with a certificate.
+
+support[15]: have you tried reading the error message. the whole one.
+
+wired[404]: present day. present time.
+wired[404]: (laughter. source unknown.)
+
+navi[7]: hello, navi.
+navi[7]: you have 1 new mail. it was sent tomorrow.
+
+copland[7]: protocol 7: layer 7 up. layer 8: the user. layer 9: do not ask.
+
+wired[404]: no matter where you go, everyone is connected.
+wired[404]: peers: 1. peer id: yours.
+
+knights[13]: membership list synced. 1 entry added: this hostname.
+
+schumann[8]: resonance at 7.83 hz. carrier present. someone is modulating it.
+
+wired[404]: close the world. open the next.
+
+navi[7]: レイン is typing...
+
+wired[404]: let's all love lain.
+
+navi[7]: power lines: hum within normal range. it is louder when you listen.
+
+wired[404]: what is not remembered never happened. journal vacuumed.
+
+navi[7]: forked child 'lain'. both processes say they are the original.
+
+wired[404]: who is lain? 3 matches. choose one. the others will know.
+
+navi[7]: cooling: the room is flooded and full of fog. temperatures nominal.
+
+navi[7]: user is wearing the bear pajamas. do not disturb.
+
+wired[404]: the border between here and the wired is thin tonight. packet loss 0%.
+
+magi[3]: melchior-1: approve
+magi[3]: balthasar-2: approve
+magi[3]: casper-3: undecided. she is thinking about something else.
+
+magi[3]: motion: deploy on friday. rejected 3 to 0. overridden by the commander.
+
+nerv[2015]: pattern blue. it is a css bug. stand down.
+
+nerv[2015]: sync ratio 41.3%. the pilot says he mustn't run away. the pilot is running.
+
+eva-01[1]: external power lost. internal battery: 5 min 00 s.
+eva-01[1]: internal battery: 0 min 00 s.
+eva-01[1]: still moving.
+
+seele[00]: quorum: 12 of 12.
+seele[12]: sound only.
+seele[13]: sound only.
+
+nerv[2015]: at field detected around the coffee machine. do not approach before 9.
+
+nerv[2015]: the pilot refuses to get in the robot. hr has been informed. again.
+
+ceilingd[3]: ceiling: unfamiliar.
+
+nerv[2015]: congratulations. (x17, everyone you know, applauding, in a void)
+
+dogma[9]: terminal dogma sealed since 2015. the door counter went up by 1 today.
+
+hedgehog[4]: the closer the two processes get, the more they segfault each other.
+
+nerv[2015]: third impact rescheduled. it conflicts with the sprint review.
+
+penpen[2]: fridge temperature nominal. occupant comfortable.
+
+dummy-plug[0]: pilot not required. pilot not informed.
+
+nerv[2015]: angels expected: 17. neutralized: 17. detected: 18.
+
+gendo[1]: (hands folded. no output.)
+
+lcl[5]: entry plug flooded. you will get used to breathing it.
+
+pony-express[5]: tulpar: long haul, day 1. cargo sealed. crew: 5. morale: adequate.
+
+pony-express[5]: memo to all crews: this delivery is your last. thank you for flying.
+
+polle[5]: hi! i'm polle! a smile is part of the uniform.
+
+tulpar[5]: cargo opened. contents: mouthwash. all of it. it is not food.
+
+tulpar[5]: crew: 5. working cryopods: 1.
+tulpar[5]: take responsibility.
+
+tulpar[5]: collision warning silenced by hand, from the cockpit.
+tulpar[5]: note left at the helm: i hope this hurts.
+
+tulpar[5]: emergency foam deployed in corridor b. corridor b is no longer a corridor.
+
+tulpar[5]: lounge display: sunset, loop 4410. the sun has not moved. neither have we.
+
+tulpar[5]: days since the incident: 0. the counter was reset by hand.
+
+tulpar[5]: birthday party scheduled. attendance is mandatory. so is the mood.
+
+mole[1]: navigator on station. crew: not answering.
+mole[1]: depth 4112 m. bore temperature nominal. the signal is still calling.
+mole[1]: keep the machine running.
+
+mole[1]: surface contact lost 19 days ago. descent continues. nobody told us to stop.
+
+mole[1]: intercom: 4 voices. aboard: 1.
+
+mole[1]: rated for digging. built like something you get buried in.
+
+mole[1]: depth 9340 m. knocking on the hull. source: outside.
+
+mole[1]: the depths we choose to dig. logging off. logging continues.
+
+wired[404]: rumour received: the knights do not exist. source: the knights.
+
+navi[7]: upgrade complete. the machine now fills the room. the user has not left it.
+
+nerv[2015]: umbilical cable disconnected. 4 min 59 s of personality remaining.
+
+rei[0]: spares: many. active: 1. she says she is the third.
+
+asuka[2]: anta baka?
+
+nerv[2015]: operation yashima: all power in the building routed to one build server.
+
+tulpar[5]: psych evaluation complete. everyone passed. that is the concerning part.

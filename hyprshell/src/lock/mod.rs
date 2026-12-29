@@ -36,7 +36,9 @@ use crate::freeze::Frozen;
 use hyprshell_core::battery::Handover;
 use hyprshell_core::game_mode;
 use hyprshell_core::living::{self, Drawn, Field};
+use hyprshell_core::feed::Line;
 use hyprshell_core::lock::faillock::Record;
+use hyprshell_core::lock::jokes::Jokes;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
 use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
@@ -78,6 +80,8 @@ const HAND_OVER: Duration = Duration::from_millis(150);
 const FIRST_FRAME: Duration = Duration::from_millis(20);
 /// The knob stays where the hand put it for this long, whatever the player says.
 const HAND: Duration = Duration::from_secs(1);
+/// More lines than an output has room for.
+const JOKES: usize = 30;
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 
@@ -350,6 +354,7 @@ struct Shown {
     player: Option<look::Player>,
     /// `hibernates in 42 s`.
     battery: Option<String>,
+    jokes: Vec<Line>,
     /// The dot field of each output.
     dots: BTreeMap<String, Arc<Drawn>>,
 }
@@ -409,6 +414,7 @@ struct App {
     /// The dot field of each output, and when they went on last.
     fields: BTreeMap<String, Field>,
     dotted: Duration,
+    jokes: Jokes,
     /// Game mode is on: they stand still.
     gaming: bool,
     /// Where failures are counted.
@@ -459,6 +465,7 @@ impl App {
             handover: None,
             fields: BTreeMap::new(),
             dotted: Duration::ZERO,
+            jokes: Jokes::new(include_str!("../../assets/lock-feed.txt")),
             gaming: game_mode::mark().is_some_and(|path| path.exists()),
             record,
         };
@@ -774,7 +781,12 @@ impl App {
         let clock = std::time::SystemTime::now();
         let battery = self.handover.filter(|_| !self.asleep);
         let number = battery.and_then(|b| b.next(clock)).map(|left| now + left);
-        self.wake = [self.lock.wake(now), Some(self.minute), second, hand, number].into_iter().flatten().min();
+        let joking = !self.asleep && !self.gaming && self.exit == Exit::No;
+        if joking {
+            self.jokes.step(now, chrono::Local::now());
+        }
+        let joke = joking.then(|| self.jokes.next());
+        self.wake = [self.lock.wake(now), Some(self.minute), second, hand, number, joke].into_iter().flatten().min();
         let widths: Vec<usize> = self.widths().values().copied().collect();
         self.vitals.want(widths);
         let view = self.lock.view(now);
@@ -801,6 +813,7 @@ impl App {
             vitals: self.vitals.clone(),
             player: self.player(now),
             battery: battery.and_then(|b| b.says(clock)),
+            jokes: self.jokes.last(JOKES),
             dots: self.fields.iter().map(|(name, field)| (name.clone(), field.drawn())).collect(),
         };
         if self.shown.as_ref() != Some(&shown) {
@@ -841,6 +854,7 @@ impl App {
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
                     battery: shown.battery.as_deref(),
+                    jokes: &shown.jokes,
                     living: here.and_then(|name| shown.dots.get(name)),
                 },
                 size,

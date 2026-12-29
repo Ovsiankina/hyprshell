@@ -20,6 +20,7 @@ use crate::shapes::{self, slab, tinted};
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind};
+use hyprshell_core::feed::Line;
 use hyprshell_core::living::Drawn;
 use hyprshell_core::lock::place::{self, BEAT_PITCH, CELL_GAP, MODE, NOTCH, PASSWORD, PLAYER, Place, RAIL};
 use hyprshell_core::lock::readings::{Reading, Vitals};
@@ -69,6 +70,8 @@ pub struct Scene<'a> {
     pub battery: Option<&'a str>,
     /// The dots behind the plates, once it is known which output this is.
     pub living: Option<&'a Arc<Drawn>>,
+    /// The log of a machine that does not exist, the newest line last.
+    pub jokes: &'a [Line],
 }
 
 const SEED: f32 = 52.0;
@@ -385,11 +388,13 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     // Shapes that break up do so where they stood: nothing here moves.
     let broken: Element<'a, Message> = if s.field { shapes::broken(&v.broken, pl.fit, field_w, p) } else { Space::new().into() };
 
+    let jokes = pl.jokes(w, h, s.field);
     let mut all = stack![
         still,
         ground,
         field,
         between,
+        crate::feed::lines(&s.jokes[s.jokes.len().saturating_sub(jokes.1)..], p, jokes, seen * (1.0 - a.field)),
         pin(container(date).height(NOTCH)).x(right + 44.0).y(top + date_drop),
         pin(tinted(digits, dw, dh, faded(p.ink, time_alpha))).x(right + 44.0).y(top + NOTCH + 14.0 + time_drop),
         pin(readings).x(right + 35.0).y(top + NOTCH + 14.0 + 6.0 * pl.pitch + 16.0),

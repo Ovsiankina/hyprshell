@@ -2,7 +2,8 @@
 //! time is in the accent, the rest in a gray that can just be read.
 
 use hyprshell_core::Rgba;
-use hyprshell_core::feed::{self, LINE, SIZE};
+use hyprshell_core::feed::{self, LINE, Line, SIZE};
+use hyprshell_core::theme::Palette;
 use hyprshell_core::view::WallView;
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{column, container, pin, row, text};
@@ -18,10 +19,14 @@ use tracing_subscriber::layer::Context;
 const QUIET: f32 = 0.55;
 
 pub fn view<'a, Message: 'a>(v: &WallView) -> Option<Element<'a, Message>> {
-    let ([x, y, w, h], rows) = feed::area(&v.base, v.output)?;
-    let count = v.feed.len();
-    let lines = v.feed.iter().enumerate().map(|(i, line)| {
-        let left = feed::strength(count - 1 - i, rows);
+    Some(lines(&v.feed, &v.palette, feed::area(&v.base, v.output)?, 1.0))
+}
+
+/// The lines at the foot of this box, which has so many rows.
+pub fn lines<'a, Message: 'a>(said: &[Line], p: &Palette, ([x, y, w, h], rows): ([f32; 4], usize), alpha: f32) -> Element<'a, Message> {
+    let count = said.len();
+    let lines = said.iter().enumerate().map(|(i, line)| {
+        let left = alpha * feed::strength(count - 1 - i, rows);
         let word = |words: String, color: Rgba, left: f32| {
             text(words)
                 .font(Font::MONOSPACE)
@@ -30,9 +35,9 @@ pub fn view<'a, Message: 'a>(v: &WallView) -> Option<Element<'a, Message>> {
                 .wrapping(Wrapping::None)
                 .color(Color::from_rgba(color.r, color.g, color.b, color.a * left))
         };
-        row![word(format!("[{}] ", line.time), v.palette.accent, left), word(line.text.to_string(), v.palette.ink_2, left * QUIET)].into()
+        row![word(format!("[{}] ", line.time), p.accent, left), word(line.text.to_string(), p.ink_2, left * QUIET)].into()
     });
-    Some(pin(container(column(lines)).width(w).height(h).align_bottom(h).clip(true)).x(x).y(y).into())
+    pin(container(column(lines)).width(w).height(h).align_bottom(h).clip(true)).x(x).y(y).into()
 }
 
 /// Passes what the shell logs on to the feed.

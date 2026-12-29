@@ -3,6 +3,8 @@
 //! (`docs/design/lock/HOWTO.md`, "What is on screen"; `source/lock.css` and
 //! `tick()` in `lock.js` for the rest). Whole pixels, so nothing is blurred.
 
+use crate::feed;
+use crate::mark;
 use crate::shapes::PITCH;
 
 pub const RAIL: f32 = 20.0;
@@ -42,6 +44,18 @@ pub struct Place {
     pub shrink: f32,
     /// How many shapes fit before the row shifts.
     pub fit: usize,
+}
+
+impl Place {
+    /// Where the jokes run by: under the lowest plate, on the line of what is
+    /// read, and before the emblem where there is one. And how many lines.
+    pub fn jokes(&self, w: f32, h: f32, emblem: bool) -> ([f32; 4], usize) {
+        let (x, top) = (self.right + 44.0, self.mode + MODE.1 + 16.0);
+        let end = if emblem { w - 72.0 - 232.0 - mark::MARGIN } else { w - 16.0 };
+        let rows = ((h - feed::UNDER - top) / feed::LINE).floor().max(0.0);
+        let high = rows * feed::LINE;
+        ([x, h - feed::UNDER - high, (end - x).max(0.0), high], rows as usize)
+    }
 }
 
 /// `cells` readings are shown, a player or none, and the field with the day

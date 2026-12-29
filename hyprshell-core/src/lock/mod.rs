@@ -14,6 +14,7 @@
 
 pub mod auth;
 pub mod faillock;
+pub mod jokes;
 pub mod place;
 pub mod readings;
 #[cfg(test)]

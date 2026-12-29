@@ -25,7 +25,7 @@ use std::time::Duration;
 pub const SIZE: f32 = 13.0;
 pub const LINE: f32 = 17.0;
 const LEFT: f32 = 16.0;
-const UNDER: f32 = 32.0 + 12.0;
+pub const UNDER: f32 = 32.0 + 12.0;
 const WIDTH: f32 = 760.0;
 /// Narrower than this it says nothing.
 const NARROW: f32 = 160.0;
