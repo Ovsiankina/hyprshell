@@ -9,15 +9,14 @@ use crate::lettering::{icon, ink, known_width, width_in, words};
 use crate::link::{self, link};
 use crate::quads::Quads;
 use hyprshell_core::grain::Grid;
-use hyprshell_core::osd::{Value, What};
+use hyprshell_core::osd::{HEIGHT, Value, WIDTH, What};
 use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::view::LevelView;
 use iced::widget::{Row, Space, container, mouse_area, pin, stack, svg};
 use iced::{Color, Element, Rectangle, Size};
 
-/// Room for the widest one and its feet, from the edge of the screen up.
-pub const SIZE: (u32, u32) = (700, (size::BAR_HEIGHT + HEIGHT) as u32);
-const HEIGHT: f32 = 46.0;
+/// From the edge of the screen up.
+pub const SIZE: (u32, u32) = (WIDTH as u32, (size::BAR_HEIGHT + HEIGHT) as u32);
 /// What stands out at each side of the plate where it meets the bar.
 const FOOT: f32 = size::CORNER_X;
 /// It leaves this far down, so that the last of it is gone at any bar.

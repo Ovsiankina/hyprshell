@@ -8,7 +8,7 @@
 use crate::hit::Hit;
 use crate::options::NOTCH;
 use crate::plate::Plate;
-use crate::quads::{Quads, Shape, flare};
+use crate::quads::{CORNER, Quads, Shape, flare};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
@@ -241,7 +241,7 @@ impl Bar<'_> {
 pub fn join(color: Rgba, x: f32) -> Vec<Shape> {
     let color = ink(color, 1.0);
     let mut join: Vec<Shape> = vec![(Rectangle { x, y: 0.0, width: BAR_W, height: JOIN + 1.0 }, 0.0, color)];
-    join.extend(flare(x, x + BAR_W, JOIN + 1.0, color));
+    join.extend(flare(x, x + BAR_W, JOIN + 1.0, CORNER, color));
     join
 }
 

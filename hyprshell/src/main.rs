@@ -387,7 +387,7 @@ pub enum Message {
     OskKeys(Result<(Board, Door), String>),
     /// A finger gave a text field the focus. `None`: nobody listens any more.
     OskTouched(Option<()>),
-    OskPointer(sheet::Pointer<u16>),
+    OskPointer(sheet::Pointer<osk::Spot>),
     Osk(OskHand),
     /// A hand on the control menu.
     Touch(control::Touch),
@@ -500,10 +500,8 @@ enum Role {
     /// The permission card. The last of them that takes the
     /// keyboard: see [`App::regrab`].
     Auth,
-    /// The on-screen keyboard. Another surface when something else lies over
-    /// the whole output: the last one mapped lies on top, and that one wants
-    /// its keys.
-    Osk(bool),
+    /// The on-screen keyboard, over the whole output.
+    Osk,
 }
 
 /// Output name and role.
@@ -522,7 +520,6 @@ struct Place {
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
-    let osk_room = |name: &str| if vm.osk.as_ref().is_some_and(|k| k.open && k.output == name) { hyprshell_core::osk::HEIGHT as i32 } else { 0 };
     // A bar that hides by itself has no exclusive zone to stop at.
     let lift = Margin { bottom: if vm.over { bar::HEIGHT as i32 } else { 0 }, ..Margin::default() };
     let sides = vm.sides.keys().map(|(name, side)| {
@@ -532,7 +529,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         // The bar's room stays free whether the bar is there or not. Out of
         // reach of its exclusive zone, or the panel would jump with it.
-        let margin = Margin { bottom: bar::HEIGHT as i32 + osk_room(name), ..Margin::default() };
+        let margin = Margin { bottom: bar::HEIGHT as i32, ..Margin::default() };
         let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin, zone: -1 };
         ((name.clone(), Role::Side(*side)), place)
     });
@@ -553,7 +550,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             size: LayerSize::fill_width(bar::HEIGHT),
             anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
             margin: Margin::default(),
-            // Out of reach of the on-screen keyboard's zone, which would lift it.
+            // Out of reach of another program's zone, which would lift it.
             zone: if vm.over { -1 } else { bar::HEIGHT as i32 },
         };
         ((name.clone(), Role::Bar), place)
@@ -628,9 +625,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
     let osk = vm.osk.iter().map(|k| {
-        let (width, height) = osk::surface(k.size.0);
-        let below = vm.auth.as_ref().is_some_and(|a| a.output == k.output) || vm.game.as_ref().is_some_and(|g| g.open && g.output == k.output);
-        ((k.output.clone(), Role::Osk(below)), Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom, margin: lift, zone: osk_room(&k.output) })
+        ((k.output.clone(), Role::Osk), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
     shades.chain(edges).chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).chain(osk).collect()
 }
@@ -647,7 +642,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Auth => a.auth == b.auth,
-        Role::Osk(_) => a.osk == b.osk,
+        Role::Osk => a.osk == b.osk,
         Role::Game => a.game == b.game,
         Role::Toasts(_) => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
@@ -1606,10 +1601,13 @@ impl App {
             Message::OskTouched(Some(())) if !self.state.osk_open() => self.update(Message::Ctl(Command::Keyboard)),
             Message::OskTouched(_) => Task::none(),
             Message::OskPointer(what) => match what {
-                sheet::Pointer::Press(key, ..) => self.update(Message::Osk(OskHand::Down(key))),
+                sheet::Pointer::Press(osk::Spot::Key(key), ..) => self.update(Message::Osk(OskHand::Down(key))),
+                sheet::Pointer::Press(osk::Spot::Frame, _, (x, y)) => self.update(Message::Osk(OskHand::Grab(x, y))),
+                sheet::Pointer::Drag((x, y)) => self.update(Message::Osk(OskHand::Drag(x, y))),
                 sheet::Pointer::Release => self.update(Message::Osk(OskHand::Up)),
-                sheet::Pointer::Over(key) => self.update(Message::Osk(OskHand::Over(key))),
-                sheet::Pointer::Drag(_) | sheet::Pointer::Wheel(..) => Task::none(),
+                sheet::Pointer::Over(Some(osk::Spot::Key(key))) => self.update(Message::Osk(OskHand::Over(Some(key)))),
+                sheet::Pointer::Over(_) => self.update(Message::Osk(OskHand::Over(None))),
+                sheet::Pointer::Wheel(..) => Task::none(),
             },
             Message::OskKeys(opened) => match self.state.osk.as_ref().filter(|k| k.open).map(|k| k.output.clone()) {
                 Some(output) => self.update(Message::OskAt(Some(output), opened)),
@@ -2095,18 +2093,22 @@ impl App {
                 let chat = blocking(|| Chat::path().map(|path| Chat::load(&path)).unwrap_or_default());
                 Task::batch([read.map(Message::NotesRead), chat.map(Message::ChatRead), self.config_note(), self.update(message)])
             }
-            Message::Opened(id) => match self.names.get(&id) {
-                Some((_, Role::Run)) => self.focus_run(),
-                Some((_, Role::Walls)) => focus_walls(),
-                Some((_, Role::Side(Side::Left))) => focus_ask(),
-                // The one mapped last lies on top, and night may come long after
-                // the bar. A surface that changes its layer counts as mapped anew.
-                Some((output, Role::Shade)) => {
-                    let above = self.windows.iter().filter(|((name, role), _)| name == output && matches!(role, Role::Edge | Role::Bar | Role::Clock));
-                    Task::batch(above.flat_map(|(_, id)| [Layer::Overlay, Layer::Top].map(|layer| Task::done(Message::LayerChange { id: *id, layer }))))
+            Message::Opened(id) => {
+                let Some((output, role)) = self.names.get(&id) else { return Task::none() };
+                match role {
+                    Role::Shade => self.raise(output, |role| matches!(role, Role::Edge | Role::Bar), Layer::Top),
+                    Role::Run => Task::batch([self.focus_run(), self.raise_osk(output)]),
+                    Role::Walls => Task::batch([focus_walls(), self.raise_osk(output)]),
+                    Role::Side(Side::Left) => Task::batch([focus_ask(), self.raise_osk(output)]),
+                    Role::Side(_) | Role::Quit | Role::Game | Role::Auth => self.raise_osk(output),
+                    // What hangs over the bar stays over the keys.
+                    Role::Away => {
+                        let hangs = |role: &Role| matches!(role, Role::Tray(_) | Role::Readout(_));
+                        self.raise_osk(output).chain(self.raise(output, hangs, Layer::Overlay))
+                    }
+                    _ => Task::none(),
                 }
-                _ => Task::none(),
-            },
+            }
             Message::Paint => {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
@@ -2116,6 +2118,19 @@ impl App {
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
         }
+    }
+
+    /// Put surfaces of an output over all others of their layer. The one mapped
+    /// last lies on top, and one that changes its layer counts as mapped anew.
+    fn raise(&self, output: &str, which: impl Fn(&Role) -> bool, layer: Layer) -> Task<Message> {
+        let other = if layer == Layer::Top { Layer::Overlay } else { Layer::Top };
+        let ids = self.windows.iter().filter(|((name, role), _)| name == output && which(role)).map(|(_, id)| *id);
+        Task::batch(ids.flat_map(|id| [other, layer].map(|layer| Task::done(Message::LayerChange { id, layer }))))
+    }
+
+    /// The on-screen keyboard's keys are for what has just come.
+    fn raise_osk(&self, output: &str) -> Task<Message> {
+        self.raise(output, |role| *role == Role::Osk, Layer::Overlay)
     }
 
     /// The clipboard history, when run lists it and has not got it.
@@ -3017,10 +3032,6 @@ impl App {
                 if matches!(key.1, Role::Snip | Role::Snipped | Role::Toasts(_)) || holds(&self.vm, &key).is_some() {
                     self.letting_go.insert(id);
                 }
-                // Another one takes its place, and never hears that the finger left.
-                if matches!(key.1, Role::Osk(_)) {
-                    tasks.push(Task::done(Message::Osk(OskHand::Up)));
-                }
             }
         }
 
@@ -3041,9 +3052,9 @@ impl App {
                                 // Not on `background`: Quickshell's wallpaper is on `bottom`, and
                                 // would lie over it. See `Event::LayerOpened`.
                                 Role::Wall => Layer::Bottom,
-                                Role::Shade | Role::Edge | Role::Bar | Role::Clock => Layer::Top,
+                                Role::Shade | Role::Edge | Role::Bar => Layer::Top,
                                 // What hangs over the bar lies where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk(_) => Layer::Overlay,
+                                Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -3200,7 +3211,7 @@ impl App {
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
-            Role::Osk(_) => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
+            Role::Osk => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts(_) => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),

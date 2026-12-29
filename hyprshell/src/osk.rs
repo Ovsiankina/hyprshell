@@ -1,6 +1,8 @@
 //! The on-screen keyboard: a bulge of the bar that rises from behind it, with
-//! the paint left and right and the keys between them. Its surface ends where
-//! the bar begins, so what is not up yet is cut there.
+//! the paint left and right and the keys between them. By what is no key it can
+//! be pulled off the bar and lies anywhere then. Its surface is the whole
+//! output, so that it moves without the surface; what is not up yet is cut at
+//! the bar's edge.
 //!
 //! `docs/design/reference/geometry/keyboard.txt` has the places.
 
@@ -12,18 +14,12 @@ use crate::sheet::{Drawing, LETTERING, Pile, Pointer, Sheet, Surface, TEXT, Type
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind as Cut};
-use hyprshell_core::osk::{HEIGHT, KeyView, Kind, Latch, OskView, board};
+use hyprshell_core::osk::{HEIGHT, KeyView, Kind, Latch, OskView, board, wide};
 use hyprshell_core::theme::{Palette, size};
 use iced::mouse::Interaction;
 use iced::{Element, Rectangle, Vector};
 use std::sync::{Arc, LazyLock};
 
-const TALL: f32 = HEIGHT as f32;
-const WIDTH: f32 = 1300.0;
-/// Left and right of it: the hollow corners where it leaves the bar.
-const RIM: f32 = size::CORNER_X;
-/// It comes from behind the bar.
-const AWAY: f32 = TALL + size::BAR_HEIGHT;
 /// The two windows of paint: from the sides and the top, and their size.
 const PAD: f32 = 12.0;
 const PAINT: (f32, f32) = (120.0, 260.0);
@@ -56,39 +52,47 @@ static ARROWS: LazyLock<[Vec<u8>; 4]> = LazyLock::new(|| {
         .map(|svg| String::from_utf8_lossy(svg).replace("stroke-width=\"1.5\"", "stroke-width=\"2\"").into_bytes())
 });
 
-/// Of the surface on an output this wide.
-// shortcut: on an output narrower than 1360 the keys get narrower and their
-// words do not; drop the paint there when somebody has one.
-pub fn surface(output: u32) -> (u32, u32) {
-    ((WIDTH + 2.0 * RIM).min(output as f32) as u32, HEIGHT)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Spot {
+    Key(u16),
+    /// What is no key: it is dragged by it.
+    Frame,
 }
 
-pub fn view<'a, Message: 'a>(v: &Arc<OskView>, on_pointer: fn(Pointer<u16>) -> Message) -> Element<'a, Message> {
-    Surface { view: v.clone(), draw, held: false, on_pointer, cursor: |_| Interaction::Pointer }.into()
+pub fn view<'a, Message: 'a>(v: &Arc<OskView>, on_pointer: fn(Pointer<Spot>) -> Message) -> Element<'a, Message> {
+    let cursor = |spot| if spot == Spot::Frame { Interaction::Grab } else { Interaction::Pointer };
+    Surface { view: v.clone(), draw, held: v.held, on_pointer, cursor }.into()
 }
 
-fn draw(v: &OskView) -> Drawing<u16> {
+fn draw(v: &OskView) -> Drawing<Spot> {
     let p = &v.palette;
-    let whole = surface(v.size.0).0 as f32;
-    let wide = whole - 2.0 * RIM;
-    let down = (v.away * AWAY).round();
-    let mut sheet = Sheet::new(0, Vector::new(RIM, down));
+    let (out_w, out_h) = (v.size.0 as f32, v.size.1 as f32);
+    let wide = wide(v.size.0);
+    let (x, y) = (v.at.0.round(), v.at.1.round());
+    let edge = out_h - v.base;
+    // The bar may still be on its way up, or the keyboard on its way down to it.
+    let tall = HEIGHT + v.stuck * (edge - y - HEIGHT).max(0.0);
+    let mut sheet = Sheet::new(0, Vector::new(x, y));
 
-    let (none, big) = ([0.0; 2], [size::CORNER_X, size::CORNER_Y]);
-    let body = Plate { slot: 0, color: p.plate, radii: [big, big, none, none], inset: [0.0; 4], slits: [none; 2], ring: 0.0 };
-    sheet.plates.push((Rectangle { x: 0.0, y: 0.0, width: wide, height: TALL }, body));
-    let foot = TALL - size::CORNER_Y;
-    sheet.shapes = flare(0.0, wide, size::CORNER_Y, ink(p.plate)).into_iter().map(|(r, radius, color)| (Rectangle { y: r.y + foot, ..r }, radius, color)).collect();
+    // Below, the corners go flat before they turn the other way.
+    let turn = 2.0 * v.stuck - 1.0;
+    let corner = |much: f32| [size::CORNER_X * much, size::CORNER_Y * much];
+    let (big, low) = (corner(1.0), corner((-turn).max(0.0)));
+    let body = Plate { slot: 0, color: p.plate, radii: [big, big, low, low], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
+    let whole = Rectangle { x: 0.0, y: 0.0, width: wide, height: tall };
+    sheet.plates.push((whole, body));
+    let [rx, ry] = corner(turn.max(0.0));
+    sheet.shapes = flare(0.0, wide, ry, (rx, ry), ink(p.plate)).into_iter().map(|(r, radius, color)| (Rectangle { y: r.y + tall - ry, ..r }, radius, color)).collect();
+    sheet.spots.push((whole, Some(Spot::Frame)));
 
     let screen = v.swirl == SwirlMode::Screen;
-    let (out_w, out_h) = (v.size.0 as f32, v.size.1 as f32);
     // Nearer the corner of the body it lies in, a corner is larger.
     let (small, large) = ([14.0, 9.0], [size::CORNER_X - 8.0, size::CORNER_Y - 5.0]);
     let paint = |slot, seed, eye: [f32; 2], radii| Swirl {
         slot,
         phase: v.phase + if screen { 31.0 } else { seed },
-        origin: if screen { [((out_w - whole) / 2.0).round(), out_h - size::BAR_HEIGHT - TALL] } else { [-RIM, -down] },
-        eye: if screen { [out_w / 2.0, out_h / 2.0] } else { [wide * eye[0], TALL * eye[1]] },
+        origin: if screen { [0.0; 2] } else { [-x, -y] },
+        eye: if screen { [out_w / 2.0, out_h / 2.0] } else { [wide * eye[0], HEIGHT * eye[1]] },
         diagonal: out_w.hypot(out_h),
         units: UNITS,
         radii,
@@ -114,13 +118,14 @@ fn draw(v: &OskView) -> Drawing<u16> {
         }
     }
 
-    // Words that a clip hides are not prepared: it moves with them.
-    let clip = Rectangle { x: 0.0, y: down, width: whole, height: (TALL - down).max(0.0) };
-    let region = Rectangle { x: RIM, y: 0.0, width: wide, height: TALL };
-    Drawing { piles: vec![Pile { clip, sheets: vec![sheet] }], region: if v.open { vec![region] } else { Vec::new() } }
+    let clip = Rectangle { x: 0.0, y: 0.0, width: out_w, height: edge };
+    // Without a window to hold the focus Hyprland takes a pressed pointer from
+    // a surface when it leaves its region, and the hand may be ahead.
+    let region = if v.held { Some(clip) } else { (whole + Vector::new(x, y)).intersection(&clip).filter(|_| v.open) };
+    Drawing { piles: vec![Pile { clip, sheets: vec![sheet] }], region: region.into_iter().collect() }
 }
 
-fn key(sheet: &mut Sheet<u16>, p: &Palette, k: &KeyView, (x, y, w, h): (f32, f32, f32, f32), over: bool) {
+fn key(sheet: &mut Sheet<Spot>, p: &Palette, k: &KeyView, (x, y, w, h): (f32, f32, f32, f32), over: bool) {
     let nothing = k.kind == Kind::Text && k.label.is_empty();
     let much = if nothing { DIM } else { 1.0 };
     let full = k.down || k.latch == Latch::Kept;
@@ -161,7 +166,6 @@ fn key(sheet: &mut Sheet<u16>, p: &Palette, k: &KeyView, (x, y, w, h): (f32, f32
         _ if arrow.is_some() => icon(middle - ICON / 2.0),
         _ => sheet.middle(middle, word_y, &k.label, WORD, color(if k.code == board::SPACE { p.ink_2 } else { p.accent })),
     }
-    if !nothing {
-        sheet.spot((x, y, w, h), k.code);
-    }
+    // One that types nothing now is still no handle.
+    sheet.spots.push((Rectangle { x, y, width: w, height: h }, (!nothing).then_some(Spot::Key(k.code))));
 }
