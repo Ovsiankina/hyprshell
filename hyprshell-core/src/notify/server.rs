@@ -98,6 +98,7 @@ impl Call<'_> {
                 Some(Value::U32(n)) => *n == 2,
                 _ => false,
             },
+            critical: false,
             actions: actions.take(MAX_ACTIONS).collect(),
             resident: matches!(self.hints.get("resident"), Some(Value::Bool(true))),
             transient: matches!(self.hints.get("transient"), Some(Value::Bool(true)) | Some(Value::U8(1..)) | Some(Value::I32(1..))),
@@ -247,7 +248,7 @@ mod tests {
         let note = Call { actions, ..call(hints([])) }.note(1, Local::now());
         let keys: Vec<_> = note.actions.iter().map(|a| a.key.as_str()).collect();
         assert_eq!(keys, [DEFAULT_ACTION, "open"]);
-        assert_eq!(note.button().unwrap().label, "open folder");
+        assert_eq!(note.buttons().next().unwrap().label, "open folder");
         let many = Call { actions: ["k", "l"].repeat(50), ..call(hints([])) }.note(1, Local::now());
         assert_eq!(many.actions.len(), MAX_ACTIONS);
     }

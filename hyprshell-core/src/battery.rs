@@ -77,7 +77,7 @@ impl Watch {
         };
         let first = self.0.is_none();
         let was = self.0.replace(is).unwrap_or(Was { plugged: is.plugged, low: false, critical: false, suspend: false, full: false });
-        let note = |title: &str, body: &str, urgent| Note { urgent, transient: true, ..own_note("battery", NOTE, title.into(), body.into(), now) };
+        let note = |title: &str, body: &str, urgent| Note { urgent, critical: is.critical, transient: true, ..own_note("battery", NOTE, title.into(), body.into(), now) };
         let sleeps = match warn.suspend {
             0 => String::new(),
             percent => format!("the machine sleeps at {percent}%"),
@@ -238,7 +238,9 @@ mod tests {
     fn the_cards_are_urgent_and_not_kept() {
         let low = Battery { percent: 10.0, charging: false, name: None, status: Some("discharging".into()), watts: None, hours: None, health: None };
         let note = Watch::default().read(&low, &Warn::default(), SystemTime::UNIX_EPOCH).note.unwrap();
-        assert!(note.urgent && note.transient && note.id == NOTE);
+        assert!(note.urgent && note.critical && note.transient && note.id == NOTE);
+        let low = Battery { percent: 20.0, ..low };
+        assert!(!Watch::default().read(&low, &Warn::default(), SystemTime::UNIX_EPOCH).note.unwrap().critical, "the first warning is not red");
         assert_eq!(note.body, "the machine sleeps at 5%");
     }
 }

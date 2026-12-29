@@ -528,8 +528,8 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((g.output.clone(), Role::Game), place)
     });
     let toasts = vm.toasts.iter().map(|t| {
-        let (width, height) = toasts::size(t.max);
-        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default(), zone: 0 };
+        // As high as the screen: nothing says how many urgent ones there are.
+        let place = Place { size: LayerSize::fill_height(toasts::WIDTH as u32), anchor: Anchor::Top | Anchor::Bottom | Anchor::Right, margin: Margin::default(), zone: 0 };
         ((t.output.clone(), Role::Toasts), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
@@ -1590,11 +1590,10 @@ impl App {
             }
             Message::NoteClick(id, click) => {
                 let (now, notes) = (self.state.now, &mut self.state.notes);
-                let action = |n: &Note| n.button().map(|a| a.key.clone());
                 let signals = match click {
                     toasts::Click::Dismiss => notes.dismiss(id, now),
                     toasts::Click::Open => notes.act(id, notify::DEFAULT_ACTION, now),
-                    toasts::Click::Action => match notes.history().iter().find(|n| n.id == id).and_then(action) {
+                    toasts::Click::Action(nth) => match notes.history().iter().find(|n| n.id == id).and_then(|n| n.buttons().nth(nth)).map(|a| a.key.clone()) {
                         Some(key) => notes.act(id, &key, now),
                         None => Vec::new(),
                     },
@@ -1682,7 +1681,7 @@ impl App {
             }
             Message::Tell(note, output, own) => {
                 tracing::info!("{}: {}, {}", note.app, note.title, note.body);
-                if let Some(own) = own.filter(|_| note.button().is_some()) {
+                if let Some(own) = own.filter(|_| note.buttons().next().is_some()) {
                     self.own_notes.insert(note.id, own);
                 }
                 let signals = self.state.note_arrived(note, Some(output));
@@ -3217,6 +3216,7 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
         // A card has lines of its own.
         body: body.split_whitespace().collect::<Vec<_>>().join(" "),
         urgent: false,
+        critical: false,
         actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
         resident: false,
         transient: false,

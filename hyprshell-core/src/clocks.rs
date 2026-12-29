@@ -415,7 +415,7 @@ mod tests {
         let Over { note, sound } = s.clock_over().expect("it is over");
         assert_eq!((note.app.as_str(), note.title.as_str(), note.body.as_str()), ("timer", "focus is over", "break, 5 min"));
         assert_eq!((note.urgent, note.time), (true, at(25 * MIN).into()), "it says when it ended");
-        assert_eq!((note.button().unwrap().label.as_str(), sound), ("start break", None));
+        assert_eq!((note.buttons().next().unwrap().label.as_str(), sound), ("start break", None));
         let _ = s.note_arrived(note, None);
         assert_eq!((s.clock_over(), cell(&s), s.view_model().beat), (None, Some(("00:00".into(), false, true)), None));
         let v = view(&s);

@@ -109,7 +109,7 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
         all.push((edge.title(), Rect { x, y: 0, w: wide, h: h - bar::HEIGHT as i32 }));
     }
     for t in vm.toasts.iter().filter(|t| t.output == name) {
-        let wide = toasts::size(t.max).0 as i32;
+        let wide = toasts::WIDTH as i32;
         all.extend(t.cards.iter().map(|c| ("notification", Rect { x: w - wide, y: c.y as i32, w: wide, h: c.height as i32 })));
     }
     for r in vm.run.iter().filter(|r| r.output == name) {
