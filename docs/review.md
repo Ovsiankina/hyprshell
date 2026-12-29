@@ -108,7 +108,7 @@ The other rulings are in the section of each surface, with what each costs if wr
 | color, programs | `[apps] follow` is on for all four | Quickshell's `matugen` rewrites `gtk.css`; without `~/.config/qt6ct`, as here, Qt does nothing |
 | ask | `always` counts for one program, by its path | the tools `web` and `screen`; a list after `/`; a long answer took 200 ms of CPU per second while it came |
 | permission | three misses end one request; Tab changes the user | a card on a narrow monitor under a notification |
-| keyboard | it always moves the windows up | it on the lock screen; its button does not light |
+| keyboard | it lies over the windows ("The first day") | it on the lock screen; its button does not light |
 | quit | one program is named, and `sure?` is asked once | `hibernate` is hidden here, there is no swap |
 | wallpaper | `kind` and `picture` are refused, the key is `show` | a picture that changes at midnight or at login |
 | anti-flash | a program's first bright window is bright for 50 ms | `grim` and OBS have the shade in their pictures |
@@ -1230,10 +1230,10 @@ empty text editor in front,** not with a terminal: it types for real.
 
 **Decided**
 
-- It always moves the windows up. There is no pin. Cost if wrong: one condition
+- It moves no window any more, and there is no pin: see "The first day"
 - It shows the signs your layout really has. The picture has fewer third signs. Cost: small
-- The bar's popups stand on the keyboard, no level shows while it is open. Cost: you
-  do not see the volume then
+- The bar's popups lie over the keyboard. No level shows where the keyboard lies. Cost:
+  you do not see the volume while it stands in the middle of the bar
 - A new layout brings new keys and drops waiting modifiers. Cost: touch again
 - Hyprland repeats the keys. The shell sets 380 ms and 29 a second for its own virtual
   keyboard each time it opens. That empties Hyprland's list of config errors.
@@ -1768,3 +1768,28 @@ night, the three buttons, the drag and the wheel. It did not see the rest:
 - `place` is only the label in the readout. `url` is a key the design lacks.
 - Snow has no icon in the design: the rain icon stands there, the word is `snow`.
 - The readouts do not move: `motion.json` has no entry for them.
+
+## The first day
+
+### The on-screen keyboard
+
+It lies over the windows and moves none of them. It opens in the middle of the bar.
+
+**Try it**
+
+1. Drag it by the paint or the frame. It comes off the bar after 40px, and its lower
+   corners turn round.
+2. Drop it within 24px of the bar. It sticks where you dropped it.
+3. Drop it at the bottom edge while the bar is hidden. The bar comes up under it.
+4. Close it and open it again. It is back in the middle.
+
+**Decided**
+
+- The gaps between the keys drag too, as you said "everything that is not a key" is a
+  handle. Cost: a finger that lands in a gap and slides moves it. One line
+- It may go partly off its monitor, 132px stay. Cost if wrong: one constant
+- The keyboard lies over the side panels, run and the menus, whichever came last. On a
+  monitor 1920 wide it covers part of the field in ask: drag it away. On yours it does not
+- What hangs over the bar lies over the keys until you leave the cell or unpin it
+
+**Nobody saw** a finger drag it, your monitors, or a game under it.
