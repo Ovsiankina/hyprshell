@@ -3027,4 +3027,18 @@ mod tests {
         // A clock that is put back counts too.
         assert!(s.set_clock(at(28, 23, 10, 5)));
     }
+
+    #[test]
+    fn pins_are_seen_until_the_shell_hides_and_leave_a_lost_monitor() {
+        let mut s = state();
+        s.pin("DP-3", Rect { x: 3000, y: 100, w: 400, h: 300 });
+        assert_eq!(s.view_model().pins["DP-3"].pins.len(), 1);
+        assert_eq!(s.restart_waits_for(), Some("a pinned picture is saved nowhere"));
+        s.visible = false;
+        assert!(s.view_model().pins.is_empty());
+        s.visible = true;
+        s.monitor_removed("DP-3");
+        let pins = &s.view_model().pins;
+        assert_eq!((pins.len(), pins["DP-2"].pins[0].1), (1, Rect { x: 2512, y: 100, w: 400, h: 300 }));
+    }
 }

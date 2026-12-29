@@ -45,7 +45,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | snip: region, window, copy, annotate, Pinta, search, OCR, translate | works | `snip/` |
 | snip: boxes around pictures inside a window (`find_regions.py`) | no | needs OpenCV |
 | snip: card with the translation | core | the English is copied and a card says so |
-| record: region, screen, sound | works | `snip/video.rs` |
+| record: region, screen, sound, gif | works | `snip/video.rs` |
 | game menu: crosshair, recorder, mixer, graphs | works | `game/`; the crosshair has shapes of its own, not Valorant codes |
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
 | wallpaper: pictures, random; picker | works | `hyprshellctl wallpaper` |

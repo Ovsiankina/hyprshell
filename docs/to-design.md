@@ -421,6 +421,22 @@ wide, ctrl+P pins it.
 - **Nearest part:** ask (`specs/ask.md`).
 - **Ready:** not built; `AskView` has the data.
 
+## 18. Drawing on a snip, and pinned pictures
+
+Both work, made of parts the design has: the plate of a recording, the tab of a lit box,
+its line. Nobody designed them.
+
+- **Shows and lets you:** a row with pen, marker, arrow, box, hide, text, five inks, three
+  widths, undo, redo, pin, save, copy. A pin is the picture with a line and a tab with a cross.
+- **States:** a chosen tool, ink and width; nothing to undo; a text being typed; the row
+  below the box, above it, or inside it when there is no room. A pin at rest, in the hand,
+  half off the screen.
+- **Limits:** the row is 1200 px wide at most and does not wrap on a narrower screen. The
+  pixels of a drawing are made in the core, so an ink is one flat color.
+- **Lives:** the row on the frozen screen; pins on the layer below the shell's menus.
+- **Change it in:** `desk` and `pins` in `hyprshell/src/snip.rs` and the constants at its
+  top; inks and widths in `hyprshell-core/src/snip/draw.rs`.
+
 ## Not built, and mostly a question of looks
 
 Quickshell has these too. No core waits for them; say if you want one.

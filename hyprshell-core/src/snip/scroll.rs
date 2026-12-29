@@ -155,7 +155,8 @@ pub(super) fn follow(page: &mut dyn Page, halt: &Halt, mut tall: impl FnMut(u32)
             still = 0;
         }
         page.rest(LOOK);
-        let next = page.look()?;
+        // The monitor is gone: what there is by now is kept.
+        let Ok(next) = page.look() else { break End::Lost };
         match shift(&last, &next, (notch * notches as f32) as usize) {
             Shift::None => {
                 still += 1;

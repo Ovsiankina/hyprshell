@@ -1932,3 +1932,24 @@ while it is up.
 are kept until you log out. Cost: about 100 kB a track.
 
 **Nobody saw** the real Spotify: a stand-in gave addresses like Spotify's.
+
+### Snip draws, pins, scrolls and records GIFs
+
+**Try it:** `hyprshellctl snip`, then d on a lit box, draw, ctrl+c. Then `hyprshellctl snip
+scroll` and a click on a long page in Zen. Your own mouse and monitors were not tried.
+
+**Decided:**
+
+- `hide` fills with the ink and does not blur: blurred text can be read again. Cost: one
+  arm in `paint.rs`
+- A drawing that is left with Esc is gone, without a question. Cost: a second press
+- A pin is not saved, not copied, and gone when the shell ends. An automatic restart waits
+  for it. Cost: it would need a folder
+- A page is scrolled with the real pointer, which goes to the box and stays there. Move it
+  out of the box and the wheel waits. Scroll by hand and it follows
+- A tall picture ends at about 20 000 px, a GIF has 20 frames a second. Cost: a number each
+
+**What no program can know:** a page says neither how far it scrolled nor how long it is, so
+each look is compared with the last. A plugin in Hyprland would not change that: a window
+only draws what it shows. So a page whose larger part moves by itself, lines that repeat
+exactly, and programs that ignore the wheel end early, and the note says so.

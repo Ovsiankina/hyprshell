@@ -4,6 +4,10 @@
 //! Every `Rect` here is in logical pixels from the corner of its screen,
 //! except what [`cut`] returns, which is in pixels of the frame.
 //!
+//! `draw` holds what is drawn on a picture and `paint` makes its pixels, `pins`
+//! says where pinned pictures are, and `scroll` takes a page that is longer than
+//! the screen.
+//!
 //! # How the shell wires it
 //!
 //! [`runner`] gives the [`Runner`]. "Worker" is the blocking pool; nothing below
