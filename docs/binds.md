@@ -57,8 +57,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+U | OCR and translate | `hyprshellctl ocr translate`: German to English, the English is copied. Sends the text to Google |
 | Super+Shift+A | image search | `hyprshellctl snip search`: off until `[snip] search_host` names a host. Uploads the picture there |
 | Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
-| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: slate, swirl and your picture in turn. The picker waits for its design; `hyprshellctl wallpaper FILE` shows a picture |
-| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder` |
+| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper` opens the wallpaper menu, and closes it. It no longer goes round slate, swirl and picture: they are the first slats of the menu. `hyprshellctl wallpaper FILE` shows a picture on every screen |
+| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder`, without the menu. In the menu ctrl+r does it |
 | Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`, and a button: what `[game.mode] does` names, that is the paint at rest, no gaps, blur, shadow, rounding or motion, only urgent notifications, the performance profile; again to undo. By itself with a game when GameMode is installed |
 | Super+F10 | same | `hyprshellctl flashbang`, and a button: `[flash] on`, the shade over bright windows; again to undo |
 | Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so and the control menu has no button for it |
@@ -69,8 +69,9 @@ nothing. Two binds on one key both run, so comment the old line out in
 | media keys, or none | `playerctl`, which keeps working | `hyprshellctl media play-pause`, `media next`, `media previous`: for the player the bar shows, also while the shell is hidden. Point a key at one of the two, not at both |
 | Super+Alt+L | Quickshell's lock, directly | `hyprshellctl lock`, or `hyprshell lock`: the same. Only after section 5 |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
-| volume, mute and mic keys | `wpctl`, which keeps working in steps of 5% up to 150% | `hyprshellctl volume up`, `volume down`, `volume mute`, `mic mute`: in Quickshell's steps of 2% (1% below 10%), up to 100%. Point a key at one of the two, not at both |
-| brightness keys | same | `hyprshellctl light up`, `light down`: 5% on the monitor that has the focus, also an external one (`ddcutil`). Darker than its darkest it goes on in gamma, on every monitor, and comes back through it |
+| volume, mute and mic keys | `wpctl`, which keeps working in steps of 5% up to 150% | `hyprshellctl volume up`, `volume down`, `volume mute`, `mic mute`: in steps of five points (`[bar] step`), up to 100%. The bar says the new value. It also says it when `wpctl` or a program changed it. Point a key at one of the two, not at both |
+| brightness keys | same | `hyprshellctl light up`, `light down`: 5% on the monitor that has the focus, also an external one (`ddcutil`). Darker than its darkest it goes on in gamma, on every monitor, and comes back through it. The bar says it |
+| Caps Lock | none | `hyprshellctl caps`, when the key goes up: the bar says whether it is on. Hyprland tells nobody, so without the bind nothing shows |
 | none (Super+/ stays with Quickshell's sheet for now) | `cheatsheetToggle`, which shows the old `.conf` files | `hyprshellctl keys`: prints the binds Hyprland really has, in groups. `hyprshellctl keys volume` prints those with that word, `keys super+v` those on these keys |
 | hold Super | `workspaceNumber`: numbers on the workspaces, and the hidden bar | `hyprshellctl peek on` when it goes down, `peek off` when it goes up: after 240 ms every hidden bar is there. Needed only with `[bar] autohide`; hyprshell's workspaces always have their numbers |
 | Super+K stays with Quickshell for now | `oskToggle` | `hyprshellctl keyboard`: says that it waits for its design, and opens nothing |
@@ -95,7 +96,7 @@ hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("hyprshellctl ocr"), { description 
 hl.bind("SUPER + SHIFT + U", hl.dsp.exec_cmd("hyprshellctl ocr translate"), { description = "Translate a part of the screen" })
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip search"), { description = "Search for a part of the screen" })
 hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("hyprshellctl snip edit"), { description = "Part of the screen into Pinta" })
-hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Wallpaper menu" })
 hl.bind("CTRL + SUPER + ALT + T", hl.dsp.exec_cmd("hyprshellctl wallpaper random"), { description = "Random picture as wallpaper" })
 hl.bind("SUPER + F9", hl.dsp.exec_cmd("hyprshellctl gamemode"), { description = "Game mode" })
 hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description = "Darken a bright screen" })
@@ -117,6 +118,8 @@ hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description 
 -- in the place of the two lines that call `qs ... ipc call brightness`:
 hl.bind("XF86MonBrightnessUp", hl.dsp.exec_cmd("hyprshellctl light up"), { locked = true, repeating = true })
 hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("hyprshellctl light down"), { locked = true, repeating = true })
+-- says whether caps lock is on. It must run on the release: before that Hyprland still has the old state
+hl.bind("Caps_Lock", hl.dsp.exec_cmd("hyprshellctl caps"), { release = true, transparent = true, ignore_mods = true })
 -- only in the place of the wpctl lines on the same keys:
 -- hl.bind("XF86AudioRaiseVolume", hl.dsp.exec_cmd("hyprshellctl volume up"), { locked = true, repeating = true })
 -- hl.bind("XF86AudioLowerVolume", hl.dsp.exec_cmd("hyprshellctl volume down"), { locked = true, repeating = true })
@@ -140,11 +143,13 @@ takes a lap, `r` resets.
 
 On the bar: the wheel over its left side is the light of that monitor, over its
 right side the volume. A click on the updates opens `yay -Syu` in kitty, the
-right button `sudo pacman -Syu`. A click on the clock, the weather or the swirl
-beside them opens the control menu. On the timer, which is there while one runs or
+right button `sudo pacman -Syu`. A click on the clock or the swirl
+beside it opens the control menu. On the timer, which is there while one runs or
 waits, a click keeps the clock over it open and the middle button pauses.
 Nothing on the bar opens run or ask. Over the workspaces the wheel turns to the
-next one. The right button on the weather asks for it again.
+next one. The right button on the weather asks for it again. The pointer on what
+is playing, on the weather or on a vital opens its readout, a left click pins it,
+and Esc or a click elsewhere closes it.
 
 On the tray: left is what the program does, right its menu, middle its second
 action, the wheel goes to the program. The arrow lists every program, and the pin
@@ -158,7 +163,7 @@ replacement:
 
 | Keys | Function |
 |---|---|
-| Super+D | media popup |
+| Super+D | media popup | works: the readout above the bar's media cell. Not built: the sound waves behind it (`cava`) |
 | Super+K, Super+/ | on-screen keyboard, cheatsheet |
 | Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
 | Super+Alt+A | ask in a window of its own |
@@ -206,11 +211,11 @@ Quickshell reads its files again when they are saved.
    agent it says `no polkit agent: ... An authentication agent already exists
    for the given subject`, and nothing is lost: Quickshell asks. Then follow
    "The permission card" in `review.md`: the first try has a safe order.
-6. **Keep**: `Lock {}`,
-   `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
-   `Cheatsheet {}`, `WallpaperSelector {}`. `ScreenCorners {}` can go: without
-   the side panels of step 4 its corners do nothing, and `[corners] enabled`
-   does the same here.
+6. **The popup and the corners**: comment out `OnScreenDisplay {}` and
+   `ScreenCorners {}`. The bar says what a key changed, and the two top corners
+   open ask and control while the pointer is held there (`[corners]`).
+7. **Keep**: `Lock {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
+   `Cheatsheet {}`, `WallpaperSelector {}`.
 
 ### Before Quickshell goes for good
 
@@ -239,15 +244,15 @@ when Quickshell goes.
 | polkit agent | works against stand-ins: the permission card asks for the password. **No real password ever went through it**: `docs/review.md` says how to try it. Quickshell's `Polkit {}` stays the agent until you take it out |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
-| volume and brightness popup | **Built, waiting for its design.** The keys and the wheel work (section 2); what a popup would say is known (`hyprshell-core/src/osd.rs`), and nothing shows it. While nothing does, keep Quickshell's `OnScreenDisplay {}`: it shows changes of the volume, not those `hyprshellctl light` makes |
+| volume and brightness popup | works: the bar bulges and says it, for keys, wheel and any program that changes the volume. It also says layout, caps lock (needs its bind), charging, power profile and game mode |
 | system tray | works, in the bar: icons in one ink, names, menus, the list behind the arrow, pins. Your one pinned name is not carried over: pin it once |
-| weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
-| weather on the desktop, and its popup | **The popup's data is built, waiting for its design** (`weather::More`): it is not asked for until something shows it. On the desktop: **NO REPLACEMENT** |
-| clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
+| weather in the bar | `[weather] at` in the config, a latitude and a longitude; off while both are 0 |
+| weather on the desktop, and its popup | the popup is the readout above the bar's weather cell. On the desktop: **NO REPLACEMENT** |
+| clicks on the media cell | work: middle plays or pauses, right is the next track, left keeps the readout open. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead |
 | media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
-| wallpaper picker | **Built, waiting for its design** (`hyprshell-core/src/picker.rs`) |
-| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. Colors of the shell itself out of a picture: **NO REPLACEMENT** |
+| wallpaper picker | works: `hyprshellctl wallpaper`. One folder, no paths typed, no history |
+| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. The shell's own colors out of a picture: `its colors` in the wallpaper menu |
 | cheatsheet | **Built, waiting for its design**; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
 | on-screen keyboard | **Built, waiting for its design** (`hyprshell-core/src/osk`): the keys of your own layout with what each types, modifiers that wait for the next key, and a virtual keyboard that types into the focused window. Nothing draws the keys |
 | settings and welcome apps | **NO REPLACEMENT**, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
@@ -255,21 +260,21 @@ when Quickshell goes.
 | a sign on the bar that an answer came | **Built, waiting for its design** (`ViewModel::answered`) |
 | a config that cannot be used | works: a card says what is wrong with it |
 | unit conversion, functions | works in run, through `qalc`: `10 cm to inch`, `=sqrt(2)`. Without `=` a line has to start like a number |
-| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the next kind), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
+| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the menu), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
 | sub-actions of apps | work: rows of run, found by their own name or the app's |
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |
-| low battery warning, suspend at 5%, plug sounds | work, as cards of the shell: `[battery]`. This machine has no battery, so it was only tested with written files. Needs UPower |
+| low battery warning, suspend at 5%, plug sounds | work: a card at 20%, a countdown of 60 s at 5% and of 20 s at 2%, then it locks and **hibernates** instead of suspending; without hibernate it sleeps. `[battery]`. This machine has no battery, so it was only tried with written files. Needs UPower |
 | power profile, game mode, anti-flashbang | work: buttons of the control menu with a little menu each, and by command. The profile needs `power-profiles-daemon`, a start with a game needs `gamemode`; neither is installed |
 | keep awake, on by default | works: `[control] awake` |
 | pomodoro, stopwatch with laps | work: the `timer` tab of the control menu, a cell in the bar while one runs, and by command. A round that is over waits for you |
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
 | captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
-| bar: keyboard layout | no cell, by design: a popup is to say it when it changes, and that waits (`layout.rs`). Yours has one layout |
-| bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
-| bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
-| hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
+| bar: keyboard layout | no cell, by design: the bar says it when it changes. Yours has one layout |
+| bar: hover popups | those of the vitals, the player and the weather work. The clock's: **waiting for its design** |
+| bar: muted speaker and microphone | no sign, by design: the bar says it when it changes |
+| hot corners | work, **on by default**: hold the pointer in a top corner for 220 ms, or click; the wheel there is light and volume. `[corners] top_left = ""` turns one off. Going there again does not close the panel |
 | the assistant's tools, model list, saved chats | work in the ask panel: `chats`, `new`, the two buttons under the field, and `run`, `always`, `no` under what it wants to do. The typed commands still work |
 | the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |

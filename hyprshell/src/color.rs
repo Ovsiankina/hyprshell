@@ -1,11 +1,11 @@
 //! What hangs in the color menu: the three groups, the wheel with its dots
-//! and what sets the chosen one, night mode and the preset, and the three
-//! words that end it.
+//! and what sets the chosen one, night mode, how the paint moves, the programs
+//! that follow and the preset, and the words that end it.
 //! `side.rs` draws the frame and slides these in under it.
 
 use crate::control::hung;
 use crate::face::Face;
-use crate::lettering::{chip, faded_rgba, field, ink, outlined, words};
+use crate::lettering::{chip, faded_rgba, field, icon, ink, outlined, words};
 use crate::options::{self, dots};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -39,8 +39,14 @@ const TABS: f32 = 50.0;
 /// inks and the harmony.
 const WHEEL: f32 = 472.0;
 const INKS: f32 = 42.0;
-/// Night mode and the preset.
-const NIGHT: f32 = 48.0 + options::ROW;
+/// Night mode to the preset.
+const NIGHT: f32 = 16.0 + 4.0 * options::ROW;
+/// The arrow of a row that opens a list.
+const NEXT: f32 = 16.0;
+/// A word at the end with the gap below it.
+pub const WORD: f32 = 38.0 + 8.0;
+/// Where the values of the rows end, from the left of a plate.
+pub const RIGHT: f32 = PAD.left + INNER - TEXT;
 /// What is above the wheel and below it, down to the ring of a chosen ink.
 const OVER: f32 = 6.0;
 const UNDER: f32 = 10.0 - 2.0 * RING;
@@ -127,7 +133,11 @@ pub fn plates<'a, Message: Clone + 'a>(
     // A name from the file can be as long as the user likes.
     let name = fit(&v.preset, (sheet::TEXT, type_::OPTION), VALUE);
     let preset = option("preset", p, None, value(&name).into()).hover(chip(SLOT + 19, p.plate_hi)).on_press(Some(on(Hand::NextPreset)));
-    let night = column![night.drop(drop(2, 0)), preset.drop(drop(2, 1))];
+    let moves = option("swirl moves", p, None, value(v.moves.says()).into()).hover(chip(SLOT + 24, p.plate_hi)).on_press(Some(on(Hand::Moves)));
+    let next = icon(include_bytes!("../assets/icons/next.svg"), NEXT, ink(p.ink));
+    let programs = row![value(&v.programs), next].spacing(8.0).align_y(Vertical::Center);
+    let programs = option("other programs", p, None, programs.into()).hover(chip(SLOT + 25, p.plate_hi)).on_press(Some(on(Hand::Programs)));
+    let night = column![night.drop(drop(2, 0)), moves.drop(drop(2, 1)), programs.drop(drop(2, 2)), preset.drop(drop(2, 3))];
 
     let word = |i: u32, name: &'static str, color: Rgba| {
         let word = container(words(name.into(), type_::LETTERING, type_::MENU_SM, ink(color))).padding([4.0, 8.0]);
@@ -141,10 +151,12 @@ pub fn plates<'a, Message: Clone + 'a>(
         }
         false => word(i, name, faded_rgba(p.accent, REVERT)).0,
     };
-    let save = maybe(0, "save as preset", v.can_save, Hand::SavePreset);
-    let revert = maybe(1, "revert to default", v.can_revert, Hand::Revert);
-    let (back, light) = word(2, "back", p.accent);
-    let foot = column![save, revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
+    let from = u32::from(v.picture);
+    let take = v.picture.then(|| maybe(0, "take the picture's", true, Hand::Picture));
+    let save = maybe(from, "save as preset", v.can_save, Hand::SavePreset);
+    let revert = maybe(from + 1, "revert to default", v.can_revert, Hand::Revert);
+    let (back, light) = word(from + 2, "back", p.accent);
+    let foot = column![take, save, revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
     let foot = container(foot).padding(Padding { top: 18.0, left: TEXT, ..Padding::ZERO }).width(width);
 
     let below = top + TABS + GAP;
@@ -157,7 +169,9 @@ pub fn plates<'a, Message: Clone + 'a>(
 }
 
 /// Where the last word ends, at most.
-pub const HEIGHT: f32 = TABS + GAP + WHEEL + GAP + NIGHT + 18.0 + 3.0 * 38.0 + 2.0 * 8.0;
+pub fn height(picture: bool) -> f32 {
+    TABS + GAP + WHEEL + GAP + NIGHT + 18.0 + 3.0 * WORD - 8.0 + if picture { WORD } else { 0.0 }
+}
 
 /// A row: what it is, and its value in a column of its own.
 fn option<'a, Message: Clone + 'a>(name: &'static str, p: &Palette, small: Option<Element<'a, Message>>, value: Element<'a, Message>) -> Face<'a, Message> {

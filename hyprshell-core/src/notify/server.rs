@@ -103,6 +103,7 @@ impl Call<'_> {
             transient: matches!(self.hints.get("transient"), Some(Value::Bool(true)) | Some(Value::U8(1..)) | Some(Value::I32(1..))),
             timeout: u64::try_from(self.timeout).ok().map(Duration::from_millis),
             icon: self.hint_str("image-path").and_then(clean::icon).or_else(|| clean::icon(self.icon)),
+            alarm: None,
             card: CardText::default(),
         }
     }
@@ -247,7 +248,7 @@ mod tests {
         let note = Call { actions, ..call(hints([])) }.note(1, Local::now());
         let keys: Vec<_> = note.actions.iter().map(|a| a.key.as_str()).collect();
         assert_eq!(keys, [DEFAULT_ACTION, "open"]);
-        assert_eq!(note.button().unwrap().label, "open folder");
+        assert_eq!(note.buttons().next().unwrap().label, "open folder");
         let many = Call { actions: ["k", "l"].repeat(50), ..call(hints([])) }.note(1, Local::now());
         assert_eq!(many.actions.len(), MAX_ACTIONS);
     }

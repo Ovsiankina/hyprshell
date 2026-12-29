@@ -12,7 +12,7 @@ use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::{self, Config, Does};
 use crate::control::Audio;
-use crate::controls::Controls;
+use crate::controls::{Controls, Known};
 use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
@@ -25,17 +25,17 @@ use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
 use crate::clocks::ClockPop;
-use crate::readout::{Readout, Touch};
+use crate::readout::{Readout, Shows};
 use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
-use crate::system::Sample;
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
-use crate::vitals::{Reading, Vital};
+use crate::vitals::{Gauge, Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
-use crate::wall::Arrival;
+use crate::wall::{Own, Pic, Ready, Scene};
+use crate::wall_menu::WallMenu;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -116,8 +116,7 @@ pub struct State {
     /// What the control menu shows of the machine.
     pub controls: Controls,
     pub game_mode: crate::game_mode::GameMode,
-    /// What a volume or light key did last, for as long as a popup would say
-    /// it. See [`crate::osd`].
+    /// What the bar bulges to say, while it does. See [`crate::osd`].
     pub osd: Option<Osd>,
     /// The presses that wait for what they change to be read.
     pub(crate) presses: Vec<(Press, String)>,
@@ -125,6 +124,14 @@ pub struct State {
     /// Over which half the wheel turned last, and what it has turned towards
     /// the next notch.
     pub(crate) wheeled: (Part, f32),
+    /// The corner the pointer is held in.
+    pub(crate) corner: Option<crate::edges::Corner>,
+    /// Since when each corner would open its panel.
+    pub(crate) corners_free: BTreeMap<(String, Side), Duration>,
+    /// What the battery said last, and the countdown when it is empty.
+    pub(crate) watch: crate::battery::Watch,
+    /// The profile the shell turned to by itself: that is not said.
+    pub(crate) profile_hushed: Option<String>,
     /// Super is down: when that shows the bars.
     pub(crate) peek_at: Option<Duration>,
     /// An answer came while the ask panel was closed, and it was not opened
@@ -143,12 +150,22 @@ pub struct State {
     /// keyboard.
     pub draft: String,
     pub typing: bool,
-    /// The picture of the config could not be read.
-    pub(crate) picture_failed: bool,
-    /// Counts the times it was asked for by hand.
-    pub(crate) picture_round: u32,
-    /// The wallpaper's slow parts, the same on every monitor.
-    pub wall: Arrival<Tween>,
+    /// The wallpaper of every output. See [`crate::wall`].
+    pub(crate) scenes: BTreeMap<String, Scene>,
+    /// The pictures the shell has decoded, and those it could not.
+    pub(crate) ready: BTreeMap<Pic, Ready>,
+    pub(crate) unread: BTreeSet<Pic>,
+    /// How often each file was to be read again.
+    pub(crate) rounds: BTreeMap<PathBuf, u32>,
+    /// The user's own swirl and accent, while a picture's are in the config.
+    pub(crate) own_inks: Option<Own>,
+    pub(crate) look_news: bool,
+    /// The hour, day or session the picture last changed in, and this session.
+    pub(crate) change_mark: Option<String>,
+    pub(crate) session: String,
+    /// The wallpaper menu, until it has left, and the pictures it last found.
+    pub wall_menu: Option<WallMenu>,
+    pub(crate) wall_files: Vec<PathBuf>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
     /// Hyprland has answered.
     pub hypr_monitors: Vec<hypr::Monitor>,
@@ -177,20 +194,19 @@ pub struct State {
     pub(crate) auth: Option<polkit::Card>,
     /// The on-screen keyboard, until it has left: see [`crate::osk`].
     pub osk: Option<Osk>,
-    /// The readout above a vital, while one is open.
+    /// The readout above a cell of the bar, while one is open.
     pub readout: Option<Readout>,
     /// The agenda's clock over the bar, while it is open.
     pub clock_pop: Option<ClockPop>,
     /// A press has folded the agenda, or opened it.
     pub agenda_folds: Option<bool>,
-    /// The temperature outside. `None` without a place or an answer.
-    pub weather: Option<String>,
-    /// The rest of the answer. Only asked for when something shows it.
-    pub weather_more: Option<weather::More>,
+    /// The last answer about the weather. `None` without a place or one that
+    /// is not too old.
+    pub weather: Option<Arc<weather::Report>>,
     /// The layout of the keyboard. Only asked for when something shows it.
     pub layout: Option<Layout>,
     /// When to ask for it again, in shell time.
-    weather_next: Duration,
+    pub(crate) weather_next: Duration,
     /// Pending updates, as of the last count. Unknown before the first one.
     pub updates: Updates,
     /// The last sample of the vitals, one per cell. Empty before the first.
@@ -245,12 +261,14 @@ impl BarMotion {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Keys {
     Run,
+    Walls,
     Ask,
     Quit,
     Game,
     Control,
-    /// The tray's list, or the menu of one of its programs.
-    Tray,
+    /// What was pinned above the bar: a readout, the tray's list, or the menu
+    /// of one of its programs.
+    Pop,
     /// The permission card. Nothing takes the keyboard from it.
     Auth,
 }
@@ -277,6 +295,7 @@ impl State {
         let pace = config.motion.pace();
         let mut notes = Notes::default();
         notes.limits = Limits::of(&config);
+        let own_inks = Self::own_inks_at_start(&config);
         Self {
             config,
             config_error: None,
@@ -316,6 +335,10 @@ impl State {
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
+            corner: None,
+            profile_hushed: None,
+            corners_free: BTreeMap::new(),
+            watch: Default::default(),
             wheeled: (Part::Centre, 0.0),
             peek_at: None,
             answered: false,
@@ -326,9 +349,16 @@ impl State {
             jotter: String::new(),
             draft: String::new(),
             typing: false,
-            picture_failed: false,
-            picture_round: 0,
-            wall: Arrival::playing(Duration::ZERO, pace),
+            scenes: BTreeMap::new(),
+            ready: BTreeMap::new(),
+            unread: BTreeSet::new(),
+            rounds: BTreeMap::new(),
+            own_inks,
+            look_news: false,
+            change_mark: None,
+            session: String::new(),
+            wall_menu: None,
+            wall_files: Vec::new(),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),
@@ -346,7 +376,6 @@ impl State {
             clock_pop: None,
             agenda_folds: None,
             weather: None,
-            weather_more: None,
             layout: None,
             weather_next: Duration::ZERO,
             updates: Updates::default(),
@@ -362,7 +391,8 @@ impl State {
         self.controls.menu.take_if(|m| m.gone(now));
         self.settle_clock();
         self.controls.catch_up();
-        self.osd.take_if(|o| now >= o.until);
+        self.settle_level();
+        self.settle_readout();
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
             mark.advance(now);
         }
@@ -371,6 +401,8 @@ impl State {
             snip.settle(now, pace);
         }
         self.snip.take_if(|s| s.gone(now));
+        self.wall_menu.take_if(|m| m.gone(now));
+        self.hang();
         self.auth.take_if(|c| c.gone(now));
         self.osk.take_if(|k| k.gone(now));
         if let Some(card) = &mut self.auth {
@@ -380,7 +412,7 @@ impl State {
 
     /// Whether something that takes the keyboard may open on this monitor.
     /// Not over a card that asks for a password.
-    fn may_open(&self, output: &str) -> bool {
+    pub(crate) fn may_open(&self, output: &str) -> bool {
         self.visible && self.monitors.contains_key(output) && !self.auth_open()
     }
 
@@ -392,6 +424,9 @@ impl State {
         if who != Keys::Run {
             self.close_run();
         }
+        if who != Keys::Walls {
+            self.close_wall_menu();
+        }
         if who != Keys::Ask {
             self.close_side(Side::Left);
         }
@@ -401,8 +436,9 @@ impl State {
         if who != Keys::Game {
             self.close_game();
         }
-        if who != Keys::Tray {
+        if who != Keys::Pop {
             self.tray_pop.take_if(|p| p.pinned());
+            self.readout.take_if(|r| r.pinned);
         }
         // The control menu stays, but nobody types in it: as after esc, what
         // was not entered is not taken.
@@ -491,6 +527,7 @@ impl State {
     /// Also called when a known monitor changes its mode or scale.
     pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
         self.monitors.entry(name.to_string()).or_default().size = size;
+        self.hang();
         // A request may have come while there was no monitor.
         self.show_auth(None);
         self.with_game(|_, _| ());
@@ -504,6 +541,8 @@ impl State {
             self.run = None;
         }
         self.sides.retain(|_, panel| panel.output != name);
+        self.wall_menu.take_if(|m| m.output == name);
+        self.hang();
         self.quit.take_if(|q| q.output == name);
         self.osk.take_if(|k| k.output == name);
         // The frames no longer fit the outputs. A recorder ends by itself.
@@ -631,8 +670,12 @@ impl State {
                 self.take_keyboard(Keys::Ask);
                 self.answered = false;
             }
-            // It takes no keys before it is clicked, but snip is in its way.
-            Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
+            // It takes no keys before it is clicked, but snip is in its way,
+            // and the wallpaper menu reaches under it.
+            Side::Right => {
+                self.snip.take_if(|s| s.is_picking());
+                self.close_wall_menu();
+            }
         }
         let pace = self.config.motion.pace();
         let rows = side.rows(self.notes.cards());
@@ -918,74 +961,23 @@ impl State {
             .collect();
     }
 
-    /// The pointer on a cell of the vitals. One readout is open at a time.
-    pub fn touch_vital(&mut self, output: &str, vital: Vital, touch: Touch) {
-        let same = |r: &Readout| r.output == output && r.vital == vital;
-        let open = self.readout.as_ref().filter(|r| same(r));
-        match (touch, open) {
-            (Touch::Enter, Some(_)) | (Touch::Leave, None) => return,
-            (Touch::Leave, Some(r)) if r.pinned => return,
-            (Touch::Leave, Some(_)) => return self.readout = None,
-            (Touch::Press, Some(r)) if r.pinned => return self.readout = None,
-            _ => {}
-        }
-        let Some(reading) = self.vitals.iter().find(|r| r.vital == vital).filter(|_| self.visible) else { return };
-        self.tray_pop = None;
-        let was = self.readout.take();
-        let kept = was.as_ref().filter(|r| same(r)).cloned();
-        self.clock_pop = None;
-        self.readout = Some(Readout {
-            pinned: touch == Touch::Press,
-            sample: was.and_then(|r| r.sample),
-            ..kept.unwrap_or_else(|| Readout::new(output, reading))
-        });
-    }
-
-    /// The machine as the system panel reads it, for the open readout.
-    pub fn set_sample(&mut self, sample: &Arc<Sample>) {
-        if let Some(readout) = &mut self.readout {
-            readout.sample = Some(sample.clone());
-        }
-    }
-
     /// Somebody can see a bar.
     pub fn bar_seen(&self) -> bool {
         self.visible && self.monitors.iter().any(|(name, m)| !m.fullscreen && self.bar_on(name).is_some())
     }
 
-    /// When the weather is to be asked for, if ever.
-    pub fn weather_at(&self) -> Option<Duration> {
-        (self.bar_seen() && !self.config.weather.place.trim().is_empty()).then_some(self.weather_next)
-    }
-
-    /// Ask for it again now.
-    pub fn weather_again(&mut self) {
-        self.weather_next = self.now;
-    }
-
-    /// It is time to ask. The next time is set here and not by the answer, so
-    /// no failure and no hiding makes the shell ask more often.
-    pub fn weather_due(&mut self) -> Option<config::Weather> {
-        self.weather_at().filter(|at| *at <= self.now)?;
-        self.weather_next = self.now + weather::EVERY;
-        Some(self.config.weather.clone())
-    }
-
-    /// The answer to a question, unless the config asks another one by now.
-    pub fn weather_came(&mut self, asked: &config::Weather, answer: Option<String>, more: Option<weather::More>) {
-        if *asked == self.config.weather {
-            self.weather = answer;
-            self.weather_more = more;
-        }
-    }
-
     /// One column of every heartbeat that has a value.
     pub fn trace_step(&mut self) {
+        if let (Some(count), Some(battery)) = (&mut self.watch.count, &self.controls.battery) {
+            count.trace.step(Gauge::Battery, battery.percent);
+        }
         for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
             if let Some(value) = reading.value {
                 trace.step(reading.vital.gauge(), value);
-                if let Some(readout) = self.readout.as_mut().filter(|r| r.vital == reading.vital) {
-                    readout.trace.step(reading.vital.gauge(), value);
+                if let Some(Shows::Vital(pulse)) = self.readout.as_mut().map(|r| &mut r.shows)
+                    && pulse.vital == reading.vital
+                {
+                    pulse.trace.step(reading.vital.gauge(), value);
                 }
             }
         }
@@ -1001,12 +993,12 @@ impl State {
                     self.traces.clear();
                 }
                 self.notes.limits = Limits::of(&config);
-                if config.weather != self.config.weather {
+                if !config.weather.asks_the_same(&self.config.weather) {
                     self.weather = None;
-                    self.weather_more = None;
                     self.weather_next = self.now;
                 }
-                self.set_wall(config.wallpaper.clone());
+                let changes = config.wallpaper.change != self.config.wallpaper.change;
+                let follows = config.colors.from_picture && !self.config.colors.from_picture;
                 for (part, new) in [(Does::Paint, config.swirl.mode != self.config.swirl.mode), (Does::Bar, config.bar.autohide != self.config.bar.autohide)] {
                     if new {
                         self.game_mode.let_go(part);
@@ -1020,7 +1012,15 @@ impl State {
                     false => self.agenda.pomodoro.fit(self.config.timer.rhythm),
                 }
                 self.sync_colors();
+                if changes {
+                    self.set_change(self.config.wallpaper.change);
+                }
+                if follows {
+                    self.colors_from_picture(true, None);
+                }
+                self.hang();
                 self.with_game(|_, _| ());
+                self.settle_readout();
             }
             Err(e) => self.config_error = Some(e),
         }
@@ -1066,15 +1066,18 @@ impl State {
         let (now, pace) = (self.now, self.config.motion.pace());
         if self.visible {
             self.bar.come(now, pace);
-            self.wall = Arrival::playing(now, pace);
         } else {
             self.bar.leave(now);
             // Their surfaces go without a word about the pointer.
             self.bar_under.clear();
+            // Nothing listens any more: what changes meanwhile is not said.
+            (self.osd, self.layout, self.controls.audio) = (None, None, Known::Waiting);
         }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.osk = None;
         self.run = None;
+        self.wall_menu = None;
+        self.hang();
         self.close_pops(|_| true);
         self.sides.clear();
         self.quit = None;

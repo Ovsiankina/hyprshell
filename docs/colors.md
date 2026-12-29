@@ -1,5 +1,29 @@
 # Colors for the other programs
 
+GTK, Qt, kitty and VS Code take the shell's colors by themselves:
+
+```toml
+[apps]
+follow = ["gtk", "qt", "kitty", "vscode"]
+editors_dark = true
+```
+
+The color menu writes both under `other programs`. A program that is not listed has its
+own colors again. `editors_dark` keeps kitty and VS Code on their dark ground by day.
+
+| Program | A file of the shell's own | What changes in yours | Takes it |
+|---|---|---|---|
+| GTK 3 and 4 | `gtk-3.0/hyprshell.css`, `gtk-4.0/hyprshell.css` | `@import url("hyprshell.css");` at the end of `gtk.css`; `color-scheme` in `gsettings` | when a program opens |
+| Qt | `qt6ct/colors/hyprshell.conf` | `custom_palette`, `color_scheme_path` in `qt6ct.conf` | when a program opens |
+| kitty | `kitty/hyprshell.conf` | `include hyprshell.conf` at the end of `kitty.conf` | at once |
+| VS Code | none | `workbench.colorCustomizations`, `editor.tokenColorCustomizations` in `settings.json` | at once |
+
+All of them are under `~/.config`. The first time, the shell copies your file to
+`~/.local/state/hyprshell/apps`. A program without its folder there gets nothing. Qt also
+needs `QT_QPA_PLATFORMTHEME=qt6ct` in the session.
+
+## A command of your own
+
 `[colors] apply` in `hyprshell.toml` is a command that hyprshell runs after it
 has written a new accent, a new mode or a new picture into that file: from the
 color menu, the buttons of the control menu, `/dark`, `/light`, `/accentcolor`,
@@ -15,7 +39,7 @@ What it is told is in its environment:
 | `HYPRSHELL_CHANGED` | `picture`, `accent` or `mode`: why it runs |
 | `HYPRSHELL_ACCENT` | such as `#6F1FD0`: yours, or the design's |
 | `HYPRSHELL_MODE` | `light` by day, `dark` at night |
-| `HYPRSHELL_PICTURE` | the image file, or empty when no picture is the wallpaper |
+| `HYPRSHELL_PICTURE` | the image file, or empty when no picture is the wallpaper (`[wallpaper] show`; what one screen has for itself is not told) |
 
 The command is not given to a shell: write `sh -c '...'` for `$` and `;`.
 

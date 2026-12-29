@@ -35,6 +35,8 @@ serde_json = "1"
 toml = "1"
 # Writes the config without losing its comments; `toml` already pulls its parser.
 toml_edit = "0.25"
+# Where a key of VS Code's settings starts and ends: the file has comments.
+jsonc-parser = { version = "0.35", default-features = false }
 notify = "8"
 chrono = "0.4"
 thiserror = "2"
@@ -57,6 +59,8 @@ pulldown-cmark = { version = "0.13", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel, and a timer
 # on the wall clock. zbus already builds it.
 rustix = { version = "1.1", features = ["event", "fs", "param", "process", "time"] }
+# One setting of the allocator. Half the tree builds it already.
+libc = "0.2"
 # The lock asks PAM through it: safe bindings over libpam, no bindgen, and the
 # only crate for it with a release in the last year.
 nonstick = "0.1"

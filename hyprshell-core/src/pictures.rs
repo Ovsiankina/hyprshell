@@ -1,5 +1,5 @@
 //! Image files as wallpaper: what is in a folder, decoding one for an output,
-//! and small pictures of them for a picker. Everything here blocks: call it off
+//! and small pictures of them for the menu. Everything here blocks: call it off
 //! the loop. A file is only read.
 
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage, imageops};
@@ -12,41 +12,31 @@ use std::time::SystemTime;
 /// Quickshell's list.
 const ENDINGS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg"];
 
-/// Something in a folder that a picker shows.
-#[derive(Clone, PartialEq, Eq, Debug)]
-pub struct Entry {
-    pub path: PathBuf,
-    /// As it is written on disk.
-    pub name: String,
-    pub folder: bool,
-}
-
 fn ending(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
 }
 
-/// The folders in `dir` and then its pictures, the newest first. Hidden ones
-/// are left out, and names that are no text: the config cannot hold them.
-pub fn list(dir: &Path) -> Result<Vec<Entry>, String> {
-    let mut found: Vec<(bool, SystemTime, Entry)> = std::fs::read_dir(dir)
+/// The pictures in `dir`, the newest first. Hidden ones are left out, and names
+/// that are no text: the config cannot hold them.
+pub fn list(dir: &Path) -> Result<Vec<PathBuf>, String> {
+    let mut found: Vec<(SystemTime, PathBuf)> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
         .filter_map(|e| {
             let path = e.ok()?.path();
-            let name = path.file_name()?.to_str().filter(|n| !n.starts_with('.'))?.to_string();
+            path.file_name()?.to_str().filter(|n| !n.starts_with('.') && ENDINGS.contains(&ending(&path).as_str()))?;
             // Follows a link to where it leads.
-            let meta = std::fs::metadata(&path).ok()?;
-            let picture = meta.is_file() && ENDINGS.contains(&ending(&path).as_str());
-            (meta.is_dir() || picture).then(|| (picture, meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), Entry { path, name, folder: !picture }))
+            let meta = std::fs::metadata(&path).ok().filter(|meta| meta.is_file())?;
+            Some((meta.modified().unwrap_or(SystemTime::UNIX_EPOCH), path))
         })
         .collect();
-    found.sort_by(|a, b| (a.0, b.1, &a.2.name).cmp(&(b.0, a.1, &b.2.name)));
-    Ok(found.into_iter().map(|(.., entry)| entry).collect())
+    found.sort_by(|a, b| (b.0, &a.1).cmp(&(a.0, &b.1)));
+    Ok(found.into_iter().map(|(_, path)| path).collect())
 }
 
 /// One of the pictures in `dir` that can be read, and not `current` when there
 /// is another.
 pub fn random(dir: &Path, current: &Path) -> Result<PathBuf, String> {
-    let mut all: Vec<PathBuf> = list(dir)?.into_iter().filter(|e| !e.folder).map(|e| e.path).collect();
+    let mut all = list(dir)?;
     if all.len() > 1 {
         all.retain(|p| p != current);
     }
@@ -127,28 +117,41 @@ pub fn cover(picture: &RgbaImage, (w, h): (u32, u32)) -> RgbaImage {
     if part.dimensions() == (w, h) { part } else { imageops::resize(&part, w, h, imageops::FilterType::Lanczos3) }
 }
 
-/// A PNG of the picture that is at most `side` wide and high, made once for
-/// each state of the file. Two calls for one file must not overlap.
+/// The picture as it covers this size, and its own size; a drawing has none.
+/// Made once for each state of the file and kept as a PNG in the cache. Two
+/// calls for one file must not overlap.
 // shortcut: nothing sweeps the small pictures of files that are gone, some
-// 100 kB each; do it when somebody has thousands.
-pub fn thumbnail(path: &Path, side: u32, cache: &Path) -> Result<PathBuf, String> {
+// 200 kB each; do it when somebody has thousands.
+pub fn small(path: &Path, size: (u32, u32), cache: Option<&Path>) -> Result<(RgbaImage, Option<(u32, u32)>), String> {
     let meta = std::fs::metadata(path).map_err(|e| e.to_string())?;
     let mut hash = DefaultHasher::new();
-    (path, meta.len(), meta.modified().ok(), side).hash(&mut hash);
-    let small = cache.join("thumbnails").join(format!("{:016x}.png", hash.finish()));
-    if small.exists() {
-        return Ok(small);
+    (path, meta.len(), meta.modified().ok(), size).hash(&mut hash);
+    let name = format!("{:016x}-", hash.finish());
+    let folder = cache.map(|cache| cache.join("thumbnails"));
+    // Its own size is in the name.
+    let known = folder.iter().flat_map(|dir| std::fs::read_dir(dir).into_iter().flatten()).find_map(|e| {
+        let file = e.ok()?.path();
+        let own = file.file_name()?.to_str()?.strip_prefix(&name)?.strip_suffix(".png")?.to_string();
+        Some((decode(&file, size).ok().filter(|p| p.dimensions() == size)?, own.split_once('x').and_then(|(w, h)| Some((w.parse().ok()?, h.parse().ok()?)))))
+    });
+    if let Some(known) = known {
+        return Ok(known);
     }
-    let picture = decode(path, (side, side))?;
-    let scale = (side as f32 / picture.width().max(picture.height()) as f32).min(1.0);
-    let to = |n: u32| ((n as f32 * scale).round() as u32).max(1);
-    let picture = imageops::thumbnail(&picture, to(picture.width()), to(picture.height()));
-    // Under another name until it is whole.
-    let part = small.with_extension(std::process::id().to_string());
-    std::fs::create_dir_all(cache.join("thumbnails")).map_err(|e| e.to_string())?;
-    picture.save_with_format(&part, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    std::fs::rename(&part, &small).map_err(|e| e.to_string())?;
-    Ok(small)
+    let picture = decode(path, size)?;
+    let own = Some(picture.dimensions()).filter(|_| ending(path) != "svg");
+    let small = cover(&picture, size);
+    if let Some(folder) = folder {
+        let own = own.map_or_else(|| "drawing".into(), |(w, h)| format!("{w}x{h}"));
+        let file = folder.join(format!("{name}{own}.png"));
+        // Under another name until it is whole.
+        let part = file.with_extension(std::process::id().to_string());
+        let kept = std::fs::create_dir_all(&folder).map_err(|e| e.to_string());
+        let kept = kept.and_then(|()| small.save_with_format(&part, image::ImageFormat::Png).map_err(|e| e.to_string()));
+        if let Err(e) = kept.and_then(|()| std::fs::rename(&part, &file).map_err(|e| e.to_string())) {
+            tracing::warn!("a small picture is not kept: {}: {e}", folder.display());
+        }
+    }
+    Ok((small, own))
 }
 
 #[cfg(test)]
@@ -169,15 +172,14 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_lists_its_folders_and_then_its_pictures_the_newest_first() {
+    fn a_folder_lists_its_pictures_the_newest_first() {
         let dir = folder("list");
         for (name, age) in [("old.PNG", 30), ("new.jpg", 10), ("mid.webp", 20), (".hidden.png", 1), ("notes.txt", 1), ("film.mp4", 1)] {
             let file = std::fs::File::create(dir.join(name)).unwrap();
             file.set_modified(SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
         }
         std::fs::create_dir(dir.join("sea.png")).unwrap();
-        let names: Vec<_> = list(&dir).unwrap().into_iter().map(|e| (e.name, e.folder)).collect();
-        assert_eq!(names, [("sea.png".into(), true), ("new.jpg".into(), false), ("mid.webp".into(), false), ("old.PNG".into(), false)]);
+        assert_eq!(list(&dir).unwrap(), ["new.jpg", "mid.webp", "old.PNG"].map(|name| dir.join(name)));
         assert!(list(&dir.join("none")).is_err());
 
         let current = dir.join("new.jpg");
@@ -265,17 +267,20 @@ mod tests {
         let dir = folder("small");
         let path = dir.join("a.png");
         halves(400, 100).save(&path).unwrap();
-        let small = thumbnail(&path, 64, &dir).unwrap();
-        assert_eq!(decode(&small, (1, 1)).unwrap().dimensions(), (64, 16));
-        std::fs::write(&small, "kept").unwrap();
-        assert_eq!(thumbnail(&path, 64, &dir), Ok(small.clone()));
-        assert_eq!(std::fs::read_to_string(&small).unwrap(), "kept");
-        assert_ne!(thumbnail(&path, 32, &dir), Ok(small.clone()));
+        let (one, own) = small(&path, (64, 36), Some(&dir)).unwrap();
+        assert_eq!((one.dimensions(), own), ((64, 36), Some((400, 100))));
+        // What is in the cache is taken, unless it is broken.
+        let kept = || std::fs::read_dir(dir.join("thumbnails")).unwrap().map(|e| e.unwrap().path()).collect::<Vec<_>>();
+        let file = kept().pop().unwrap();
+        halves(64, 36).save_with_format(&file, image::ImageFormat::Png).unwrap();
+        assert_eq!(small(&path, (64, 36), Some(&dir)), Ok((halves(64, 36), Some((400, 100)))));
+        std::fs::write(&file, "no").unwrap();
+        assert_eq!(small(&path, (64, 36), Some(&dir)), Ok((one, own)));
         halves(40, 10).save(&path).unwrap();
-        let other = thumbnail(&path, 64, &dir).unwrap();
-        assert_ne!(other, small);
-        assert_eq!(decode(&other, (1, 1)).unwrap().dimensions(), (40, 10), "never made larger");
-        assert_eq!(std::fs::read_dir(dir.join("thumbnails")).unwrap().count(), 3, "and nothing half done");
+        assert_eq!(small(&path, (64, 36), Some(&dir)).unwrap().1, Some((40, 10)));
+        assert_eq!(kept().len(), 2, "and nothing half done");
+        assert_eq!(small(&path, (8, 8), None).unwrap().0.dimensions(), (8, 8));
+        assert!(small(&dir.join("none.png"), (8, 8), Some(&dir)).is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

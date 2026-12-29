@@ -8,9 +8,7 @@ built, or whose place is known, and whose look is not.
 
 - **Part 1, still open:** 17 things that no spec in `docs/design` mentions. Take
   this part to your design tool.
-- **Part 2, designed:** the other 24. Nothing to draw, but the code was written
-  before the design and differs in places. **A few of those are questions for
-  you;** they are in bold. The rest is for whoever builds them.
+- **Part 2, designed:** the other 24. All but the on-screen keyboard are built.
 
 The lock screen is not here: it has its own design and is built.
 
@@ -457,167 +455,25 @@ Quickshell has these too. No core waits for them; say if you want one.
 
 # Part 2: designed, and what the code has
 
-Each says where the design is, where the code differs from it, and what the core
+Where the design is, where the code differs from it, and what the core
 can show. **Where the two differ, the design wins,** unless David says otherwise.
-Nothing of this is drawn yet.
 
 | | What | Design |
 |---|---|---|
-| [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
-| [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
-| [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-| [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
-| [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
-| [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
-| [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
-| [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
-**Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`). The tray and the updates' icons are built (CLAUDE.md,
+**Built since:** the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
+CLAUDE.md, "The cards, the color menu and other programs' colors as designed". The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
+wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
 with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
 menu as designed". And the ask panel with its chats, models, tools and permission:
-CLAUDE.md, "The ask panel as designed". Quickshell also edits, deletes and shows the
+CLAUDE.md, "The ask panel as designed". The volume and light popup, what the layout and a muted
+speaker say, the corners and the battery: CLAUDE.md, "The levels, the corners and the
+battery"; the bar has no cell for the layout or the mute, by design. The media and weather
+popups: CLAUDE.md, "The bar's music and weather readouts". Quickshell also edits, deletes and shows the
 source of a message; the design has `copy` and `again` only, so they are left out.
-
-**Works today, and the design wants it otherwise:**
-
-- the corners: hold for 220 ms and see the paint grow, instead of one pixel that
-  fires at once; only the two top ones (`specs/corners.md`);
-- the battery: warnings at 20% and 5%, a countdown and then hibernate, instead of
-  25 and 15% and a suspend at 5% (`specs/battery.md`);
-- the wheel on the bar: five points a step, light on the left half and volume on
-  the right one, on the whole strip (`specs/bar.md`).
-
-## a. Volume and light popup
-
-- **Design:** `specs/levels.md`: a bulge in the middle of the bar, called levels.
-- **Differs, or is not said:**
-  - it stays 1.2 s (`[levels] life_ms`), `STAYS` is 1 s; and as long as the pointer
-    is on it;
-  - a step is five points, the core's are 2% for volume (1% below 10%), and 5% for
-    light;
-  - the words are `volume +5` and `light -5`, the commands today are `volume up` and
-    `light down`;
-  - the dots can be dragged, and it also says layout, caps lock, charging, power and
-    game mode: `What` has the first four only;
-  - it stays away while the control menu is open.
-
-Replaces Quickshell's popup for the volume and brightness keys
-(`XF86AudioRaiseVolume` and its neighbours, `XF86MonBrightnessUp`, `Down`), and
-for the wheel on the bar and in the corners.
-
-- **Shows:** which of four things changed (volume, mic, light, gamma); its value,
-  0 to 1 (gamma 0.5 to 1.5, and a volume can be above 1 when another program set
-  it); muted or not, for volume and mic; the name of the monitor (`DP-2`).
-  Always one value at a time.
-- **Lets you:** nothing yet. Quickshell's closes when the pointer goes over it.
-- **States:** volume, mic, each of them muted, light, gamma. A new value takes
-  the place of the old one and starts the time again. It is gone 1000 ms after
-  the last change. Nothing appears for a monitor that takes no commands, or
-  without a sound server.
-- **Limits:** a held key changes the value many times a second, so nothing in it
-  should have to finish a motion first. Changes that another program makes are
-  seen only while the control menu or the mixer is open; seeing them always
-  means one more process (`pactl subscribe`) for as long as the shell runs. For
-  those changes the monitor it names can be out of date. Your call.
-- **Lives:** `overlay`, on the monitor named in the data, no keyboard. Quickshell
-  puts it in the middle of the edge where the bar is: the bottom, with your config.
-- **Nearest part:** a slider row of the control menu (`specs/options.md`).
-- **Ready:** `Osd`, `What`, `STAYS` and the switch `shown()` in
-  `hyprshell-core/src/osd.rs`; `ViewModel::osd`. The switch also sets the timer
-  that ends it. Missing: the role in `hyprshell/src/main.rs` and the widget.
-
-## b. Media popup
-
-- **Design:** `specs/bar-popups.md`: a readout above the cell, for one player.
-- **Differs, or is not said:**
-  - it opens under the pointer and a click pins it. Super+D is not mentioned: does
-    it keep a key?
-  - one player, the last that started to play. The core has all of them, so a paused
-    second one could not be reached. Is that meant?
-  - album, player's name and bringing its window to the front have no place;
-  - without a cover a piece of paint, always the same for the same title.
-
-Super+D, or a left click on what is playing in the bar. Neither does anything in
-hyprshell yet. The middle button (play or pause) and the right one (next) work.
-
-- **Shows:** a list of players, usually 0 to 3, without a limit, in a fixed
-  order. For each: its name (`Mozilla Firefox`); the title, or none (often 60 to
-  100 characters, no limit, any script); the artist, or none (several joined with
-  commas, can be long); the album, or none; playing, paused or stopped; whether it
-  is the one the bar and the keys act on; position and length (`1:23`, `1:02:03`),
-  where a player may not know the position and a stream has no length; the part
-  played, 0 to 1 in steps of a second, or none; a cover, or none (square as a
-  rule, wide for a video); and what it can do right now: play or pause, next,
-  previous, seek, come to the front.
-- **Lets you:** those five things for each player. Quickshell has three buttons
-  and a slider, or a plain bar when the player cannot seek. Bringing its window
-  to the front has no button there.
-- **States:** no player (Quickshell: `No active player`, and a hint that the
-  player must support MPRIS); one; several; playing, paused, stopped; no title;
-  no cover, a cover still on its way, a cover that failed (these three look the
-  same to the widget); a stream (position only, no slider); cannot seek (no
-  handle); next or previous not possible now; the track changes, or a player
-  leaves, while it is open.
-- **Limits:** the cell in the bar moves with the length of the title, so "above
-  the cell" needs its measured place. Quickshell colors each card from its cover,
-  puts the blurred cover behind it and draws sound waves: there is no blur here,
-  colors from a cover need code of ours, and no reader for the waves (`cava`) is
-  built. PNG, JPEG, WebP and BMP covers can be read; only a PNG was tried. The
-  back button of a mouse arrives as a left click, so it would open the popup too.
-- **Lives:** `overlay`, at the bottom edge above the cell; no keyboard, or one on
-  demand for Esc. Quickshell's is at the top, left of the middle.
-- **Nearest part:** a notification card, with a slider row of the control menu.
-- **Ready:** `MediaView`, `PlayerView` and the switch `shown()` in
-  `hyprshell-core/src/media/view.rs`; `ViewModel::media`;
-  `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
-  start with the switch.
-
-## g. Wallpaper picker
-
-- **Design:** `specs/wallpaper-menu.md`: slats under a field.
-- **Differs, or is not said:**
-  - one folder, `[wallpaper] folder`. The core also walks through folders and takes
-    a path: not needed then;
-  - the first two slats are `slate` and `swirl`, and one of them stands open at 568
-    by 320: thumbnails are smaller today;
-  - `fit` (the picture in the slate column), `change` (every hour, day, at login),
-    `on` (one screen or both) and the slats a picture arrives in are not built.
-
-Ctrl+Super+T. In Quickshell it is broken today. Until it exists that key goes to the
-next
-kind of wallpaper, and `hyprshellctl wallpaper FILE` and `wallpaper random` work.
-
-- **Shows:** the folder's path (20 to 120 characters); the typed filter; 0 to
-  several hundred entries, folders first, then pictures, newest first. Each has a
-  file name (5 to 80 characters, capitals as on disk), is a folder, a picture
-  still being made small, a picture, or a broken one, and may be selected (one)
-  or the wallpaper of now. Also how many small pictures are done (`12 of 140`),
-  and whether back and forward are possible.
-- **Lets you:** filter by typing (every word must be in the name); move with the
-  arrows, by one or by a row; point; choose, or enter a folder (enter, click); go
-  up (alt+up), back and forward (alt+left, alt+right, or the mouse's side
-  buttons); type or paste a path, where a file leads to its folder. Quickshell
-  also has `/` for the filter, ctrl+L for the path, Esc, shortcuts to home,
-  documents, downloads, pictures, videos and wallpapers, a light and dark switch
-  and a random button. All of that is possible.
-- **States:** the folder is being read; it cannot be read (`No such file or
-  directory (os error 2)`); empty; a filter that finds nothing; small pictures
-  arriving one by one; a picture that cannot be read; the wallpaper of now is, or
-  is not, in this folder.
-- **Limits:** a small picture keeps its own shape and can be cut to any; size and
-  columns are free. Its corners cannot be the design's ellipses without a frame
-  over them. Very large folders may need rows built only where they are seen.
-- **Lives:** `overlay`, focused monitor, exclusive keyboard.
-- **Nearest part:** run with its previews (`specs/run.md`), or the color menu,
-  which is a page of the control menu.
-- **Ready:** `Picker`, `PickerView`, `Cell`, `What`, `Go`, `Then`, `list`,
-  `thumbnails` in `hyprshell-core/src/picker.rs`; `State::choose_picture` in
-  `hyprshell-core/src/wall.rs`. Missing: the field in the state, the command, the
-  messages.
 
 ## h. On-screen keyboard
 
@@ -654,103 +510,3 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 - **Ready:** `OskView`, `KeyView`, `Hand`, the switch `shown()` in
   `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
   are not in the data. Missing: the role and the widget.
-
-
-## r. Weather popup
-
-- **Design:** `specs/bar-popups.md`: now, 24 hours as dots, six facts, four days.
-- **Differs, or is not said:**
-  - the core has the present only: no hours, no chance of rain, no other days;
-  - the place is a latitude and a longitude, so another service than wttr.in; asked
-    once an hour; the last answer kept on the disk and shown with its time.
-- **Shows:** the place's name as the server writes it; degrees; feels like; uv
-  index; humidity in %; wind with a direction of up to 3 letters and km/h; rain in
-  mm; how far one sees in km; pressure in hPa; sunrise and sunset (`08:14`, or
-  words such as `no sunrise`); a code for the kind of weather; when it was asked.
-  Metric only.
-- **Lets you:** nothing; the pointer on the bar's weather cell opens it. The right
-  button on the cell asks again, today already.
-- **States:** not there without a place in the config, before the first answer,
-  and after one that failed. Asked again every 30 minutes.
-- **Limits:** a surface of its own. No icons for the kinds of weather exist: the
-  bar has one cloud.
-- **Lives:** `top`, above the cell. **Nearest part:** the readout.
-- **Ready:** `More`, `ask_more()`, the switch `more_shown()` in
-  `hyprshell-core/src/weather.rs`; `ViewModel::weather`. Missing: the pointer on
-  the cell, the surface.
-
-## s. Muted speaker and microphone on the bar
-
-- **Design:** `specs/levels.md`: a level says it when it changes. The bar has no
-  sign for it.
-- **Differs, or is not said:**
-  - nothing to build in the bar.
-- **Shows:** two yes or no: the speaker is muted, the microphone is muted.
-- **Lets you:** nothing. In Quickshell the icons are there only when muted.
-- **States:** neither, one, both.
-- **Limits:** to know it always, one more process (`pactl subscribe`) runs as long
-  as a bar is there. 
-- **Lives:** in the bar. **Nearest part:** its status cell.
-- **Ready:** the values only, in `hyprshell-core/src/controls.rs`.
-
-## t. Keyboard layout on the bar
-
-- **Design:** `specs/bar.md` and `specs/levels.md`: **no cell.** A level says it
-  when it changes.
-- **Differs, or is not said:**
-  - the switch `shown()` stays off for the bar; `Layout` can feed the level.
-- **Shows:** a short code of at most 4 letters (`us`), the full name
-  (`English (US)`, at most 55 characters), which one is in use, how many there are.
-- **Lets you:** nothing.
-- **States:** not there with one layout, **which is what you have**; otherwise one
-  of several.
-- **Limits:** none beyond the bar's.
-- **Lives:** in the bar. **Nearest part:** the updates cell.
-- **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
-  `ViewModel::layout`.
-
-## w. Clock and date over a picture
-
-- **Design:** `specs/wallpaper-menu.md`: **no clock and no dots over a picture.**
-  That is what is there today.
-- **Differs, or is not said:**
-  - with `fit = column` the picture stands in the slate wallpaper's column, date and
-    clock included: not built.
-
-A question first: with a picture as wallpaper there is nothing else on the desktop
-today. Keep it so, put the date in the swirl column over it, or draw a clock of its
-own?
-
-- **Shows:** the time (`11:39`), the day (`wednesday` is the longest) and the date
-  (`30 september`).
-- **Lets you:** nothing. Quickshell's clock could be dragged; that is not built.
-- **States:** over a light, a dark, a busy picture; day and night; on both
-  monitors.
-- **Limits:** the slate wallpaper's ghost clock would vanish on many pictures. A
-  swirl over the picture costs frames all the time; a clock costs one a minute.
-- **Lives:** in the wallpaper (`background`, under the windows).
-- **Nearest part:** the slate wallpaper (`specs/desktop.md`).
-- **Ready:** `WallView` in `hyprshell-core/src/view.rs` leaves the three texts
-  empty for a picture; `hyprshell/src/wall.rs` draws the picture only.
-
-## x. Colors from the picture
-
-- **Design:** `specs/wallpaper-menu.md` (`its colors`, with the rule) and
-  `specs/color.md` (`take the picture's`).
-- **Differs, or is not said:**
-  - not built. The next picture brings its own colors until you move a dot by hand.
-
-Quickshell takes its colors from each new wallpaper (`matugen`, which you have on
-monochrome).
-
-- **Shows:** an accent, four inks, perhaps a text color, and the picture they come
-  from.
-- **Lets you:** take them; or take them with every new picture.
-- **States:** no picture is the wallpaper; being worked out (well under a second);
-  a grey picture; taken; changed by hand afterwards.
-- **Limits:** three decisions: a button, a preset named after the picture, or a
-  switch? By which rule? And what a grey picture gives.
-- **Lives:** in the color menu. **Nearest part:** its `preset` row
-  (`specs/color.md`).
-- **Ready:** the working out is not built. `pictures::decode` gives the pixels,
-  `State::recolor` sets the colors, `Order::Save` keeps them.

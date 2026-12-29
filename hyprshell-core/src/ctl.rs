@@ -35,7 +35,7 @@ pub enum Command {
     Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
-    /// The next kind of wallpaper: slate, swirl, and the picture if there is one.
+    /// Open or close the wallpaper menu.
     Wallpaper,
     /// Another picture out of the folder in the config.
     WallpaperRandom,
@@ -73,6 +73,8 @@ pub enum Command {
     Media(Do),
     /// The volume and light keys, for the focused monitor.
     Press(Press),
+    /// Caps lock was pressed: say whether it is on.
+    Caps,
     /// Open the on-screen keyboard on the focused monitor, or close it.
     Keyboard,
     /// Print the keybinds Hyprland has, all or those with the words behind it.
@@ -139,6 +141,7 @@ impl Command {
         Command::Press(Press::MicMute),
         Command::Press(Press::Light(Turn::Up)),
         Command::Press(Press::Light(Turn::Down)),
+        Command::Caps,
         Command::Keyboard,
         Command::Keys,
         Command::Tray,
@@ -201,6 +204,7 @@ impl Command {
             Command::Press(Press::MicMute) => "mic mute",
             Command::Press(Press::Light(Turn::Up)) => "light up",
             Command::Press(Press::Light(Turn::Down)) => "light down",
+            Command::Caps => "caps",
             Command::Keyboard => "keyboard",
             Command::Keys => "keys",
             Command::Tray => "tray",

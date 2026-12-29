@@ -160,11 +160,14 @@ impl Drain {
     /// is running down now.
     /// `now` is whether this profile is on: what it draws needs no memory.
     pub(crate) fn lasts(&self, profile: &str, now: bool, battery: Option<&Battery>) -> Option<String> {
+        Some(format!("about {}", crate::system::text::duration(self.minutes(profile, now, battery)? * 60)))
+    }
+
+    pub(crate) fn minutes(&self, profile: &str, now: bool, battery: Option<&Battery>) -> Option<u64> {
         let battery = battery.filter(|b| b.status.as_deref() == Some("discharging"))?;
         let watts = battery.watts?;
         let draws = self.watts.get(profile).copied().or(now.then_some(watts))?;
-        let hours = battery.hours? * f64::from(watts / draws);
-        Some(format!("about {}", crate::system::text::duration((hours * 60.0).round() as u64 * 60)))
+        Some((battery.hours? * f64::from(watts / draws) * 60.0).round() as u64)
     }
 }
 

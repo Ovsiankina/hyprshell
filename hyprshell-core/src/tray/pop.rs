@@ -94,7 +94,7 @@ impl State {
                 self.tray_asked = None;
                 self.close_pops(|_| true);
                 if !close {
-                    self.take_keyboard(Keys::Tray);
+                    self.take_keyboard(Keys::Pop);
                     self.tray_pop = Some(open);
                 }
                 None
@@ -125,7 +125,7 @@ impl State {
         let menu = self.tray.menu.as_ref().map(|m| m.item.clone());
         if let Some((output, key)) = self.tray_asked.take_if(|(_, key)| menu.as_ref() == Some(key)) {
             self.close_pops(|_| true);
-            self.take_keyboard(Keys::Tray);
+            self.take_keyboard(Keys::Pop);
             self.tray_pop = Some(Pop { output, at: At::Menu(key) });
         }
         let items = &self.tray.items;
@@ -381,7 +381,8 @@ mod tests {
     fn the_strip_is_painted_and_a_name_is_not() {
         let mut s = state();
         s.config.bar.swirl = false;
-        s.set_wall(crate::config::Wall { kind: crate::wall::Wallpaper::Picture, picture: "/x.png".into(), ..Default::default() });
+        s.choose(crate::wall::Show::File("/x.png".into()), None);
+        s.scenes.clear();
         s.tray_hand("DP-2", Hand::Enter("chat".into()));
         assert_eq!(s.view_model().paint, None);
         s.tray_hand("DP-2", Hand::All);

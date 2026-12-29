@@ -427,6 +427,8 @@ mod tests {
         s.open_side(Side::Right, "DP-2");
         s.open_quit("DP-2");
         s.open_game("DP-2");
+        s.open_wall_menu("DP-2");
+        assert!(!s.wall_menu_open());
         assert!(s.run.is_none() && !s.side_open(Side::Left) && !s.side_open(Side::Right) && !s.quit_open() && !s.game_open());
         let _ = s.polkit_hand(Hand::Cancel);
         assert_eq!(s.polkit_hand(Hand::Text(Secret("x".into()))), []);

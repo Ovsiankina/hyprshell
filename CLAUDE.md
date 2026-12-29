@@ -417,7 +417,7 @@ inside the nested compositor without moving David's pointer.
 - **Media** is a blocking MPRIS reader on its own thread (zbus 5, blocking
   API). **Updates** run `checkupdates` and `yay -Qua` every
   `bar.updates_minutes`, never at start, so the cell is absent until then.
-- **The weather cell is off** until `[weather] place` names a place; see
+- **The weather cell is off** until `[weather] at` names a place; see
   "The bar's readout, status and weather".
 - **With `swirl = still`** the bar on H1 submitted 161 frames in 10 s: 15 per
   second for the traces and one per second when a number changes. The whole
@@ -1025,9 +1025,8 @@ No battery here: `bat` was only tested with written `uevent` files.
   computed from the bar's own (`bar::vital_left`), so the row of vitals must
   keep ending where the workspaces begin.
 - **A click pins it; the same cell, another cell, a workspace, a side panel
-  or hiding takes it away.** Not Esc, which the spec asks for: the bar has no
-  keyboard, and an exclusive one would take the keys from the window for as
-  long as the readout is pinned.
+  or hiding takes it away.** Esc and a click elsewhere do too since the music and
+  weather readouts, see their section.
 - **No motion.** The prototype's CSS slides it up in 110 ms, but `motion.json`
   has no entry for it and controls are not animated unless David asks.
 - **Its numbers are the system panel's:** `vm.machine` is on for both, so there
@@ -1044,13 +1043,8 @@ No battery here: `bat` was only tested with written `uevent` files.
 - **The two icons:** `ink` when connected or on, half of `ink-2` when not, no
   bluetooth icon without an adapter. Wifi has no icon of its own in the design:
   the wired one means any way out. Bluetooth off was not seen on a screen.
-- **The weather** (`weather.rs` in the core): `<url>/<place>?format=%25t`, `%25`
-  being a `%`. Plain http, which is how wttr.in's own manual asks, so minreq
-  needs no TLS and the place can be read on its way. Redirects are not
-  followed. `State::weather_due` sets the next time when it asks, not when it is
-  answered: a failure, hiding or a fullscreen window never makes it ask sooner,
-  and a machine that starts without a network has no cell for half an hour.
-  **wttr.in itself was never asked,** only a stand-in on loopback.
+- **The weather** comes from another service now: see "The bar's music and
+  weather readouts".
 - **A count of one digit is 18 wide,** as in the design; it was 17.
 
 ## The final review: what was fixed, what was left (2026-12-28)
@@ -1401,8 +1395,8 @@ bench with a fixture of 32 binds and with the 217 of David's own file.
 
 ## Media without its popup: facts verified (2026-12-28)
 
-Every player, not only the one the bar shows. The popup waits for David's
-design. Tested against a stand-in player on a private session bus, in a test
+Every player, not only the one the bar shows. The popup is the music readout,
+see its section. Tested against a stand-in player on a private session bus, in a test
 and on the bench; no player on David's own bus was ever told anything, and no
 real player was on the private one.
 
@@ -1436,8 +1430,8 @@ real player was on the private one.
   paused players the right one was told, and the thread count stayed at 43.
 - **A dry run tells a player only on a bus outside `/run/`,** never on the
   user's own (`control::dry::session_allowed`).
-- **`media::view::shown` is false,** so `vm.media` is `None`: no wake for a
-  position, no cover fetched. With it on (a build that was not committed): one
+- **With the readout closed** there is no wake for a position and no cover is
+  fetched. With the view on (measured before the readout was drawn): one
   view per second with the position counting, a cover from a loopback server
   fetched once and in the view 7 ms later, and nothing more once the shell was
   hidden. `PlayerView::part` moves in whole seconds: with fractions every
@@ -1708,10 +1702,8 @@ real volume, monitor, gamma or battery was ever told anything.
   A built-in panel is read.
 - **The writer's two threads stay two seconds after a press**
   (`State::writes`), or a held key would start a `ddcutil` beside the last.
-- **The popup** is `State::osd`; `osd::shown` is false, so `vm.osd` is `None`
-  and no timer runs for it. The same switch for `layout::shown` (the event is
-  dropped in the reader thread, `j/devices` is not asked) and
-  `weather::more_shown` (`?format=j1` is not asked for).
+- **The popup, the corners and the battery's warnings have their design now:** see
+  "The levels, the corners and the battery".
 - **`edges.rs`** has the bar that hides and the corners; `edge.rs` in the shell
   is the surface that only feels the pointer: a `mouse_area` around nothing,
   with a `Hit`. **A hidden bar is unmapped.** The strip that brings it back
@@ -1723,18 +1715,11 @@ real volume, monitor, gamma or battery was ever told anything.
   and the readout stop at it by a margin instead (`lift` in `places`).
 - **`ExclusiveZoneChange` works** on a mapped surface: `reserved` went from 32
   to 0 and back as the file was saved.
-- **A corner is mapped anew when its panel comes or goes** (`Role::Corner(side,
-  there)`), because the last one mapped lies on top; otherwise the panel would
-  cover the pixel that closes it. Hyprland tells a surface that maps under a
-  resting pointer that the pointer came, so for 400 ms after they appear the
-  corners count nothing. Seen both ways, also with the panel opened by key.
 - **The bar takes the pointer over both its sides now,** for the wheel, so
   motion over it reaches the shell. In a still of the whole
   output before and after, without vitals and media, no pixel differs.
 - **The battery** (`battery.rs`): UPower's signal says when, the kernel's
-  `uevent` says what. No reader without a battery. A machine that starts below
-  the last threshold is warned and not put to sleep. Seen: the card at 25 and
-  15%, `systemctl suspend` at 5% in the log, not run, the card gone at the plug. For a bench:
+  `uevent` says what. No reader without a battery. For a bench:
   `$HYPRSHELL_FAKES/power_supply/BAT0/uevent`, then `dbus-send
   --bus=$DBUS_SYSTEM_BUS_ADDRESS --type=signal
   /org/freedesktop/UPower/devices/DisplayDevice
@@ -1747,15 +1732,10 @@ Seen in the nested Hyprland on H1 and on a headless 1920 x 1200 output at scale
 1.25, with generated images. Not run on David's own monitors, and none of his
 pictures was opened.
 
-- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` has the
-  kinds and what is to be decoded (`Want`); `freeze.rs`, snip's shader, draws it
-  one pixel for one; `picker.rs` is a picker without a surface; `apply.rs` runs
-  the command for the other programs.
-- **`[wallpaper] kind` and `picture`** are written by the shell with the colors
-  (`config::Look`). The tile, `/wallpaper` and `hyprshellctl wallpaper` go round
-  slate, swirl, picture; the picture only when there is one. It is there at
-  once, with nothing over it: the ghost clock and the date over it are David's
-  to design.
+- **The keys, the menu and how a picture arrives changed** on 2026-12-29: see "The
+  wallpaper menu". `picker.rs`, `kind`, `picture` and going round are gone.
+- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` says
+  what is to be decoded (`Want`); `apply.rs` runs the command for the other programs.
 - **The picture is exact:** a file of the output's size differed in 0 pixels
   from the screen at scale 1.25, and on H1 only where `grim` put the pointer.
 - **Costs nothing once drawn:** 0 frames and one tick of CPU in 10 s with
@@ -2417,6 +2397,34 @@ ask say of its look and of `/save`.
   arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
 - **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
 
+## The bar's music and weather readouts: facts verified (2026-12-29)
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, beside
+`bar-music-*.png` and `bar-weather-*.png`, against a stand-in player on a private
+session bus and a stand-in for Open-Meteo on loopback. Not run on David's own
+monitors, and Open-Meteo itself was never asked.
+
+- **One readout is open at a time** (`State::readout`). `Cell` says above which
+  cell, `Shows` what is in it. The next readout is another variant of both, a
+  place in `bar::readout_left` and a size in `readout::place`.
+- **The place is taken when it opens** (`Readout::x`): a longer title moves the
+  cell, not the buttons under the pointer.
+- **Music and weather wait 180 ms** for the pointer to cross. A hand on the line,
+  the wheel included, holds the readout for a second.
+- **A pinned one takes the keyboard** (exclusive), and `Role::Away` takes the
+  clicks beside it. That surface is mapped after the readout and lies over it, so
+  it leaves a hole there (`edge::away`).
+- **Positions:** everything in both readouts is within 1px of the reference. The
+  title is 3px narrower: Gemunu Libre's own spacing. `pause` is 22px, not
+  `menu-sm`, and its line is 2 shorter because Slate Grid sits a pixel low.
+- **A drag of 400 ms over the line gave 21 `SetPosition`.** The core sends one at a time.
+- **The weather:** `/v1/forecast` once an hour through `curl`, the place rounded to
+  two decimals. The answer is kept in the state folder and shown with its time
+  for a day. A dry run asks only a server on loopback.
+- **Not seen on a screen:** a pin, Esc and the click elsewhere, the readout going
+  after 180 ms, a cover picture, several players, a title that is cut, a failed
+  request, the answer read from the disk, scale 1.25, and the cost. The core's
+  tests hold the rules of opening, pinning and leaving.
 ## The permission card: facts verified (2026-12-29)
 
 The card of `docs/design/specs/permission.md`, and with it the shell is the
@@ -2478,6 +2486,171 @@ history: `answers_polkit` is gone, the subscription always runs.
 - **For the on-screen keyboard:** the card dims whatever was mapped before it. Map
   the keyboard after the card (`Role::Auth` comes and goes with `vm.auth`), and
   let its keys arrive as ordinary key events.
+## The wallpaper menu: facts verified (2026-12-29)
+
+Seen on the bench's H1 (1920 x 1080) beside `wallpaper-menu-*` and
+`wallpaper-picture-*`, day and night, at 60 fps and six times slower, and on a headless
+output at 1.25; typed at with `wtype`, clicked and scrolled with `wlpointer`. All
+pictures were drawn for it. None of David's was opened.
+
+- **Files:** `wall.rs` in the core has what is on each output (`Scene`: a base and what
+  is coming over it), the change by hour, day or login, and whose inks are used;
+  `wall_menu.rs` the menu; `inks.rs` the four inks and the accent of a picture.
+  In the shell `slats.rs` with `slats.wgsl` draws a picture, `wall_menu.rs` the menu,
+  role `Walls` (`overlay`, exclusive keyboard).
+- **Run's bar is `run::Bar`** now, and `run::join` the curve under it: both menus use
+  them. `buttons::spaced` is a row of buttons as wide as their words.
+- **`[wallpaper]`** has `show`, `folder`, `fit`, `change`, and `[wallpaper.on]` for what
+  one output shows in place of `show`. `[colors] from_picture` is `its colors`.
+- **Against the reference** every plate, button and word is within 1px.
+- **An arrival took 46 frames at 60 per second** (0.77 s), then none: 0 frames of any
+  surface in 5 s with `still`. With `decor_ms = 0` it is one frame.
+- **The old picture is freed** with the first frame after nothing shows it: the log line
+  `wallpaper pictures freed, 1 left` on `hyprshell::gpu`. The pixels leave the memory
+  of the process at the upload, so a picture is in the graphics card only.
+- **glibc kept 64 MB for each thread that had decoded a picture:** 310 MB grew to 763
+  after eight 4K pictures. With `mallopt(M_MMAP_THRESHOLD, 1 MB)` in `main` the shell
+  went from 310 to 317 MB with the first one and stood at 318 after eleven, five of them
+  with a 3840 x 2160 output. One of 12000 x 8000 left 335. The process's share of the
+  graphics card was 131 MB with slate, 140 with a picture, 276 with the 4K output, whose
+  own surfaces are most of that.
+- **Small pictures** (568 x 320) are made two at a time, nearest first, kept as png in
+  `$XDG_CACHE_HOME/hyprshell/thumbnails` and in memory only near the selected one. With
+  300 files the shell grew by 6 MB, and an arrow key held for 3 s flew through 60 files.
+- **The folder is watched only while the menu is open:** 3 inotify descriptors, 4 while
+  open. Open it costs 7 ms of CPU per second in `panel`, and with `still` it is
+  drawn twice a second, the caret of its field.
+- **A timer set to a time that is past never fires** (`timerfd`, zero disarms it), so an
+  overdue change waits for a moment from now.
+- **The change was tried with a mark of an earlier period** in
+  `$XDG_STATE_HOME/hyprshell/wallpaper` before a start: hour, day and login each brought
+  one new picture, a second start in the same login none. A real hour
+  was watched too: the next picture was uploaded at 05:00:00.119, and none after it.
+- **Its join is `run::join`,** the strip and `quads::flare`, which has no seams at 1.25.
+- **Game mode in a dry run is real for the bench:** a click that missed turned it on, and
+  a killed shell leaves it on. Undo it with a reload, then H1's mode and `no_anim`.
+- **A bench config from before a merge** may have keys that are gone; the shell then
+  starts with the defaults, folder included. Look for `parse error` in its log.
+
+## The cards, the color menu and other programs' colors as designed: facts verified (2026-12-29)
+
+Seen on the bench's H1 (1920 x 1080), day and night, beside `notifications-*`, `color-*`
+and `color-programs-*`; clicked and dragged with `wlpointer`, typed at with `wtype`, once
+six times slower. `gsettings` and `pkill` were stand-ins that write down what they were
+told, and the programs' files lay in a folder of the bench. **No real GTK, Qt, kitty or
+VS Code took these colors on a screen, and no file of David's was written.**
+
+- **One card per program** (`notify/model.rs`). A note joins the card of the same program
+  and urgency, which keeps its place and its paint (`Popup::nth`) and starts its life anew;
+  the chip counts them. A click on the title or the cross acts on all of them, a button on
+  the newest. Urgent notes never wait, so there can be more cards than `max`.
+- **The surface of the cards is as high as the output,** or urgent ones past the third
+  would be cut. The input region is still the cards only.
+- **`Note::critical` is red** and only the shell sets it, for the last battery warning.
+  Seen at 10% with a written `uevent`.
+- **Buttons stand side by side** while there is room in the 302px. The rest are left out:
+  of `reply`, `mark read`, `mute` two were shown.
+- **Against the reference:** every control within 1px. Slate Grid sits 1px lower.
+- **The brain of the color menu** stands beside `back`, not under it, where the output is
+  too low for two more lines (`preset`, `save as preset`), as 1080 is. With `take the
+  picture's` there is no room for it at 1080 and it is not drawn.
+- **A mark is drawn under the little menu's dimming,** so before it in the `stack!`.
+- **`other programs`** opens as a little menu (`Tile::Colors` in `controls.menu`). Esc,
+  `done`, the cross and a click beside it close it. Closed before `done` had arrived, it
+  turned around from where it was.
+- **`programs.rs` writes the files.** `follow()` runs off the loop at the start, with
+  every config that is read and after every save of the look. It writes a file only when
+  its text changes: a temporary one beside it, then a rename, through a link.
+- **What each gets,** all under `~/.config`:
+
+  | program | file of the shell | what changes in yours |
+  |---|---|---|
+  | GTK | `gtk-3.0/hyprshell.css`, `gtk-4.0/hyprshell.css` | an `@import` as the last line of `gtk.css`, and `color-scheme` in `org.gnome.desktop.interface` |
+  | Qt | `qt6ct/colors/hyprshell.conf` | `custom_palette` and `color_scheme_path` in `qt6ct.conf` |
+  | kitty | `kitty/hyprshell.conf` | `include hyprshell.conf` as the last line of `kitty.conf`, then `SIGUSR1` |
+  | VS Code | none | `workbench.colorCustomizations` and `editor.tokenColorCustomizations` in `settings.json` of `Code`, `Code - OSS`, `VSCodium` |
+
+- **The `@import` is the last line** because the last definition of a color wins. GTK 3
+  and GTK 4 were asked with their own CSS parsers: both take it there, against the CSS rule.
+- **Off takes back only what the shell wrote.** On the bench all four files were the same
+  as before, byte for byte. The first copy of each is in
+  `$XDG_STATE_HOME/hyprshell/apps`, named `...~` after the program was turned off.
+- **A program without its folder gets nothing.** David has no `qt6ct` folder and no
+  folder of VS Code today, so `all 4` writes GTK and kitty there.
+- **A dry run writes only below `$HYPRSHELL_APPS_HOME`,** refuses a path in the real home,
+  also through a link, and without the variable writes nothing.
+- **At rest** the color menu and the list draw no frame of their own (`still`, 3 s: 98
+  lines on `hyprshell::gpu` before, 96 and 92 open), and the threads are 64 before and after.
+- **A bench left in game mode** shows only urgent cards and says `swirl moves still`.
+  Look at `hyprctl getoption animations:enabled` before blaming the shell.
+- **A bench script that fails to load its environment talks to David's session.** It
+  happened: four test notes went to his real bus. Check that
+  `DBUS_SESSION_BUS_ADDRESS` is not under `/run/` before the first `notify-send`.
+
+## The levels, the corners and the battery: facts verified (2026-12-29)
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, beside
+`levels-*.png`, `corner-*.png` and `battery-*.png`, against stand-ins for sound,
+light, gamma, UPower, logind and the power profiles on a private system bus. Not run
+on David's own monitors. **Nothing real was ever set, and no machine slept.**
+
+**To say something on the bar:** `State::say(What, Value, output)`, or `say_here` for
+the monitor with the focus. A new kind is a variant of `osd::What` with its word and
+its icon in `hyprshell/src/levels.rs`. `Value` is a part from 0 to 1 with its muted
+flag, on or off, or words.
+
+- **Levels** (`osd.rs`, `levels.rs`, role `Level`, `overlay`, 700 wide, no
+  keyboard): volume, light, mic, gamma, layout, caps lock, charging, power, game
+  mode. One at a time, in the middle of the bar. A second one takes its place at once.
+  Everything at 1920 x 1080 is within 1px of the reference. In a recording it rises in
+  6 to 7 frames and sinks in 5. Slowed six times, one that sinks turns around from
+  where it is.
+- **Where the bar is not there** (`autohide`, a fullscreen window) it rises from the
+  edge of the screen. It leaves the last 2 pixels free, or it would cover the strip
+  that brings the bar back. While the whole shell is hidden nothing shows.
+- **With the control menu open** volume, mic, light and gamma stay away, because their
+  sliders show it. The other kinds still come.
+- **A change made elsewhere shows,** so one `pactl subscribe` runs for as long as
+  the shell is visible (`vm.hears`), and is gone when it hides. The streams of the
+  apps are listed only while the mixer or the control menu is open
+  (`subscriptions::audio(apps)`).
+- **A step is `[bar] step`,** five points, for keys and wheel. A key or a drag unmutes.
+- **Hyprland has no event for caps lock.** `hyprshellctl caps` asks `j/devices` and
+  says it. It belongs on the release of the key (`docs/binds.md`).
+- **Corners** (`edges.rs`, `corner.rs`, role `Corner(Side)`, `overlay`): the surface
+  is mapped once at 280 x 99. Its input region is 6 x 6 at rest and follows the paint.
+  220 ms open the panel, a click opens it at once, 90 ms empty the corner from where
+  it is. Only the outer top corners of the whole desktop count: between two monitors
+  the pointer passes through.
+- **A corner does nothing** while its panel is there, for 400 ms after its surface has
+  gone, and while the game menu, a picking snip, a permission or a real fullscreen
+  window is there. The 400 ms are needed: Hyprland tells a surface under a resting
+  pointer that the pointer came, so a panel closed with Esc opened again.
+- **Battery** (`battery.rs`): a card at 20% that stays, one at 5% that counts down
+  60 s, one at 2% with 20 s and no way to close it. All three are the one card with
+  the shell's id: the next takes the place of the last. The charger takes it away and
+  `charging` rises. A warning comes again once the battery was 2 points above it.
+- **`Note::alarm`** makes a card one of these. `counts()` is the red one: it comes
+  through quiet, game mode and the control menu, and `clear all` leaves it. Its
+  surface is another one while the control menu is there (`Role::Toasts(bool)`),
+  because the last one mapped lies on top.
+- **The end of the countdown** locks, waits for the lock and hibernates, or sleeps
+  where logind has no hibernate. In the log of the bench, after 10 s:
+  `dry run, not started: ["/proc/self/exe", "lock"]`, then `["systemctl",
+  "hibernate"]`. It reads the charger once more before that. It runs on while the shell
+  is hidden.
+- **The lock screen says it too** (`HIBERNATES IN 52 S`). It is another process, so
+  the shell writes the moment to `.hyprshell.battery` in Hyprland's instance folder
+  (`Handover`) and the lock watches that file. Only on a machine with a battery.
+- **The saver profile** takes over below `saver_below` and gives the old one back at
+  the plug. With the default of 20 it is already on when the first warning comes, so
+  the card's button `power saver` shows only with a lower value.
+- **Cost,** release build, `still`, both outputs, 12 s: 12.5 ms of CPU per second and
+  94 wakeups of the main thread at rest, 14.2 and 97 after a level and a corner. That
+  is the bar's heartbeats. No timer runs for a level that is gone. Hidden: 0.
+- **On a bench:** the stand-ins for `pactl` and `ddcutil` must be on the shell's
+  `PATH` too. Turning game mode off reloads Hyprland, which takes H1's mode and the
+  `no_anim` rule away.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

@@ -115,8 +115,9 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ## Open decisions for David
 
-- **Weather:** off until `[weather] place` is set. It then sends the place to
-  wttr.in over plain http every 30 minutes. wttr.in itself was never asked.
+- **Weather:** off until `[weather] at` has a latitude and a longitude. It then
+  sends them, rounded to two decimals, to Open-Meteo over https once an hour.
+  Open-Meteo itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
   built. For most of the rest your design of 2026-12-29 is there and not yet
@@ -153,15 +154,14 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ### The bar's readout, status cell and weather
 
-- **Esc does not close a pinned readout,** against the spec: the bar has no
-  keyboard, and taking it would take the keys from the focused window. A click
-  on the cell, on another cell or on a workspace unpins it.
+- **Esc closes a pinned readout** since 2026-12-29: see "The bar's music and
+  weather".
 - **The readout does not animate:** `motion.json` has no entry for it; the
   prototype slides it in over 110 ms.
 - **"Threads busy"** counts threads at 50% load or more. The design does not say.
 - **Icons:** full ink when connected or on, faint when not. The wired icon
   stands for any connection: the design has no wifi icon.
-- **A failed weather request waits the full 30 minutes.**
+- **A failed weather request waits the full hour.**
 - Not seen: a battery readout (no battery here), bluetooth off, a pinned
   readout under a fullscreen window.
 
@@ -196,8 +196,8 @@ anti-flash, a click on the bar's name.
 - **Snip:** video with sound, the text of a box, its translation, an image search
   (off until a host is named), Pinta.
 - **Keys and bar:** volume, mic, light and media keys; the wheel, and clicks beside
-  the cells; a bar that hides (off by default) and comes with Super; hot corners
-  (off by default); battery warnings, and suspend at 5%.
+  the cells; a bar that hides (off by default) and comes with Super; the corners,
+  the levels and the battery have their own section below.
 - **Wallpaper:** a picture, or a random one; a command that recolors other
   programs (off by default).
 - **Control menu:** awake at start, keys for the agenda, a wheel for the month;
@@ -212,10 +212,10 @@ anti-flash, a click on the bar's name.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, cheatsheet, on-screen
-keyboard, wallpaper picker, translation card and the rest of
-`docs/to-design.md`. Off means off: no question
-for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
+The cheatsheet, on-screen
+keyboard, translation card and the rest of
+`docs/to-design.md`. Off means off: no
+virtual keyboard. Seen on the
 bench: no thread, no line in the log.
 
 ### Checked at the end, all tracks together
@@ -329,7 +329,7 @@ From the reports of the agents that built them.
 
 **Not done or not seen**
 
-- `/konachanwallpaper`. A picker behind `/wallpaper`
+- `/konachanwallpaper`
 - `/accentcolor`, `/dark` and `/light` color the shell only, unless `[colors] apply` is set
 - A floating window dropped inside its own workspace does not move there
 - The Lens button in the search bar. Quickshell's sum for any text (`kitty` gives `0 t²`), left out on purpose
@@ -460,53 +460,34 @@ From the reports of the agents that built them.
 
 #### Keys, bar, corners, battery
 
-**Decided**
+What this part said of the popup, the corners and the battery is replaced by
+"The levels, the corners and the battery". What still holds:
 
-- Volume goes in Quickshell's steps, 2% (1% below 10%) up to 100%, not in the 5% up to 150% of your `wpctl` keys. Cost: one function
 - The volume and mic binds are commented out in the docs, the brightness ones are not. Cost: five lines
 - Light goes on in gamma below the darkest step and comes back through it. Gamma above 1 is left alone
 - A hiding bar never keeps room for itself, or every window would move. Cost: one value
-- A corner is one pixel, opens by the pointer reaching it, on that monitor. Cost: hard to hit
-- For 400 ms a new corner counts nothing. Cost: a very quick second visit
-- 25, 15, 5 and 85% are your values, not Quickshell's defaults
-- A machine that starts below the last one is warned, not put to sleep. **Cost: it can run empty**
-- The low battery card goes when the charger is plugged in or out
-
-**Not done or not seen**
-
-- The upgrade, the suspend and the sounds were only logged
-- Fullscreen with corners or a hiding bar, `corners.bottom`, a second monitor
-- UPower never drove the battery reader: the signals were sent by hand
-- What moving the pointer over the bar costs
-
-**Risks**
-
-- The bar takes the pointer over both its sides now, so moving there wakes the shell
+- The bar takes the pointer over both its sides, so moving there wakes the shell. What that costs was not measured
 - A monitor's own buttons are not noticed: the first light key can jump
 - Light keys do nothing in the first seconds, while `ddcutil` looks for the monitors
-- Without UPower there are no warnings and no suspend; the log says so once
 - Only the first of two batteries is watched
-- Battery cards do not show while the shell is hidden or the control menu is open. The suspend still comes
+- `[bar] autohide` was not seen with a second monitor
 
 #### Pictures and colors
 
 **Decided**
 
 - The kind and the picture are in the config, not forgotten at a restart
-- The tile, the command and `/wallpaper` pass over the picture when there is none
-- A picture comes at once, without a motion: a motion is a design
+- What the tile, the command and `/wallpaper` do, and how a picture arrives, changed: see "The wallpaper menu"
 - One that cannot be read shows slate and a card, and stays in the config. Cost: a card at each start
 - `random` never takes the current one and passes over broken files
 - `[colors] apply` runs for the accent, the mode and the picture only. Cost: other programs keep a picture's colors until the next change
 - Of several changes it names picture, then accent, then mode
 - It gets its values in the environment and is no shell line. Colors edited by hand do not run it until the shell saves next
 - Thumbnails are in the shell's own cache. avif is read through ImageMagick
-- Ctrl+Super+T stays on the next kind until there is a picker
 
 **Not done or not seen**
 
 - `apply` ran a script that prints, and a stand-in for matugen. Nothing was recolored
-- The picker is not in the state, and no command opens it
 - What a picture costs under a fullscreen window. A rotated output. An SVG on a second monitor
 - Moving with the workspaces, blur on public networks, videos, the offer to enlarge, Konachan and osu!, dragging the clock
 - `random` in folders inside the folder. A picture replaced under its name needs a `reload`
@@ -515,7 +496,6 @@ From the reports of the agents that built them.
 
 - While Quickshell runs, its wallpaper covers this one
 - With `apply` set, Quickshell's scripts also change a running Quickshell and Hyprland's borders. They need Quickshell's folder and its Python environment to stay
-- Several very large pictures within a second are read side by side: 161 MB after such a run
 - Thumbnails of deleted files stay, about 100 kB each
 
 #### Control menu and agenda
@@ -978,6 +958,98 @@ Rulings, and what each costs if it is wrong:
 **Nobody saw:** a real model's answers, a command that ran, the exit of one that fails,
 the panel on your own monitors.
 
+## The wallpaper menu
+
+**What exists.** `hyprshellctl wallpaper` (Ctrl+Super+T, `/wallpaper` in run, the
+`wallpaper` button of the control menu) opens a menu at the top: slate, swirl and
+every picture of `[wallpaper] folder` as slats, the selected one open. A picture
+comes in as slats of 64px and then costs nothing. `its colors` gives the shell the
+picture's inks.
+
+**First.** The folder in the config is `~/Pictures/Wallpapers`, and you have no such
+folder: the menu then shows slate and swirl only. Name yours in `[wallpaper]
+folder`. If your config has `kind` or `picture` under `[wallpaper]`, take them out:
+they are `show` now, and a file with an unknown key is refused.
+
+**Try it.**
+
+1. `hyprshellctl wallpaper`, then hold the right arrow, type a part of a name, press
+   enter. Shift+enter uses it and stays. Ctrl+r takes a random one.
+2. Press `fit`, `its colors`, `change` and `on`. The dots under `its colors` are what
+   you would get, before you press.
+3. Choose a second picture while the first still arrives.
+
+Pictures beside the design: `wallpaper-menu-*` and `wallpaper-picture-*-compare.png`
+in the scratchpad's `final4`.
+
+**Rulings.**
+
+- `hyprshellctl wallpaper` opens the menu and no longer goes round the kinds. Why: the
+  menu is what the design has. Cost if wrong: a command of its own
+- `kind` and `picture` became the design's `show`, with no way to read the old keys.
+  Cost: a config that has them is refused until they are out
+- What one screen has for itself is in `[wallpaper.on]`, a key the design does not
+  have: its `on` has to be kept somewhere. Cost: one key
+- `on` counts for the next one you use. Turned back to `both screens`, this screen's
+  wallpaper goes to all of them. With any number of screens but two it says `all screens`
+- The inks of a picture are written into `swirl` and `accent`, so the lock and other
+  programs have them. Colors of your own that are no preset are saved as one first.
+  Turning it off gives yours back, but not after a restart: then the design's
+- A color moved by hand in the color menu turns `its colors` off. The text color does not
+- `change` counts from when you set it. What was missed while the shell was off or
+  hidden comes once
+- The commands act on every screen
+- A file that cannot be read stays in the row without a picture, says `cannot be
+  read`, and cannot be used. The design has no words for it
+- The old and the new picture are two draws, not one as the spec says. Why: the same
+  pixels, and it also works over slate, swirl and a third choice in between. Cost: none seen
+- The menu and the control menu close each other: they would overlap
+
+**Not seen.** Your monitors, a real keyboard, a real bind, one of your pictures, a
+rotated output, avif, a picture that changes at midnight or at a real login.
+
+**Risks.** While Quickshell runs, its wallpaper covers this one. The small pictures in
+`~/.cache/hyprshell/thumbnails` are never swept, up to 200 kB each.
+
+## Notifications, the color menu and other programs
+
+**Before the first start outside a dry run:** the shell writes the colors of GTK and kitty
+right away, because `[apps] follow` lists all four, as in the design's config. That adds one
+line to your `gtk.css` (both) and one to `kitty.conf`, which is a link into your dotfiles.
+`follow = []` in `hyprshell.toml` prevents it. Turning a program off later takes it back.
+
+**Try it**
+
+1. `notify-send -a test one`, then `notify-send -a test two`: one card, with a 2.
+2. `hyprshellctl control`, `colors`, `other programs`: turn `kitty` off and on, and watch a
+   terminal. Open a GTK program after that.
+3. Choose a picture as wallpaper, open the color menu, `take the picture's`. Move a dot.
+
+**Decided**
+
+- `[colors] apply` stays beside `[apps]`: it is your own command, and off. Cost if wrong: delete `apply.rs`
+- `preset` is the last row under `night mode`, and `save as preset` the first word under it (`take the picture's` stands above it), so the design's own rows keep their places. Cost: two lines
+- The brain stands beside `back` at 1080, and is not there when `take the picture's` is. Cost: one condition
+- `swirl moves` says what you see: `still` in game mode. A press takes the paint back from game mode. Cost: small
+- Notes of different urgency do not share a card. Cost: one comparison
+- Buttons that do not fit beside the others are left out. Cost: a second line, and higher cards
+- The control menu's list shows one button for each note, as before. Cost: small
+- GTK 3 gets the names with `_`, as libadwaita had them before its variables. The design's note says only "the same names". Cost: one function
+- `color-scheme` goes back to what it was when GTK is turned off. Cost: small
+- Your own `workbench.colorCustomizations` give way while VS Code follows, and come back
+
+**Can go wrong**
+
+- Quickshell's `matugen` writes `gtk.css` anew with each wallpaper. The shell's line is then gone until its next start or change of colors.
+- Qt needs `QT_QPA_PLATFORMTHEME=qt6ct` in the session and a `~/.config/qt6ct`. Without the folder the switch does nothing, and nothing says so.
+
+**Nobody saw:** a real program in these colors; a real `SIGUSR1`; the cards on your own
+monitors; the control menu's list with grouped notes that have buttons.
+
+**It happened:** while this was built, four test notifications (`discord`, `hello` and
+`test`, twice, at 04:35) went to your real session, because a script had not loaded the
+bench's environment. Nothing else left the bench.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.
@@ -1362,3 +1434,77 @@ Written by the agent that built each surface, unedited.
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries
 - After a monitor is removed, Hyprland may focus another one than the pointer is on, and a menu opens there
+
+## The levels, the corners and the battery
+
+**Try it**
+
+1. `hyprshellctl volume up`, then `volume mute`. The bar bulges and says it. Drag the
+   dots. Then turn the volume in another program: it must say that too.
+2. Add the `caps` bind (`docs/binds.md`, section 2) and press Caps Lock.
+3. Hold the pointer in the top left corner of the desktop, then in the top right one.
+   Leave one early: the paint goes back. The wheel there is light and volume.
+4. A battery cannot be tried on this machine. On a laptop, start with
+   `[battery] low = 90` and look at the first card. `empty` **really hibernates**.
+
+**Decided**
+
+- One `pactl subscribe` runs as long as the shell is visible, because the spec wants
+  every program's change said. Cost if wrong: `vm.hears`, one line
+- Five points a step for keys and wheel (`[bar] step`), in place of Quickshell's 2 and
+  1%. Cost: one value
+- With the bar hidden, or under a fullscreen window, a level rises from the edge of the
+  screen. The spec does not say. Cost: one condition
+- Automatic changes of the power profile are not said, or the charger would say two
+  things. Cost: small
+- The corners are on by default, as in the design's config. `top_left = ""` turns one off
+- Only the outer corners of the desktop count, not those between two monitors. Cost:
+  one function
+- The hold time does not follow `controls_ms`: it is how long you mean it
+- After a panel has closed, its corner counts nothing for 400 ms. Cost: a very quick
+  second visit
+- One card for the battery: a new warning takes the place of the last. The reference
+  shows both at once. Cost: ids
+- At 2% there are 20 s and no `not yet`, no cross. That is the design; the numbers are
+  constants in `battery.rs`
+- `full` and `sound` stay in `[battery]` although the design has no such keys, because
+  Quickshell had both. `critical` and `suspend` are gone: a config with them is rejected
+- An unreadable battery file at the end of the countdown does not stop it. Cost: a
+  machine that hibernates once too often, not one that runs empty
+- Light by key counts from the last value the shell knew of a monitor on DDC
+
+**Nobody saw:** a real battery, UPower, logind, a real hibernate, the sounds, a real
+key or bind, your own monitors. The layers in `panel` and `screen` mode. A countdown
+while the shell is hidden has a unit test only. `[bar] scroll`, a list in the
+design's config, is not built.
+
+**Can go wrong**
+
+- Hibernating needs swap, and this machine has none; logind then says no and the shell
+  sleeps instead. A machine that says yes and then fails stays on, locked
+- Without UPower there are no warnings; the log says so once
+- Corners on by default may open ask while you throw the pointer to a window's corner
+
+## The bar's music and weather
+
+**Look at these on your desktop.** The bench saw the two readouts by day and by
+night, the three buttons, the drag and the wheel. It did not see the rest:
+
+1. Pin a readout with a left click, then press Esc. Pin it again and click on
+   the desktop. Both must close it, and the keys must reach the window again.
+2. Play something with a cover, a jpeg if you can. Without one a piece of paint
+   stands there.
+3. Start two players. The player's name turns into a button that shows the next.
+4. Set `[weather] at` and wait for the temperature. Open-Meteo was never asked.
+
+**Rulings**
+
+- A pinned readout takes the keyboard, or Esc could not reach it. So a pin does
+  not last while you type in another window. Cost if wrong: one line in `holds()`.
+- The design draws one player. With several, the name is the way to the others,
+  and nothing more is drawn.
+- The spec names no weather service. Open-Meteo has the hours, the chance of rain
+  and the four days the design shows, and wants no key.
+- `place` is only the label in the readout. `url` is a key the design lacks.
+- Snow has no icon in the design: the rain icon stands there, the word is `snow`.
+- The readouts do not move: `motion.json` has no entry for them.

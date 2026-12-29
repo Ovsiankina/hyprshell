@@ -20,7 +20,7 @@
 //!   sleep, nothing is due. Between deadlines only the motion of a card needs
 //!   frames: it comes from `Popup::since` and leaves from `Popup::leaving`.
 //! - **User actions:** the cross is [`Notes::dismiss`], a click on the title
-//!   [`Notes::act`] with [`DEFAULT_ACTION`], the button (`Note::button`)
+//!   [`Notes::act`] with [`DEFAULT_ACTION`], a button (`Note::buttons`)
 //!   [`Notes::act`] with its key, the pointer over the cards [`Notes::point`],
 //!   "clear" [`Notes::clear`], the quiet button [`Notes::set_quiet`], opening
 //!   and closing the control menu [`Notes::set_menu_open`].
@@ -72,15 +72,43 @@ pub struct Note {
     /// All that is kept of a note's pictures. Nothing was opened or checked:
     /// a view that draws a path must take regular files only.
     pub icon: Option<Icon>,
+    /// A warning of the battery: nothing holds it back.
+    pub alarm: Option<Alarm>,
     /// What of the texts fits on a card.
     pub card: CardText,
 }
 
+/// The battery's cards. They come through quiet, game mode and the control
+/// menu, and wait behind nobody.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Alarm {
+    Low,
+    /// Its title is on red and a heartbeat stands under it.
+    Counts,
+    /// The same, and nobody can close it.
+    Firm,
+}
+
+impl Alarm {
+    pub fn counts(self) -> bool {
+        self != Alarm::Low
+    }
+}
+
 impl Note {
-    /// The one action a card has room for: the first that is not the click
-    /// on the note itself.
-    pub fn button(&self) -> Option<&Action> {
-        self.actions.iter().find(|a| a.key != DEFAULT_ACTION)
+    /// The last warning of the battery.
+    pub fn counts(&self) -> bool {
+        self.alarm.is_some_and(Alarm::counts)
+    }
+
+    /// The actions with a button of their own: all but the click on the note
+    /// itself. A card shows as many as fit next to each other.
+    pub fn buttons(&self) -> impl Iterator<Item = &Action> {
+        self.actions.iter().filter(|a| a.key != DEFAULT_ACTION)
+    }
+
+    fn firm(&self) -> bool {
+        self.alarm == Some(Alarm::Firm)
     }
 
     /// Its text for the clipboard, or its title when it has no text.
