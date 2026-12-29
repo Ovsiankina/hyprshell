@@ -37,8 +37,8 @@ pub struct Palette {
     pub red: Rgba,
     /// Text and dots on red.
     pub on_red: Rgba,
-    /// A vital that is well, heavy and critical: its words and its heartbeat, on
-    /// ground, plate and plate-hi.
+    /// The heartbeat of a vital that is well, heavy and critical, on ground,
+    /// plate and plate-hi.
     pub vitals: [Rgba; 3],
     /// The dark ground of code in both modes: code in ask, terminals, the crosshair's preview.
     /// With a ground of the user's it is the one of the night. No other color of theirs moves it,

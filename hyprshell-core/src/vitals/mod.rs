@@ -131,7 +131,7 @@ impl Reading {
         Reading { vital, value, level, charging }
     }
 
-    /// So bad that the cell is red and not only what is written in it: 95 and
+    /// So bad that the cell is red and not only its heartbeat: 95 and
     /// more, for a battery 5 and less.
     pub fn alarms(&self) -> bool {
         self.value.is_some_and(|v| stress(self.vital.gauge(), v.round()) >= ALARM)

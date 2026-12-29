@@ -48,7 +48,7 @@ Two modes, `day` and `night`. Night is the dark plum of the slate menu's own swi
 | chosen | `accent-fill` with `on-accent` | Outline of the selected lettering, active workspace, active window. |
 | yours | `swirl-2` with `on-swirl-2` | Your messages, the notification count. |
 | look here | `swirl-3` with `on-swirl-3` | Captions, urgent, heavy. |
-| vitals | `vital-good`, `vital-heavy`, `vital-critical` | Green, yellow, red: words and heartbeats of the vitals, on `ground`, `plate` and `plate-hi`. |
+| vitals | `vital-good`, `vital-heavy`, `vital-critical` | Green, yellow, red: the heartbeats of the vitals, never their words, on `ground`, `plate` and `plate-hi`. |
 | critical | `red` with `on-red` | A vital from 95% (battery to 5%), the last battery warning. Nothing else is red, except the glitch of an arriving mark or password shape. |
 
 - `swirl-2` and `swirl-3` are never text on the sheet. By day both are under 2:1.

@@ -490,9 +490,9 @@ fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec
     let p = pen.p;
     for (i, vital) in all.iter().enumerate() {
         sheets.extend(part(i, BEAT * i as f32).map(|mut page| {
-            let (on, unlit) = match vital.alarms {
-                true => (p.on_red, Rgba { a: 0.28 * p.on_red.a, ..p.on_red }),
-                false => (level_ink(p, vital.level), p.slit),
+            let (on, lit, unlit) = match vital.alarms {
+                true => (p.on_red, p.on_red, Rgba { a: 0.28 * p.on_red.a, ..p.on_red }),
+                false => (p.ink, level_ink(p, vital.level), p.slit),
             };
             if vital.alarms {
                 page.block((0.0, -4.0, 356.0, BEAT - 4.0), size::CELL, p.red);
@@ -500,7 +500,7 @@ fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec
             page.left(PAD, 4.0, vital.name, OPTION, on);
             page.left(PAD, 34.0, vital.text.as_str(), VALUE, on);
             // After the graphs of the system panel.
-            let graph = Graph::beat(8 + i as u32, &vital.trace, READOUT, on, unlit);
+            let graph = Graph::beat(8 + i as u32, &vital.trace, READOUT, lit, unlit);
             page.graphs.push((Rectangle::new(Point::new(344.0 - graph.size().width, 0.0), graph.size()), graph));
             page
         }));

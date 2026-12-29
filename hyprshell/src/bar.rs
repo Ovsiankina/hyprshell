@@ -457,10 +457,10 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
     let last = cells.len().saturating_sub(1);
     let row = cells.iter().enumerate().map(|(i, vital)| {
         let on_touch = |touch| on_cell(Cell::Vital(vital.vital), touch);
-        // The level colors what is written; only the worst fills the cell.
-        let (fill, on, unlit) = match vital.alarms {
-            true => (p.red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
-            false => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, level_ink(p, vital.level), p.slit),
+        // The level colors the heartbeat; only the worst fills the cell.
+        let (fill, on, lit, unlit) = match vital.alarms {
+            true => (p.red, p.on_red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
+            false => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, p.ink, level_ink(p, vital.level), p.slit),
         };
         let radius = border::Radius::default()
             .left(if i == 0 { size::CELL } else { 0.0 })
@@ -474,7 +474,7 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
                 name,
                 // The number ends where the trace begins, whatever its width.
                 container(number).width(Length::Fill).align_x(Horizontal::Right).padding(Padding::ZERO.right(GAP)),
-                Graph::beat(i as u32, &vital.trace, CELL, on, unlit),
+                Graph::beat(i as u32, &vital.trace, CELL, lit, unlit),
             ]
             .align_y(Vertical::Center)
             .width(VITAL - 2.0 * PAD)
