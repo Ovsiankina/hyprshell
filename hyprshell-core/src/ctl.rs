@@ -73,8 +73,9 @@ pub enum Command {
     Media(Do),
     /// The volume and light keys, for the focused monitor.
     Press(Press),
-    /// Open the on-screen keyboard on the focused monitor, or close it. Not
-    /// before something draws it: `hyprshellctl` says so.
+    /// Caps lock was pressed: say whether it is on.
+    Caps,
+    /// Open the on-screen keyboard on the focused monitor, or close it.
     Keyboard,
     /// Print the keybinds Hyprland has, all or those with the words behind it.
     /// `hyprshellctl` asks Hyprland itself; the shell is not asked.
@@ -140,6 +141,7 @@ impl Command {
         Command::Press(Press::MicMute),
         Command::Press(Press::Light(Turn::Up)),
         Command::Press(Press::Light(Turn::Down)),
+        Command::Caps,
         Command::Keyboard,
         Command::Keys,
         Command::Tray,
@@ -202,6 +204,7 @@ impl Command {
             Command::Press(Press::MicMute) => "mic mute",
             Command::Press(Press::Light(Turn::Up)) => "light up",
             Command::Press(Press::Light(Turn::Down)) => "light down",
+            Command::Caps => "caps",
             Command::Keyboard => "keyboard",
             Command::Keys => "keys",
             Command::Tray => "tray",

@@ -142,8 +142,8 @@ impl shader::Primitive for Paint {
     }
 }
 
-/// The dots alone. Nothing answers the pointer. For the level over the bar,
-/// the lock screen and the timer.
+/// The dots alone. Nothing answers the pointer. For the lock screen and the
+/// timer.
 #[allow(dead_code)]
 pub fn bare<'a, Message: 'a>(grain: Grain) -> Element<'a, Message> {
     let height = grain.size().height;
@@ -172,6 +172,8 @@ struct Slider<'a, Message> {
 }
 
 struct Hand {
+    /// Whose dots they were: another slider in this place starts anew.
+    slot: u32,
     down: bool,
     /// Scrolled so far towards the next step.
     scrolled: f32,
@@ -185,7 +187,13 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
 
     /// One that appears is where it is: only a change moves.
     fn state(&self) -> tree::State {
-        tree::State::new(Hand { down: false, scrolled: 0.0, seen: Seen::at(self.grain.value) })
+        tree::State::new(Hand { slot: self.grain.slot, down: false, scrolled: 0.0, seen: Seen::at(self.grain.value) })
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        if tree.state.downcast_ref::<Hand>().slot != self.grain.slot {
+            tree.state = Widget::<Message, Theme, Renderer>::state(self);
+        }
     }
 
     fn size(&self) -> Size<Length> {

@@ -2,12 +2,15 @@
 //! as a finger would, for the nested compositor only.
 //!
 //! `osk_bench [word]...`: a word is what a key shows at that moment (`a`,
-//! `shift`, `enter`) or `#30`, its code; `hold:MS` lengthens the next touch,
+//! `shift`, `enter`) or `#30`, its code (`#57` is space); `hold:MS` lengthens the next touch,
 //! `wait:MS` waits, `die` leaves with the next key
 //! down and without a word, `leave` in good order. Alone it prints the keys.
 //! `OSK_LAYOUT` and `OSK_OPTIONS` stand in for the layout of the bench.
 
+use hyprshell_core::config::SwirlMode;
+use hyprshell_core::motion::Pace;
 use hyprshell_core::osk::{Board, Door, Hand, Osk};
+use hyprshell_core::theme::DAY;
 use std::time::{Duration, Instant};
 
 fn main() -> Result<(), String> {
@@ -21,7 +24,7 @@ fn main() -> Result<(), String> {
     }
     println!("{rules:?}");
     let board = Board::of(&rules)?;
-    let mut osk = Osk::new(String::new(), board.clone());
+    let mut osk = Osk::new(String::new(), board.clone(), Duration::ZERO, Pace::DESIGN);
     let words: Vec<String> = std::env::args().skip(1).collect();
     if words.is_empty() {
         for row in &board.rows {
@@ -47,10 +50,10 @@ fn main() -> Result<(), String> {
             (die, leave) = (word == "die", word == "leave");
             continue;
         }
-        let view = osk.view();
+        let view = osk.view(DAY, SwirlMode::Still, 0.0, (0, 0), start.elapsed());
         let code = view.rows.iter().flatten().find(|k| k.label == word || format!("#{}", k.code) == word);
         let code = code.ok_or_else(|| format!("no key shows {word:?} now"))?.code;
-        door.send(osk.hand(Hand::Down(code), start.elapsed()));
+        door.send(osk.hand(Hand::Down(code), start.elapsed(), Pace::DESIGN));
         sleep(hold);
         if die {
             std::process::exit(0);
@@ -60,7 +63,7 @@ fn main() -> Result<(), String> {
             sleep(50);
             return Ok(());
         }
-        door.send(osk.hand(Hand::Up, start.elapsed()));
+        door.send(osk.hand(Hand::Up, start.elapsed(), Pace::DESIGN));
         sleep(20);
         hold = 20;
     }

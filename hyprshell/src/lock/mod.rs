@@ -33,6 +33,7 @@ mod pam;
 mod stand_in;
 
 use crate::freeze::Frozen;
+use hyprshell_core::battery::Handover;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
 use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
@@ -290,6 +291,8 @@ pub enum Message {
     SeekBy(f32),
     /// The player was told.
     Told,
+    /// The machine hibernates soon, or no longer does: the shell says so.
+    Battery(Option<Handover>),
     /// What the compositor says of its monitors, asked once a minute.
     Monitors(Vec<hypr::Monitor>),
     /// Somebody moved the pointer while the monitors were off.
@@ -338,6 +341,8 @@ struct Shown {
     mode: &'static str,
     vitals: Vitals,
     player: Option<look::Player>,
+    /// `hibernates in 42 s`.
+    battery: Option<String>,
 }
 
 /// The hand on the player's line. One order at a time: the knob follows the
@@ -390,6 +395,8 @@ struct App {
     begun: bool,
     /// Every monitor is off: nothing is measured, nothing moves.
     asleep: bool,
+    /// The countdown the shell told of.
+    handover: Option<Handover>,
 }
 
 impl App {
@@ -432,6 +439,7 @@ impl App {
             seeking: Seeking::default(),
             begun: false,
             asleep: false,
+            handover: None,
         };
         // The lock is asked for with the first message; its surfaces follow.
         let ask = if preview { Task::none() } else { Task::done(Message::Lock) };
@@ -519,6 +527,10 @@ impl App {
             }
             Message::Stir => {
                 self.asleep = false;
+                Task::none()
+            }
+            Message::Battery(handover) => {
+                self.handover = handover;
                 Task::none()
             }
             Message::Stroke(stroke) => {
@@ -728,7 +740,10 @@ impl App {
         self.moving = self.lock.running(now) || self.exit != Exit::No;
         let second = self.media.as_ref().filter(|_| !self.asleep).and_then(|(m, _)| m.next_second(Instant::now())).map(|left| now + left);
         let hand = self.seeking.hand.map(|(_, until)| until).filter(|until| *until > now);
-        self.wake = [self.lock.wake(now), Some(self.minute), second, hand].into_iter().flatten().min();
+        let clock = std::time::SystemTime::now();
+        let battery = self.handover.filter(|_| !self.asleep);
+        let number = battery.and_then(|b| b.next(clock)).map(|left| now + left);
+        self.wake = [self.lock.wake(now), Some(self.minute), second, hand, number].into_iter().flatten().min();
         let widths: Vec<usize> = self.widths().values().copied().collect();
         self.vitals.want(widths);
         let view = self.lock.view(now);
@@ -747,6 +762,7 @@ impl App {
             mode: core::mode_label(self.config.colors.mode),
             vitals: self.vitals.clone(),
             player: self.player(now),
+            battery: battery.and_then(|b| b.says(clock)),
         };
         if self.shown.as_ref() != Some(&shown) {
             self.shown = Some(shown);
@@ -785,6 +801,7 @@ impl App {
                     field,
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
+                    battery: shown.battery.as_deref(),
                 },
                 size,
             )
@@ -801,6 +818,7 @@ impl App {
             if watched && !self.config.lock.info.is_empty() { Subscription::run_with(self.config.lock.info.clone(), vitals) } else { Subscription::none() },
             if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
             if self.exit == Exit::No && self.config.lock.media { Subscription::run(playing) } else { Subscription::none() },
+            if self.exit == Exit::No { Subscription::run(countdown) } else { Subscription::none() },
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
@@ -920,6 +938,27 @@ fn playing() -> impl iced::futures::Stream<Item = Message> {
             }
         }
         drop(stop);
+    })
+}
+
+/// The countdown of a battery that is nearly empty, which the shell keeps in a
+/// file for as long as it runs.
+fn countdown() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let found = tokio::task::spawn_blocking(|| hyprshell_core::battery::find().and(Handover::path())).await;
+        let Ok(Some(path)) = found else { return };
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel(1);
+        let _watcher = match crate::subscriptions::watch_file(&path, None, tx) {
+            Ok(watcher) => watcher,
+            Err(e) => return tracing::warn!("lock: the battery's countdown will not show: {e}"),
+        };
+        loop {
+            let file = path.clone();
+            let now = tokio::task::spawn_blocking(move || Handover::read(&file)).await.ok().flatten();
+            if iced::futures::SinkExt::send(&mut out, Message::Battery(now)).await.is_err() || iced::futures::StreamExt::next(&mut rx).await.is_none() {
+                return;
+            }
+        }
     })
 }
 

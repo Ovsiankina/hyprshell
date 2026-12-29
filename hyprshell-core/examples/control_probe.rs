@@ -15,7 +15,7 @@ fn main() {
         }
     }
     println!("night: {:?}", Night::read(&System));
-    for audio in AudioReader::connect(Box::new(System)).expect("pactl") {
+    for audio in AudioReader::connect(Box::new(System), true).expect("pactl") {
         println!("audio: {audio:#?}");
         if !std::env::args().any(|a| a == "--events") {
             break;

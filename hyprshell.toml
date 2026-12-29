@@ -44,16 +44,21 @@ workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
 updates_minutes = 60   # how often pending updates are counted; never at start
 autohide = false       # true: the bar is there only while the pointer is at the bottom edge or a menu is open, over the windows
 tray = []              # the programs with a place in the bar, by name, such as "nextcloud"; the others are behind the arrow, whose list writes this
+step = 5               # how many points a volume or light key and a notch of the wheel move, 1 to 50
+
+[levels]
+life_ms = 1200         # how long the bar says what a key or a program just changed, 200 to 60000
 
 [corners]
-enabled = false        # true: the pointer in the left corner opens and closes ask, in the right one the control menu
-bottom = false         # the bottom corners instead of the top ones
+top_left = "ask"       # ask | control: what the pointer opens while it is held in this corner of the desktop; "" turns it off
+top_right = "control"
+hold_ms = 220          # how long it is held there, 50 to 5000; a click does not wait
 scroll = true          # the wheel in the left corner is light, in the right one volume
 
 [battery]
-low = 25               # a card when it is down to this many percent; 0 is never, here and below. Nothing of it on a machine without a battery
-critical = 15          # another one
-suspend = 5            # the machine goes to sleep
+low = 20               # a card at this many percent; 0 is never, here and below. Nothing of it on a machine without a battery
+empty = 5              # counts down, then locks and hibernates; at 2% once more, from 20 s
+wait_s = 60            # how long it counts, 10 to 600
 full = 85              # a card when it is charged to this
 sound = true           # with each of them and at the plug (needs ffplay)
 saver_below = 20       # the saver profile takes over while it runs down below this many percent; 0 leaves the profile alone
@@ -97,8 +102,9 @@ rhythm = "25 / 5"      # minutes of focus and of break: 25 / 5 | 50 / 10 | 15 / 
 sound = false          # play the alarm at the end of each round (needs ffplay)
 
 [weather]
-place = ""             # naming one shows its temperature in the bar and sends the place to url, unencrypted, every 30 minutes; empty: no cell, no request
-url = "http://wttr.in" # asked for /<place>?format=%t; http only
+place = "home"         # what the readout calls it; never sent
+at = [0.0, 0.0]        # latitude and longitude of the place; both 0: no cell, no request
+url = "https://api.open-meteo.com"  # gets the place, rounded to a kilometre, once an hour while a bar is in sight; or a server of your own that speaks /v1/forecast
 
 [snip]
 boxes = ["windows", "panels", "content"]  # what gets a box of its own; content is what is found inside the other two
@@ -125,6 +131,9 @@ source = "monitor"     # what hyprshellctl song listens to; monitor: what the sp
 every_s = 4            # listens this long before it asks, and before it asks again
 timeout_s = 16         # gives up then, at most 120
 recognize = "songrec recognize --json"  # gets the path of a wav file; songrec sends a fingerprint of the sound to Shazam, only when you ask
+
+[keyboard]
+touch = true           # the on-screen keyboard comes up by itself when a finger gives a text field the focus, never for a mouse; nothing listens on a machine without a touchscreen
 
 [lock]
 pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d

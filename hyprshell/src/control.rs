@@ -183,7 +183,7 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::Internet => Some(include_bytes!("../assets/icons/wired.svg")),
         Tile::Bluetooth => Some(include_bytes!("../assets/icons/bluetooth.svg")),
         Tile::Audio => Some(include_bytes!("../assets/icons/speaker.svg")),
-        Tile::NightLight => Some(include_bytes!("../assets/icons/moon.svg")),
+        Tile::NightLight => Some(crate::icons::MOON),
         Tile::NightMode => Some(include_bytes!("../assets/icons/contrast.svg")),
         Tile::Awake => Some(include_bytes!("../assets/icons/cup.svg")),
         Tile::Quiet => Some(include_bytes!("../assets/icons/quiet.svg")),
@@ -286,10 +286,11 @@ fn note<'a, Message: Clone + 'a>(
         0 => from(p, slot, g, when.into(), known_width(&n.when, type_::TEXT, type_::SMALL.0), on_touch),
         _ => when.into(),
     };
-    let title = container(wrapped(&n.title, TITLE, if n.urgent { p.on_swirl_3 } else { p.ink })).padding([0.0, TEXT]);
+    let (pill, on_pill) = if n.counts { (p.red, p.on_red) } else { (p.swirl[2], p.on_swirl_3) };
+    let title = container(wrapped(&n.title, TITLE, if n.urgent { on_pill } else { p.ink })).padding([0.0, TEXT]);
     let title = Face::new(title);
     let title = match (n.urgent, n.opens) {
-        (true, _) => title.plate(chip(slot, p.swirl[2])),
+        (true, _) => title.plate(chip(slot, pill)),
         (_, true) => title.hover(chip(slot, p.plate_hi)),
         _ => title,
     };

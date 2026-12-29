@@ -59,11 +59,11 @@ pub fn load(path: &Path) -> Vec<Note> {
             body: k.body,
             urgent: k.urgent,
             actions: Vec::new(),
-            critical: false,
             resident: false,
             transient: false,
             timeout: None,
             icon: None,
+            alarm: None,
             card: CardText::default(),
         })
     };
@@ -107,11 +107,11 @@ mod tests {
             body: "a < b & \"c\"\u{e9}".into(),
             urgent: true,
             actions: vec![Action { key: "open".into(), label: "open".into() }],
-            critical: false,
             resident: true,
             transient: false,
             timeout: None,
             icon: Some(Icon::Path("/tmp/a.png".into())),
+            alarm: None,
             card: CardText::default(),
         }
     }

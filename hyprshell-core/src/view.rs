@@ -4,22 +4,23 @@
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
 use crate::mark::{Mark, MarkView};
-use crate::media::{self, MediaView};
+use crate::media::{self, MusicView};
 use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
-use crate::config::{Starts, SwirlMode};
+use crate::config::{Opens, Starts, SwirlMode};
 use crate::agenda::Page;
 use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
-use crate::notify::{CardParts, DEFAULT_ACTION, Note};
+use crate::edges::Corner;
+use crate::notify::{Alarm, CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
 use crate::polkit::AuthView;
-use crate::osd::Osd;
+use crate::osd::{Osd, Value, What};
 use crate::quit::Parts;
-use crate::readout::Fact;
+use crate::readout::{Cell, Fact, Readout, Shows};
 use crate::snip::Sight;
 use crate::state::State;
 use crate::theme::Palette;
@@ -29,7 +30,6 @@ use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
 use crate::weather;
-use crate::layout::{self, Layout};
 use crate::wall::{self, Arrival, Base, Coming};
 use crate::wall_menu::WallMenuView;
 use crate::window::FocusedWindow;
@@ -69,14 +69,16 @@ pub struct ViewModel {
     /// Shared, and the same one while nothing in it changes: see the shell's
     /// `sheet.rs`.
     pub game: Option<Arc<GameView>>,
-    /// The readout above a vital, on one monitor.
+    /// The readout above a cell of the bar, on one monitor.
     pub readout: Option<ReadoutView>,
     /// The agenda's clock over a bar, on one monitor.
     pub clock_pop: Option<ClockPopView>,
     /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
-    /// The mixer is on screen: listen to the sound server.
+    /// The mixer is on screen: the apps' volumes count too.
     pub audio: bool,
+    /// A volume that anyone changes is said: listen to the sound server.
+    pub hears: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
     /// Snip and record, by monitor name.
@@ -109,29 +111,25 @@ pub struct ViewModel {
     /// The monitors whose bottom edge brings the bar back, and those whose
     /// corners open the panels.
     pub edges: BTreeSet<String>,
-    pub corners: BTreeSet<String>,
-    pub bottom_corners: bool,
+    pub corners: Vec<(String, Side)>,
+    /// The corner the pointer is held in, while its paint shows.
+    pub corner: Option<CornerView>,
     /// The bars lie over the windows and keep no room for themselves.
     pub over: bool,
-    /// What is behind the bar's temperature, and the keyboard's layout. `None`
-    /// until something can show them.
-    pub weather: Option<weather::More>,
-    pub layout: Option<Layout>,
-    /// What a key did last. `None` until something can show it.
-    pub osd: Option<Osd>,
+    /// What the bar bulges to say.
+    pub osd: Option<LevelView>,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
     /// The name, the list or the menu over its cells, on one monitor.
     pub tray_pop: Option<TrayPopView>,
-    /// The monitors where a click anywhere else closes that.
+    /// The monitors where a click anywhere else closes that, or a readout.
     pub away: BTreeSet<String>,
-    /// The players, while something shows them: see [`crate::media::view`].
-    pub media: Option<MediaView>,
+    /// The address of a cover to fetch, for the open readout.
+    pub cover: Option<String>,
     /// The permission card, on one monitor, until it has left.
     pub auth: Option<AuthView>,
-    /// The on-screen keyboard, on one monitor. `None` until something draws
-    /// it: see [`crate::osk::shown`].
-    pub osk: Option<OskView>,
+    /// The on-screen keyboard, on one monitor, until it has left.
+    pub osk: Option<Arc<OskView>>,
     /// An answer came while the ask panel was closed. Nothing on the bar
     /// shows it yet.
     pub answered: bool,
@@ -153,8 +151,6 @@ pub struct VitalView {
     pub text: String,
     pub level: Level,
     pub trace: Trace,
-    /// Its readout is open.
-    pub open: bool,
 }
 
 /// The agenda's clock above its cell in a bar.
@@ -165,18 +161,46 @@ pub struct ClockPopView {
     pub clock: ClockView,
 }
 
-/// The readout above a vital.
+/// The readout above a cell of the bar.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ReadoutView {
     pub output: String,
     pub palette: Palette,
-    /// Which cell of the row it hangs over.
-    pub index: usize,
+    pub cell: Cell,
+    /// Where it begins, from the left edge of the output.
+    pub x: f32,
+    /// It has the keyboard, and a click elsewhere closes it.
+    pub pinned: bool,
+    pub shows: Shown,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Shown {
+    Vital(PulseView),
+    Music(MusicView),
+    /// What the config calls the place, and the answer for it.
+    Weather(String, Arc<weather::Report>),
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct PulseView {
     pub name: &'static str,
     /// Which part of the machine it is: `all 24 threads`.
     pub place: String,
     pub trace: Trace,
     pub facts: Vec<Fact>,
+}
+
+impl State {
+    fn readout_view(&self, palette: &Palette) -> Option<ReadoutView> {
+        let r = self.readout.as_ref()?;
+        let shows = match &r.shows {
+            Shows::Vital(pulse) => Shown::Vital(PulseView { name: pulse.vital.name(), place: pulse.place(), trace: pulse.trace.clone(), facts: pulse.facts() }),
+            Shows::Music(_) => Shown::Music(self.music_view()?),
+            Shows::Weather => Shown::Weather(self.config.weather.place.clone(), self.weather.clone()?),
+        };
+        Some(ReadoutView { output: r.output.clone(), palette: palette.clone(), cell: r.cell(), x: r.x, pinned: r.pinned, shows })
+    }
 }
 
 /// The tray's cell: the programs with a place in the bar, then the arrow.
@@ -261,6 +285,8 @@ pub struct BarView {
     /// The title of what is playing, and whether it does or is paused.
     pub media: Option<String>,
     pub playing: bool,
+    /// The cell with the open readout.
+    pub open: Option<Cell>,
     /// Empty before the first sample and on a covered monitor.
     pub vitals: Vec<VitalView>,
     /// Empty until Hyprland has answered.
@@ -282,8 +308,8 @@ pub struct BarView {
     pub time: String,
     /// `mon 28 dec`.
     pub date: String,
-    /// `5 °C`. `None` without a place in the config or an answer.
-    pub weather: Option<String>,
+    /// The sky and `5 °C`. `None` without a place in the config or an answer.
+    pub weather: Option<(weather::Icon, String)>,
     /// Connected through something.
     pub internet: bool,
     /// On or off, `None` without an adapter.
@@ -462,8 +488,9 @@ pub struct ToastView {
     /// The labels of its buttons, as [`Note::buttons`] counts them.
     pub actions: Vec<String>,
     pub urgent: bool,
-    /// On red.
-    pub critical: bool,
+    /// How the battery warns, and the heartbeat of the one that counts.
+    pub alarm: Option<Alarm>,
+    pub trace: Option<Trace>,
     /// How many notes of its program are in it.
     pub count: usize,
     /// How many dots of its time are left. `None` for one that stays.
@@ -473,6 +500,58 @@ pub struct ToastView {
     pub pulled: f32,
     /// False once it is leaving: it takes no more input.
     pub open: bool,
+}
+
+/// The level over the middle of the bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LevelView {
+    pub output: String,
+    pub palette: Palette,
+    pub what: What,
+    pub value: Value,
+    /// 1 behind the bar, 0 there.
+    pub away: f32,
+    /// False once it sinks: it takes no more input.
+    pub open: bool,
+    /// How far above the edge of the screen the bar's own edge is: it is cut
+    /// there. 0 without a bar.
+    pub base: f32,
+}
+
+impl LevelView {
+    fn of(state: &State, osd: &Osd, palette: &Palette) -> Option<Self> {
+        // The design has the keyboard over it, so it would only take its touches.
+        let covered = state.osk.as_ref().is_some_and(|k| k.open && k.output == osd.output);
+        let monitor = state.monitors.get(&osd.output).filter(|_| state.visible && !covered)?;
+        let bar = state.bar_on(&osd.output).filter(|_| !monitor.fullscreen);
+        Some(Self {
+            output: osd.output.clone(),
+            palette: palette.clone(),
+            what: osd.what,
+            value: osd.value.clone(),
+            away: osd.away(state.now),
+            open: osd.open(),
+            base: bar.map_or(0.0, |(_, bar)| crate::theme::size::BAR_HEIGHT * (1.0 - bar.rise.value(state.now))),
+        })
+    }
+}
+
+/// The paint that wells out of a corner while the pointer is held there.
+#[derive(Clone, PartialEq, Debug)]
+pub struct CornerView {
+    pub output: String,
+    pub side: Side,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// 0 to 1.
+    pub fill: f32,
+    /// The name stands beside it.
+    pub held: bool,
+    /// What it opens.
+    pub name: &'static str,
 }
 
 /// Run: the search bar and what hangs under it, each part where it is right
@@ -716,6 +795,8 @@ pub struct NoteView {
     pub body: String,
     pub action: Option<String>,
     pub urgent: bool,
+    /// The last warning of the battery.
+    pub counts: bool,
     /// A click on the title does something.
     pub opens: bool,
     /// How far a hand has pulled it to the right.
@@ -800,7 +881,7 @@ impl ViewModel {
                 .vitals
                 .iter()
                 .zip(&state.traces)
-                .map(|(r, trace)| VitalView { vital: r.vital, name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone(), open: false })
+                .map(|(r, trace)| VitalView { vital: r.vital, name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone() })
                 .collect();
             let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
@@ -808,10 +889,7 @@ impl ViewModel {
             let internet = state.controls.net.as_ref().is_some_and(|n| n.online);
             for (name, monitor) in &state.monitors {
                 let Some((cells, bar)) = state.bar_on(name) else { continue };
-                let mut vitals = vitals.clone();
-                if let Some(readout) = state.readout.as_ref().filter(|r| r.output == *name) {
-                    vitals.iter_mut().for_each(|v| v.open = v.vital == readout.vital);
-                }
+                let vitals = vitals.clone();
                 bars.insert(
                     name.clone(),
                     BarView {
@@ -820,7 +898,8 @@ impl ViewModel {
                         phase: if monitor.fullscreen { 0.0 } else { surged },
                         output: monitor.size,
                         window: state.focused.clone(),
-                        media: state.media.current().and_then(|m| m.title.clone()),
+                        media: state.playing().and_then(|m| m.title.clone()),
+                        open: state.readout.as_ref().filter(|r| r.output == *name).map(Readout::cell),
                         // Nobody sees a covered bar: its heartbeats stand still.
                         vitals: if monitor.fullscreen { Vec::new() } else { vitals },
                         workspaces: dots.remove(name).unwrap_or_default(),
@@ -833,7 +912,7 @@ impl ViewModel {
                         timer: state.timer_cell(name).filter(|_| !monitor.fullscreen),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
-                        weather: state.weather.clone(),
+                        weather: state.weather.as_ref().map(|r| (r.icon, format!("{} °C", r.degrees))),
                         internet,
                         bluetooth,
                         cells,
@@ -919,7 +998,8 @@ impl ViewModel {
                         body: note.card.body.clone(),
                         actions: note.card.actions.clone(),
                         urgent: note.urgent,
-                        critical: note.critical,
+                        alarm: note.alarm,
+                        trace: state.watch.count.as_ref().filter(|_| note.counts()).map(|c| c.trace.clone()),
                         count: popup.count(),
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
@@ -1017,21 +1097,42 @@ impl ViewModel {
             let size = state.monitors.get(output)?.size;
             Some(TrayPopView { output: output.into(), palette: palette.clone(), swirl: state.swirl_mode(), phase, size, cell, sheet })
         });
-        let held = tray_pop.as_ref().is_some_and(TrayPopView::pinned);
+        let readout = state.readout_view(&palette);
+        let menu = tray_pop.as_ref().is_some_and(TrayPopView::pinned);
+        let held = menu || readout.as_ref().is_some_and(|r| r.pinned);
         let away = state.monitors.keys().filter(|_| held).cloned().collect();
+        let corner = state.corner.as_ref().and_then(|c| {
+            Some(CornerView {
+                output: c.output.clone(),
+                side: c.side,
+                palette: palette.clone(),
+                swirl: state.swirl_mode(),
+                phase,
+                size: state.monitors.get(&c.output)?.size,
+                fill: c.fill(now),
+                held: c.held(),
+                name: if c.opens == Opens::Ask { "ask" } else { "control" },
+            })
+        });
+        let osd = state.osd.as_ref().and_then(|osd| LevelView::of(state, osd, &palette));
         // Also while the shell is hidden: the program that asked waits.
         let auth = state.auth.as_ref().filter(|c| !c.gone(now));
         let auth_wakes = auth.and_then(|c| c.wake(now));
         let auth = auth.and_then(|c| Some(c.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&c.output)?.size, now)));
+        let osk = state.osk.as_ref().filter(|k| !k.gone(now));
+        let osk = osk.and_then(|k| Some(Arc::new(k.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&k.output)?.size, now))));
         let wake = [state.notes.next_deadline(now), auth_wakes, state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
             || run.is_some()
             || wall_menu.is_some()
             || toasts.is_some()
+            || corner.is_some()
             || quit.is_some()
             || auth.is_some()
-            || held
+            || osk.is_some()
+            || menu
+            || readout.as_ref().is_some_and(|r| matches!(&r.shows, Shown::Music(m) if m.moves))
             || state.snip.as_ref().is_some_and(|s| s.painted())
             || wall_paints
             || bars.values().any(|b| b.swirl.is_some()) && state.monitors.values().any(|m| !m.fullscreen);
@@ -1052,30 +1153,23 @@ impl ViewModel {
             || state.ask_over.as_ref().is_some_and(|o| o.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.auth.as_ref().is_some_and(|c| c.running(now))
+            || state.osk.as_ref().is_some_and(|k| k.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace))
-            || state.notes.returning(now);
+            || state.notes.returning(now)
+            || state.osd.as_ref().is_some_and(|o| o.running(now))
+            || state.corner.as_ref().is_some_and(|c| c.running(now));
         let seen = state.bar_seen();
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
-        let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
+        let beats = toasts.as_ref().is_some_and(|t| t.cards.iter().any(|c| c.trace.is_some()));
+        let trace = beats || seen && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).chain(state.shades.wake()).min();
-        let readout = state.readout.as_ref().and_then(|r| {
-            Some(ReadoutView {
-                output: r.output.clone(),
-                palette: palette.clone(),
-                index: state.vitals.iter().position(|v| v.vital == r.vital)?,
-                name: r.vital.name(),
-                place: r.place(),
-                trace: r.trace.clone(),
-                facts: r.facts(),
-            })
-        });
         let clock_pop = state.clock_pop.as_ref().map(|p| ClockPopView { output: p.output.clone(), palette: palette.clone(), clock: state.clock_view() });
         let wake = wake.into_iter().chain(state.clock_leaves()).min();
-        let (machine, audio) = (state.game_shows(Tool::System) || readout.is_some(), state.game_shows(Tool::Mixer));
+        let (machine, audio) = (state.game_shows(Tool::System) || readout.as_ref().is_some_and(|r| matches!(r.shows, Shown::Vital(_))), state.game_shows(Tool::Mixer));
         let wake = wake.into_iter().chain(state.weather_at()).min();
         let links = state.visible && !bars.is_empty();
         let games = state.visible && state.config.game.mode.starts == Starts::WithAGame;
@@ -1087,19 +1181,18 @@ impl ViewModel {
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let tray = hosts_tray(state);
-        let osk = state.osk.as_ref().map(|k| k.view());
-        let media = media::view::shown(state).then(|| state.media_view());
-        let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
-        let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
+        let cover = state.cover_wanted();
+        let wake = wake.into_iter().chain(state.media_next()).chain(state.readout.as_ref().and_then(Readout::leaves)).min();
         let wake = wake.into_iter().chain(state.peek_next()).min();
         // Once more when the threads that wrote a value can go.
         let writes = state.writes().then_some(state.press_until);
-        let wake = wake.into_iter().chain(osd.as_ref().map(|o| o.until)).chain(writes).min();
+        let wake = wake.into_iter().chain(state.osd.as_ref().and_then(Osd::sinks))
+            .chain(state.corner.as_ref().and_then(Corner::fires))
+            .chain(state.watch.count.as_ref().map(|c| now + c.next(state.unix)))
+            .chain(writes).min();
         let edges = state.edges().cloned().collect();
-        let corners = state.corners().cloned().collect();
-        let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
-        let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { shades, weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, media, auth, osk, answered: state.answered }
+        let corners = state.corners().map(|(name, side)| (name.clone(), side)).collect();
+        Self { shades, hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 
@@ -1121,6 +1214,7 @@ fn note_view(state: &State, n: &Note) -> NoteView {
         body: n.body.clone(),
         action: n.card.actions.first().cloned(),
         urgent: n.urgent,
+        counts: n.counts(),
         opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
         pulled: state.notes.pulled(n.id, state.now),
     }
@@ -2073,8 +2167,17 @@ mod tests {
     }
 
     /// The monitor and the cell of the open readout.
-    fn readout(s: &State) -> Option<(String, usize)> {
-        s.view_model().readout.map(|r| (r.output, r.index))
+    fn readout(s: &State) -> Option<(String, Vital)> {
+        let r = s.view_model().readout?;
+        let Cell::Vital(vital) = r.cell else { panic!("{:?}", r.cell) };
+        Some((r.output, vital))
+    }
+
+    fn pulse(s: &State) -> PulseView {
+        match s.view_model().readout.unwrap().shows {
+            Shown::Vital(pulse) => pulse,
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
@@ -2083,13 +2186,12 @@ mod tests {
         let mut s = with_vitals();
         let vm = s.view_model();
         assert!(vm.readout.is_none() && !vm.machine, "nothing is read while none is open");
-        s.touch_vital("DP-3", Vital::Gpu, Enter);
+        s.touch_cell("DP-3", Cell::Vital(Vital::Gpu), Enter, 0.0);
         let vm = s.view_model();
-        let r = vm.readout.as_ref().unwrap();
-        assert_eq!((r.output.as_str(), r.index, r.name), ("DP-3", 1, "gpu"));
-        assert!(vm.machine && r.facts.iter().all(|(_, value)| value.is_empty()));
-        assert!(vm.bars["DP-3"].vitals[1].open && !vm.bars["DP-3"].vitals[0].open && !vm.bars["DP-2"].vitals[1].open);
-        s.touch_vital("DP-3", Vital::Gpu, Leave);
+        assert_eq!((readout(&s), pulse(&s).name), (Some(("DP-3".into(), Vital::Gpu)), "gpu"));
+        assert!(vm.machine && pulse(&s).facts.iter().all(|(_, value)| value.is_empty()));
+        assert_eq!((vm.bars["DP-3"].open, vm.bars["DP-2"].open), (Some(Cell::Vital(Vital::Gpu)), None));
+        s.touch_cell("DP-3", Cell::Vital(Vital::Gpu), Leave, 0.0);
         let vm = s.view_model();
         assert!(vm.readout.is_none() && !vm.machine);
     }
@@ -2098,21 +2200,21 @@ mod tests {
     fn a_click_pins_a_readout_and_another_one_takes_it_away() {
         use crate::readout::Touch::*;
         let mut s = with_vitals();
-        s.touch_vital("DP-2", Vital::Cpu, Enter);
-        s.touch_vital("DP-2", Vital::Cpu, Press);
-        s.touch_vital("DP-2", Vital::Cpu, Leave);
-        assert_eq!(readout(&s), Some(("DP-2".into(), 0)), "it stays");
-        s.touch_vital("DP-2", Vital::Cpu, Enter);
-        assert_eq!(readout(&s), Some(("DP-2".into(), 0)));
-        s.touch_vital("DP-2", Vital::Cpu, Press);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Enter, 0.0);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Press, 0.0);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Leave, 0.0);
+        assert_eq!(readout(&s), Some(("DP-2".into(), Vital::Cpu)), "it stays");
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Enter, 0.0);
+        assert_eq!(readout(&s), Some(("DP-2".into(), Vital::Cpu)));
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Press, 0.0);
         assert_eq!(readout(&s), None, "under the pointer too");
-        s.touch_vital("DP-2", Vital::Cpu, Press);
-        s.touch_vital("DP-3", Vital::Gpu, Enter);
-        assert_eq!(readout(&s), Some(("DP-3".into(), 1)), "one at a time");
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Press, 0.0);
+        s.touch_cell("DP-3", Cell::Vital(Vital::Gpu), Enter, 0.0);
+        assert_eq!(readout(&s), Some(("DP-3".into(), Vital::Gpu)), "one at a time");
         // The cell it came from is left after the new one was entered.
-        s.touch_vital("DP-2", Vital::Cpu, Leave);
-        assert_eq!(readout(&s), Some(("DP-3".into(), 1)));
-        s.touch_vital("DP-3", Vital::Gpu, Leave);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Leave, 0.0);
+        assert_eq!(readout(&s), Some(("DP-3".into(), Vital::Gpu)));
+        s.touch_cell("DP-3", Cell::Vital(Vital::Gpu), Leave, 0.0);
         assert_eq!(readout(&s), None, "the pin went with the first");
     }
 
@@ -2121,19 +2223,19 @@ mod tests {
         use crate::readout::Touch::*;
         let mut s = with_vitals();
         s.set_sample(&Arc::new(crate::system::Sample::default()));
-        s.touch_vital("DP-2", Vital::Cpu, Press);
-        let before = s.view_model().readout.unwrap();
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Press, 0.0);
+        let before = pulse(&s);
         assert_eq!(before.facts.len(), 6, "names first; nobody kept the sample of before");
         s.trace_step();
-        let after = s.view_model().readout.unwrap();
+        let after = pulse(&s);
         assert_ne!(before.trace, after.trace);
         let mut sample = crate::system::Sample::default();
         sample.machine.cpu.temperature = Some(58.0);
         s.set_sample(&Arc::new(sample));
-        assert_eq!(s.view_model().readout.unwrap().facts, [("temperature", "58 °C".to_string())]);
+        assert_eq!(pulse(&s).facts, [("temperature", "58 °C".to_string())]);
         // From one cell straight to the next, the numbers are there at once.
-        s.touch_vital("DP-2", Vital::Gpu, Enter);
-        assert_eq!(s.view_model().readout.unwrap().facts, []);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Gpu), Enter, 0.0);
+        assert_eq!(pulse(&s).facts, []);
     }
 
     #[test]
@@ -2141,7 +2243,7 @@ mod tests {
         use crate::readout::Touch::*;
         let open = || {
             let mut s = with_vitals();
-            s.touch_vital("DP-2", Vital::Cpu, Press);
+            s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Press, 0.0);
             s
         };
         let mut s = open();
@@ -2153,7 +2255,7 @@ mod tests {
         let mut s = open();
         s.toggle();
         assert_eq!(readout(&s), None, "hidden");
-        s.touch_vital("DP-2", Vital::Cpu, Enter);
+        s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), Enter, 0.0);
         assert_eq!(readout(&s), None, "a leaving bar opens none");
         let mut s = open();
         s.monitor_removed("DP-2");
@@ -2196,45 +2298,68 @@ mod tests {
         assert!(!s.view_model().links);
     }
 
-    fn weather(place: &str) -> Result<Config, String> {
-        Ok(Config::parse(&format!("[weather]\nplace = \"{place}\"")).unwrap())
+    fn weather(at: &str) -> Result<Config, String> {
+        Ok(Config::parse(&format!("[weather]\nat = {at}")).unwrap())
+    }
+
+    const BERN: &str = "[1.0, 2.0]";
+
+    /// The cell's text.
+    fn outside(s: &State) -> Option<String> {
+        s.view_model().bars["DP-2"].weather.clone().map(|(_, text)| text)
     }
 
     #[test]
-    fn without_a_place_nobody_is_asked_for_the_weather() {
-        for place in ["", "  "] {
-            let mut s = state();
-            s.set_config(weather(place));
-            assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
-            assert_eq!(s.view_model().bars["DP-2"].weather, None);
-        }
-    }
-
-    #[test]
-    fn the_weather_is_asked_for_every_half_hour_whatever_came_of_it() {
-        let half = Duration::from_secs(1800);
+    fn nobody_is_asked_for_the_weather_of_nowhere() {
         let mut s = state();
-        s.set_config(weather("bern"));
+        s.set_config(weather("[0.0, 0.0]"));
+        assert_eq!((s.view_model().wake, s.weather_due(), outside(&s)), (None, None, None));
+    }
+
+    #[test]
+    fn the_weather_is_asked_for_every_hour_and_the_last_answer_stays() {
+        use crate::weather::{EVERY, tests::report};
+        let mut s = state();
+        s.set_config(weather(BERN));
         s.now = ms(500);
         assert!(s.view_model().wake.is_some_and(|at| at <= s.now), "at once");
         let asked = s.weather_due().unwrap();
-        assert_eq!(asked.place, "bern");
-        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half)));
-        s.weather_came(&asked, Some("5 °C".into()), None);
-        assert_eq!(s.view_model().bars["DP-2"].weather.as_deref(), Some("5 °C"));
-        s.now = ms(499) + half;
+        assert_eq!(asked.at, [1.0, 2.0]);
+        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + EVERY)));
+        s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
+        s.weather_came(&asked, Some(report()));
+        assert_eq!(s.view_model().bars["DP-2"].weather, Some((crate::weather::Icon::Cloud, "0 °C".into())));
+        s.now = ms(499) + EVERY;
         assert_eq!(s.weather_due(), None);
-        s.now = ms(500) + half;
+        s.now = ms(500) + EVERY;
         assert!(s.weather_due().is_some());
-        s.weather_came(&asked, None, None);
-        assert_eq!(s.view_model().bars["DP-2"].weather, None, "no answer, no cell");
-        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + half * 2)), "no hurry after a failure");
+        s.weather_came(&asked, None);
+        assert_eq!(outside(&s).as_deref(), Some("0 °C"), "its time says how old it is");
+        assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + EVERY * 2)), "no hurry after a failure");
+        s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000 + 24 * 3600));
+        s.weather_came(&asked, None);
+        assert_eq!(outside(&s), None, "yesterday's time would be read as today's");
+    }
+
+    #[test]
+    fn a_restart_asks_no_sooner() {
+        use crate::weather::{EVERY, tests::report};
+        let started = |after: u64| {
+            let mut s = state();
+            s.set_config(weather(BERN));
+            s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000 + after));
+            s.weather_was(report());
+            (outside(&s), s.view_model().wake)
+        };
+        assert_eq!(started(600), (Some("0 °C".into()), Some(EVERY - Duration::from_secs(600))));
+        assert_eq!(started(7200), (Some("0 °C".into()), Some(Duration::ZERO)), "old, and asked for again");
+        assert_eq!(started(24 * 3600), (None, Some(Duration::ZERO)));
     }
 
     #[test]
     fn nobody_is_asked_for_the_weather_while_no_bar_can_be_seen() {
         let mut s = state();
-        s.set_config(weather("bern"));
+        s.set_config(weather(BERN));
         s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
         assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
         s.set_fullscreen_monitors(&[]);
@@ -2242,7 +2367,7 @@ mod tests {
         assert_eq!((s.view_model().wake, s.weather_due()), (None, None));
         s.toggle();
         assert!(s.weather_due().is_some());
-        // Hidden and shown again: still the same half hour.
+        // Hidden and shown again: still the same hour.
         s.toggle();
         s.toggle();
         assert_eq!(s.weather_due(), None);
@@ -2250,17 +2375,21 @@ mod tests {
 
     #[test]
     fn another_place_is_another_question() {
+        use crate::weather::tests::report;
         let mut s = state();
-        s.set_config(weather("bern"));
+        s.set_config(weather(BERN));
         let bern = s.weather_due().unwrap();
-        s.weather_came(&bern, Some("5 °C".into()), None);
-        s.set_config(weather("bern"));
-        assert_eq!(s.weather_due(), None, "saving the file asks nothing");
-        s.set_config(weather("oslo"));
-        assert_eq!(s.view_model().bars["DP-2"].weather, None);
-        assert_eq!(s.weather_due().unwrap().place, "oslo");
-        s.weather_came(&bern, Some("5 °C".into()), None);
-        assert_eq!(s.view_model().bars["DP-2"].weather, None, "too late");
+        s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
+        s.weather_came(&bern, Some(report()));
+        s.set_config(Ok(Config::parse("[weather]\nplace = \"bern\"\nat = [1.0, 2.0]").unwrap()));
+        assert!(s.weather_due().is_none() && outside(&s).is_some(), "another name asks nothing");
+        s.touch_cell("DP-2", Cell::Weather, crate::readout::Touch::Press, 0.0);
+        assert!(matches!(s.view_model().readout.unwrap().shows, Shown::Weather(name, _) if name == "bern"));
+        s.set_config(weather("[3.0, 4.0]"));
+        assert!(outside(&s).is_none() && s.view_model().readout.is_none());
+        assert_eq!(s.weather_due().unwrap().at, [3.0, 4.0]);
+        s.weather_came(&bern, Some(report()));
+        assert_eq!(outside(&s), None, "too late");
     }
 
     #[test]
@@ -2515,11 +2644,11 @@ mod tests {
             body: "0 errors".into(),
             urgent: false,
             actions: vec![],
-            critical: false,
             resident: false,
             transient: false,
             timeout: None,
             icon: None,
+            alarm: None,
             card: crate::notify::CardText::default(),
         }
     }

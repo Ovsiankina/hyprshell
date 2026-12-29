@@ -8,9 +8,7 @@ built, or whose place is known, and whose look is not.
 
 - **Part 1, still open:** 17 things that no spec in `docs/design` mentions. Take
   this part to your design tool.
-- **Part 2, designed:** the other 24. Nothing to draw, but the code was written
-  before the design and differs in places. **A few of those are questions for
-  you;** they are in bold. The rest is for whoever builds them.
+- **Part 2, designed:** the other 24, all built.
 
 The lock screen is not here: it has its own design and is built.
 
@@ -451,217 +449,24 @@ Quickshell has these too. No core waits for them; say if you want one.
 - the game menu: a floating picture, cards that change size, cards that let the
   pointer through;
 - the weather on the desktop, and a clock there that can be dragged;
-- the periodic table of the cheatsheet.
+- the periodic table of the cheatsheet;
+- the on-screen keyboard on the lock screen: `specs/keyboard.md` wants it there, but no
+  design shows what opens it.
 
 ---
 
-# Part 2: designed, and what the code has
+# Part 2: designed, and built
 
-Each says where the design is, where the code differs from it, and what the core
-can show. **Where the two differ, the design wins,** unless David says otherwise.
-Nothing of this is drawn yet.
-
-| | What | Design |
-|---|---|---|
-| [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
-| [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
-| [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-| [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
-| [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
-| [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
-
-**Built since:** the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
+The sections of `CLAUDE.md` that say how each was built: the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
 CLAUDE.md, "The cards, the color menu and other programs' colors as designed". The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
 wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
 with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
 menu as designed". And the ask panel with its chats, models, tools and permission:
-CLAUDE.md, "The ask panel as designed". Quickshell also edits, deletes and shows the
-source of a message; the design has `copy` and `again` only, so they are left out.
-
-**Works today, and the design wants it otherwise:**
-
-- the corners: hold for 220 ms and see the paint grow, instead of one pixel that
-  fires at once; only the two top ones (`specs/corners.md`);
-- the battery: warnings at 20% and 5%, a countdown and then hibernate, instead of
-  25 and 15% and a suspend at 5% (`specs/battery.md`);
-- the wheel on the bar: five points a step, light on the left half and volume on
-  the right one, on the whole strip (`specs/bar.md`).
-
-## a. Volume and light popup
-
-- **Design:** `specs/levels.md`: a bulge in the middle of the bar, called levels.
-- **Differs, or is not said:**
-  - it stays 1.2 s (`[levels] life_ms`), `STAYS` is 1 s; and as long as the pointer
-    is on it;
-  - a step is five points, the core's are 2% for volume (1% below 10%), and 5% for
-    light;
-  - the words are `volume +5` and `light -5`, the commands today are `volume up` and
-    `light down`;
-  - the dots can be dragged, and it also says layout, caps lock, charging, power and
-    game mode: `What` has the first four only;
-  - it stays away while the control menu is open.
-
-Replaces Quickshell's popup for the volume and brightness keys
-(`XF86AudioRaiseVolume` and its neighbours, `XF86MonBrightnessUp`, `Down`), and
-for the wheel on the bar and in the corners.
-
-- **Shows:** which of four things changed (volume, mic, light, gamma); its value,
-  0 to 1 (gamma 0.5 to 1.5, and a volume can be above 1 when another program set
-  it); muted or not, for volume and mic; the name of the monitor (`DP-2`).
-  Always one value at a time.
-- **Lets you:** nothing yet. Quickshell's closes when the pointer goes over it.
-- **States:** volume, mic, each of them muted, light, gamma. A new value takes
-  the place of the old one and starts the time again. It is gone 1000 ms after
-  the last change. Nothing appears for a monitor that takes no commands, or
-  without a sound server.
-- **Limits:** a held key changes the value many times a second, so nothing in it
-  should have to finish a motion first. Changes that another program makes are
-  seen only while the control menu or the mixer is open; seeing them always
-  means one more process (`pactl subscribe`) for as long as the shell runs. For
-  those changes the monitor it names can be out of date. Your call.
-- **Lives:** `overlay`, on the monitor named in the data, no keyboard. Quickshell
-  puts it in the middle of the edge where the bar is: the bottom, with your config.
-- **Nearest part:** a slider row of the control menu (`specs/options.md`).
-- **Ready:** `Osd`, `What`, `STAYS` and the switch `shown()` in
-  `hyprshell-core/src/osd.rs`; `ViewModel::osd`. The switch also sets the timer
-  that ends it. Missing: the role in `hyprshell/src/main.rs` and the widget.
-
-## b. Media popup
-
-- **Design:** `specs/bar-popups.md`: a readout above the cell, for one player.
-- **Differs, or is not said:**
-  - it opens under the pointer and a click pins it. Super+D is not mentioned: does
-    it keep a key?
-  - one player, the last that started to play. The core has all of them, so a paused
-    second one could not be reached. Is that meant?
-  - album, player's name and bringing its window to the front have no place;
-  - without a cover a piece of paint, always the same for the same title.
-
-Super+D, or a left click on what is playing in the bar. Neither does anything in
-hyprshell yet. The middle button (play or pause) and the right one (next) work.
-
-- **Shows:** a list of players, usually 0 to 3, without a limit, in a fixed
-  order. For each: its name (`Mozilla Firefox`); the title, or none (often 60 to
-  100 characters, no limit, any script); the artist, or none (several joined with
-  commas, can be long); the album, or none; playing, paused or stopped; whether it
-  is the one the bar and the keys act on; position and length (`1:23`, `1:02:03`),
-  where a player may not know the position and a stream has no length; the part
-  played, 0 to 1 in steps of a second, or none; a cover, or none (square as a
-  rule, wide for a video); and what it can do right now: play or pause, next,
-  previous, seek, come to the front.
-- **Lets you:** those five things for each player. Quickshell has three buttons
-  and a slider, or a plain bar when the player cannot seek. Bringing its window
-  to the front has no button there.
-- **States:** no player (Quickshell: `No active player`, and a hint that the
-  player must support MPRIS); one; several; playing, paused, stopped; no title;
-  no cover, a cover still on its way, a cover that failed (these three look the
-  same to the widget); a stream (position only, no slider); cannot seek (no
-  handle); next or previous not possible now; the track changes, or a player
-  leaves, while it is open.
-- **Limits:** the cell in the bar moves with the length of the title, so "above
-  the cell" needs its measured place. Quickshell colors each card from its cover,
-  puts the blurred cover behind it and draws sound waves: there is no blur here,
-  colors from a cover need code of ours, and no reader for the waves (`cava`) is
-  built. PNG, JPEG, WebP and BMP covers can be read; only a PNG was tried. The
-  back button of a mouse arrives as a left click, so it would open the popup too.
-- **Lives:** `overlay`, at the bottom edge above the cell; no keyboard, or one on
-  demand for Esc. Quickshell's is at the top, left of the middle.
-- **Nearest part:** a notification card, with a slider row of the control menu.
-- **Ready:** `MediaView`, `PlayerView` and the switch `shown()` in
-  `hyprshell-core/src/media/view.rs`; `ViewModel::media`;
-  `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
-  start with the switch.
-
-
-## h. On-screen keyboard
-
-- **Design:** `specs/keyboard.md`: rises from the bar, the windows move up.
-- **Differs, or is not said:**
-  - it always reserves its height: the core's pin has no use then;
-  - a key also shows its third sign: `KeyView` has one label;
-  - `fn`, and a waiting dead key that stays lit, are not in the core;
-  - a second tap locks a modifier at any time, the core wants it within 300 ms;
-  - coming up by itself for a finger, and showing on the lock screen, are not built.
-
-Super+K. `hyprshellctl keyboard` says today that it waits for its design.
-
-- **Shows:** 6 rows of 15, 14, 14, 13, 12 or 13, and 11 keys. For each key: what
-  it types with the modifiers that are on, one character, or nothing at this
-  level; or its name (`backspace`, `prtsc`, `shift`, `space`); for modifiers and
-  caps: off, on for the next key, or kept; whether it is down. The labels come from
-  your own layout, among them `é È œ ß ẞ « » “ ≤ ≥ ≠ ≈ × ÷ € ¤ ˘ ˛ ¿ …`. Also
-  whether it is pinned, and the monitor.
-- **Lets you:** press and hold (a held key repeats); pin it, so that windows keep
-  clear of it, or let it lie over them; close it. A modifier touched once holds
-  for one key, touched twice within 300 ms it stays, a third touch ends it.
-  Quickshell has a pin and a hide button on the left, and leaves Super out as
-  dangerous; here Super is there and can be left out.
-- **States:** closed; open; pinned; a modifier waiting, kept or off; caps on; a
-  key under the finger; a key that types nothing at this level.
-- **Limits:** the widths are yours. Quickshell: a letter 1, tab 1.6, caps 1.9,
-  shift 2.5, ctrl 1.3, the top row 0.7 high, and space, enter, backspace and the
-  right shift fill the rest. Whether Gemunu Libre has every sign above was not
-  checked. Touch was never tried.
-- **Lives:** `overlay`, bottom edge, focused monitor. It never takes the keyboard:
-  the window keeps it. Input on the keys only.
-- **Nearest part:** the control menu's buttons (`specs/control.md`).
-- **Ready:** `OskView`, `KeyView`, `Hand`, the switch `shown()` in
-  `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
-  are not in the data. Missing: the role and the widget.
-
-
-## r. Weather popup
-
-- **Design:** `specs/bar-popups.md`: now, 24 hours as dots, six facts, four days.
-- **Differs, or is not said:**
-  - the core has the present only: no hours, no chance of rain, no other days;
-  - the place is a latitude and a longitude, so another service than wttr.in; asked
-    once an hour; the last answer kept on the disk and shown with its time.
-- **Shows:** the place's name as the server writes it; degrees; feels like; uv
-  index; humidity in %; wind with a direction of up to 3 letters and km/h; rain in
-  mm; how far one sees in km; pressure in hPa; sunrise and sunset (`08:14`, or
-  words such as `no sunrise`); a code for the kind of weather; when it was asked.
-  Metric only.
-- **Lets you:** nothing; the pointer on the bar's weather cell opens it. The right
-  button on the cell asks again, today already.
-- **States:** not there without a place in the config, before the first answer,
-  and after one that failed. Asked again every 30 minutes.
-- **Limits:** a surface of its own. No icons for the kinds of weather exist: the
-  bar has one cloud.
-- **Lives:** `top`, above the cell. **Nearest part:** the readout.
-- **Ready:** `More`, `ask_more()`, the switch `more_shown()` in
-  `hyprshell-core/src/weather.rs`; `ViewModel::weather`. Missing: the pointer on
-  the cell, the surface.
-
-## s. Muted speaker and microphone on the bar
-
-- **Design:** `specs/levels.md`: a level says it when it changes. The bar has no
-  sign for it.
-- **Differs, or is not said:**
-  - nothing to build in the bar.
-- **Shows:** two yes or no: the speaker is muted, the microphone is muted.
-- **Lets you:** nothing. In Quickshell the icons are there only when muted.
-- **States:** neither, one, both.
-- **Limits:** to know it always, one more process (`pactl subscribe`) runs as long
-  as a bar is there. 
-- **Lives:** in the bar. **Nearest part:** its status cell.
-- **Ready:** the values only, in `hyprshell-core/src/controls.rs`.
-
-## t. Keyboard layout on the bar
-
-- **Design:** `specs/bar.md` and `specs/levels.md`: **no cell.** A level says it
-  when it changes.
-- **Differs, or is not said:**
-  - the switch `shown()` stays off for the bar; `Layout` can feed the level.
-- **Shows:** a short code of at most 4 letters (`us`), the full name
-  (`English (US)`, at most 55 characters), which one is in use, how many there are.
-- **Lets you:** nothing.
-- **States:** not there with one layout, **which is what you have**; otherwise one
-  of several.
-- **Limits:** none beyond the bar's.
-- **Lives:** in the bar. **Nearest part:** the updates cell.
-- **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
-  `ViewModel::layout`.
-
+CLAUDE.md, "The ask panel as designed". The volume and light popup, what the layout and a muted
+speaker say, the corners and the battery: CLAUDE.md, "The levels, the corners and the
+battery"; the bar has no cell for the layout or the mute, by design. The media and weather
+popups: CLAUDE.md, "The bar's music and weather readouts". Quickshell also edits, deletes and shows the
+source of a message; the design has `copy` and `again` only, so they are left out. The on-screen
+keyboard: CLAUDE.md, "The on-screen keyboard as designed".

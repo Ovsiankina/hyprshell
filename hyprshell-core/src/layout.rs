@@ -1,24 +1,17 @@
 //! The layout of the main keyboard, for a machine that has more than one.
 //! `j/devices` is asked again after every `activelayout` event and after a
-//! reload of Hyprland's config.
+//! reload of Hyprland's config. The bar bulges when it is another one.
 
+use crate::osd::{Value, What};
+use crate::state::State;
 use serde::Deserialize;
-
-/// Something shows [`Layout`]. Nothing does until it is designed, and until
-/// then Hyprland is not asked and its event does not wake the shell.
-pub fn shown() -> bool {
-    false
-}
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Layout {
-    /// The name the keyboard rules give it, `English (US)`.
-    pub name: String,
-    /// `us`: at most four letters, as in Quickshell.
-    pub short: String,
-    /// The one in use, and how many there are.
+    /// What the level says: `us`, or `ch fr` with a variant.
+    pub code: String,
+    /// The one in use.
     pub index: usize,
-    pub count: usize,
 }
 
 /// `hyprctl -j devices`, the parts used.
@@ -40,7 +33,6 @@ struct Keyboard {
     /// `,fr`: one for each layout, which may be empty.
     variant: String,
     active_layout_index: usize,
-    active_keymap: String,
     main: bool,
 }
 
@@ -74,11 +66,21 @@ impl Layout {
         let k = devices.keyboards.iter().find(|k| k.main)?;
         let codes: Vec<&str> = k.layout.split(',').map(str::trim).collect();
         let code = *codes.get(k.active_layout_index).filter(|_| codes.len() > 1)?;
-        // Two of one language are told apart by their variants.
-        let twice = codes.iter().filter(|c| **c == code).count() > 1;
-        let variant = k.variant.split(',').nth(k.active_layout_index).map(str::trim).filter(|v| twice && !v.is_empty());
-        let short = |code: &str| code.split(['-', '_']).next().unwrap_or(code).chars().take(4).collect::<String>().to_lowercase();
-        Some(Layout { name: k.active_keymap.clone(), short: short(variant.unwrap_or(code)), index: k.active_layout_index, count: codes.len() })
+        let variant = k.variant.split(',').nth(k.active_layout_index).unwrap_or_default();
+        let code = format!("{code} {variant}").replace('_', " ").trim().to_lowercase();
+        Some(Layout { code, index: k.active_layout_index })
+    }
+}
+
+impl State {
+    /// What Hyprland answered.
+    pub fn layout_came(&mut self, layout: Option<Layout>) {
+        let was = std::mem::replace(&mut self.layout, layout.clone());
+        if let (Some(was), Some(is)) = (was, layout)
+            && was != is
+        {
+            self.say_here(What::Layout, Value::Words(is.code));
+        }
     }
 }
 
@@ -96,7 +98,7 @@ mod tests {
     #[test]
     fn the_main_keyboard_says_which_layout_is_in_use() {
         let l = Layout::of(&devices("us,ch", ",fr", 1, "Swiss (French)")).unwrap();
-        assert_eq!((l.name.as_str(), l.short.as_str(), l.index, l.count), ("Swiss (French)", "ch", 1, 2));
+        assert_eq!((l.code.as_str(), l.index), ("ch fr", 1));
     }
 
     #[test]
@@ -117,10 +119,27 @@ mod tests {
     }
 
     #[test]
-    fn short_names_are_short_and_two_of_one_language_differ() {
-        let short = |layout, variant, index| Layout::of(&devices(layout, variant, index, "x")).unwrap().short;
-        assert_eq!(short("us_qwerty-fr,ch", "", 0), "us");
-        assert_eq!(short("custom,ch", "", 0), "cust");
-        assert_eq!([short("us,us", ",intl", 0), short("us,us", ",intl", 1)], ["us", "intl"]);
+    fn its_name_is_what_the_config_calls_it() {
+        let code = |layout, variant, index| Layout::of(&devices(layout, variant, index, "x")).unwrap().code;
+        assert_eq!(code("us_qwerty-fr,ch", "", 0), "us qwerty-fr");
+        assert_eq!([code("us,us", ",intl", 0), code("us,us", ",intl", 1)], ["us", "us intl"]);
     }
+
+    #[test]
+    fn another_layout_is_said_and_the_first_answer_is_not() {
+        use crate::osd::{Value, What};
+        let mut s = crate::state::State::new(Default::default(), Default::default(), Default::default());
+        s.monitor_added("DP-2", (2560, 1440));
+        s.hypr_monitors = vec![crate::hypr::Monitor { name: "DP-2".into(), focused: true, ..Default::default() }];
+        let of = |index| Layout::of(&devices("ch,us", "fr,", index, "x"));
+        s.layout_came(of(0));
+        s.layout_came(of(0));
+        assert_eq!(s.osd, None);
+        s.layout_came(of(1));
+        assert_eq!(s.osd.as_ref().map(|o| (o.what, o.value.clone())), Some((What::Layout, Value::Words("us".into()))));
+        s.osd = None;
+        s.layout_came(None);
+        assert_eq!(s.osd, None);
+    }
+
 }

@@ -10,9 +10,10 @@ use crate::lettering::{self, CROSS_SIZE, faded, faded_rgba, icon, ink, known_wid
 use crate::plate::{Hover, Plate};
 use crate::quads::Quads;
 use crate::swirl::Swirl;
+use hyprshell_core::battery::TRACE;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind};
-use hyprshell_core::notify::{CardText, DOTS, Note, card, fit};
+use hyprshell_core::notify::{Alarm, CardText, DOTS, Note, card, fit};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{ToastView, ToastsView};
 use iced::widget::{Row, Space, Stack, container, mouse_area, pin, row, shader, stack};
@@ -39,6 +40,7 @@ const COUNT: f32 = 16.0;
 /// What a title on ink and an action have around them.
 const PILL: f32 = 12.0;
 const ACTION_PAD: f32 = 4.0;
+/// Between two actions.
 const ACTIONS_GAP: f32 = 14.0;
 /// More buttons than this fit on no card.
 const ACTIONS: usize = 6;
@@ -148,6 +150,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         // Keep the count of children, see `view`.
         _ => page.push(Space::new()),
     };
+    let counts = c.alarm.is_some_and(Alarm::counts);
     let press = |what: Click| c.open.then(|| on_click(c.id, what));
 
     page = put(page, LEFT, card::PAD_TOP, &|a| {
@@ -166,14 +169,20 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         let title = |color| container(words(c.title.clone(), type_::TEXT, TITLE, faded(color, a))).padding([0.0, PILL]);
         match c.urgent {
             true => {
-                let (under, letters) = if c.critical { (p.red, p.on_red) } else { (p.swirl[2], p.on_swirl_3) };
+                let (under, letters) = if counts { (p.red, p.on_red) } else { (p.swirl[2], p.on_swirl_3) };
                 let pill = Plate { radii: small(), color: faded_rgba(under, a), ..plate(2, [[0.0; 2]; 2]) };
-                pressable(title(letters), shader(pill).width(Length::Fill).height(Length::Fill).into(), press(Click::Open))
+                let press = press(Click::Open).filter(|_| c.alarm.is_none());
+                pressable(title(letters), shader(pill).width(Length::Fill).height(Length::Fill).into(), press)
             }
             false => pressable(title(p.ink), hover(p, plate(2, [[0.0; 2]; 2])), press(Click::Open)),
         }
     });
     y += card::TITLE;
+    if counts {
+        let beat = c.trace.as_ref().map(|t| crate::bar::trace(t, TRACE.pitch as f32, ink(p.red), ink(p.slit)));
+        page = page.push(beat.map(|beat| pin(beat).x(LEFT).y(y + card::TRACE_GAP)));
+        y += card::TRACE;
+    }
     if !c.body.is_empty() {
         page = put(page, LEFT, y, &|a| words(c.body.join("\n"), type_::TEXT, type_::SMALL, faded(p.ink, a)).into());
         y += card::BODY * c.body.len() as f32;
@@ -187,10 +196,12 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
             Row::with_children(c.actions.iter().enumerate().map(button)).spacing(ACTIONS_GAP).into()
         });
     }
-    page = put(page, CROSS_AT.0, CROSS_AT.1, &|a| {
-        let mark = icon(lettering::CROSS, CROSS_SIZE, faded(p.accent, a));
-        pressable(container(mark).center(CROSS), hover(p, plate(3, [[0.0; 2]; 2])), press(Click::Dismiss))
-    });
+    if c.alarm != Some(Alarm::Firm) {
+        page = put(page, CROSS_AT.0, CROSS_AT.1, &|a| {
+            let mark = icon(lettering::CROSS, CROSS_SIZE, faded(p.accent, a));
+            pressable(container(mark).center(CROSS), hover(p, plate(3, [[0.0; 2]; 2])), press(Click::Dismiss))
+        });
+    }
     if let Some(left) = c.dots {
         let dot = |i: u32| {
             let x = (i as f32 + 0.5) * DOT_PITCH;

@@ -14,11 +14,11 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: clicks and wheel (panels, light, volume, workspaces, overview, upgrade) | works | `bar.rs`; not the back button (special workspace, previous track): iced gets it as a left click |
 | bar: popup of cpu, gpu, temperature, battery (watts, time left, health) | works | the readout, `readout.rs` |
 | bar: popup of the clock (date, uptime, five tasks) | core | `clock::ClockCard` |
-| bar: weather, ask again; its popup | works; core | `weather.rs`, `weather::More` |
+| bar: weather, ask again; its popup | works | `weather.rs` in both crates |
 | bar: sign of an answer | core | `ViewModel::answered` |
-| bar: muted speaker and mic | no | the values are in `State::controls` while `pactl` is listened to; a sign needs a place and that listener |
+| bar: muted speaker and mic | works | a level when it changes; no sign, by design |
 | bar: network and bluetooth | works | connected or not; strength is in `net.rs`, not drawn |
-| bar: keyboard layout | core | `layout.rs`; David has one layout |
+| bar: keyboard layout | works | `layout.rs`: a level when it changes, no cell; David has one layout |
 | bar: tray | works | `tray/`; the arrow lists every program, the pin gives it a place |
 | run: apps, sub-actions, sums, units, commands, web, clipboard, emoji, `/` actions, scripts | works | `run.rs`, `apps/` |
 | run: preview of a clipboard image, hidden on public networks | core | `Clip::hidden`; the picture is listed by its size |
@@ -50,16 +50,16 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
 | wallpaper: pictures, random; picker | works | `hyprshellctl wallpaper` |
 | wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
-| desktop: clock to drag, weather | no | the design has its own clock; `weather::More` has the data |
+| desktop: clock to drag, weather | no | the design has its own clock; `weather::Report` has the data |
 | lock screen | in work | `lock/`, designed by David |
 | session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
-| popup of volume and light | core | `osd.rs`; the keys work |
-| on-screen keyboard | core | `osk/` |
+| popup of volume and light | works | `osd.rs`, `levels.rs`: the bar bulges |
+| on-screen keyboard | works | `osk/`; no pin: it always reserves its height |
 | cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
-| media popup | core | `media/view.rs`; no sound waves (`cava`) |
+| media popup | works | the readout, `music.rs`; no sound waves (`cava`) |
 | polkit dialog | works | `polkit/`, `permission.rs`; never with the real polkit |
-| corners | works | `[corners]`, one pixel |
-| battery warnings, suspend, sounds | works | `battery.rs`; never seen with a real battery |
+| corners | works | `[corners]`, `corner.rs`: held for 220 ms |
+| battery warnings, suspend, sounds | works | `battery.rs`: hibernates after a countdown; never seen with a real battery |
 | offer to kill other daemons | no | the log says who has the name of the notifications |
 | errors in the config | works | a card |
 | click outside closes a panel | no | the spec does not have it; Esc, the cross and the command close |
@@ -98,7 +98,7 @@ Most used first, as far as the keybinds tell.
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
 | colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | `other programs`, designed 2026-12-29, built |
-| keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the first two are built without their look; the config is one TOML file by decision |
+| keybind cheatsheet, settings app, welcome app | none | the first is built without its look; the config is one TOML file by decision |
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |
 | power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |

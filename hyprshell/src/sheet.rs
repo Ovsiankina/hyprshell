@@ -25,6 +25,7 @@ use iced::advanced::{Clipboard, Shell, svg};
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
 use iced::mouse::{self, Button, Cursor, Interaction, ScrollDelta};
+use iced::touch::{self, Finger};
 use iced::widget::canvas;
 use iced::widget::text::LineHeight;
 use iced::{Border, Color, Element, Event, Font, Length, Point, Rectangle, Size, Vector, window};
@@ -102,6 +103,11 @@ impl<S> Sheet<S> {
     /// Words that end at `x`.
     pub fn right(&mut self, x: f32, y: f32, words: impl Into<String>, font: Type, color: Rgba) {
         self.label(x, y, words, font, color, Horizontal::Right);
+    }
+
+    /// Words with their middle at `x`.
+    pub fn middle(&mut self, x: f32, y: f32, words: impl Into<String>, font: Type, color: Rgba) {
+        self.label(x, y, words, font, color, Horizontal::Center);
     }
 
     /// The selected one of a few words in lettering.
@@ -257,6 +263,11 @@ struct State<V, S> {
     drawing: Drawing<S>,
     words: RefCell<HashMap<u32, Words>>,
     over: Option<S>,
+    /// A button went down here and has not come up. The view hears of it
+    /// later than the pointer may let go.
+    pressed: bool,
+    /// The last finger that went down, until it leaves.
+    finger: Option<Finger>,
     /// Parts of a step of the wheel, from a touchpad.
     wheel: f32,
     /// The value on screen of each slider, by its slot.
@@ -282,7 +293,7 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
 
     fn state(&self) -> tree::State {
         let drawing = (self.draw)(&self.view);
-        tree::State::new(State { view: self.view.clone(), drawing, words: RefCell::default(), over: None, wheel: 0.0, seen: HashMap::new() })
+        tree::State::new(State { view: self.view.clone(), drawing, words: RefCell::default(), over: None, pressed: false, finger: None, wheel: 0.0, seen: HashMap::new() })
     }
 
     fn diff(&self, tree: &mut Tree) {
@@ -348,18 +359,38 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
             state.seen = after.collect();
             return;
         }
+        let pair = |p: Point| (p.x, p.y);
+        if let Event::Touch(event) = event {
+            let what = match *event {
+                touch::Event::FingerPressed { id, position } => state.drawing.find(position).map(|(spot, corner)| {
+                    state.finger = Some(id);
+                    Pointer::Press(spot, pair(Point::ORIGIN + (position - corner)), pair(position))
+                }),
+                touch::Event::FingerMoved { id, position } if self.held && state.finger == Some(id) => Some(Pointer::Drag(pair(position))),
+                touch::Event::FingerLifted { id, .. } | touch::Event::FingerLost { id, .. } if state.finger == Some(id) => {
+                    state.finger = None;
+                    Some(Pointer::Release)
+                }
+                _ => None,
+            };
+            if let Some(what) = what {
+                shell.publish((self.on_pointer)(what));
+                shell.capture_event();
+            }
+            return;
+        }
         let Event::Mouse(event) = event else { return };
         let under = cursor.position().and_then(|at| Some((at, state.drawing.find(at)?)));
         let mut tell = |what| shell.publish((self.on_pointer)(what));
-        let pair = |p: Point| (p.x, p.y);
         match event {
             mouse::Event::ButtonPressed(Button::Left) => {
                 if let Some((at, (spot, corner))) = under {
+                    state.pressed = true;
                     tell(Pointer::Press(spot, pair(Point::ORIGIN + (at - corner)), pair(at)));
                     shell.capture_event();
                 }
             }
-            mouse::Event::ButtonReleased(Button::Left) if self.held => tell(Pointer::Release),
+            mouse::Event::ButtonReleased(Button::Left) if std::mem::take(&mut state.pressed) || self.held => tell(Pointer::Release),
             mouse::Event::CursorMoved { position } if self.held => tell(Pointer::Drag(pair(*position))),
             mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft => {
                 let over = under.map(|(_, (spot, _))| spot).filter(|_| !matches!(event, mouse::Event::CursorLeft));

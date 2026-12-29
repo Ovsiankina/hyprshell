@@ -115,8 +115,9 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ## Open decisions for David
 
-- **Weather:** off until `[weather] place` is set. It then sends the place to
-  wttr.in over plain http every 30 minutes. wttr.in itself was never asked.
+- **Weather:** off until `[weather] at` has a latitude and a longitude. It then
+  sends them, rounded to two decimals, to Open-Meteo over https once an hour.
+  Open-Meteo itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
   built. For most of the rest your design of 2026-12-29 is there and not yet
@@ -153,15 +154,14 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ### The bar's readout, status cell and weather
 
-- **Esc does not close a pinned readout,** against the spec: the bar has no
-  keyboard, and taking it would take the keys from the focused window. A click
-  on the cell, on another cell or on a workspace unpins it.
+- **Esc closes a pinned readout** since 2026-12-29: see "The bar's music and
+  weather".
 - **The readout does not animate:** `motion.json` has no entry for it; the
   prototype slides it in over 110 ms.
 - **"Threads busy"** counts threads at 50% load or more. The design does not say.
 - **Icons:** full ink when connected or on, faint when not. The wired icon
   stands for any connection: the design has no wifi icon.
-- **A failed weather request waits the full 30 minutes.**
+- **A failed weather request waits the full hour.**
 - Not seen: a battery readout (no battery here), bluetooth off, a pinned
   readout under a fullscreen window.
 
@@ -196,8 +196,8 @@ anti-flash, a click on the bar's name.
 - **Snip:** video with sound, the text of a box, its translation, an image search
   (off until a host is named), Pinta.
 - **Keys and bar:** volume, mic, light and media keys; the wheel, and clicks beside
-  the cells; a bar that hides (off by default) and comes with Super; hot corners
-  (off by default); battery warnings, and suspend at 5%.
+  the cells; a bar that hides (off by default) and comes with Super; the corners,
+  the levels and the battery have their own section below.
 - **Wallpaper:** a picture, or a random one; a command that recolors other
   programs (off by default).
 - **Control menu:** awake at start, keys for the agenda, a wheel for the month;
@@ -212,10 +212,10 @@ anti-flash, a click on the bar's name.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, cheatsheet, on-screen
+The cheatsheet, on-screen
 keyboard, translation card and the rest of
-`docs/to-design.md`. Off means off: no question
-for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
+`docs/to-design.md`. Off means off: no
+virtual keyboard. Seen on the
 bench: no thread, no line in the log.
 
 ### Checked at the end, all tracks together
@@ -243,7 +243,7 @@ bench: no thread, no line in the log.
 - **Every new command was given once,** in a dry run. All did what
   `docs/binds.md` says. `profile` said that `power-profiles-daemon` does not run,
   `media` found no player, `tray` no watcher, `lock` refused because of the dry
-  run, `keyboard` said that it waits for its design. `gamemode` and `flashbang` set
+  run, `keyboard` had no surface yet. `gamemode` and `flashbang` set
   Hyprland's options and took them back. `ocr` read the
   date on the wallpaper as `mondau =28 cdecember`: Slate Grid is no font for tesseract.
 - **One thing seen on the way:** run called again within half a second of closing
@@ -272,8 +272,9 @@ runners. These act, each for a reason:
   pictures in the folders the config names, short-lived files in
   `$XDG_RUNTIME_DIR`. Kept lists and thumbnails only if `XDG_STATE_HOME` and
   `XDG_CACHE_HOME` are set.
-- **The on-screen keyboard's keys,** in a compositor that is itself a window. Only
-  its example program sends any.
+- **The on-screen keyboard's keys,** and the repeat it sets for its own virtual keyboard
+  (`hl.device`), in a compositor that is itself a window. It reads
+  `/proc/bus/input/devices`.
 
 ### Never run for real, by anybody
 
@@ -460,33 +461,17 @@ From the reports of the agents that built them.
 
 #### Keys, bar, corners, battery
 
-**Decided**
+What this part said of the popup, the corners and the battery is replaced by
+"The levels, the corners and the battery". What still holds:
 
-- Volume goes in Quickshell's steps, 2% (1% below 10%) up to 100%, not in the 5% up to 150% of your `wpctl` keys. Cost: one function
 - The volume and mic binds are commented out in the docs, the brightness ones are not. Cost: five lines
 - Light goes on in gamma below the darkest step and comes back through it. Gamma above 1 is left alone
 - A hiding bar never keeps room for itself, or every window would move. Cost: one value
-- A corner is one pixel, opens by the pointer reaching it, on that monitor. Cost: hard to hit
-- For 400 ms a new corner counts nothing. Cost: a very quick second visit
-- 25, 15, 5 and 85% are your values, not Quickshell's defaults
-- A machine that starts below the last one is warned, not put to sleep. **Cost: it can run empty**
-- The low battery card goes when the charger is plugged in or out
-
-**Not done or not seen**
-
-- The upgrade, the suspend and the sounds were only logged
-- Fullscreen with corners or a hiding bar, `corners.bottom`, a second monitor
-- UPower never drove the battery reader: the signals were sent by hand
-- What moving the pointer over the bar costs
-
-**Risks**
-
-- The bar takes the pointer over both its sides now, so moving there wakes the shell
+- The bar takes the pointer over both its sides, so moving there wakes the shell. What that costs was not measured
 - A monitor's own buttons are not noticed: the first light key can jump
 - Light keys do nothing in the first seconds, while `ddcutil` looks for the monitors
-- Without UPower there are no warnings and no suspend; the log says so once
 - Only the first of two batteries is watched
-- Battery cards do not show while the shell is hidden or the control menu is open. The suspend still comes
+- `[bar] autohide` was not seen with a second monitor
 
 #### Pictures and colors
 
@@ -619,7 +604,6 @@ It has its card now: see "The permission card".
 - Modifiers go down just before their key and up just after. Cost: a kept ctrl does not reach the wheel
 - Each modifier holds for one key, twice for longer. In Quickshell ctrl and alt stayed. Cost: touch twice
 - Super is among the keys, though Quickshell left it out
-- `hyprshellctl keyboard` fails with a sentence
 - A held Super shows the bars of all monitors after 240 ms
 - The left button on what is playing does nothing yet
 - The wheel over the workspaces goes to the next one, empty ones too
@@ -814,7 +798,6 @@ for `sudo` and the login too.
   question: unit tests only
 - A notification that arrives while the card is there lies over the dim. On a
   monitor under about 1500 wide it may cover the card's right side
-- The on-screen keyboard over the card: the keyboard has no surface yet
 - A real keyboard, a dead key or compose in the field, David's monitors
 
 **Risks**
@@ -1065,6 +1048,46 @@ monitors; the control menu's list with grouped notes that have buttons.
 **It happened:** while this was built, four test notifications (`discord`, `hello` and
 `test`, twice, at 04:35) went to your real session, because a script had not loaded the
 bench's environment. Nothing else left the bench.
+
+## The on-screen keyboard
+
+`hyprshellctl keyboard`, or its button in the control menu. **First try it with an
+empty text editor in front,** not with a terminal: it types for real.
+
+**Try it**
+
+1. A letter, shift once and a letter, shift twice and two letters, `^` then `o`.
+2. Hold `delete`. It repeats after 380 ms and stops when you let go.
+3. `super` and a number. The workspace changes, `super` alone does nothing.
+4. With a touchscreen: touch a text field. The keyboard comes. Click the same field with
+   the mouse: it does not.
+
+**Decided**
+
+- It always moves the windows up. There is no pin. Cost if wrong: one condition
+- It shows the signs your layout really has. The picture has fewer third signs. Cost: small
+- The bar's popups stand on the keyboard, no level shows while it is open. Cost: you
+  do not see the volume then
+- A new layout brings new keys and drops waiting modifiers. Cost: touch again
+- Hyprland repeats the keys. The shell sets 380 ms and 29 a second for its own virtual
+  keyboard each time it opens. That empties Hyprland's list of config errors.
+  Cost: `hyprctl configerrors` says nothing after it
+- Touchscreens are looked for once, at start. Cost: restart the shell after plugging one in
+- The button in the control menu does not light while the keyboard is open. Cost: small
+- The permission card's hollow corners were upside down. They are right now
+
+**Not done or not seen**
+
+- A finger. A pipe with made-up touches stood in for the screen; two fingers at once
+  were not tried
+- The keyboard on the lock screen: the lock's design shows nothing that opens it
+- Your own session, your monitors, a game
+- Outputs narrower than 1360: the keys shrink with the room, never looked at
+
+**Risks**
+
+- After `kill -9` with a key down, Hyprland goes on repeating it until another key
+- With fcitx or ibus running it never comes up by itself
 
 ## Left unfixed, all minor
 
@@ -1450,3 +1473,77 @@ Written by the agent that built each surface, unedited.
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries
 - After a monitor is removed, Hyprland may focus another one than the pointer is on, and a menu opens there
+
+## The levels, the corners and the battery
+
+**Try it**
+
+1. `hyprshellctl volume up`, then `volume mute`. The bar bulges and says it. Drag the
+   dots. Then turn the volume in another program: it must say that too.
+2. Add the `caps` bind (`docs/binds.md`, section 2) and press Caps Lock.
+3. Hold the pointer in the top left corner of the desktop, then in the top right one.
+   Leave one early: the paint goes back. The wheel there is light and volume.
+4. A battery cannot be tried on this machine. On a laptop, start with
+   `[battery] low = 90` and look at the first card. `empty` **really hibernates**.
+
+**Decided**
+
+- One `pactl subscribe` runs as long as the shell is visible, because the spec wants
+  every program's change said. Cost if wrong: `vm.hears`, one line
+- Five points a step for keys and wheel (`[bar] step`), in place of Quickshell's 2 and
+  1%. Cost: one value
+- With the bar hidden, or under a fullscreen window, a level rises from the edge of the
+  screen. The spec does not say. Cost: one condition
+- Automatic changes of the power profile are not said, or the charger would say two
+  things. Cost: small
+- The corners are on by default, as in the design's config. `top_left = ""` turns one off
+- Only the outer corners of the desktop count, not those between two monitors. Cost:
+  one function
+- The hold time does not follow `controls_ms`: it is how long you mean it
+- After a panel has closed, its corner counts nothing for 400 ms. Cost: a very quick
+  second visit
+- One card for the battery: a new warning takes the place of the last. The reference
+  shows both at once. Cost: ids
+- At 2% there are 20 s and no `not yet`, no cross. That is the design; the numbers are
+  constants in `battery.rs`
+- `full` and `sound` stay in `[battery]` although the design has no such keys, because
+  Quickshell had both. `critical` and `suspend` are gone: a config with them is rejected
+- An unreadable battery file at the end of the countdown does not stop it. Cost: a
+  machine that hibernates once too often, not one that runs empty
+- Light by key counts from the last value the shell knew of a monitor on DDC
+
+**Nobody saw:** a real battery, UPower, logind, a real hibernate, the sounds, a real
+key or bind, your own monitors. The layers in `panel` and `screen` mode. A countdown
+while the shell is hidden has a unit test only. `[bar] scroll`, a list in the
+design's config, is not built.
+
+**Can go wrong**
+
+- Hibernating needs swap, and this machine has none; logind then says no and the shell
+  sleeps instead. A machine that says yes and then fails stays on, locked
+- Without UPower there are no warnings; the log says so once
+- Corners on by default may open ask while you throw the pointer to a window's corner
+
+## The bar's music and weather
+
+**Look at these on your desktop.** The bench saw the two readouts by day and by
+night, the three buttons, the drag and the wheel. It did not see the rest:
+
+1. Pin a readout with a left click, then press Esc. Pin it again and click on
+   the desktop. Both must close it, and the keys must reach the window again.
+2. Play something with a cover, a jpeg if you can. Without one a piece of paint
+   stands there.
+3. Start two players. The player's name turns into a button that shows the next.
+4. Set `[weather] at` and wait for the temperature. Open-Meteo was never asked.
+
+**Rulings**
+
+- A pinned readout takes the keyboard, or Esc could not reach it. So a pin does
+  not last while you type in another window. Cost if wrong: one line in `holds()`.
+- The design draws one player. With several, the name is the way to the others,
+  and nothing more is drawn.
+- The spec names no weather service. Open-Meteo has the hours, the chance of rain
+  and the four days the design shows, and wants no key.
+- `place` is only the label in the readout. `url` is a key the design lacks.
+- Snow has no icon in the design: the rain icon stands there, the word is `snow`.
+- The readouts do not move: `motion.json` has no entry for them.

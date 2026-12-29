@@ -63,6 +63,8 @@ pub struct Scene<'a> {
     pub field: bool,
     pub vitals: &'a Vitals,
     pub player: Option<&'a Player>,
+    /// How long until the machine hibernates.
+    pub battery: Option<&'a str>,
 }
 
 const SEED: f32 = 52.0;
@@ -340,6 +342,9 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     let mut captions = row![].spacing(8.0);
     if let Some(warn) = v.warn.as_deref().filter(|_| !v.leaving) {
         captions = captions.push(caption(warn, 35, p));
+    }
+    if let Some(battery) = s.battery.filter(|_| !v.leaving) {
+        captions = captions.push(caption(battery, 39, p));
     }
     if v.caps && !v.leaving {
         captions = captions.push(caption("caps lock is on", 36, p));

@@ -9,11 +9,13 @@ mod ask;
 mod ask_lists;
 mod buttons;
 mod color;
+mod corner;
 mod edge;
 mod control;
 mod face;
 mod freeze;
 mod lettering;
+mod levels;
 mod link;
 mod little;
 mod lock;
@@ -23,8 +25,10 @@ mod plate;
 mod quads;
 mod permission;
 mod quit;
+mod music;
 mod readout;
 mod wall;
+mod weather;
 mod wall_menu;
 mod tray;
 mod bar;
@@ -34,6 +38,7 @@ mod grain;
 mod graph;
 mod hit;
 mod icons;
+mod osk;
 mod run;
 mod sheet;
 mod slats;
@@ -54,13 +59,13 @@ use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
 use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::Turn;
-use hyprshell_core::battery::{self, Watch};
+use hyprshell_core::battery::{self, Handover};
 use hyprshell_core::edges;
 use hyprshell_core::flash;
-use hyprshell_core::osd::{Need, Part, Press, Step};
+use hyprshell_core::osd::{Need, Part, Press, Step, Value, What};
 use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
-use hyprshell_core::controls::{Field, Known, Order, Tile};
+use hyprshell_core::controls::{Field, Order, Tile};
 use hyprshell_core::jotter;
 use hyprshell_core::logind::Logind;
 use hyprshell_core::ctl::Command;
@@ -72,20 +77,21 @@ use hyprshell_core::run::{Action, Do, TERMINAL};
 use hyprshell_core::media;
 use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
-use hyprshell_core::osk;
+use hyprshell_core::osk::{Board, Door, Hand as OskHand};
 use hyprshell_core::polkit;
 use hyprshell_core::tray::{self as tray_core, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
-use hyprshell_core::view::ViewModel;
+use hyprshell_core::view::{CornerView, ViewModel};
 use hyprshell_core::inks::Inks;
 use hyprshell_core::wall::{Show, Want};
 use hyprshell_core::wall_menu::{self as wall_small, Button as WallButton, Hand as WallHand};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
 use hyprshell_core::clocks::{Clock, Do as Timed, Over};
-use hyprshell_core::readout::Touch;
-use hyprshell_core::vitals::{Vital, trace};
+use hyprshell_core::readout::{Cell, Hand as ReadoutHand, Touch};
+use hyprshell_core::vitals::trace;
+use hyprshell_core::weather::{self as outside, Report};
 use iced::{Color, Element, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
@@ -185,10 +191,12 @@ pub enum Message {
     /// The notes, when the control menu opened.
     Jotter(Option<String>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
-    /// The pointer on a cell of the vitals, on this monitor's bar.
-    Vital(String, Vital, Touch),
-    /// The temperature outside, for the place that was asked about.
-    Weather(config::Weather, Option<String>, Option<hyprshell_core::weather::More>),
+    /// The pointer on a cell with a readout, on this monitor's bar.
+    Cell(String, Cell, Touch),
+    /// The pointer on the readout.
+    Readout(ReadoutHand),
+    /// The weather, for the place that was asked about.
+    Weather(config::Weather, Option<Report>),
     /// The right button on the weather.
     WeatherAgain,
     /// The wheel over the workspaces, in notches upwards.
@@ -357,16 +365,29 @@ pub enum Message {
     Upgrade(bool),
     BarPointer(String, edges::Place, bool),
     /// The pointer reached a corner.
-    Corner(Side, String),
+    /// The pointer came into this corner of the desktop, or left it.
+    Corner(Side, String, bool),
+    CornerPress,
+    Level(levels::Touch),
+    /// Whether caps lock is on.
+    Caps(Option<bool>),
+    /// What logind can do here.
+    Can(Vec<session::Action>),
+    /// The countdown is over: what to do, and the battery at that moment.
+    BatteryOver(session::Action, Option<hyprshell_core::vitals::sysfs::Battery>),
     /// The file of the machine's battery, if it has one.
     BatteryFound(Option<PathBuf>, Drain),
     Battery(Option<hyprshell_core::vitals::sysfs::Battery>),
     Layout(Option<hyprshell_core::layout::Layout>),
     /// The keys of the on-screen keyboard and the way to the window, for the
     /// monitor that has the focus.
-    OskAt(Option<String>, Result<(osk::Board, osk::Door), String>),
-    #[allow(dead_code)] // No widget sends it: the keys wait for their design.
-    Osk(osk::Hand),
+    OskAt(Option<String>, Result<(Board, Door), String>),
+    /// The keyboard has another layout, while the on-screen one is open.
+    OskKeys(Result<(Board, Door), String>),
+    /// A finger gave a text field the focus. `None`: nobody listens any more.
+    OskTouched(Option<()>),
+    OskPointer(sheet::Pointer<u16>),
+    Osk(OskHand),
     /// A hand on the control menu.
     Touch(control::Touch),
     /// The outputs that can be dimmed.
@@ -406,6 +427,8 @@ pub enum Own {
     Folder(PathBuf),
     /// The page of a song, for its title, and a search for its video.
     Song { page: Option<String>, video: String },
+    /// A warning of the battery.
+    Battery,
     /// Begin the next round.
     Round,
 }
@@ -447,30 +470,38 @@ enum Role {
     /// which comes up over it.
     Edge,
     Bar,
-    /// Everything beside a menu of the tray: a click there closes it. It is
-    /// there before the menu, which lies over it.
+    /// Everything beside a menu of the tray or a pinned readout: a click there
+    /// closes it.
     Away,
     /// What hangs over the tray. With the keyboard, or only a name.
     Tray(bool),
     /// Above one cell of the bar. Another cell is another surface.
-    Readout(Vital),
+    Readout(Cell),
     /// The agenda's clock, above its cell in the bar.
     Clock,
     Wall,
     Quit,
     Game,
-    Toasts,
+    /// Another surface while the control menu is there: the last one mapped
+    /// lies on top, and a battery that is nearly empty is said over it.
+    Toasts(bool),
     /// The frozen screen, while something is picked.
     Snip,
     /// What stays of it: the flash, or the border of a recording. A surface
     /// of its own, because the window below only gets the keyboard back when
     /// the one that had it is gone.
     Snipped,
-    /// One pixel that opens and closes this panel. Another surface while the
-    /// panel is there: the last one mapped lies on top.
-    Corner(Side, bool),
-    /// The permission card. The last of them: see [`App::regrab`].
+    /// The bulge of the bar.
+    Level,
+    /// A top corner that opens a panel.
+    Corner(Side),
+    /// The permission card. The last of them that takes the
+    /// keyboard: see [`App::regrab`].
     Auth,
+    /// The on-screen keyboard. Another surface when something else lies over
+    /// the whole output: the last one mapped lies on top, and that one wants
+    /// its keys.
+    Osk(bool),
 }
 
 /// Output name and role.
@@ -489,6 +520,7 @@ struct Place {
 
 /// Every surface a view-model asks for.
 fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
+    let osk_room = |name: &str| if vm.osk.as_ref().is_some_and(|k| k.open && k.output == name) { hyprshell_core::osk::HEIGHT as i32 } else { 0 };
     // A bar that hides by itself has no exclusive zone to stop at.
     let lift = Margin { bottom: if vm.over { bar::HEIGHT as i32 } else { 0 }, ..Margin::default() };
     let sides = vm.sides.keys().map(|(name, side)| {
@@ -498,7 +530,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         // The bar's room stays free whether the bar is there or not. Out of
         // reach of its exclusive zone, or the panel would jump with it.
-        let margin = Margin { bottom: bar::HEIGHT as i32, ..Margin::default() };
+        let margin = Margin { bottom: bar::HEIGHT as i32 + osk_room(name), ..Margin::default() };
         let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin, zone: -1 };
         ((name.clone(), Role::Side(*side)), place)
     });
@@ -519,22 +551,16 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             size: LayerSize::fill_width(bar::HEIGHT),
             anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
             margin: Margin::default(),
-            zone: if vm.over { 0 } else { bar::HEIGHT as i32 },
+            // Out of reach of the on-screen keyboard's zone, which would lift it.
+            zone: if vm.over { -1 } else { bar::HEIGHT as i32 },
         };
         ((name.clone(), Role::Bar), place)
     });
     let readout = vm.readout.iter().filter_map(|r| {
         // Above the bar without a margin: see the side panels.
-        let bar = vm.bars.get(&r.output)?;
-        let right = bar.output.0 as f32 - readout::WIDTH - 2.0 * readout::RIM;
-        let left = (bar::vital_left(bar, r.index) - readout::RIM).min(right).max(0.0).round() as i32;
-        let place = Place {
-            size: LayerSize::px((readout::WIDTH + 2.0 * readout::RIM) as u32, readout::height(r)),
-            anchor: Anchor::Bottom | Anchor::Left,
-            margin: Margin { left, ..lift },
-            zone: 0,
-        };
-        Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
+        let ((width, height), left) = readout::place(r, vm.bars.get(&r.output)?.output.0);
+        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom | Anchor::Left, margin: Margin { left, ..lift }, zone: 0 };
+        Some(((r.output.clone(), Role::Readout(r.cell)), place))
     });
     let clock = vm.clock_pop.iter().filter_map(|c| {
         let bar = vm.bars.get(&c.output).filter(|b| b.timer.is_some())?;
@@ -572,7 +598,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let toasts = vm.toasts.iter().map(|t| {
         // As high as the screen: nothing says how many urgent ones there are.
         let place = Place { size: LayerSize::fill_height(toasts::WIDTH as u32), anchor: Anchor::Top | Anchor::Bottom | Anchor::Right, margin: Margin::default(), zone: 0 };
-        ((t.output.clone(), Role::Toasts), place)
+        ((t.output.clone(), Role::Toasts(vm.sides.contains_key(&(t.output.clone(), Side::Right)))), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
         let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
@@ -587,17 +613,24 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         ((name.clone(), Role::Edge), place)
     });
-    let corners = vm.corners.iter().flat_map(|name| {
-        [(Side::Left, Anchor::Left), (Side::Right, Anchor::Right)].map(|(side, edge)| {
-            let anchor = edge | if vm.bottom_corners { Anchor::Bottom } else { Anchor::Top };
-            let there = vm.sides.contains_key(&(name.clone(), side));
-            ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
-        })
+    let corners = vm.corners.iter().map(|(name, side)| {
+        let anchor = Anchor::Top | if *side == Side::Left { Anchor::Left } else { Anchor::Right };
+        let place = Place { size: LayerSize::px(corner::SIZE.0, corner::SIZE.1), anchor, margin: Margin::default(), zone: -1 };
+        ((name.clone(), Role::Corner(*side)), place)
+    });
+    let level = vm.osd.iter().map(|l| {
+        let place = Place { size: LayerSize::px(levels::SIZE.0, levels::SIZE.1), anchor: Anchor::Bottom, margin: Margin::default(), zone: -1 };
+        ((l.output.clone(), Role::Level), place)
     });
     let auth = vm.auth.iter().map(|a| {
         ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    shades.chain(edges).chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
+    let osk = vm.osk.iter().map(|k| {
+        let (width, height) = osk::surface(k.size.0);
+        let below = vm.auth.as_ref().is_some_and(|a| a.output == k.output) || vm.game.as_ref().is_some_and(|g| g.open && g.output == k.output);
+        ((k.output.clone(), Role::Osk(below)), Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom, margin: lift, zone: osk_room(&k.output) })
+    });
+    shades.chain(edges).chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).chain(osk).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -612,13 +645,28 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Auth => a.auth == b.auth,
+        Role::Osk(_) => a.osk == b.osk,
         Role::Game => a.game == b.game,
-        Role::Toasts => a.toasts == b.toasts,
+        Role::Toasts(_) => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
         Role::Tray(_) => a.tray_pop == b.tray_pop,
-        Role::Edge | Role::Away | Role::Corner(..) => true,
+        Role::Away => hole(a, name) == hole(b, name),
+        Role::Edge => true,
+        Role::Level => a.osd == b.osd,
+        Role::Corner(side) => in_corner(a, name, *side) == in_corner(b, name, *side),
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
+}
+
+fn in_corner<'a>(vm: &'a ViewModel, name: &str, side: Side) -> Option<&'a CornerView> {
+    vm.corner.as_ref().filter(|c| c.output == name && c.side == side)
+}
+
+/// Where the pinned readout of this monitor is: see [`edge::away`].
+fn hole(vm: &ViewModel, name: &str) -> Option<(f32, f32, f32)> {
+    let r = vm.readout.as_ref().filter(|r| r.output == name)?;
+    let ((width, height), left) = readout::place(r, vm.bars.get(name)?.output.0);
+    Some((left as f32, width as f32, height as f32))
 }
 
 /// How a surface that takes input wants the keyboard. A leaving one lets go
@@ -641,6 +689,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
         Role::Quit => vm.quit.as_ref()?.open,
         Role::Game => vm.game.as_ref()?.open,
         Role::Tray(pinned) => *pinned,
+        Role::Readout(_) => vm.readout.as_ref()?.pinned,
         _ => return None,
     };
     Some(if open { keyboard(*role) } else { KeyboardInteractivity::None })
@@ -681,7 +730,8 @@ struct App {
     /// Counts the tries to become it.
     polkit_attempt: u32,
     /// The way of the on-screen keyboard to the window, while it is open.
-    osk: Option<osk::Door>,
+    osk: Option<Door>,
+    touchscreens: Vec<PathBuf>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
@@ -716,11 +766,10 @@ struct App {
     /// Writes what the sliders say, one value at a time. Two threads, only
     /// while a menu with sliders is shown.
     writer: Option<Writer>,
-    /// When the corners last appeared.
-    corners_since: Duration,
-    /// The file of the machine's battery, and what was said about it.
+    /// The file of the machine's battery.
     battery: Option<PathBuf>,
-    watch: Watch,
+    /// The countdown the lock screen was told.
+    handover: Option<Handover>,
     down: Down,
     selected: subscriptions::Selected,
     /// What the file of the game menu holds, and whether it is being written.
@@ -757,6 +806,11 @@ impl App {
         if let Some(kept) = lights_file().and_then(|path| std::fs::read_to_string(path).ok()) {
             state.restore_lights(&kept);
         }
+        // The hour of the last answer goes on over a restart.
+        state.set_clock(std::time::SystemTime::now());
+        if let Some(report) = outside::path().and_then(|path| outside::load(&path, &state.config.weather)) {
+            state.weather_was(report);
+        }
         let mark = change_file().and_then(|path| std::fs::read_to_string(path).ok());
         state.restore_change(mark.clone(), std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default());
         let vm = state.view_model();
@@ -784,6 +838,7 @@ impl App {
             polkit: None,
             polkit_attempt: 0,
             osk: None,
+            touchscreens: hyprshell_core::osk::touch::devices(),
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
@@ -801,9 +856,8 @@ impl App {
             saving: None,
             epoch,
             writer: None,
-            corners_since: Duration::ZERO,
             battery: None,
-            watch: Watch::default(),
+            handover: None,
             down: Down::default(),
             selected: subscriptions::Selected::default(),
             kept,
@@ -854,14 +908,20 @@ impl App {
             self.own_notes.insert(note.id, Own::Round);
             return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
+        if let Some((side, output)) = self.state.corner_fired() {
+            let open = self.update(Message::SideAt(side, Some(output)));
+            return Task::batch([open, self.update(message)]);
+        }
+        if let Some(action) = self.state.count_down() {
+            return Task::batch([self.battery_over(action), self.update(message)]);
+        }
         // Looked at with every message too: a bar may have come in sight.
         if let Some(asked) = self.state.weather_due() {
             let ask = blocking(move || {
-                let answer = hyprshell_core::weather::ask(&asked);
-                let more = hyprshell_core::weather::more_shown().then(|| hyprshell_core::weather::ask_more(&asked)).flatten();
-                (asked, answer, more)
+                let answer = outside::ask(&hyprshell_core::control::runner(), &asked, outside::path().as_deref());
+                (asked, answer)
             });
-            return Task::batch([ask.map(|(asked, answer, more)| Message::Weather(asked, answer, more)), self.update(message)]);
+            return Task::batch([ask.map(|(asked, answer)| Message::Weather(asked, answer)), self.update(message)]);
         }
         match message {
             // An update is a new mode or scale: the size may have changed.
@@ -938,11 +998,15 @@ impl App {
                     Task::batch([self.reconcile(), query_hypr()])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
-                hypr::Event::ActiveLayout => ask_layout(),
+                hypr::Event::ActiveLayout => Task::batch([ask_layout(), self.follow_layout()]),
+                hypr::Event::FocusedMonitor { name, .. } => {
+                    self.state.monitor_focused(&name);
+                    Task::none()
+                }
                 // What was set at run time went with it.
                 hypr::Event::ConfigReloaded => {
                     self.effects_off = false;
-                    Task::batch([self.set_effects(), ask_layout()])
+                    Task::batch([self.set_effects(), ask_layout(), self.follow_layout()])
                 }
                 hypr::Event::ActiveWindow { class, title } => {
                     let look = self.state.focus(&class, &title);
@@ -984,7 +1048,7 @@ impl App {
                 Task::batch([self.reconcile(), again, ask_layout()])
             }
             Message::Layout(layout) => {
-                self.state.layout = layout;
+                self.state.layout_came(layout);
                 self.reconcile()
             }
             Message::Ctl(Command::Press(press)) => focused_monitor(move |name| Message::Press(press, name)),
@@ -1023,17 +1087,63 @@ impl App {
                 self.state.bar_pointer(&output, place, inside);
                 self.reconcile()
             }
-            Message::Corner(side, output) => match self.state.corner(side, &output, self.corners_since) {
-                true => self.update(Message::SideAt(side, Some(output))),
-                false => self.reconcile(),
+            Message::Corner(side, output, inside) => {
+                self.state.corner_pointer(side, &output, inside);
+                self.reconcile()
+            }
+            Message::CornerPress => {
+                self.state.corner_press();
+                self.reconcile()
+            }
+            Message::Level(touch) => {
+                let orders = match touch {
+                    levels::Touch::Pointer(inside) => {
+                        self.state.level_pointer(inside);
+                        Vec::new()
+                    }
+                    levels::Touch::Slide(to) => self.state.level_slide(to),
+                    levels::Touch::Step(by) => self.state.level_step(by),
+                };
+                Task::batch([self.obey_all(orders), self.reconcile()])
+            }
+            Message::Ctl(Command::Caps) => blocking(hypr::caps_lock).map(Message::Caps),
+            Message::Caps(on) => {
+                match on {
+                    Some(on) => self.state.say_here(What::CapsLock, Value::On(on)),
+                    None => tracing::warn!("caps lock: hyprland does not say"),
+                }
+                self.reconcile()
+            }
+            Message::Can(can) => {
+                tracing::debug!("logind can {can:?}");
+                self.state.can = can;
+                self.reconcile()
+            }
+            Message::BatteryOver(action, battery) => match battery {
+                // The machine may have slept over the end of it.
+                Some(battery) if battery.status.as_deref() != Some("discharging") => self.battery_read(&battery),
+                _ => {
+                    tracing::warn!("battery: nearly empty, {}", action.name());
+                    Task::batch([self.reconcile(), self.session(action, true)])
+                }
             },
             Message::BatteryFound(file, drain) => {
                 self.state.controls.drain = drain;
                 if let Some(file) = &file {
                     tracing::info!("battery: {}", file.display());
                 }
+                // Asked before it is needed, and only where it can be.
+                let can = file.is_some().then(|| {
+                    worker(|| match Logind::connect() {
+                        Ok(logind) => Some(Message::Can(logind.can())),
+                        Err(e) => {
+                            tracing::warn!("logind: {e}");
+                            None
+                        }
+                    })
+                });
                 self.battery = file;
-                Task::none()
+                can.unwrap_or_else(Task::none)
             }
             Message::Battery(None) => Task::none(),
             Message::Battery(Some(battery)) => self.battery_read(&battery),
@@ -1048,7 +1158,7 @@ impl App {
                 self.obey(Order::GameMode)
             }
             Message::Turned(turn, Ok((before, power))) => {
-                self.state.controls.power = Known::Here(power);
+                self.state.power_came(Some(power));
                 let order = match turn {
                     Turn::Take(holder) => self.state.profile_taken(holder, before),
                     _ => Order::Nothing,
@@ -1060,20 +1170,21 @@ impl App {
                 Task::none()
             }
             Message::PowerRead(power) => {
-                self.state.controls.power = power.into();
+                self.state.power_came(power);
                 self.reconcile()
             }
             Message::Profile(said) => {
-                let title = match said {
+                match said {
+                    // Also when it was that one already: it was asked for.
                     Ok(power) => {
-                        let title = Power::word(&power.profile);
-                        self.state.controls.power = Known::Here(power);
-                        title
+                        let word = Power::word(&power.profile);
+                        self.state.power_came(Some(power));
+                        self.state.say_here(What::Power, Value::Words(word));
+                        self.reconcile()
                     }
-                    Err(e) => e,
-                };
-                // The next one takes its place, as the pomodoro's do.
-                say(Note { id: u32::MAX - 3, ..own_note("power", title, "", None) })
+                    // The next one takes its place, as the pomodoro's do.
+                    Err(e) => say(Note { id: u32::MAX - 3, ..own_note("power", e, "", None) }),
+                }
             }
             Message::Jotter(text) => {
                 // Not over what was typed and is not in the file yet.
@@ -1099,9 +1210,21 @@ impl App {
                 self.state.set_vitals(readings);
                 self.reconcile()
             }
-            Message::Vital(output, vital, touch) => {
-                self.state.touch_vital(&output, vital, touch);
+            Message::Cell(output, cell, touch) => {
+                let x = self.vm.bars.get(&output).map_or(0.0, |bar| bar::readout_left(bar, cell));
+                self.state.touch_cell(&output, cell, touch, x);
                 self.reconcile()
+            }
+            Message::Readout(hand) => {
+                let told = self.state.readout_hand(hand).map(|(player, what)| {
+                    let told = self.tell_player(Some(&player), what);
+                    match what {
+                        // The next place of a hand that slides waits for it.
+                        media::Do::Seek(_) => told.map(|()| Message::Readout(ReadoutHand::Told)),
+                        _ => told.discard(),
+                    }
+                });
+                Task::batch([self.reconcile(), told.unwrap_or_else(Task::none)])
             }
             Message::TimerTouch(output, touch) => {
                 self.state.touch_timer(&output, touch);
@@ -1111,8 +1234,8 @@ impl App {
                 let order = self.state.clock_hand(hand);
                 self.obey(order)
             }
-            Message::Weather(asked, answer, more) => {
-                self.state.weather_came(&asked, answer, more);
+            Message::Weather(asked, answer) => {
+                self.state.weather_came(&asked, answer);
                 self.reconcile()
             }
             Message::Trace => {
@@ -1128,25 +1251,7 @@ impl App {
                 self.reconcile()
             }
             Message::Ctl(Command::Media(what)) => self.update(Message::MediaDo(None, what)),
-            Message::MediaDo(key, what) => {
-                let known = self.state.media.find(key.as_deref()).cloned();
-                // Hidden, the shell does not follow the players: look again.
-                let live = self.state.visible;
-                blocking(move || {
-                    let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
-                    match player {
-                        Ok(Some(player)) => {
-                            tracing::info!("media: {what:?} for {}", player.player);
-                            if let Err(e) = media::order::tell(&player, what) {
-                                tracing::warn!("media: {}: {e}", player.player);
-                            }
-                        }
-                        Ok(None) => tracing::info!("media: no player for {what:?}"),
-                        Err(e) => tracing::warn!("media: {e}"),
-                    }
-                })
-                .discard()
-            }
+            Message::MediaDo(key, what) => self.tell_player(key.as_deref(), what).discard(),
             Message::Cover(url, file) => {
                 self.state.covers.insert(url, file);
                 self.reconcile()
@@ -1486,18 +1591,28 @@ impl App {
                 self.reconcile()
             }
             Message::Ctl(Command::Keyboard) => {
-                if self.state.osk.is_some() {
-                    return self.update(Message::Osk(osk::Hand::Close));
+                if self.state.osk_open() {
+                    return self.update(Message::Osk(OskHand::Close));
                 }
-                match osk::shown() {
-                    true => blocking(|| Message::OskAt(hypr::ask_focused_monitor(), open_osk())),
-                    false => Task::none(),
-                }
+                let provider = self.state.provider;
+                blocking(move || Message::OskAt(hypr::ask_focused_monitor(), open_osk(provider)))
             }
+            Message::OskTouched(Some(())) if !self.state.osk_open() => self.update(Message::Ctl(Command::Keyboard)),
+            Message::OskTouched(_) => Task::none(),
+            Message::OskPointer(what) => match what {
+                sheet::Pointer::Press(key, ..) => self.update(Message::Osk(OskHand::Down(key))),
+                sheet::Pointer::Release => self.update(Message::Osk(OskHand::Up)),
+                sheet::Pointer::Over(key) => self.update(Message::Osk(OskHand::Over(key))),
+                sheet::Pointer::Drag(_) | sheet::Pointer::Wheel(..) => Task::none(),
+            },
+            Message::OskKeys(opened) => match self.state.osk.as_ref().filter(|k| k.open).map(|k| k.output.clone()) {
+                Some(output) => self.update(Message::OskAt(Some(output), opened)),
+                None => Task::none(),
+            },
             Message::OskAt(output, opened) => {
                 match (output, opened) {
                     (Some(output), Ok((board, door))) => {
-                        self.state.osk = Some(osk::Osk::new(output, board));
+                        self.state.open_osk(&output, board);
                         self.osk = Some(door);
                     }
                     (_, Err(e)) => tracing::warn!("on-screen keyboard: {e}"),
@@ -1506,12 +1621,10 @@ impl App {
                 self.reconcile()
             }
             Message::Osk(hand) => {
-                let now = self.state.now;
-                let strokes = self.state.osk.as_mut().map(|k| k.hand(hand, now)).unwrap_or_default();
+                let strokes = self.state.osk_hand(hand);
                 // The compositor may have ended it.
-                let heard = self.osk.as_ref().is_some_and(|door| door.send(strokes));
-                if hand == osk::Hand::Close || !heard {
-                    self.state.osk = None;
+                if !self.osk.as_ref().is_some_and(|door| door.send(strokes)) {
+                    self.state.osk_hand(OskHand::Close);
                 }
                 self.reconcile()
             }
@@ -1956,6 +2069,7 @@ impl App {
                         let hand = Message::TrayHand(output.clone(), TrayHand::Back);
                         return self.update(hand);
                     }
+                    Some((_, Role::Readout(_))) => self.state.close_pops(|_| true),
                     _ => {}
                 }
                 self.reconcile()
@@ -1980,7 +2094,7 @@ impl App {
                 // The one mapped last lies on top, and night may come long after
                 // the bar. A surface that changes its layer counts as mapped anew.
                 Some((output, Role::Shade)) => {
-                    let above = self.windows.iter().filter(|((name, role), _)| name == output && matches!(role, Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock));
+                    let above = self.windows.iter().filter(|((name, role), _)| name == output && matches!(role, Role::Edge | Role::Bar | Role::Clock));
                     Task::batch(above.flat_map(|(_, id)| [Layer::Overlay, Layer::Top].map(|layer| Task::done(Message::LayerChange { id: *id, layer }))))
                 }
                 _ => Task::none(),
@@ -2326,7 +2440,7 @@ impl App {
         let step = self.state.press(press, output);
         tracing::debug!("{press:?} on {output}: {step:?}");
         match step {
-            Step::Do(order) => self.obey(order),
+            Step::Do(orders) => Task::batch([self.obey_all(orders), self.reconcile()]),
             Step::Wait => Task::none(),
             Step::Read(Need::Sound) => {
                 let read = || Audio::read(&*runner()).map_err(|e| tracing::warn!("sound: {e}")).ok();
@@ -2343,14 +2457,22 @@ impl App {
         Task::batch(orders.into_iter().map(|order| self.obey(order)).collect::<Vec<_>>())
     }
 
-    /// Say what there is to say about it, and sleep before it is empty.
+    /// The time is over, or nobody wants to wait. The battery is read once
+    /// more: the charger may have come while the machine slept.
+    fn battery_over(&mut self, action: session::Action) -> Task<Message> {
+        let file = self.battery.clone();
+        let look = blocking(move || file.and_then(|file| hyprshell_core::vitals::sysfs::read_battery(&file)));
+        Task::batch([self.reconcile(), look.map(move |battery| Message::BatteryOver(action, battery))])
+    }
+
+    /// Say what there is to say about it.
     fn battery_read(&mut self, battery: &hyprshell_core::vitals::sysfs::Battery) -> Task<Message> {
         let orders = self.state.set_battery(battery.clone());
         if let (Some(text), Some(path)) = (self.state.controls.drain.news(), Drain::path()) {
             keep_text(path, text);
         }
         let power = self.obey_all(orders);
-        let said = self.watch.read(battery, &self.state.config.battery, std::time::SystemTime::now());
+        let said = self.state.battery_said(battery);
         if let Some(Err(e)) = said.sound.map(|argv| apps::spawn(&argv)) {
             tracing::warn!("battery: {e}");
         }
@@ -2361,18 +2483,16 @@ impl App {
             }
             false => Task::none(),
         };
+        // On its card at once: a countdown without one is `not yet`.
         let note = said.note.map_or_else(Task::none, |mut note| {
+            tracing::info!("battery: {}, {}", note.title, note.body);
             toasts::cut(&mut note);
-            say(note)
+            self.own_notes.insert(note.id, Own::Battery);
+            let output = self.state.focused_output();
+            let signals = self.state.note_arrived(note, Some(output));
+            self.tell(&signals)
         });
-        let sleep = match said.suspend {
-            true => {
-                tracing::warn!("battery: {}% left, the machine goes to sleep", battery.percent);
-                self.session(session::Action::Sleep, true)
-            }
-            false => Task::none(),
-        };
-        Task::batch([power, gone, note, sleep])
+        Task::batch([power, gone, note, self.reconcile()])
     }
 
     fn write(&mut self, write: Write) {
@@ -2386,6 +2506,9 @@ impl App {
         }
         if let Order::Type(_) = order {
             self.state.take_keyboard(Keys::Control);
+        }
+        if let Order::Profile(turn) = &order {
+            self.state.profile_turns(turn);
         }
         let failed = |what: Result<(), String>| {
             if let Err(e) = what {
@@ -2721,7 +2844,7 @@ impl App {
 
     /// Tell the senders what became of their notifications.
     fn tell(&mut self, signals: &[Signal]) -> Task<Message> {
-        let mut kept = Task::none();
+        let mut tasks = Vec::new();
         // The shell's own are nobody else's business.
         for signal in signals {
             match signal {
@@ -2744,9 +2867,18 @@ impl App {
                     }
                     Some(Own::Round) => {
                         self.state.clock(Some(Clock::Pomodoro), Timed::Start);
-                        kept = self.keep_agenda();
+                        tasks.push(self.keep_agenda());
                     }
-                    None => {}
+                    Some(Own::Battery) if key == battery::SAVE => {
+                        tasks.push(self.obey(battery::saver()));
+                    }
+                    Some(Own::Battery) if key == battery::NOW => {
+                        if let Some(action) = self.state.down_now() {
+                            tasks.push(self.battery_over(action));
+                        }
+                    }
+                    // `not yet`: its card is gone, and the countdown with it.
+                    Some(Own::Battery) | None => {}
                 },
                 Signal::Closed { id, .. } => {
                     self.own_notes.remove(id);
@@ -2759,7 +2891,28 @@ impl App {
         if let Some(server) = &self.notes_server {
             server.emit(signals);
         }
-        Task::batch([self.reconcile(), kept])
+        tasks.push(self.reconcile());
+        Task::batch(tasks)
+    }
+
+    /// An order for the player with this bus name, or for the one the bar shows.
+    fn tell_player(&self, key: Option<&str>, what: media::Do) -> Task<()> {
+        let known = self.state.media.find(key).cloned();
+        // Hidden, the shell does not follow the players: look again.
+        let live = self.state.visible;
+        blocking(move || {
+            let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
+            match player {
+                Ok(Some(player)) => {
+                    tracing::info!("media: {what:?} for {}", player.player);
+                    if let Err(e) = media::order::tell(&player, what) {
+                        tracing::warn!("media: {}: {e}", player.player);
+                    }
+                }
+                Ok(None) => tracing::info!("media: no player for {what:?}"),
+                Err(e) => tracing::warn!("media: {e}"),
+            }
+        })
     }
 
     /// Hyprland gives the keyboard to the window below when a surface that had
@@ -2772,6 +2925,16 @@ impl App {
             .map(|keyboard_interactivity| Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity }))
             .into_iter()
             .fold(Task::none(), Task::chain)
+    }
+
+    /// Hyprland says that some keyboard has another layout, also when the
+    /// on-screen one itself appeared: only other keys are news.
+    fn follow_layout(&self) -> Task<Message> {
+        let Some(shown) = self.state.osk.as_ref().filter(|k| k.open).map(|k| k.rules().clone()) else { return Task::none() };
+        worker(move || {
+            let rules = hypr::keyboard().ok().flatten().filter(|rules| *rules != shown)?;
+            Some(Message::OskKeys(keys_of(&rules)))
+        })
     }
 
     /// The helper and polkit hear what the state decided.
@@ -2791,12 +2954,13 @@ impl App {
         }
         self.state.settle_bars();
         self.state.settle_shades();
+        self.state.settle_corners();
         if self.state.stray_menu() && let Some(orders) = &self.tray {
             orders.send(tray_core::Order::Close);
         }
         let mut new = self.state.view_model();
         // What was down goes up with it.
-        if new.osk.is_none() {
+        if !self.state.osk_open() {
             self.osk = None;
         }
         if new.run.is_none() {
@@ -2839,6 +3003,10 @@ impl App {
                 if key.1 == Role::Snip {
                     self.unfrozen.insert(id);
                 }
+                // Another one takes its place, and never hears that the finger left.
+                if matches!(key.1, Role::Osk(_)) {
+                    tasks.push(Task::done(Message::Osk(OskHand::Up)));
+                }
             }
         }
 
@@ -2852,22 +3020,19 @@ impl App {
                     tracing::debug!("opening {key:?} as {id}");
                     self.windows.insert(key.clone(), id);
                     self.names.insert(id, key.clone());
-                    if matches!(key.1, Role::Corner(..)) {
-                        self.corners_since = self.state.now;
-                    }
                     tasks.push(Task::done(Message::NewLayerShell {
                         settings: NewLayerShellSettings {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Shade | Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
-                                // The tray's sheets lie where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) | Role::Auth => Layer::Overlay,
+                                Role::Shade | Role::Edge | Role::Bar | Role::Clock => Layer::Top,
+                                // What hangs over the bar lies where the control menu may be, and over it.
+                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk(_) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
                             margin: Some(place.margin),
-                            keyboard_interactivity: keyboard(key.1),
+                            keyboard_interactivity: holds(&new, key).unwrap_or(keyboard(key.1)),
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop. The bar
@@ -2920,6 +3085,20 @@ impl App {
         if !new.scanning {
             self.scan = None;
         }
+        let handover = self.state.counts_until();
+        if self.handover != handover
+            && let Some(path) = Handover::path()
+        {
+            self.handover = handover;
+            tasks.push(
+                blocking(move || {
+                    if let Err(e) = Handover::keep(handover, &path) {
+                        tracing::warn!("{}: {e}", path.display());
+                    }
+                })
+                .discard(),
+            );
+        }
         // Not while nothing changes, and a burst is one write.
         if self.notes_read && !self.notes_keeping && self.notes_kept != self.state.notes.changes() && history::path().is_some() {
             self.notes_keeping = true;
@@ -2957,7 +3136,7 @@ impl App {
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Walls => self.vm.wall_menu.as_ref().map(|m| wall_menu::view(m, &self.small, Message::Walls)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
-                let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
+                let on_cell = |cell, touch| Message::Cell(name.clone(), cell, touch);
                 let on_media = |what| Message::MediaDo(None, what);
                 let on_timer = |touch| Message::TimerTouch(name.clone(), touch);
                 let on_wheel = {
@@ -2972,21 +3151,29 @@ impl App {
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, Message::Workspace, on_cell, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
-                Some(edge::view(at(true), Some(at(false)), None::<fn(f32) -> Message>))
+                Some(edge::view(at(true), at(false)))
             }
-            Role::Corner(side, _) => {
+            Role::Level => self.vm.osd.as_ref().map(|l| levels::view(l, Message::Level)),
+            Role::Corner(side) => {
+                let on_pointer = |inside| Message::Corner(*side, name.clone(), inside);
                 let (name, left) = (name.clone(), *side == Side::Left);
-                let enter = Message::Corner(*side, name.clone());
-                let wheel = self.state.config.corners.scroll.then_some(move |up| Message::Wheel(name.clone(), left, up));
-                Some(edge::view(enter, None, wheel))
+                let shown = in_corner(&self.vm, &name, *side);
+                let wheel = self.state.config.corners.scroll.then_some({
+                    let name = name.clone();
+                    move |up| Message::Wheel(name.clone(), left, up)
+                });
+                Some(corner::view(*side, shown, on_pointer, Message::CornerPress, wheel))
             }
-            Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
+            Role::Readout(_) => {
+                let v = self.vm.readout.as_ref();
+                v.zip(self.vm.bars.get(name)).map(|(v, bar)| readout::view(v, bar.output, Message::Readout))
+            }
             Role::Clock => self.vm.clock_pop.as_ref().map(|c| clocks::pop(c, Message::Clock, |touch| Message::TimerTouch(name.clone(), touch))),
-            Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close))),
+            Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close), hole(&self.vm, name))),
             Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
                 let output = name.as_str();
                 tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
@@ -2994,9 +3181,10 @@ impl App {
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
+            Role::Osk(_) => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
-            Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
+            Role::Toasts(_) => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
         });
         view.unwrap_or_else(|| iced::widget::space::horizontal().into())
     }
@@ -3047,8 +3235,8 @@ impl App {
                 true => subscriptions::machine(self.selected.clone()),
                 false => Subscription::none(),
             },
-            match self.vm.audio || self.vm.control {
-                true => subscriptions::audio(),
+            match self.vm.hears {
+                true => subscriptions::audio(self.vm.audio || self.vm.control),
                 false => Subscription::none(),
             },
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
@@ -3080,7 +3268,11 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::polkit(self.polkit_attempt),
-            Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
+            match self.state.visible && self.state.config.keyboard.touch && !self.touchscreens.is_empty() {
+                true => subscriptions::touches(self.touchscreens.clone()),
+                false => Subscription::none(),
+            },
+            Subscription::batch(self.vm.cover.iter().cloned().map(subscriptions::cover)),
             match self.vm.power {
                 true => subscriptions::power(),
                 false => Subscription::none(),
@@ -3157,7 +3349,7 @@ const COPIED: Duration = Duration::from_millis(1200);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Walls | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Auth => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Walls | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Readout(_) | Role::Auth => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }
@@ -3490,12 +3682,12 @@ fn own_note(app: &str, title: String, body: &str, button: Option<&str>) -> Note 
         // A card has lines of its own.
         body: body.split_whitespace().collect::<Vec<_>>().join(" "),
         urgent: false,
-        critical: false,
         actions: button.map(|label| notify::Action { key: "own".into(), label: label.into() }).into_iter().collect(),
         resident: false,
         transient: false,
         timeout: None,
         icon: None,
+        alarm: None,
         card: notify::CardText::default(),
     };
     toasts::cut(&mut note);
@@ -3613,19 +3805,21 @@ fn act(action: Action) -> Task<Message> {
 }
 
 /// Blocks. The keys are those of the main keyboard as it is now.
-fn open_osk() -> Result<(osk::Board, osk::Door), String> {
-    let rules = hypr::keyboard().map_err(|e| e.to_string())?.ok_or("Hyprland has no keyboard")?;
-    let board = osk::Board::of(&rules)?;
-    let door = osk::Door::open(board.keymap.clone())?;
+fn open_osk(provider: hypr::ConfigProvider) -> Result<(Board, Door), String> {
+    if let Err(e) = hypr::set_osk_repeat(provider) {
+        tracing::warn!("on-screen keyboard: {e}");
+    }
+    keys_of(&hypr::keyboard().map_err(|e| e.to_string())?.ok_or("Hyprland has no keyboard")?)
+}
+
+fn keys_of(rules: &hyprshell_core::layout::Rules) -> Result<(Board, Door), String> {
+    let board = Board::of(rules)?;
+    let door = Door::open(board.keymap.clone())?;
     Ok((board, door))
 }
 
-/// Not while nothing shows it.
 fn ask_layout() -> Task<Message> {
-    match hyprshell_core::layout::shown() {
-        true => blocking(|| hypr::layout().map_err(|e| tracing::warn!("layout: {e}")).ok().flatten()).map(Message::Layout),
-        false => Task::none(),
-    }
+    blocking(|| hypr::layout().map_err(|e| tracing::warn!("layout: {e}")).ok().flatten()).map(Message::Layout)
 }
 
 fn query_hypr() -> Task<Message> {
