@@ -85,7 +85,10 @@ fn chats<'a, Message: Clone + 'a>(p: &Palette, find: &str, groups: &[(&'static s
         .padding(Padding { left: TEXT, right: 4.0, bottom: 4.0, ..Padding::ZERO })
         .height(HEADER)
         .align_y(Vertical::Center);
-    let field = field(p, FIND, find, "find a chat", (type_::QUIET.0, type_::OPTION.1), type_::OPTION, WIDTH - 2.0 * TEXT, false, move |text| on(Hand::Find(text)), on(Hand::Enter));
+    // Enter comes with the keys of the panel. Taken here as well it would
+    // open the chat, and then send what stands in the field below.
+    let nothing = on(Hand::Find(find.into()));
+    let field = field(p, FIND, find, "find a chat", (type_::QUIET.0, type_::OPTION.1 + 2.0), type_::OPTION, WIDTH - 2.0 * TEXT, false, move |text| on(Hand::Find(text)), nothing);
     let field = stack![container(field).padding([0.0, TEXT]).center_y(FIND_H), shader(ring(SLOT + 3, p)).width(WIDTH).height(FIND_H)];
 
     let mut body: Vec<Element<'a, Message>> = Vec::new();
