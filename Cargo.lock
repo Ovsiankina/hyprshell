@@ -1477,8 +1477,11 @@ dependencies = [
  "toml",
  "toml_edit",
  "tracing",
+ "wayland-backend",
  "wayland-client",
+ "wayland-protocols",
  "wayland-protocols-misc",
+ "wayland-scanner",
  "xkbcommon",
  "zbus",
 ]

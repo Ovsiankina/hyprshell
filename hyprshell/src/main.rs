@@ -56,6 +56,7 @@ use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::Turn;
 use hyprshell_core::battery::{self, Watch};
 use hyprshell_core::edges;
+use hyprshell_core::flash;
 use hyprshell_core::osd::{Need, Part, Press, Step};
 use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
@@ -169,6 +170,8 @@ pub enum Message {
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
+    /// The windows of this workspace, for the shade.
+    Looked(String, Result<flash::Picture, String>),
     /// Asked once at start: how to write a dispatch, and what has the focus.
     HyprStart(hypr::ConfigProvider, Option<hypr::Client>, bool),
     /// The last [`App::set_effects`] is done.
@@ -433,6 +436,9 @@ pub struct Captured {
 /// What a surface shows. One surface per output per role.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 enum Role {
+    /// The shade over the windows. The first of them, because it lies under
+    /// all others: see [`Message::Opened`].
+    Shade,
     Side(Side),
     Run,
     /// The wallpaper menu.
@@ -495,6 +501,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let margin = Margin { bottom: bar::HEIGHT as i32, ..Margin::default() };
         let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin, zone: -1 };
         ((name.clone(), Role::Side(*side)), place)
+    });
+    let shades = vm.shades.keys().map(|name| {
+        let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
+        ((name.clone(), Role::Shade), place)
     });
     let run = vm.run.iter().map(|r| {
         let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
@@ -587,11 +597,12 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let auth = vm.auth.iter().map(|a| {
         ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
+    shades.chain(edges).chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
+        Role::Shade => a.shades.get(name) == b.shades.get(name),
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Run => a.run == b.run,
         Role::Walls => a.wall_menu == b.wall_menu,
@@ -743,6 +754,9 @@ impl App {
         state.kept = kept.clone();
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
+        if let Some(kept) = lights_file().and_then(|path| std::fs::read_to_string(path).ok()) {
+            state.restore_lights(&kept);
+        }
         let mark = change_file().and_then(|path| std::fs::read_to_string(path).ok());
         state.restore_change(mark.clone(), std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default());
         let vm = state.view_model();
@@ -931,8 +945,8 @@ impl App {
                     Task::batch([self.set_effects(), ask_layout()])
                 }
                 hypr::Event::ActiveWindow { class, title } => {
-                    self.state.focused = FocusedWindow::new(&class, &title);
-                    self.reconcile()
+                    let look = self.state.focus(&class, &title);
+                    Task::batch([self.reconcile(), if look { query_hypr() } else { Task::none() }])
                 }
                 event if event.changes_workspaces() => query_hypr(),
                 _ => Task::none(),
@@ -946,6 +960,14 @@ impl App {
                 self.reconcile()
             }
             Message::HyprState(None) => Task::none(),
+            Message::Looked(space, seen) => {
+                match &seen {
+                    Ok(_) => tracing::debug!("looked at workspace {space}"),
+                    Err(e) => tracing::info!("no look at workspace {space}: {e}"),
+                }
+                self.state.looked(&space, seen.as_ref().ok());
+                self.reconcile()
+            }
             Message::HyprStart(provider, window, effects_off) => {
                 self.state.provider = provider;
                 // Hyprland's word at start. After the shell was hidden its own:
@@ -1746,7 +1768,8 @@ impl App {
             Message::Ctl(Command::Ocr) => self.snip(Kind::Text),
             Message::Ctl(Command::OcrTranslate) => self.snip(Kind::Translation),
             Message::SnipAt(captured) => {
-                let Some(c) = captured.filter(|_| self.state.snip.is_none()) else { return Task::none() };
+                self.state.capturing = false;
+                let Some(c) = captured.filter(|_| self.state.snip.is_none()) else { return self.reconcile() };
                 self.state.open_snip(c.kind, c.screens.clone(), c.pointer);
                 self.frozen = c.frames.clone();
                 if c.whole {
@@ -1954,6 +1977,12 @@ impl App {
                 Some((_, Role::Run)) => self.focus_run(),
                 Some((_, Role::Walls)) => focus_walls(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
+                // The one mapped last lies on top, and night may come long after
+                // the bar. A surface that changes its layer counts as mapped anew.
+                Some((output, Role::Shade)) => {
+                    let above = self.windows.iter().filter(|((name, role), _)| name == output && matches!(role, Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock));
+                    Task::batch(above.flat_map(|(_, id)| [Layer::Overlay, Layer::Top].map(|layer| Task::done(Message::LayerChange { id: *id, layer }))))
+                }
                 _ => Task::none(),
             },
             Message::Paint => {
@@ -2191,14 +2220,19 @@ impl App {
     }
 
     /// Capture every output, before anything of snip is mapped.
-    fn capture(&self, kind: Kind, whole: bool, after: Duration) -> Task<Message> {
+    fn capture(&mut self, kind: Kind, whole: bool, after: Duration) -> Task<Message> {
+        // The shade is no part of the screen: it goes first.
+        let shaded = self.vm.shades.values().any(|alpha| *alpha > 0.0);
+        self.state.capturing = true;
+        let after = if shaded { after.max(LEFT) } else { after };
         let own: BTreeMap<_, _> = self.outputs.values().map(|name| (name.clone(), snip::panels(&self.vm, name))).collect();
         let boxes = self.state.config.snip.boxes.clone();
-        worker(move || {
+        let picture = worker(move || {
             std::thread::sleep(after);
             let captured = capture(kind, whole, &own, &boxes);
             Some(Message::SnipAt(captured.map_err(|e| tracing::error!("snip: {e}")).ok().map(Arc::new)))
-        })
+        });
+        Task::batch([Task::done(Message::Wake), picture])
     }
 
     /// Input for the selection, and what comes of it.
@@ -2756,6 +2790,7 @@ impl App {
             self.frozen.clear();
         }
         self.state.settle_bars();
+        self.state.settle_shades();
         if self.state.stray_menu() && let Some(orders) = &self.tray {
             orders.send(tray_core::Order::Close);
         }
@@ -2780,6 +2815,14 @@ impl App {
         }
         while let Some(path) = self.state.next_small() {
             tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
+        }
+        if let Some(space) = self.state.next_look() {
+            // Windows that make room say nothing when they are there.
+            tasks.push(query_hypr());
+            tasks.push(blocking(move || (flash::eye::look(&space), space)).map(|(seen, space)| Message::Looked(space, seen)));
+        }
+        if let Some(text) = self.state.light_news() && let Some(path) = lights_file() {
+            keep_text(path, text);
         }
         let mark = self.state.change_mark().map(String::from);
         if mark.is_some() && mark != self.change_kept && let (Some(path), Some(text)) = (change_file(), mark.clone()) {
@@ -2817,7 +2860,7 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
+                                Role::Shade | Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
                                 // The tray's sheets lie where the control menu may be, and over it.
                                 Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) | Role::Auth => Layer::Overlay,
                             },
@@ -2909,6 +2952,7 @@ impl App {
 
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
+            Role::Shade => self.vm.shades.get(name).map(|alpha| shade(*alpha)),
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Walls => self.vm.wall_menu.as_ref().map(|m| wall_menu::view(m, &self.small, Message::Walls)),
@@ -3098,6 +3142,13 @@ impl App {
 // shortcut: a fixed 120 per second, not the output's refresh rate; the
 // compositor's frame callback still limits what is presented.
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
+
+/// Black as in the design, by day and by night: it takes light away, it has no
+/// color of its own. Without a [`hit::Hit`] every click goes through it.
+fn shade<'a>(alpha: f32) -> Element<'a, Message> {
+    let black = iced::Color { a: alpha, ..iced::Color::BLACK };
+    iced::widget::container(iced::widget::Space::new()).width(iced::Fill).height(iced::Fill).style(move |_| black.into()).into()
+}
 
 /// How long a button says `copied`.
 const COPIED: Duration = Duration::from_millis(1200);
@@ -3462,6 +3513,11 @@ fn run_at(place: Option<char>) -> Task<Message> {
         },
         move |seen| Message::RunAt(place, seen),
     )
+}
+
+/// How light the windows of each program were.
+fn lights_file() -> Option<PathBuf> {
+    Some(config::state_dir()?.join("flash.json"))
 }
 
 /// When the wallpaper last changed by itself.

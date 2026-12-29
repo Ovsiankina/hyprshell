@@ -163,6 +163,9 @@ pub struct Client {
     pub hidden: bool,
     /// 0 none, 1 maximized, 2 fullscreen, 3 both.
     pub fullscreen: u8,
+    /// 0 has the focus, 1 had it before that.
+    #[serde(rename = "focusHistoryID")]
+    pub focus_history_id: i32,
     /// The identifier of its foreign toplevel handle, which `grim -T` takes.
     #[serde(rename = "stableId")]
     pub stable_id: String,
@@ -388,7 +391,7 @@ mod tests {
         let cs: Vec<Client> = serde_json::from_str(
             r#"[{"address":"0x56551f60e050","mapped":true,"hidden":false,"at":[6,6],"size":[3428,1428],
                  "workspace":{"address":"2","id":2,"type":"normal","name":"2"},"floating":false,"monitor":1,
-                 "class":"zen","title":"a page, with a comma","pid":1535,"grouped":[],"stableId":"18000002"},
+                 "class":"zen","title":"a page, with a comma","pid":1535,"grouped":[],"focusHistoryID":3,"stableId":"18000002"},
                 {"address":"0x5655205bb5b0","mapped":true,"hidden":false,"at":[468,1446],"size":[2548,1428],
                  "workspace":{"address":"1","id":1,"type":"normal","name":"1"},"floating":true,"monitor":0,
                  "class":"kitty","title":"~"}]"#,
@@ -407,6 +410,7 @@ mod tests {
                 floating: false,
                 hidden: false,
                 fullscreen: 0,
+                focus_history_id: 3,
                 stable_id: "18000002".into(),
                 pid: 1535,
             }

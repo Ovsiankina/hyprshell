@@ -10,10 +10,11 @@ use crate::run::{self, Run};
 use crate::color_menu::ColorMenu;
 use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
-use crate::config::{self, Config, Does};
+use crate::config::{self, Config, Does, Mode};
 use crate::control::Audio;
 use crate::controls::Controls;
 use crate::edges::{Peek, Place};
+use crate::flash::{self, Picture, Shades};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
@@ -61,6 +62,9 @@ pub struct State {
     /// The minute of `time` and `date`, in unix time.
     minute: u64,
     pub bar: BarMotion,
+    pub(crate) shades: Shades,
+    /// The screens are about to be captured: nothing of the shade may be in it.
+    pub capturing: bool,
     /// Each bar by itself, while they hide by themselves.
     pub(crate) peeks: BTreeMap<String, Peek>,
     /// Where the pointer is, on the bars and on the edges below them.
@@ -298,6 +302,8 @@ impl State {
             now: Duration::ZERO,
             unix: SystemTime::UNIX_EPOCH,
             minute: 0,
+            shades: Shades::default(),
+            capturing: false,
             bar: BarMotion::opening(Duration::ZERO, pace),
             peeks: BTreeMap::new(),
             bar_under: BTreeSet::new(),
@@ -523,6 +529,7 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
+        self.shades.forget(name);
         self.bar_under.retain(|(n, _)| n != name);
         self.close_pops(|output| output == name);
         if self.run.as_ref().is_some_and(|r| r.output == name) {
@@ -922,12 +929,60 @@ impl State {
     /// Fresh Hyprland replies: the workspaces of the bar and the fullscreen
     /// flags come from the same ones.
     pub fn set_hypr(&mut self, monitors: Vec<hypr::Monitor>, workspaces: Vec<hypr::Workspace>, clients: &[hypr::Client]) {
-        self.set_fullscreen_monitors(&hypr::fullscreen_monitors(&monitors, &workspaces, clients));
+        let covered = hypr::fullscreen_monitors(&monitors, &workspaces, clients);
+        self.set_fullscreen_monitors(&covered);
+        self.shades.see(&monitors, clients, &covered, self.shade_ask(), self.now);
         if let Some(run) = self.run.as_mut().filter(|r| r.open) {
             run.refresh(run::cells(run.first, &monitors, clients));
         }
         self.hypr_monitors = monitors;
         self.workspaces = workspaces;
+    }
+
+    /// The shade works in night mode, and by day when the config says so.
+    pub fn shaded(&self) -> bool {
+        let flash = &self.config.flash;
+        self.visible && flash.on && (flash.always || self.config.colors.mode == Mode::Night)
+    }
+
+    /// Another window has the focus, or this one another title. Whether the
+    /// shade wants to see the windows again: not for a counter in the title.
+    pub fn focus(&mut self, class: &str, title: &str) -> bool {
+        let was = std::mem::replace(&mut self.focused, FocusedWindow::new(class, title));
+        let same = |a: &str, b: &str| flash::letters(a) == flash::letters(b);
+        let counted = was != self.focused && was.app == self.focused.app && same(&was.rest, &self.focused.rest);
+        self.shaded() && !counted
+    }
+
+    fn shade_ask(&self) -> flash::Ask {
+        flash::Ask {
+            strength: if self.shaded() { self.config.flash.strength } else { 0.0 },
+            held: self.capturing || self.snip.is_some(),
+            pace: self.config.motion.pace(),
+        }
+    }
+
+    pub fn settle_shades(&mut self) {
+        self.shades.settle(self.shade_ask(), self.now);
+    }
+
+    /// The workspace whose windows are to be looked at now. The answer goes to
+    /// [`looked`](Self::looked).
+    pub fn next_look(&mut self) -> Option<String> {
+        self.shades.next_look(self.now)
+    }
+
+    pub fn looked(&mut self, space: &str, picture: Option<&Picture>) {
+        self.shades.looked(space, picture, self.shade_ask(), self.now);
+    }
+
+    /// How light the windows of each program were, for the next start.
+    pub fn restore_lights(&mut self, kept: &str) {
+        self.shades.restore(kept);
+    }
+
+    pub fn light_news(&mut self) -> Option<String> {
+        self.shades.news()
     }
 
     /// A new sample. The traces go on as long as the cells stay the same.

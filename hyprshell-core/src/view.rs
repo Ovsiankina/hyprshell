@@ -50,6 +50,9 @@ pub struct ViewModel {
     pub run: Option<RunView>,
     /// The bar, by monitor name. Empty while hidden.
     pub bars: BTreeMap<String, BarView>,
+    /// How opaque the shade over the windows is, by monitor name. There as long
+    /// as it works, also at 0, so that a bright window finds it in place.
+    pub shades: BTreeMap<String, f32>,
     /// The wallpaper, by monitor name. Empty while hidden.
     pub walls: BTreeMap<String, WallView>,
     /// The pictures they show, each to be decoded once.
@@ -841,6 +844,8 @@ impl ViewModel {
                 );
             }
         }
+        let shades = state.shades.alphas(now).filter(|(name, alpha)| state.visible && (state.shaded() || *alpha > 0.0) && state.monitors.contains_key(*name));
+        let shades = shades.map(|(name, alpha)| (name.clone(), alpha)).collect();
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
         let (mut wall_paints, mut wall_ticks) = (false, false);
@@ -1040,6 +1045,7 @@ impl ViewModel {
         let tick = !bars.is_empty() || wall_ticks;
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
+            || state.visible && state.shades.running(now)
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
             || state.scenes.values().any(|scene| scene.running(now))
             || state.wall_menu.as_ref().is_some_and(|m| m.running(now))
@@ -1055,7 +1061,7 @@ impl ViewModel {
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
         let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
-        let wake = wake.into_iter().chain(marks).min();
+        let wake = wake.into_iter().chain(marks).chain(state.shades.wake()).min();
         let readout = state.readout.as_ref().and_then(|r| {
             Some(ReadoutView {
                 output: r.output.clone(),
@@ -1093,7 +1099,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, media, auth, osk, answered: state.answered }
+        Self { shades, weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, media, auth, osk, answered: state.answered }
     }
 }
 
@@ -1918,6 +1924,57 @@ mod tests {
         .unwrap();
         let client = crate::hypr::Client { workspace: crate::hypr::WorkspaceRef { id: 2, name: "2".into() }, fullscreen: 2, ..Default::default() };
         s.set_hypr(monitors, workspaces, &[client]);
+    }
+
+    #[test]
+    fn a_counter_in_a_title_asks_nothing_of_hyprland() {
+        let mut s = state();
+        assert!(!s.focus("zen", "a page"), "by day");
+        s.config.colors.mode = Mode::Night;
+        assert!(s.focus("zen", "another page"));
+        assert!(!s.focus("zen", "(1) another page 12%"));
+        assert!(s.focus("zen", "(1) another page 12%"), "another window with the same title");
+        assert!(s.focus("kitty", "another page"));
+        assert_eq!(s.focused.app, "kitty");
+    }
+
+    #[test]
+    fn the_shade_is_there_by_night_or_always_and_out_of_a_picture() {
+        let mut s = state();
+        s.restore_lights(r#"{"white": 1.0}"#);
+        hypr_state(&mut s);
+        assert!(s.view_model().shades.is_empty(), "by day");
+        s.config.flash.always = true;
+        s.settle_shades();
+        assert_eq!(s.view_model().shades.len(), 2, "in place before anything is bright");
+        s.config.flash.always = false;
+        s.config.colors.mode = Mode::Night;
+        let white = crate::hypr::Client { class: "white".into(), workspace: crate::hypr::WorkspaceRef { id: 1, name: "1".into() }, size: (9999, 9999), ..Default::default() };
+        let mut monitors = s.hypr_monitors.clone();
+        for m in &mut monitors {
+            (m.width, m.height, m.scale) = (2560, 1440, 1.0);
+        }
+        s.advance(ms(1000));
+        s.set_hypr(monitors, s.workspaces.clone(), &[white]);
+        let vm = s.view_model();
+        assert!(vm.shades["DP-2"] > 0.5 && vm.motion, "{:?}", vm.shades);
+        assert_eq!((vm.shades["DP-3"], vm.wake), (0.0, Some(ms(1600))));
+        s.capturing = true;
+        s.settle_shades();
+        let vm = s.view_model();
+        assert_eq!((vm.shades["DP-2"], s.shades.running(s.now), vm.wake), (0.0, false, None));
+        s.capturing = false;
+        // Off: it lifts, and then the surfaces go.
+        s.settle_shades();
+        s.config.flash.on = false;
+        s.settle_shades();
+        assert_eq!(s.view_model().shades.keys().collect::<Vec<_>>(), ["DP-2"]);
+        s.advance(ms(1700));
+        assert!(s.view_model().shades.is_empty());
+        s.config.flash.on = true;
+        s.settle_shades();
+        s.toggle();
+        assert!(s.view_model().shades.is_empty());
     }
 
     #[test]

@@ -58,7 +58,7 @@ minreq = { version = "3", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel, and a timer
 # on the wall clock. zbus already builds it.
-rustix = { version = "1.1", features = ["fs", "param", "process", "time"] }
+rustix = { version = "1.1", features = ["event", "fs", "param", "process", "time"] }
 # One setting of the allocator. Half the tree builds it already.
 libc = "0.2"
 # The lock asks PAM through it: safe bindings over libpam, no bindgen, and the
@@ -70,6 +70,11 @@ png = "0.17"
 # types. The versions smithay-client-toolkit already pulls in.
 wayland-client = "0.31"
 wayland-protocols-misc = { version = "0.3", features = ["client"] }
+# The shade looks at the windows through it. The scanner is for the one protocol
+# of Hyprland that no crate has; the other two generate their code with it.
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+wayland-scanner = "0.31"
+wayland-backend = "0.3"
 xkbcommon = { version = "0.8", default-features = false }
 
 [profile.release]
