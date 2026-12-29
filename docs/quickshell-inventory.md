@@ -54,7 +54,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | lock screen | in work | `lock/`, designed by David |
 | session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
 | popup of volume and light | works | `osd.rs`, `levels.rs`: the bar bulges |
-| on-screen keyboard | core | `osk/` |
+| on-screen keyboard | works | `osk/`; no pin: it always reserves its height |
 | cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
 | media popup | works | the readout, `music.rs`; no sound waves (`cava`) |
 | polkit dialog | works | `polkit/`, `permission.rs`; never with the real polkit |
@@ -98,7 +98,7 @@ Most used first, as far as the keybinds tell.
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
 | colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | `other programs`, designed 2026-12-29, built |
-| keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the first two are built without their look; the config is one TOML file by decision |
+| keybind cheatsheet, settings app, welcome app | none | the first is built without its look; the config is one TOML file by decision |
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |
 | power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |

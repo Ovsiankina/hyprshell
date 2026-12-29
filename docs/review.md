@@ -243,7 +243,7 @@ bench: no thread, no line in the log.
 - **Every new command was given once,** in a dry run. All did what
   `docs/binds.md` says. `profile` said that `power-profiles-daemon` does not run,
   `media` found no player, `tray` no watcher, `lock` refused because of the dry
-  run, `keyboard` said that it waits for its design. `gamemode` and `flashbang` set
+  run, `keyboard` had no surface yet. `gamemode` and `flashbang` set
   Hyprland's options and took them back. `ocr` read the
   date on the wallpaper as `mondau =28 cdecember`: Slate Grid is no font for tesseract.
 - **One thing seen on the way:** run called again within half a second of closing
@@ -272,8 +272,9 @@ runners. These act, each for a reason:
   pictures in the folders the config names, short-lived files in
   `$XDG_RUNTIME_DIR`. Kept lists and thumbnails only if `XDG_STATE_HOME` and
   `XDG_CACHE_HOME` are set.
-- **The on-screen keyboard's keys,** in a compositor that is itself a window. Only
-  its example program sends any.
+- **The on-screen keyboard's keys,** and the repeat it sets for its own virtual keyboard
+  (`hl.device`), in a compositor that is itself a window. It reads
+  `/proc/bus/input/devices`.
 
 ### Never run for real, by anybody
 
@@ -603,7 +604,6 @@ It has its card now: see "The permission card".
 - Modifiers go down just before their key and up just after. Cost: a kept ctrl does not reach the wheel
 - Each modifier holds for one key, twice for longer. In Quickshell ctrl and alt stayed. Cost: touch twice
 - Super is among the keys, though Quickshell left it out
-- `hyprshellctl keyboard` fails with a sentence
 - A held Super shows the bars of all monitors after 240 ms
 - The left button on what is playing does nothing yet
 - The wheel over the workspaces goes to the next one, empty ones too
@@ -798,7 +798,6 @@ for `sudo` and the login too.
   question: unit tests only
 - A notification that arrives while the card is there lies over the dim. On a
   monitor under about 1500 wide it may cover the card's right side
-- The on-screen keyboard over the card: the keyboard has no surface yet
 - A real keyboard, a dead key or compose in the field, David's monitors
 
 **Risks**
@@ -1049,6 +1048,46 @@ monitors; the control menu's list with grouped notes that have buttons.
 **It happened:** while this was built, four test notifications (`discord`, `hello` and
 `test`, twice, at 04:35) went to your real session, because a script had not loaded the
 bench's environment. Nothing else left the bench.
+
+## The on-screen keyboard
+
+`hyprshellctl keyboard`, or its button in the control menu. **First try it with an
+empty text editor in front,** not with a terminal: it types for real.
+
+**Try it**
+
+1. A letter, shift once and a letter, shift twice and two letters, `^` then `o`.
+2. Hold `delete`. It repeats after 380 ms and stops when you let go.
+3. `super` and a number. The workspace changes, `super` alone does nothing.
+4. With a touchscreen: touch a text field. The keyboard comes. Click the same field with
+   the mouse: it does not.
+
+**Decided**
+
+- It always moves the windows up. There is no pin. Cost if wrong: one condition
+- It shows the signs your layout really has. The picture has fewer third signs. Cost: small
+- The bar's popups stand on the keyboard, no level shows while it is open. Cost: you
+  do not see the volume then
+- A new layout brings new keys and drops waiting modifiers. Cost: touch again
+- Hyprland repeats the keys. The shell sets 380 ms and 29 a second for its own virtual
+  keyboard each time it opens. That empties Hyprland's list of config errors.
+  Cost: `hyprctl configerrors` says nothing after it
+- Touchscreens are looked for once, at start. Cost: restart the shell after plugging one in
+- The button in the control menu does not light while the keyboard is open. Cost: small
+- The permission card's hollow corners were upside down. They are right now
+
+**Not done or not seen**
+
+- A finger. A pipe with made-up touches stood in for the screen; two fingers at once
+  were not tried
+- The keyboard on the lock screen: the lock's design shows nothing that opens it
+- Your own session, your monitors, a game
+- Outputs narrower than 1360: the keys shrink with the room, never looked at
+
+**Risks**
+
+- After `kill -9` with a key down, Hyprland goes on repeating it until another key
+- With fcitx or ibus running it never comes up by itself
 
 ## Left unfixed, all minor
 

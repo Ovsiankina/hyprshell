@@ -8,7 +8,7 @@ built, or whose place is known, and whose look is not.
 
 - **Part 1, still open:** 17 things that no spec in `docs/design` mentions. Take
   this part to your design tool.
-- **Part 2, designed:** the other 24. All but the on-screen keyboard are built.
+- **Part 2, designed:** the other 24, all built.
 
 The lock screen is not here: it has its own design and is built.
 
@@ -449,20 +449,15 @@ Quickshell has these too. No core waits for them; say if you want one.
 - the game menu: a floating picture, cards that change size, cards that let the
   pointer through;
 - the weather on the desktop, and a clock there that can be dragged;
-- the periodic table of the cheatsheet.
+- the periodic table of the cheatsheet;
+- the on-screen keyboard on the lock screen: `specs/keyboard.md` wants it there, but no
+  design shows what opens it.
 
 ---
 
-# Part 2: designed, and what the code has
+# Part 2: designed, and built
 
-Where the design is, where the code differs from it, and what the core
-can show. **Where the two differ, the design wins,** unless David says otherwise.
-
-| | What | Design |
-|---|---|---|
-| [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-
-**Built since:** the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
+The sections of `CLAUDE.md` that say how each was built: the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
 CLAUDE.md, "The cards, the color menu and other programs' colors as designed". The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
 wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
@@ -473,40 +468,5 @@ CLAUDE.md, "The ask panel as designed". The volume and light popup, what the lay
 speaker say, the corners and the battery: CLAUDE.md, "The levels, the corners and the
 battery"; the bar has no cell for the layout or the mute, by design. The media and weather
 popups: CLAUDE.md, "The bar's music and weather readouts". Quickshell also edits, deletes and shows the
-source of a message; the design has `copy` and `again` only, so they are left out.
-
-## h. On-screen keyboard
-
-- **Design:** `specs/keyboard.md`: rises from the bar, the windows move up.
-- **Differs, or is not said:**
-  - it always reserves its height: the core's pin has no use then;
-  - a key also shows its third sign: `KeyView` has one label;
-  - `fn`, and a waiting dead key that stays lit, are not in the core;
-  - a second tap locks a modifier at any time, the core wants it within 300 ms;
-  - coming up by itself for a finger, and showing on the lock screen, are not built.
-
-Super+K. `hyprshellctl keyboard` says today that it waits for its design.
-
-- **Shows:** 6 rows of 15, 14, 14, 13, 12 or 13, and 11 keys. For each key: what
-  it types with the modifiers that are on, one character, or nothing at this
-  level; or its name (`backspace`, `prtsc`, `shift`, `space`); for modifiers and
-  caps: off, on for the next key, or kept; whether it is down. The labels come from
-  your own layout, among them `é È œ ß ẞ « » “ ≤ ≥ ≠ ≈ × ÷ € ¤ ˘ ˛ ¿ …`. Also
-  whether it is pinned, and the monitor.
-- **Lets you:** press and hold (a held key repeats); pin it, so that windows keep
-  clear of it, or let it lie over them; close it. A modifier touched once holds
-  for one key, touched twice within 300 ms it stays, a third touch ends it.
-  Quickshell has a pin and a hide button on the left, and leaves Super out as
-  dangerous; here Super is there and can be left out.
-- **States:** closed; open; pinned; a modifier waiting, kept or off; caps on; a
-  key under the finger; a key that types nothing at this level.
-- **Limits:** the widths are yours. Quickshell: a letter 1, tab 1.6, caps 1.9,
-  shift 2.5, ctrl 1.3, the top row 0.7 high, and space, enter, backspace and the
-  right shift fill the rest. Whether Gemunu Libre has every sign above was not
-  checked. Touch was never tried.
-- **Lives:** `overlay`, bottom edge, focused monitor. It never takes the keyboard:
-  the window keeps it. Input on the keys only.
-- **Nearest part:** the control menu's buttons (`specs/control.md`).
-- **Ready:** `OskView`, `KeyView`, `Hand`, the switch `shown()` in
-  `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
-  are not in the data. Missing: the role and the widget.
+source of a message; the design has `copy` and `again` only, so they are left out. The on-screen
+keyboard: CLAUDE.md, "The on-screen keyboard as designed".

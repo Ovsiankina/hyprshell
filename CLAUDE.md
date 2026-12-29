@@ -1857,13 +1857,11 @@ this machine were polkit's installed files and logind's session id.
 
 Typed into a kitty on the bench through `examples/osk_bench.rs` and read what
 arrived, with David's layout (`OSK_LAYOUT=us_qwerty-fr OSK_OPTIONS=caps:escape`).
-Never on his session. No finger ever touched a key: nothing draws one.
-
+Never on his session. The keys are drawn since: see "The on-screen keyboard as
+designed". 
 - **Files:** `hyprshell-core/src/osk/`. `mod.rs` is the state and `OskView`,
-  `board.rs` the keys, `door.rs` the virtual keyboard. `osk::shown()` is false,
-  so `hyprshellctl keyboard` says it waits for its design and opens nothing. With
-  it on (a build that was not committed) the command made and ended the virtual
-  keyboard and its thread, and so did `toggle`.
+  `board.rs` the keys, `door.rs` the virtual keyboard. The command makes and ends
+  the virtual keyboard and its thread, and so does `toggle`.
 - **Labels come from the keymap,** compiled from what `j/devices` says of the
   main keyboard: `Key::labels` by shift, altgr and caps. `caps:escape` makes the
   caps key an `esc`, and the key beside the left shift is there only when it
@@ -2652,6 +2650,61 @@ flag, on or off, or words.
 - **On a bench:** the stand-ins for `pactl` and `ddcutil` must be on the shell's
   `PATH` too. Turning game mode off reloads Hyprland, which takes H1's mode and the
   `no_anim` rule away.
+
+## The on-screen keyboard as designed: facts verified (2026-12-29)
+
+Seen on the bench's H1 beside `keyboard-day.png` and `keyboard-night.png`, day and
+night, in stills six times slower, at 60 fps, and on an output at scale 1.25.
+Clicked with `wlpointer`, typed into a kitty that writes down its bytes. **No finger
+ever touched it:** there is no touchscreen here. Not run on David's session.
+
+- **Files:** `hyprshell-core/src/osk/`: `mod.rs` the state and the view, `board.rs`
+  the five rows with their widths, `door.rs` the virtual keyboard, `touch.rs` the
+  finger. `hyprshell/src/osk.rs` draws it on a `Sheet`.
+- **The keys, the letters and the cuts lie on the reference's pixels.** Letters go
+  1px up and words 1px down for that (`NUDGE`). It shows more third signs than the
+  picture: those the real keymap has.
+- **The surface** (`Role::Osk`, `overlay`, 1360 x 282 at 1920) stands on the bar,
+  takes no keyboard and reserves 282 while it is open: `reserved` went 32, 314, 32
+  and a kitty 1006, 724, 1006 high. The side panels end above it by a margin of
+  their own. The popups of the bar stand on it.
+- **`Role::Osk(true)` is another surface** than `Osk(false)`: while the permission card
+  or the game menu lies over the output it is mapped again, above them. A key that is
+  down then is let go first, because the new surface never hears the release.
+- **A bar that hides by itself has the zone -1 now.** With 0 the keyboard's zone
+  lifted it by 282.
+- **No level shows while the keyboard is open** on its monitor. The prototype has the
+  keyboard over it, where it would only take the touches of the lowest keys.
+- **Latches as in the spec:** once for the next key, twice until it is touched again,
+  with no time limit. A dead key stays lit until the next key. `super` goes down with
+  its key only: alone it sent nothing, with `fn` it ran a bind on `SUPER + F12`.
+- **Repeat is the compositor's,** 380 ms and 29 a second. The shell sets that for its
+  virtual keyboard alone (`hl.device`, before the keyboard is made): 37 letters in
+  1.6 s, against 28 with Hyprland's defaults. A reload of Hyprland's config
+  takes it away until the keyboard is opened again.
+- **Another layout** (`activelayout`) brings other keys at once, with the latches off.
+- **A finger:** one thread waits on the touchscreens' event files and on
+  `zwp_input_method_v2`. A field that gets the focus within 600 ms of a finger opens
+  the keyboard, one that gets it without never does. While a tablet is
+  folded over, every field does. Seen with a named pipe in the place of the event file and a real change of
+  focus between two kitties: opened after the finger, not after a click, not for a
+  finger without a field. The user has to be in the group `input`.
+- **No touchscreen, no listener.** They are looked for once, at start. With
+  `[keyboard] touch = false`, or hidden, the thread is gone.
+- **An input method takes the place of another one:** with fcitx or ibus running
+  Hyprland refuses the second, and the keyboard opens by its command only.
+- **Motion** is one number, up in 110 ms and down in 70, and turns around from where
+  it is. The bar's cells do not move. At 60 fps it was up within 8 frames and down
+  within 6.
+- **Closed with a key down** nothing repeats in the window. The thread `osk` and the
+  virtual keyboard are gone, and `toggle` ends both too.
+- **Cost, both outputs, 10 s:** `still` 13 ms of CPU per second closed and 12 open, with
+  as many frames; `panel` 27 closed and 31 open.
+- **`quads::flare_up`** hangs the hollow corners from an edge above. The permission card
+  had them upside down and uses it now.
+- **For a bench:** `$HYPRSHELL_FAKES/input/devices` in the format of
+  `/proc/bus/input/devices`, and a pipe `event9` beside it that gets raw input events.
+- **Not built:** the keyboard on the lock screen.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
