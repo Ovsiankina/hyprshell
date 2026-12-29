@@ -120,6 +120,8 @@ pub struct ViewModel {
     pub over: bool,
     /// What the bar bulges to say.
     pub osd: Option<LevelView>,
+    /// The star on the window that just got the focus.
+    pub star: Option<crate::star::StarView>,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
     /// The name, the list or the menu over its cells, on one monitor.
@@ -1136,6 +1138,7 @@ impl ViewModel {
             })
         });
         let osd = state.osd.as_ref().and_then(|osd| LevelView::of(state, osd, &palette));
+        let star = state.star_view(palette.accent);
         // Also while the shell is hidden: the program that asked waits.
         let auth = state.auth.as_ref().filter(|c| !c.gone(now));
         let auth_wakes = auth.and_then(|c| c.wake(now));
@@ -1181,6 +1184,7 @@ impl ViewModel {
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace))
             || state.notes.returning(now)
             || state.osd.as_ref().is_some_and(|o| o.running(now))
+            || star.is_some()
             || state.corner.as_ref().is_some_and(|c| c.running(now));
         let seen = state.bar_seen();
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
@@ -1208,12 +1212,13 @@ impl ViewModel {
         // Once more when the threads that wrote a value can go.
         let writes = state.writes().then_some(state.press_until);
         let wake = wake.into_iter().chain(state.osd.as_ref().and_then(Osd::sinks))
+            .chain(state.star_comes())
             .chain(state.corner.as_ref().and_then(Corner::fires))
             .chain(state.watch.count.as_ref().map(|c| now + c.next(state.unix)))
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 

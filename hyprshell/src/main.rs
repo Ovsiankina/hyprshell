@@ -46,6 +46,7 @@ mod slats;
 mod shapes;
 mod side;
 mod snip;
+mod star;
 mod subscriptions;
 mod swirl;
 mod system;
@@ -180,6 +181,8 @@ pub enum Message {
     HyprDisconnected,
     /// Another wallpaper lies over the one on these outputs.
     WallsCovered(Vec<String>),
+    /// The window that has the focus, and the monitors.
+    StarAt(Option<hypr::Client>, Vec<hypr::Monitor>),
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
@@ -516,6 +519,8 @@ enum Role {
     Pins,
     /// The bulge of the bar.
     Level,
+    /// The star on the window that just got the focus.
+    Star,
     /// A corner that opens a panel.
     Corner(CornerAt),
     /// The permission card. The last of them that takes the
@@ -535,7 +540,7 @@ fn layer(role: Role) -> Layer {
         Role::Wall => Layer::Bottom,
         Role::Shade | Role::Edge | Role::Bar | Role::Pins => Layer::Top,
         // What hangs over the bar lies where the control menu may be, and over it.
-        Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
+        Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Star | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
     }
 }
 
@@ -658,13 +663,18 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let place = Place { size: LayerSize::px(levels::SIZE.0, levels::SIZE.1), anchor: Anchor::Bottom, margin: Margin::default(), zone: -1 };
         ((l.output.clone(), Role::Level), place)
     });
+    let star = vm.star.iter().map(|s| {
+        let margin = Margin { left: s.at.0, top: s.at.1, ..Margin::default() };
+        let size = LayerSize::px(hyprshell_core::star::SIZE, hyprshell_core::star::SIZE);
+        ((s.output.clone(), Role::Star), Place { size, anchor: Anchor::Top | Anchor::Left, margin, zone: -1 })
+    });
     let auth = vm.auth.iter().map(|a| {
         ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
     let osk = vm.osk.iter().map(|k| {
         ((k.output.clone(), Role::Osk), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    shades.chain(edges).chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(pins).chain(auth).chain(osk).collect()
+    shades.chain(edges).chain(corners).chain(level).chain(star).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(pins).chain(auth).chain(osk).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -687,6 +697,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Away => hole(a, name) == hole(b, name),
         Role::Edge => true,
         Role::Level => a.osd == b.osd,
+        Role::Star => a.star == b.star,
         Role::Corner(at) => in_corner(a, name, *at) == in_corner(b, name, *at),
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
         Role::Pins => a.pins.get(name) == b.pins.get(name),
@@ -1028,7 +1039,8 @@ impl App {
                 hypr::Event::Workspace { .. } => {
                     // Changing workspace sends a surge through the bar's paint.
                     self.state.surge();
-                    Task::batch([self.reconcile(), query_hypr()])
+                    let star = if self.state.star_slides() { ask_star() } else { Task::none() };
+                    Task::batch([self.reconcile(), query_hypr(), star])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
                 hypr::Event::ActiveLayout => Task::batch([ask_layout(), self.follow_layout()]),
@@ -1045,6 +1057,7 @@ impl App {
                     let look = self.state.focus(&class, &title);
                     Task::batch([self.reconcile(), if look { query_hypr() } else { Task::none() }])
                 }
+                hypr::Event::ActiveWindowAddress(window) if self.state.star_focus(window.clone()) => ask_star(),
                 // It may be another shell's wallpaper, mapped after this one.
                 hypr::Event::LayerOpened(_) if !self.vm.walls.is_empty() => blocking(|| {
                     let layers = hypr::layers().map_err(|e| tracing::warn!("layers: {e}")).unwrap_or_default();
@@ -1054,6 +1067,10 @@ impl App {
                 event if event.changes_workspaces() => query_hypr(),
                 _ => Task::none(),
             },
+            Message::StarAt(window, monitors) => {
+                self.state.star_at(window.as_ref(), &monitors);
+                self.reconcile()
+            }
             Message::WallsCovered(outputs) => {
                 let walls = outputs.into_iter().filter_map(|name| self.windows.get(&(name, Role::Wall)).copied());
                 Task::batch(walls.flat_map(|id| [Layer::Background, Layer::Bottom].map(|layer| Task::done(Message::LayerChange { id, layer }))))
@@ -3436,6 +3453,7 @@ impl App {
             }),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Star => self.vm.star.as_ref().map(star::view),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
             Role::Osk => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop, Message::SnipDraw)),
@@ -4127,6 +4145,15 @@ fn keys_of(rules: &hyprshell_core::layout::Rules) -> Result<(Board, Door), Strin
 
 fn ask_layout() -> Task<Message> {
     blocking(|| hypr::layout().map_err(|e| tracing::warn!("layout: {e}")).ok().flatten()).map(Message::Layout)
+}
+
+/// Where the window that has the focus is.
+fn ask_star() -> Task<Message> {
+    blocking(|| {
+        let asked = hypr::active_window().and_then(|window| Ok((window, hypr::monitors()?)));
+        asked.map_err(|e| tracing::warn!("focused window query: {e}")).unwrap_or_default()
+    })
+    .map(|(window, monitors)| Message::StarAt(window, monitors))
 }
 
 fn query_hypr() -> Task<Message> {

@@ -236,9 +236,12 @@ pub fn hyprland_events() -> Subscription<Message> {
             let missed = std::iter::once(Ok(hypr::Event::Fullscreen(false)));
             // Nothing reacts to these. They stay on the reader's thread:
             // crossing into the loop would rebuild every widget tree.
-            let used = |event: &std::io::Result<hypr::Event>| {
+            let mut focused = None;
+            let used = move |event: &std::io::Result<hypr::Event>| {
                 match event {
-                    Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_)) => false,
+                    Ok(hypr::Event::Other { .. }) => false,
+                    // It is said again with every new title.
+                    Ok(hypr::Event::ActiveWindowAddress(window)) => window.is_some() && focused.replace(window.clone()) != Some(window.clone()),
                     Ok(hypr::Event::LayerOpened(namespace)) => namespace != crate::NAMESPACE,
                     _ => true,
                 }

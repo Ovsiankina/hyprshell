@@ -129,6 +129,8 @@ pub struct State {
     pub game_mode: crate::game_mode::GameMode,
     /// What the bar bulges to say, while it does. See [`crate::osd`].
     pub osd: Option<Osd>,
+    /// See [`crate::star`].
+    pub(crate) star: crate::star::Star,
     /// The presses that wait for what they change to be read.
     pub(crate) presses: Vec<(Press, String)>,
     pub(crate) press_until: Duration,
@@ -358,6 +360,7 @@ impl State {
             controls: Controls::default(),
             game_mode: Default::default(),
             osd: None,
+            star: Default::default(),
             presses: Vec::new(),
             press_until: Duration::ZERO,
             corner: None,

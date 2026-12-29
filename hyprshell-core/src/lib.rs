@@ -52,6 +52,7 @@ pub mod shapes;
 pub mod side;
 pub mod snip;
 pub mod song;
+pub mod star;
 pub mod state;
 pub mod stopwatch;
 pub mod system;
