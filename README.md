@@ -23,7 +23,9 @@ The Hyprcustom widget and shell system
 | `song` | works by command; its button waits for a design |
 | `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown` | at once, without a question |
 | `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
-| `keys [words]`, `tray` | print the keybinds Hyprland has, and what a tray would show |
+| `keyboard` | opens or closes the on-screen keyboard |
+| `caps` | the bar says whether caps lock is on; for a bind on the key |
+| `keys [words]`, `tray` | print the keybinds Hyprland has, and the icons of the tray with their menus |
 | `peek on`, `peek off` | show a bar that hides by itself, while Super is held |
 | `toggle` | hides or shows everything |
 | `reload` | reads the config and Hyprland's options again |
@@ -31,7 +33,7 @@ The Hyprcustom widget and shell system
 [`docs/binds.md`](docs/binds.md) has the binds to paste, how to move over from
 Quickshell part by part, and what has no replacement yet.
 [`docs/to-design.md`](docs/to-design.md) lists what is built and not drawn:
-what still needs a design, and where the design and the code differ, [`docs/review.md`](docs/review.md) what was decided and what nobody has
+what still needs a design. [`docs/review.md`](docs/review.md) says what to try first, what was decided and what nobody has
 seen. The config is
 `~/.config/hyprshell/hyprshell.toml`; [`hyprshell.toml`](hyprshell.toml) shows
 every key with its default, and saving the file applies it.

@@ -1,6 +1,6 @@
 # From Quickshell to hyprshell
 
-Written 2026-12-28 from `~/.config/hypr` and `~/.config/quickshell/ii` as they
+Written 2026-12-28, brought up to date 2026-12-29, from `~/.config/hypr` and `~/.config/quickshell/ii` as they
 were that day. Nothing there was changed, and none of the lines below has run
 on the real session: the commands and the layer rule were tried in the nested
 test compositor, the edits to Quickshell were not tried at all.
@@ -143,7 +143,7 @@ In the control menu, once it was clicked: page up and page down turn the month
 takes a lap, `r` resets.
 
 On the bar: the wheel over its left side is the light of that monitor, over its
-right side the volume. A click on the updates opens `yay -Syu` in kitty, the
+right side the volume; `[bar] scroll` turns them round. A click on the updates opens `yay -Syu` in kitty, the
 right button `sudo pacman -Syu`. A click on the clock or the swirl
 beside it opens the control menu. On the timer, which is there while one runs or
 waits, a click keeps the clock over it open and the middle button pauses.
@@ -164,7 +164,7 @@ replacement:
 
 | Keys | Function |
 |---|---|
-| Super+D | media popup | works: the readout above the bar's media cell. Not built: the sound waves behind it (`cava`) |
+| Super+D | media popup, by key. The readout above the bar's media cell does the same, but only the pointer opens it |
 | Super+/ | cheatsheet |
 | Super+Shift+/, Super+Shift+Alt+/ | Quickshell's settings and welcome apps |
 | Super+Alt+A | ask in a window of its own |
@@ -175,6 +175,19 @@ Ctrl+Super+R restarts Quickshell. For hyprshell:
 `pkill -x hyprshell; hyprshell`.
 
 ## 3. Turn Quickshell off, part by part
+
+Three jobs have room for one program only. hyprshell asks for each and never
+takes it away from a program that has it, so this is what has to stop first:
+
+| Job | Who has it now | Stop | Then |
+|---|---|---|---|
+| shows notifications (`org.freedesktop.Notifications`) | the `NotificationServer` in Quickshell's `services/Notifications.qml` | step 3 | `hyprshellctl reload` |
+| hosts the tray (`org.kde.StatusNotifierWatcher`) | Quickshell, as long as it runs | nothing: both show the icons | hyprshell gets the name by itself when Quickshell ends |
+| asks for the password (polkit agent) | `Polkit {}` in Quickshell's panel family | step 5 | `hyprshellctl reload` |
+
+`hyprshellctl toggle` gives the tray back while the shell is hidden. Notifications
+and the permission card stay with a hidden shell: a program that asks would
+otherwise wait for nobody. When hyprshell ends, all three are free again.
 
 In this order. Each step stands alone and is undone by taking the `//` away.
 The lines are in `~/.config/quickshell/ii/panelFamilies/IllogicalImpulseFamily.qml`;
@@ -217,7 +230,11 @@ Quickshell reads its files again when they are saved.
    open ask and control while the pointer is held there (`[corners]`).
 7. **The on-screen keyboard**: comment out `OnScreenKeyboard {}` once Super+K points
    to hyprshell.
-8. **Keep**: `Lock {}`, `MediaControls {}`, `Cheatsheet {}`, `WallpaperSelector {}`.
+8. **The media popup and the wallpaper picker**: `MediaControls {}` and
+   `WallpaperSelector {}` can go once you have used the bar's readout and
+   `hyprshellctl wallpaper` for a while.
+9. **Keep**: `Lock {}` until section 5 is done, and `Cheatsheet {}`, which has no
+   replacement on the screen.
 
 ### Before Quickshell goes for good
 
@@ -236,8 +253,7 @@ Quickshell reads its files again when they are saved.
 
 From `quickshell-inventory.md`, "Not in the design". "Works" means you can use it
 today. **Built, waiting for its design** means the logic is there and nothing
-draws it: for more than half of them the design came on 2026-12-29, and
-`to-design.md` says which are still open and where the code differs from it. **NO REPLACEMENT** means it is gone
+draws it; `to-design.md` has all of them. **NO REPLACEMENT** means it is gone
 when Quickshell goes.
 
 | Function | State |
@@ -251,10 +267,10 @@ when Quickshell goes.
 | weather in the bar | `[weather] at` in the config, a latitude and a longitude; off while both are 0 |
 | weather on the desktop, and its popup | the popup is the readout above the bar's weather cell. On the desktop: **NO REPLACEMENT** |
 | clicks on the media cell | work: middle plays or pauses, right is the next track, left keeps the readout open. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead |
-| media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
+| media popup | works: the readout above the bar's media cell, with cover, times, seek and the next player. No key opens it. Not built: the sound waves behind it (`cava`) |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
 | wallpaper picker | works: `hyprshellctl wallpaper`. One folder, no paths typed, no history |
-| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. The shell's own colors out of a picture: `its colors` in the wallpaper menu |
+| colors for GTK, Qt, kitty, VS Code | works, **on by default** for all four (`[apps] follow`), and it adds a line to your `gtk.css` and `kitty.conf` at the first start: `docs/colors.md`. Never run for real. `[colors] apply` can run Quickshell's script besides. The shell's own colors out of a picture: `its colors` in the wallpaper menu |
 | cheatsheet | **Built, waiting for its design**; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
 | settings and welcome apps | **NO REPLACEMENT**, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
 | ask in a window of its own, wider, pinned | **NO REPLACEMENT.** A window and a wider panel are a design. Pinned it is already: nothing but Esc, the cross and the command closes it |

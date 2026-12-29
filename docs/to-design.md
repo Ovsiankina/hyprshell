@@ -3,20 +3,15 @@
 Written on 2026-12-29 for David. These are Quickshell's functions whose logic is
 built, or whose place is known, and whose look is not.
 
-**Your handoff of 2026-12-28, "the missing parts of the shell", answers 24 of the
-41 that were here.** So this file has two parts:
+There were 41. Your handoff of 2026-12-28, "the missing parts of the shell",
+answered 24 of them; those are built and no longer here. These 17 are in no spec
+of `docs/design`. Take this file to your design tool.
 
-- **Part 1, still open:** 17 things that no spec in `docs/design` mentions. Take
-  this part to your design tool.
-- **Part 2, designed:** the other 24, all built.
-
-The lock screen is not here: it has its own design and is built.
-
-**How to use part 1.** Take one row at a time. "Shows" is all the data there is,
+**How to use it.** Take one row at a time. "Shows" is all the data there is,
 with honest sizes: design for the longest one, not for the example. "Ready" is for
 the agent who builds it afterwards; you can skip it.
 
-## Part 1: still open
+## The list
 
 Most used first, as far as the binds of the Quickshell setup tell. "Part" means it
 goes into a surface that exists; "surface" means a new one.
@@ -452,21 +447,3 @@ Quickshell has these too. No core waits for them; say if you want one.
 - the periodic table of the cheatsheet;
 - the on-screen keyboard on the lock screen: `specs/keyboard.md` wants it there, but no
   design shows what opens it.
-
----
-
-# Part 2: designed, and built
-
-The sections of `CLAUDE.md` that say how each was built: the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
-CLAUDE.md, "The cards, the color menu and other programs' colors as designed". The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
-wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
-"The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
-the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
-with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
-menu as designed". And the ask panel with its chats, models, tools and permission:
-CLAUDE.md, "The ask panel as designed". The volume and light popup, what the layout and a muted
-speaker say, the corners and the battery: CLAUDE.md, "The levels, the corners and the
-battery"; the bar has no cell for the layout or the mute, by design. The media and weather
-popups: CLAUDE.md, "The bar's music and weather readouts". Quickshell also edits, deletes and shows the
-source of a message; the design has `copy` and `again` only, so they are left out. The on-screen
-keyboard: CLAUDE.md, "The on-screen keyboard as designed".

@@ -1,15 +1,134 @@
-# Review of hyprshell, 2026-12-28
+# Review of hyprshell
+
+Two waves are built and merged on `master`: the design of 2026-12-28 (steps 0 to 8
+of `docs/design/PLAN.md`) and "the missing parts of the shell", built in the night to
+2026-12-29. Nothing was pushed and no remote exists. This part is about that night.
+The first review follows below it.
+
+## This wave: start here
+
+**Try these first, in this order.** Each has its own steps further down.
+
+1. Before the first start: `mkdir -p ~/.config/hyprshell && cp hyprshell.toml ~/.config/hyprshell/`.
+   Set `[wallpaper] folder` to a folder you have, and `[weather] at`. Put
+   `follow = []` under `[apps]` if hyprshell must not touch `gtk.css` and
+   `kitty.conf` yet: with the default it adds one line to each at its first start.
+2. `cargo install --path hyprshell && cargo install --path hyprshellctl`, the layer
+   rule and the binds of `docs/binds.md`, then start `hyprshell` beside Quickshell.
+3. What changes nothing on the machine: `run`, `ask`, `control`, `game`, `wallpaper`,
+   `keyboard` in front of an empty editor, the pointer over the bar's cells.
+4. What changes something you can take back: `volume up`, `light down`, the buttons
+   of the control menu, a tray program's menu.
+5. The permission card, in the order of "The permission card". Three wrong
+   passwords lock the account for ten minutes.
+6. The lock, in the order of "The lock: try it yourself". Only then `hypridle.conf`.
+7. The quit menu's entries last. `sleep` and `hibernate` need a lock that works.
+
+**What Quickshell has to give up first** (`docs/binds.md`, section 3): its
+notification server and its polkit agent. The tray needs nothing.
+
+### Checked at the end, on the merged master
+
+- 1155 tests of the core, 15 of the shell and 7 of the tools pass, 17 are ignored
+  (they need a bus or a bench). The release build has no warnings. The example
+  `hyprshell.toml` equals the defaults, and the design's `slate.toml` is accepted
+  whole; a test holds each.
+- All 72 reference pictures have one of the shell beside them, mine on the left:
+  `/tmp/claude-1000/s/490133829970/scratchpad/final4/join-<name>-<day|night>.png`.
+  That folder goes with the next reboot. All 72 were looked at by eye. In crops of three
+  (quit, game mode, weather) the differing pixels were drawn out: the plates and
+  toggles lie on the design's, the letters within 1px.
+- **Surfaces over each other:** a level under run, the permission card over the quit
+  menu and over the game menu, the keyboard with ask, control and the card, a readout
+  with a notification, the timer's popup under run; run, a card, a notification and the
+  control menu asked for while locked. Letters were typed into run and into the card and
+  landed there, and none reached a window. What came during the lock showed after it.
+- **Only one of each:** on private buses the shell had the name of the notifications
+  and of the tray and was the polkit agent. Hidden, it gave the tray back and took it
+  again when it was shown. Ended, all three were free.
+- **Hidden costs nothing:** 0 wakeups of the main thread, and no thread of a closed
+  surface is left. The table is in `CLAUDE.md`, "The join of the second design".
+
+### Changed at the end
+
+- `[bar] scroll = ["light", "volume"]` says what the wheel does over each half of the bar.
+- The tray's icons stand in the order of `[bar] tray`. Before, they stood in the order
+  the programs started in. One that wants something and has no pin stands last.
+- In the system panel a pid of seven digits no longer runs into the program's name.
+  The column of the name is 8px narrower than the design's for it.
+- In a dry run the shell no longer asks for the notifications or the tray on your own bus.
+
+### Where the shell and the pictures differ
+
+What is only content (your 24 threads and five disks, no battery, the time) is left out.
+
+| Surface | Difference | Why |
+|---|---|---|
+| control | `gamma` 1.00 fills the slider; in the picture it is half full | 1.00 is the most hyprsunset gives without `max-gamma` |
+| control, power | `saver` and `performance` have no time | only the profile in use can be measured |
+| color | a row `preset` and the word `save as preset`; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
+| ask | `not yet` beside `search the web` and `see the screen`; no version behind `claude sonnet`; `no tools` with Claude; the field stays free while something waits for a yes | see "The ask panel" |
+| battery | one card at a time, the picture has two | a new warning takes the place of the last |
+| system panel | the user's column is 16 wider, the pid's 8, the program's narrower | `ovsiankina` and long pids |
+| tray list | a program without a second line has none | your programs often say nothing |
+| permission | the big name is the parent as `/proc` has it | see "The permission card" |
+
+An urgent card that comes while the game menu is open can lie behind the system panel.
+It is readable when the menu closes. Not fixed: the order of two layers is the order
+in which they opened.
+
+### Nobody ever ran this for real
+
+- **Your machine:** your two monitors, a real keyboard, bind or pointer, your session bus.
+- **Passwords:** the real polkit and its helper, PAM, a fingerprint.
+- **Session:** lock, sleep, hibernate, log out, restart, firmware and shut down were
+  only logged. So was the end of the battery's countdown.
+- **Services:** a real battery, UPower, `power-profiles-daemon`, GameMode, a touchscreen
+  and a finger, any sound.
+- **Network:** Open-Meteo, Ollama, a song, a translation, an image search. Claude was
+  asked one word, by hand.
+- **Other programs:** GTK, Qt, kitty or VS Code in the shell's colors, a real browser
+  under the anti-flash shade, a tray program of yours.
+
+### Per surface: the one ruling to look at, and what is missing
+
+The other rulings are in the section of each surface, with what each costs if wrong.
+
+| Surface | Look at this ruling | Not done, or not seen |
+|---|---|---|
+| paint and its cuts | snip's frame and the wallpaper are not cut | the code style without `Noto Sans Mono` |
+| slider | in the game menu the whole row takes the wheel | a touchpad's scroll |
+| bar, tray | an icon is one ink; one that fills its box becomes a letter | small icons a program lays over its own; your programs |
+| music, weather | a pinned readout takes the keyboard | pin, Esc and click elsewhere; covers; two players; a failed request; scale 1.25; its cost |
+| levels, corners | the corners are on by default | `caps` without its bind says nothing; a corner under the permission card |
+| battery | at the end it locks and hibernates, or sleeps when it cannot | everything on a real one |
+| control | game mode lies over the config and never writes it | a schedule for the night light |
+| agenda, timer | both clocks may run, the bar shows the last one used; `[pomodoro]` is refused | the notes page; Esc on the clock over the bar; keys `s`, `l`, `n` were tested in the core only |
+| notifications | buttons that do not fit are left out | copying, pulling aside |
+| color, programs | `[apps] follow` is on for all four | Quickshell's `matugen` rewrites `gtk.css`; without `~/.config/qt6ct`, as here, Qt does nothing |
+| ask | `always` counts for one program, by its path | the tools `web` and `screen`; a list after `/`; a long answer took 200 ms of CPU per second while it came |
+| permission | three misses end one request; Tab changes the user | a card on a narrow monitor under a notification |
+| keyboard | it always moves the windows up | it on the lock screen; its button does not light |
+| quit | one program is named, and `sure?` is asked once | `hibernate` is hidden here, there is no swap |
+| wallpaper | `kind` and `picture` are refused, the key is `show` | a picture that changes at midnight or at login |
+| anti-flash | a program's first bright window is bright for 50 ms | `grim` and OBS have the shade in their pictures |
+| lock | the field is on the monitor that had the focus | locking before sleep is hypridle's; two monitors in motion |
+
+### It happened
+
+While the notifications were built, four test notifications (`discord`: `hello` and
+`test`, twice, at 04:35) reached your real session, because a script had not loaded the
+bench's environment. Since the join a dry run does not ask for the name of the
+notifications on that bus. That would not have stopped `notify-send`.
+
+## The first review, 2026-12-28
 
 Every step of `docs/design/PLAN.md` (0 to 8) is built and merged on `master`.
-Nothing was pushed and no remote exists. This file is for David's one overall
-review: what to try, what was decided for him, and what nobody has seen yet.
-What came after the design's own steps is in "The second wave"; what needs a
-design from him first, and where the new design and the code differ, is in
-`docs/to-design.md`.
+What to try, what was decided for you, and what nobody had seen that day. What came
+after the design's own steps is in "The second wave".
 
 ## State
 
-- 1006 tests pass, 17 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -120,9 +239,8 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
   Open-Meteo itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
-  built. For most of the rest your design of 2026-12-29 is there and not yet
-  drawn; 17 things still have none
-  (`docs/to-design.md`).
+  built, and so is what your design of 2026-12-29 draws. 17 things still have no
+  design (`docs/to-design.md`).
   Quickshell must stay until the permission card and the lock are tried. The table of
   all functions is in `docs/binds.md`, section 4.
 - **Slate Grid on fractional x:** vertical strokes have a grey column on both
@@ -182,10 +300,8 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 Everything of Quickshell that hyprshell lacked and that needs no look, built on
 the evening of 2026-12-28. What needs a look was built up to the point where a
 widget would draw it. That was 41 things. Your handoff "the missing parts of the
-shell" came when all of this was finished: it has 24 of them, and 17 are still
-open. `docs/to-design.md` has both lists. **Nothing of the new design is built,** and
-some of what is built decides otherwise than it does: the corners, the battery,
-anti-flash, a click on the bar's name.
+shell" had 24 of them; those are built now, each has its own section below, and where
+such a section differs from this one, it counts. The other 17 are in `docs/to-design.md`.
 
 ### What works today
 
@@ -201,7 +317,7 @@ anti-flash, a click on the bar's name.
 - **Wallpaper:** a picture, or a random one; a command that recolors other
   programs (off by default).
 - **Control menu:** awake at start, keys for the agenda, a wheel for the month;
-  by command: power profile, game mode, anti-flash, pomodoro, stopwatch.
+  by command too: power profile, game mode, anti-flash, pomodoro, stopwatch.
 - **Notifications** survive a restart. **Session:** `hyprshellctl session ...`,
   hibernate and firmware, what runs is named in the quit menu, programs are
   asked to end before the session does.
@@ -212,11 +328,8 @@ anti-flash, a click on the bar's name.
 
 ### What is built, not drawn, and off
 
-The cheatsheet, on-screen
-keyboard, translation card and the rest of
-`docs/to-design.md`. Off means off: no
-virtual keyboard. Seen on the
-bench: no thread, no line in the log.
+The cheatsheet, the translation card, the notes page and the rest of
+`docs/to-design.md`. Off means off: no thread, no line in the log.
 
 ### Checked at the end, all tracks together
 
@@ -253,10 +366,24 @@ bench: no thread, no line in the log.
 ### What a dry run (`HYPRSHELL_DRY_RUN`) still does for real
 
 Everything that starts a program or writes to the machine goes through the
-runners. These act, each for a reason:
+runners. What the second design added and a dry run stops, read in the code and, where
+a line is named, seen in the bench's log:
+
+| What | In a dry run |
+|---|---|
+| sounds (`ffplay`), a session command, the lock before sleep, `xdg-open`, an app | `apps::spawn` logs `dry run, not started` (seen for `ffplay`) |
+| the colors for GTK, Qt, kitty, VS Code; `gsettings`, `SIGUSR1` | files only below `HYPRSHELL_APPS_HOME`; the two commands are logged as `not run` (seen) |
+| `[colors] apply`, `claude`, the recorder, `cliphist`, `wtype`, `songrec` | only a stand-in of `HYPRSHELL_FAKES` |
+| a command or a change ask proposes | not carried out, also after `run` |
+| light, volume, gamma, power profile, wifi, bluetooth | logged; on the system bus only the bench's own |
+| signals and nice values | only for a process called `sleep` |
+| the lock | a normal build refuses to lock |
+
+These act, each for a reason:
 
 - **Hyprland's own requests:** workspaces, windows and game mode. They
-  go to the compositor the shell runs in, so a dry run **inside your session would
+  go to the compositor the shell runs in, as do the shade's pictures of windows and its
+  layer, so a dry run **inside your session would
   move your windows and change your options.** The bench is its own compositor.
 - **Programs that only look:** `grim`, `pactl` (list, info, subscribe),
   `tesseract`, `ddcutil detect` and `getvcp`, hyprsunset's readings,
@@ -264,10 +391,10 @@ runners. These act, each for a reason:
   `magick` for an avif, `checkupdates` and `yay -Qua`.
 - **Requests over http:** the weather if a place is named (none is by default), and
   Ollama at the address in the config.
-- **D-Bus:** orders to a player only on a session bus outside `/run/`. Calls to the
-  system bus that change something only on a bus named in
-  `DBUS_SYSTEM_BUS_ADDRESS`. The tray and the notifications read; the shell does
-  ask for the name of the notifications.
+- **D-Bus:** orders to a player or a tray program, and the names of the notifications
+  and the tray, only on a session bus outside `/run/`. Calls to the system bus that
+  change something, and the polkit agent, only on a bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`. Polkit's helper is only ever the stand-in.
 - **The shell's own files:** the config, `agenda.toml`, `game.toml`, `notes.txt`,
   pictures in the folders the config names, short-lived files in
   `$XDG_RUNTIME_DIR`. Kept lists and thumbnails only if `XDG_STATE_HOME` and
@@ -758,7 +885,8 @@ for `sudo` and the login too.
 
 1. `faillock --user $USER` must show no failures. Keep a root shell open in a
    second terminal (`sudo -i`) as the way back.
-2. Comment out `PanelLoader { component: Polkit {} }` in Quickshell's `shell.qml`,
+2. Comment out `PanelLoader { component: Polkit {} }` in Quickshell's
+   `panelFamilies/IllogicalImpulseFamily.qml`,
    let it read the file again, then `hyprshellctl reload`. The log must say
    `polkit: this shell is the agent of session N`.
 3. `pkexec true`, then Esc. The card must go and `pkexec` must say that it was
@@ -1569,8 +1697,7 @@ Written by the agent that built each surface, unedited.
 
 **Nobody saw:** a real battery, UPower, logind, a real hibernate, the sounds, a real
 key or bind, your own monitors. The layers in `panel` and `screen` mode. A countdown
-while the shell is hidden has a unit test only. `[bar] scroll`, a list in the
-design's config, is not built.
+while the shell is hidden has a unit test only. `[bar] scroll` was built at the join.
 
 **Can go wrong**
 

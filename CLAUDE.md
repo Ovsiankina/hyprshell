@@ -1272,9 +1272,9 @@ David's own bus; one property of Quickshell's watcher was read there.
   arrived in the Python program as `scroll 120` with direction up. The
   protocol names no sign; the one in `host.rs` is Qt's.
 - **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
-  context menu of its own, scroll, a click on a row) are only logged. Reading
-  items and menus, and `AboutToShow`, still happen. On a bus outside `/run/`
-  (the bench's) they are sent.
+  context menu of its own, scroll, a click on a row) are only logged on the user's own
+  bus, and the shell does not ask to be the host there. On a bus outside `/run/` (the
+  bench's) both are real. Reading items and menus, and `AboutToShow`, still happen.
 - **`hyprshellctl tray`** prints the items and every menu as text. It is
   answered by `hyprshellctl` itself (`tray::snapshot`), which reads the
   watcher's list and asks for no name, registers no host and sends no
@@ -1888,9 +1888,8 @@ designed".
 
 ## The second wave put together: facts verified (2026-12-28)
 
-- **`docs/to-design.md`** has everything that is built and not drawn. Part 1 has no
-  design: build none of it before David has designed it. Part 2 was designed in
-  746f53b, after the code was written: read there what differs before drawing it.
+- **`docs/to-design.md`** has the 17 things that are built and not drawn: build
+  none of them before David has designed them.
 - **The look is that of before the wave.** The builds of 4853f32 and of the merged
   master ran one after the other on H1 with `still`, and eleven pictures of each
   were compared pixel by pixel. In `still` the paint stands at the same phase in both,
@@ -2419,6 +2418,7 @@ monitors, and Open-Meteo itself was never asked.
   after 180 ms, a cover picture, several players, a title that is cut, a failed
   request, the answer read from the disk, scale 1.25, and the cost. The core's
   tests hold the rules of opening, pinning and leaving.
+
 ## The permission card: facts verified (2026-12-29)
 
 The card of `docs/design/specs/permission.md`, and with it the shell is the
@@ -2480,6 +2480,7 @@ history: `answers_polkit` is gone, the subscription always runs.
 - **For the on-screen keyboard:** the card dims whatever was mapped before it. Map
   the keyboard after the card (`Role::Auth` comes and goes with `vm.auth`), and
   let its keys arrive as ordinary key events.
+
 ## The wallpaper menu: facts verified (2026-12-29)
 
 Seen on the bench's H1 (1920 x 1080) beside `wallpaper-menu-*` and
@@ -2748,6 +2749,63 @@ one color. Not run on David's own monitors, and no real browser was used.
   window leaves it.
 - **The kitty rule of this bench:** `grim` of a kitty with `--config NONE` and
   `background=#ffffff` is 255, so expect 185 to 188 at strength 0.6.
+
+## The join of the second design: facts verified (2026-12-29)
+
+Every surface on the bench's H1 in the join's release builds, day and night, beside all 72
+pictures of `reference/screens`, each pair opened. Sound, light, NetworkManager, BlueZ,
+UPower, polkit, the weather, Ollama, the player and four tray programs were stand-ins on
+private buses. The lock was the stand-in build. Not run on David's own monitors.
+`docs/review.md`, "This wave: start here", has what differs from the pictures.
+
+- **`[bar] scroll = ["light", "volume"]`:** what the wheel moves over the left and the
+  right half (`config::Wheel`). It was the last key of the design's `slate.toml` that
+  the shell refused; `the_file_of_the_design_is_accepted` parses that file.
+- **A dry run asks for no name on the user's own session bus:** `Server::start` answers
+  `NotifyError::Dry` and the tray's host does not start, both by
+  `control::session_allowed`, the check that orders to a player go through. Read in the
+  code; nobody started a dry run on that bus to see it.
+- **The tray's cells are sorted by `[bar] tray`,** then by registration: the programs
+  start in another order every time.
+- **Names,** asked of the private bus: shown, the notifications and the tray's watcher
+  are the shell's; hidden by `toggle`, the notifications stay and the watcher and the
+  host are gone; shown again, both are back; ended, none is left. The polkit agent's
+  threads stay while hidden, as decided.
+- **Over each other,** on one monitor: the level stands under run and run keeps the
+  keys; the permission card closes quit and the game menu and has the keys; the keyboard
+  lifts ask and control, and lies bright over the card's dim; no level shows while the
+  keyboard is there. Under the lock nothing of the shell shows; a card asked for
+  meanwhile is there after it.
+- **An urgent note that comes while the game menu is open** is dimmed by it, and lies
+  behind the system card where they meet, if the notes' surface was there first.
+- **Closed, no thread is left** of control, run, game, ask, the wallpaper menu or the
+  keyboard: the names in `/proc/<pid>/task` were the same before and after.
+- **Cost,** release build, the bench's two outputs, nothing else running, 30 s per row
+  (those with a star 15 to 20 s), no battery:
+
+  | state | CPU | wakeups, process | wakeups, main thread | threads | RSS |
+  |---|---|---|---|---|---|
+  | everything closed, `still` | 13 ms/s | 385 /s | 87 /s | 69 | 407 MB |
+  | everything closed, `panel` | 29 ms/s | 831 /s | 242 /s | 69 | 407 MB |
+  | the same with a tray of four, `still` | 14 ms/s | 382 /s | 90 /s | 69 | 407 MB |
+  | the same with a tray of four, `panel` | 30 ms/s | 832 /s | 235 /s | 69 | 407 MB |
+  | a running timer, `still` * | 15 ms/s | 401 /s | 94 /s | 69 | 417 MB |
+  | a running timer, `panel` * | 30 ms/s | 842 /s | 243 /s | 69 | 417 MB |
+  | control open, `panel` | 43 ms/s | 909 /s | 242 /s | 72 | 413 MB |
+  | run open, no window, `panel` | 35 ms/s | 925 /s | 253 /s | 70 | 414 MB |
+  | run open, two live windows, `panel` | 114 ms/s | 2075 /s | 345 /s | 70 | 411 MB |
+  | game with the system card, `panel` | 45 ms/s | 922 /s | 246 /s | 70 | 417 MB |
+  | ask open, `still` * | 15 ms/s | 407 /s | 99 /s | 70 | 414 MB |
+  | the wallpaper menu, `still` * | 16 ms/s | 409 /s | 100 /s | 71 | 439 MB |
+  | the keyboard, `still` * | 14 ms/s | 389 /s | 88 /s | 71 | 418 MB |
+  | hidden | 1 ms/s | 142 /s | 0.0 /s | 41 | 395 MB |
+  | hidden, with a running timer * | 1 ms/s | 142 /s | 0.0 /s | 41 | 394 MB |
+
+  31 of the 69 threads are the runtime's workers, 7 are zbus's.
+- **A stand-in for the recorder** on the bench is a link to `/usr/bin/setpriv` in
+  `HYPRSHELL_FAKES`: it then records the nested compositor for real.
+- **`polkit_bench`'s `free`** takes the agent's place away: a `begin` after it says
+  `no agent`.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
