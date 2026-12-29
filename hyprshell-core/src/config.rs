@@ -40,6 +40,7 @@ pub struct Config {
     pub run: Run,
     pub song: Song,
     pub lock: Lock,
+    pub flash: Flash,
 }
 
 /// The wallpaper. The shell writes the first two.
@@ -182,11 +183,92 @@ impl Default for Pomodoro {
 pub struct Game {
     /// Which tools have a tab, in this order.
     pub tools: Vec<crate::game::Tool>,
+    pub mode: GameMode,
 }
 
 impl Default for Game {
     fn default() -> Self {
-        Self { tools: crate::game::Tool::ALL.to_vec() }
+        Self { tools: crate::game::Tool::ALL.to_vec(), mode: GameMode::default() }
+    }
+}
+
+/// The game mode of the control menu, see [`crate::game_mode`].
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GameMode {
+    pub starts: Starts,
+    /// What belongs to it.
+    pub does: Vec<Does>,
+}
+
+impl Default for GameMode {
+    fn default() -> Self {
+        Self { starts: Starts::WithAGame, does: vec![Does::Paint, Does::Effects, Does::Quiet, Does::Performance] }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Starts {
+    /// GameMode's daemon says when one runs.
+    #[default]
+    #[serde(rename = "with a game")]
+    WithAGame,
+    #[serde(rename = "by hand")]
+    ByHand,
+}
+
+impl Starts {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Starts::WithAGame => "with a game",
+            Starts::ByHand => "by hand",
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Does {
+    /// The paint stands still.
+    Paint,
+    /// Hyprland's animations, blur, shadows, gaps and rounding are off.
+    Effects,
+    Quiet,
+    /// The performance profile.
+    Performance,
+    /// The bar hides.
+    Bar,
+}
+
+impl Does {
+    pub const ALL: [Does; 5] = [Does::Paint, Does::Effects, Does::Quiet, Does::Performance, Does::Bar];
+
+    /// As in the file.
+    const fn key(self) -> &'static str {
+        match self {
+            Does::Paint => "paint",
+            Does::Effects => "effects",
+            Does::Quiet => "quiet",
+            Does::Performance => "performance",
+            Does::Bar => "bar",
+        }
+    }
+}
+
+/// The shade over bright windows.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Flash {
+    pub on: bool,
+    /// 0 to 1.
+    pub strength: f32,
+    /// By day too, not only in night mode.
+    pub always: bool,
+}
+
+impl Default for Flash {
+    fn default() -> Self {
+        Self { on: true, strength: 0.6, always: false }
     }
 }
 
@@ -268,11 +350,13 @@ pub struct Notifications {
     pub life_ms: u32,
     /// At most this many cards at once; the next ones wait.
     pub max: u32,
+    /// How many the control menu keeps, also after a restart.
+    pub keep: u32,
 }
 
 impl Default for Notifications {
     fn default() -> Self {
-        Self { life_ms: crate::theme::motion::NOTIFICATION_LIFE as u32, max: 3 }
+        Self { life_ms: crate::theme::motion::NOTIFICATION_LIFE as u32, max: 3, keep: 200 }
     }
 }
 
@@ -567,7 +651,7 @@ impl Config {
             p.push("bar.updates_minutes must be at least 1".to_string());
         }
         let w = &self.battery;
-        for (name, percent) in [("low", w.low), ("critical", w.critical), ("suspend", w.suspend), ("full", w.full)] {
+        for (name, percent) in [("low", w.low), ("critical", w.critical), ("suspend", w.suspend), ("full", w.full), ("saver_below", w.saver_below)] {
             if percent > 100 {
                 p.push(format!("battery.{name} must be at most 100, got {percent}"));
             }
@@ -579,6 +663,17 @@ impl Config {
         // Six of the tallest cards fit on 1080 lines.
         if !(1..=6).contains(&n.max) {
             p.push(format!("notifications.max must be between 1 and 6, got {}", n.max));
+        }
+        // Any program can add to it.
+        if !(1..=1000).contains(&n.keep) {
+            p.push(format!("notifications.keep must be between 1 and 1000, got {}", n.keep));
+        }
+        if !(0.0..=1.0).contains(&self.flash.strength) {
+            p.push(format!("flash.strength must be between 0 and 1, got {}", self.flash.strength));
+        }
+        let does = &self.game.mode.does;
+        if let Some((_, twice)) = does.iter().enumerate().find(|(i, d)| does[..*i].contains(d)) {
+            p.push(format!("game.mode.does lists {} twice", twice.key()));
         }
         p.extend(self.ask.problems());
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
@@ -686,30 +781,62 @@ pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
 
-/// What the shell itself changes in the file: the colors, how the swirl is
-/// painted and the wallpaper. Same rules as [`write_colors`].
+/// What the shell itself changes in the file: the colors, the wallpaper and
+/// what the control menu switches. Same rules as [`write_colors`].
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
-    pub swirl: SwirlMode,
     pub wallpaper: Wall,
+    pub bar_hides: bool,
+    pub saver_below: u32,
+    pub game_mode: GameMode,
+    pub flash: Flash,
 }
 
 impl Look {
     pub fn of(config: &Config) -> Self {
-        Self { colors: config.colors.clone(), swirl: config.swirl.mode, wallpaper: config.wallpaper.clone() }
+        Self {
+            colors: config.colors.clone(),
+            wallpaper: config.wallpaper.clone(),
+            bar_hides: config.bar.autohide,
+            saver_below: config.battery.saver_below,
+            game_mode: config.game.mode.clone(),
+            flash: config.flash,
+        }
     }
 
     pub fn put(self, config: &mut Config) {
         config.colors = self.colors;
-        config.swirl.mode = self.swirl;
         config.wallpaper.kind = self.wallpaper.kind;
         config.wallpaper.picture = self.wallpaper.picture;
+        config.bar.autohide = self.bar_hides;
+        config.battery.saver_below = self.saver_below;
+        config.game.mode = self.game_mode;
+        config.flash = self.flash;
     }
 }
 
 pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
-    edit(path, |text| edit_wall(&edit_swirl(&edit_colors(text, &look.colors)?, look.swirl)?, &look.wallpaper))
+    edit(path, |text| edit_switches(&edit_wall(&edit_colors(text, &look.colors)?, &look.wallpaper)?, look))
+}
+
+/// What the buttons and little menus of the control menu change.
+fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
+    let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
+    // Two digits, not the tail of an `f32`.
+    let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
+    let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
+    // A value that is already right keeps its spelling.
+    let all: [(bool, &str, &str, toml_edit::Value); 7] = [
+        (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
+        (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
+        (now.game_mode.starts != look.game_mode.starts, "game.mode", "starts", look.game_mode.starts.name().into()),
+        (now.game_mode.does != look.game_mode.does, "game.mode", "does", does.into()),
+        (now.flash.on != look.flash.on, "flash", "on", look.flash.on.into()),
+        (now.flash.strength != look.flash.strength, "flash", "strength", strength.into()),
+        (now.flash.always != look.flash.always, "flash", "always", look.flash.always.into()),
+    ];
+    all.into_iter().filter(|(new, ..)| *new).try_fold(text.to_string(), |text, (_, section, key, value)| put(&text, section, key, value))
 }
 
 fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
@@ -836,19 +963,6 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
     Ok(text)
 }
 
-fn edit_swirl(text: &str, mode: SwirlMode) -> Result<String, String> {
-    // A value that is already right keeps its spelling.
-    if Config::parse(text).is_ok_and(|c| c.swirl.mode == mode) {
-        return Ok(text.to_string());
-    }
-    let mode = match mode {
-        SwirlMode::Panel => "panel",
-        SwirlMode::Screen => "screen",
-        SwirlMode::Still => "still",
-    };
-    put(text, "swirl", "mode", mode.into())
-}
-
 fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
     let now = Config::parse(text).map_err(|e| e.to_string())?.wallpaper;
     let mut text = text.to_string();
@@ -868,9 +982,13 @@ fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
 }
 
 /// The text with this value in the place of the old one, or as a new key.
+/// A section inside another is written `game.mode`.
 fn put(text: &str, section: &str, key: &str, mut value: toml_edit::Value) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
-    let table = doc.entry(section).or_insert(toml_edit::table()).as_table_like_mut().ok_or(format!("{section} is not a table"))?;
+    let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
+    for part in section.split('.') {
+        table = table.entry(part).or_insert(toml_edit::table()).as_table_like_mut().ok_or(format!("{section} is not a table"))?;
+    }
     match table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
         Some(old) => {
             *value.decor_mut() = old.decor().clone();
@@ -887,7 +1005,7 @@ fn put(text: &str, section: &str, key: &str, mut value: toml_edit::Value) -> Res
 /// would reject is an error. The value may be written as in the file, and a
 /// text without its quotes.
 pub fn changed(text: &str, key: &str, value: &str) -> Result<String, String> {
-    let (section, name) = key.split_once('.').filter(|(s, n)| !s.is_empty() && !n.is_empty()).ok_or("a key is a section and a name, as in bar.workspaces")?;
+    let (section, name) = key.rsplit_once('.').filter(|(s, n)| !s.is_empty() && !n.is_empty()).ok_or("a key is a section and a name, as in bar.workspaces")?;
     let spelled = value.trim().parse::<toml_edit::Value>().ok().map(|mut v| {
         v.decor_mut().clear();
         v
@@ -1294,15 +1412,35 @@ mod tests {
     }
 
     #[test]
-    fn writing_the_swirl_mode_touches_only_its_value() {
-        let text = "# mine\n[swirl]\nmode = \"panel\"         # how\nfps = 12\n";
-        assert_eq!(edit_swirl(text, SwirlMode::Panel).unwrap(), text);
-        assert_eq!(edit_swirl(text, SwirlMode::Still).unwrap(), text.replace("\"panel\"", "\"still\""));
-        for text in ["", "[swirl]\nfps = 12\n", "swirl = { fps = 12 }\n", "swirl.fps = 12\n"] {
-            let new = edit_swirl(text, SwirlMode::Screen).unwrap();
-            assert_eq!(Config::parse(&new).unwrap().swirl.mode, SwirlMode::Screen, "{new}");
+    fn the_switches_of_the_control_menu_change_their_keys_only() {
+        let text = "# mine\n[bar]\nautohide = false # stays\n\n[game]\ntools = [\"system\"]\n\n[game.mode]\ndoes = [\"bar\"] # little\n\n[weather]\nplace = \"\"\n";
+        let mut c = Config::parse(text).unwrap();
+        assert_eq!(edit_switches(text, &Look::of(&c)).unwrap(), text);
+        c.bar.autohide = true;
+        c.game.mode = GameMode { starts: Starts::ByHand, does: vec![Does::Paint, Does::Bar] };
+        c.flash = Flash { strength: 0.35, always: true, ..c.flash };
+        c.battery.saver_below = 0;
+        let new = edit_switches(text, &Look::of(&c)).unwrap();
+        assert_eq!(Config::parse(&new).unwrap(), c);
+        for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0"] {
+            assert!(new.lines().any(|l| l == line), "{line}\n{new}");
         }
-        assert!(edit_swirl("swirl = 3\n", SwirlMode::Still).is_err());
+        // Into a file without any of it.
+        for text in ["", "game = { tools = [\"system\"] }\n", "[game]\ntools = [\"system\"]\n"] {
+            let c = Config { game: Config::parse(text).unwrap().game, ..c.clone() };
+            let mut wanted = Look::of(&c);
+            wanted.game_mode.starts = Starts::ByHand;
+            assert_eq!(Look::of(&Config::parse(&edit_switches(text, &wanted).unwrap()).unwrap()), wanted, "{text}");
+        }
+    }
+
+    #[test]
+    fn the_new_keys_are_checked_and_a_key_can_be_two_sections_deep() {
+        for bad in ["[flash]\nstrength = 1.2\n", "[notifications]\nkeep = 0\n", "[game.mode]\ndoes = [\"bar\", \"bar\"]\n", "[game.mode]\nstarts = \"never\"\n", "[battery]\nsaver_below = 101\n"] {
+            assert!(Config::parse(bad).is_err(), "{bad}");
+        }
+        let new = changed("[game]\n", "game.mode.starts", "by hand").unwrap();
+        assert_eq!(Config::parse(&new).unwrap().game.mode.starts, Starts::ByHand);
     }
 
     #[test]
@@ -1334,7 +1472,7 @@ mod tests {
     #[test]
     fn a_file_the_shell_rejects_is_not_written() {
         let path = std::env::temp_dir().join(format!("hyprshell-rejected-{}.toml", std::process::id()));
-        let look = Look { colors: Colors { mode: Mode::Night, ..Colors::default() }, swirl: SwirlMode::Still, wallpaper: Wall::default() };
+        let look = Look::of(&Config { colors: Colors { mode: Mode::Night, ..Colors::default() }, ..Config::default() });
         for problem in ["[bar]\nworkspcaes = 5\n", "[bar]\nworkspaces = 0\n"] {
             let file = format!("[colors]\naccent = \"#222222\"\n{problem}");
             std::fs::write(&path, &file).unwrap();

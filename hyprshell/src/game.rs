@@ -355,8 +355,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
 
 fn crosshair(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, shape: Shape, much: f32) {
     sheets.extend(part(0, 0.0).map(|mut page| {
-        // As dark as the darkest game: the edge is made for that.
-        page.block((0.0, 0.0, 356.0, 92.0), size::CELL, pen.p.scrim_ink);
+        page.block((0.0, 0.0, 356.0, 92.0), size::CELL, pen.p.well);
         aim(&mut page, pen.p, (178.0, 46.0), shape, much);
         page
     }));

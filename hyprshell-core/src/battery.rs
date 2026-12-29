@@ -31,11 +31,13 @@ pub struct Warn {
     pub full: u32,
     /// With each of them, and at the plug.
     pub sound: bool,
+    /// The saver profile takes over by itself; 0 leaves the profile alone.
+    pub saver_below: u32,
 }
 
 impl Default for Warn {
     fn default() -> Self {
-        Self { low: 25, critical: 15, suspend: 5, full: 85, sound: true }
+        Self { low: 25, critical: 15, suspend: 5, full: 85, sound: true, saver_below: 20 }
     }
 }
 
@@ -228,7 +230,7 @@ mod tests {
 
     #[test]
     fn zero_is_never_and_without_sound_it_is_quiet() {
-        let off = Warn { low: 0, critical: 0, suspend: 0, full: 0, sound: false };
+        let off = Warn { low: 0, critical: 0, suspend: 0, full: 0, sound: false, saver_below: 0 };
         assert!(run(&[(90, "Discharging"), (1, "Discharging"), (99, "Charging")], off, "off").iter().all(|s| s.0.is_empty() && s.1.is_empty() && !s.2));
     }
 

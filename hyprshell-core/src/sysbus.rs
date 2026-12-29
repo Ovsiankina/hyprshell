@@ -201,6 +201,10 @@ impl Objects {
         list.iter().filter_map(|v| <&ObjectPath>::try_from(v).ok()).map(ObjectPath::as_str).collect()
     }
 
+    pub fn props(&self, path: &str, interface: &str) -> Option<&Props> {
+        self.0.get(path)?.get(interface)
+    }
+
     /// The paths of the objects that have an interface, in order.
     pub fn with(&self, interface: &str) -> impl Iterator<Item = &str> {
         self.0.iter().filter(move |(_, i)| i.contains_key(interface)).map(|(path, _)| path.as_str())
@@ -241,8 +245,9 @@ pub(crate) struct Follower {
     socket: Option<UnixStream>,
     messages: MessageIterator,
     service: &'static str,
-    /// Where its object manager is.
+    /// Where its object manager is, or its one object.
     root: &'static str,
+    one: bool,
     /// The unique name (`:1.42`) of the running service.
     owner: Option<String>,
     pub objects: Objects,
@@ -264,6 +269,16 @@ impl Follower {
     }
 
     pub fn over(conn: Connection, service: &'static str, root: &'static str) -> Result<Self, BusError> {
+        Self::follow(conn, None, service, root, false)
+    }
+
+    /// A service with one object and no object manager, whose interface has
+    /// the name of the service.
+    pub fn one(conn: Connection, socket: Option<UnixStream>, service: &'static str, path: &'static str) -> Result<Self, BusError> {
+        Self::follow(conn, socket, service, path, true)
+    }
+
+    fn follow(conn: Connection, socket: Option<UnixStream>, service: &'static str, root: &'static str, one: bool) -> Result<Self, BusError> {
         // One stream for both rules keeps the order. Subscribe before
         // reading, so a change in between is not missed.
         let messages = MessageIterator::from(&conn);
@@ -273,7 +288,7 @@ impl Follower {
         ] {
             conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "AddMatch", &(rule,))?;
         }
-        let mut follower = Self { conn, socket: None, messages, service, root, owner: None, objects: Objects::default() };
+        let mut follower = Self { conn, socket, messages, service, root, one, owner: None, objects: Objects::default() };
         follower.load()?;
         Ok(follower)
     }
@@ -285,6 +300,11 @@ impl Follower {
         let reply = self.conn.call_method(Some(DBUS), DBUS_PATH, Some(DBUS), "GetNameOwner", &(self.service,));
         self.owner = reply.ok().and_then(|r| r.body().deserialize().ok());
         if self.owner.is_none() {
+            return Ok(());
+        }
+        if self.one {
+            let props: Props = self.conn.call_method(self.owner.as_deref(), self.root, Some(PROPERTIES), "GetAll", &(self.service,))?.body().deserialize()?;
+            self.objects.0 = BTreeMap::from([(self.root.into(), HashMap::from([(self.service.into(), props)]))]);
             return Ok(());
         }
         let all: HashMap<OwnedObjectPath, Interfaces> = self.call(self.root, OBJECT_MANAGER, "GetManagedObjects")?;
@@ -316,7 +336,7 @@ impl Follower {
                 if name.is_ok_and(|n| n == self.service) {
                     return Some(self.load().map(|()| msg.clone()));
                 }
-            } else if sender.is_some() && sender == self.owner.as_deref() {
+            } else if sender.is_some() && sender == self.owner.as_deref() && msg.message_type() == zbus::message::Type::Signal {
                 self.objects.apply(&msg);
                 return Some(Ok(msg.clone()));
             }

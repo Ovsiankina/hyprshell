@@ -1,7 +1,6 @@
 //! What the quit menu and `hyprshellctl session` do to the session, each as
-//! the command it runs, and what David's old shell warned of before. Nothing
-//! here runs anything by itself: every command goes to whoever is given as
-//! runner.
+//! the command it runs, and what would stop halfway. Nothing here runs anything
+//! by itself: every command goes to whoever is given as runner.
 //!
 //! **The windows' programs end first** ([`programs`], [`end`]) when the
 //! session does. Hyprland's exit takes the display away from under them, and
@@ -11,13 +10,11 @@
 //! asking the windows to close would leave the session with only the last
 //! window of a browser, and stop at every terminal that asks back.
 
-use crate::agenda::own_note;
 use crate::hypr::ConfigProvider;
-use crate::notify::Note;
 use crate::system::parse_stat;
 use std::fs;
-use std::path::Path;
-use std::time::{Duration, Instant, SystemTime};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Action {
@@ -32,19 +29,19 @@ pub enum Action {
 }
 
 impl Action {
-    /// In the order of the menu, the harmless one first. The menu's card has
-    /// room for these five; the other two are commands only.
-    pub const ALL: [Action; 5] = [Action::Lock, Action::Sleep, Action::LogOut, Action::Restart, Action::ShutDown];
+    /// In the order of the menu, the harmless one first.
+    pub const ALL: [Action; 7] =
+        [Action::Lock, Action::Sleep, Action::Hibernate, Action::LogOut, Action::Restart, Action::Firmware, Action::ShutDown];
 
     pub fn name(self) -> &'static str {
         match self {
             Action::Lock => "lock",
             Action::Sleep => "sleep",
+            Action::Hibernate => "hibernate",
             Action::LogOut => "log out",
             Action::Restart => "restart",
+            Action::Firmware => "firmware",
             Action::ShutDown => "shut down",
-            Action::Hibernate => "hibernate",
-            Action::Firmware => "restart to firmware",
         }
     }
 
@@ -52,8 +49,10 @@ impl Action {
     pub fn sub(self) -> &'static str {
         match self {
             Action::Lock => "everything keeps running",
-            Action::Sleep | Action::Hibernate => "windows stay where they are",
-            Action::LogOut | Action::Restart | Action::Firmware => "every window closes",
+            Action::Sleep => "windows stay where they are",
+            Action::Hibernate => "off, windows come back",
+            Action::LogOut | Action::Restart => "every window closes",
+            Action::Firmware => "restarts into the bios setup",
             Action::ShutDown => "unsaved work is lost",
         }
     }
@@ -63,11 +62,17 @@ impl Action {
         matches!(self, Action::LogOut | Action::Restart | Action::ShutDown | Action::Firmware)
     }
 
-    /// Locking asks logind, so that whatever locker hypridle starts does it.
+    /// Whoever wakes the machine must find it locked.
+    pub fn locks_first(self) -> bool {
+        matches!(self, Action::Sleep | Action::Hibernate)
+    }
+
+    /// The lock is this same program in a process of its own; by this path it
+    /// is found also after an update has replaced the file.
     /// Logging out ends the Hyprland the shell belongs to and no other.
     pub fn command(self, provider: ConfigProvider) -> &'static [&'static str] {
         match (self, provider) {
-            (Action::Lock, _) => &["loginctl", "lock-session"],
+            (Action::Lock, _) => &["/proc/self/exe", "lock"],
             (Action::Sleep, _) => &["systemctl", "suspend"],
             (Action::LogOut, ConfigProvider::Lua) => &["hyprctl", "dispatch", "hl.dsp.exit()"],
             (Action::LogOut, ConfigProvider::Legacy) => &["hyprctl", "dispatch", "exit"],
@@ -121,64 +126,73 @@ pub fn end<E>(pids: &[i32], proc: &Path, at_most: Duration, runner: impl FnOnce(
     Ok(true)
 }
 
-/// What speaks against ending the session now.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Warning {
-    PackageManager,
-    Download,
+/// Start the lock unless the session is locked already, and wait until it is,
+/// for `at_most` that long. `false` when it is still open. Blocking.
+pub fn lock_first<E>(locked: impl Fn() -> bool, at_most: Duration, runner: impl FnOnce(&[String]) -> Result<(), E>) -> Result<bool, E> {
+    if locked() {
+        return Ok(true);
+    }
+    Action::Lock.run(ConfigProvider::default(), runner)?;
+    let start = Instant::now();
+    while !locked() {
+        if start.elapsed() >= at_most {
+            return Ok(false);
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    Ok(true)
 }
 
-impl Warning {
-    pub fn text(self) -> &'static str {
-        match self {
-            Warning::PackageManager => "your package manager is running",
-            Warning::Download => "a download may be in progress",
-        }
+/// Programs that would stop halfway if the session ended now, by name, as far
+/// as the shell can tell by itself; [`crate::logind`] knows of others.
+#[derive(Clone, PartialEq, Eq, Debug, Default)]
+pub struct Running {
+    pub package: Option<String>,
+    pub download: Option<String>,
+}
+
+/// Looked for as Quickshell did, by the names of the programs that run,
+/// pacman's lock, and half files in the downloads; without curl, which scripts
+/// start all the time. Blocking.
+pub fn running() -> Running {
+    let downloads = std::env::home_dir().unwrap_or_default().join("Downloads");
+    running_in(Path::new("/proc"), &pacman_lock(), &downloads)
+}
+
+/// There while pacman changes something. A dry run looks into its folder of
+/// stand-ins, if it has one.
+pub fn pacman_lock() -> PathBuf {
+    match std::env::var_os("HYPRSHELL_FAKES").filter(|_| crate::control::dry_run()) {
+        Some(fakes) => PathBuf::from(fakes).join("db.lck"),
+        None => "/var/lib/pacman/db.lck".into(),
     }
 }
 
-/// Looked for as Quickshell did: by the names of the programs that run,
-/// pacman's lock, and half files in the downloads. Blocking.
-pub fn warnings() -> Vec<Warning> {
-    let downloads = std::env::home_dir().unwrap_or_default().join("Downloads");
-    warnings_in(Path::new("/proc"), Path::new("/var/lib/pacman/db.lck"), &downloads)
-}
-
-fn warnings_in(proc: &Path, lock: &Path, downloads: &Path) -> Vec<Warning> {
+fn running_in(proc: &Path, lock: &Path, downloads: &Path) -> Running {
     const MANAGERS: [&str; 12] = ["yay", "paru", "dnf", "zypper", "apt", "apx", "xbps", "snap", "apk", "yum", "epsi", "pikman"];
-    const LOADERS: [&str; 4] = ["curl", "wget", "aria2c", "yt-dlp"];
+    const LOADERS: [&str; 3] = ["wget", "aria2c", "yt-dlp"];
     let list = |dir: &Path| fs::read_dir(dir).into_iter().flatten().flatten().collect::<Vec<_>>();
-    let running: Vec<String> = list(proc)
+    let names: Vec<String> = list(proc)
         .iter()
         .filter(|e| e.file_name().as_encoded_bytes()[0].is_ascii_digit())
         .filter_map(|e| fs::read_to_string(e.path().join("comm")).ok())
         .collect();
-    let runs = |names: &[&str]| running.iter().any(|r| names.contains(&r.trim_end()));
-    let half = |e: &fs::DirEntry| e.path().extension().is_some_and(|x| x == "crdownload" || x == "part");
-    let mut found = Vec::new();
-    if runs(&MANAGERS) || lock.exists() {
-        found.push(Warning::PackageManager);
+    let runs = |which: &[&str]| names.iter().map(|name| name.trim_end()).find(|name| which.contains(name)).map(String::from);
+    // One that nobody writes to any more was left behind.
+    let half = |e: &fs::DirEntry| {
+        let written = || e.metadata().and_then(|m| m.modified()).ok()?.elapsed().ok();
+        e.path().extension().is_some_and(|x| x == "crdownload" || x == "part") && written().is_none_or(|ago| ago < Duration::from_secs(60))
+    };
+    Running {
+        package: runs(&MANAGERS).or_else(|| lock.exists().then(|| "pacman".into())),
+        download: runs(&LOADERS).or_else(|| list(downloads).iter().any(half).then(|| "download".into())),
     }
-    if runs(&LOADERS) || list(downloads).iter().any(half) {
-        found.push(Warning::Download);
-    }
-    found
-}
-
-/// The card that says it; the timer and its like have the ids above.
-pub const WARNING: u32 = u32::MAX - 4;
-
-/// It stays until the menu goes, and is not kept.
-pub(crate) fn warning(warnings: &[Warning], now: SystemTime) -> Option<Note> {
-    let (first, rest) = warnings.split_first()?;
-    let body = rest.iter().map(|w| w.text()).collect::<Vec<_>>().join(", ");
-    Some(Note { urgent: true, transient: true, ..own_note("session", WARNING, first.text().into(), body, now) })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use std::time::SystemTime;
 
     fn folder(name: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("hyprshell-session-{name}-{}", std::process::id()));
@@ -196,14 +210,10 @@ mod tests {
     }
 
     #[test]
-    fn hibernate_and_firmware_are_commands_and_not_in_the_menu() {
-        let line = |a: Action| a.command(ConfigProvider::Lua).join(" ");
-        assert_eq!(line(Action::Hibernate), "systemctl hibernate");
-        assert_eq!(line(Action::Firmware), "systemctl reboot --firmware-setup");
-        assert!(!Action::ALL.contains(&Action::Hibernate) && !Action::ALL.contains(&Action::Firmware));
-        let ends = [Action::LogOut, Action::Restart, Action::ShutDown, Action::Firmware];
-        assert!(ends.iter().all(|a| a.ends()));
-        assert!(![Action::Lock, Action::Sleep, Action::Hibernate].iter().any(|a| a.ends()));
+    fn what_ends_every_program_asks_and_what_sleeps_locks_first() {
+        let which = |of: fn(Action) -> bool| Action::ALL.into_iter().filter(|a| of(*a)).collect::<Vec<_>>();
+        assert_eq!(which(Action::ends), [Action::LogOut, Action::Restart, Action::Firmware, Action::ShutDown]);
+        assert_eq!(which(Action::locks_first), [Action::Sleep, Action::Hibernate]);
     }
 
     #[test]
@@ -254,31 +264,45 @@ mod tests {
     }
 
     #[test]
-    fn warnings_come_from_names_the_lock_and_half_files() {
-        let dir = folder("warn");
-        let look = || warnings_in(&dir.join("proc"), &dir.join("db.lck"), &dir.join("down"));
+    fn what_runs_is_named_after_the_program() {
+        let dir = folder("runs");
+        let look = || running_in(&dir.join("proc"), &dir.join("db.lck"), &dir.join("down"));
+        let runs = |package: Option<&str>, download: Option<&str>| Running { package: package.map(String::from), download: download.map(String::from) };
         process(&dir, 5, 1, "yayabc");
+        // Scripts ask one thing with it and it is gone again.
+        process(&dir, 8, 1, "curl");
         fs::write(dir.join("down/party.txt"), "").unwrap();
-        assert_eq!(look(), []);
+        assert_eq!(look(), runs(None, None));
         fs::write(dir.join("down/a.iso.part"), "").unwrap();
-        assert_eq!(look(), [Warning::Download]);
+        assert_eq!(look(), runs(None, Some("download")));
+        // Left behind by a download that failed some day.
+        let old = SystemTime::now() - Duration::from_secs(3600);
+        fs::File::options().write(true).open(dir.join("down/a.iso.part")).unwrap().set_modified(old).unwrap();
+        assert_eq!(look(), runs(None, None));
         fs::write(dir.join("db.lck"), "").unwrap();
-        assert_eq!(look(), [Warning::PackageManager, Warning::Download]);
-        fs::remove_file(dir.join("db.lck")).unwrap();
-        fs::remove_file(dir.join("down/a.iso.part")).unwrap();
+        assert_eq!(look(), runs(Some("pacman"), None));
         process(&dir, 6, 1, "yay");
         process(&dir, 7, 1, "yt-dlp");
-        assert_eq!(look(), [Warning::PackageManager, Warning::Download]);
+        assert_eq!(look(), runs(Some("yay"), Some("yt-dlp")));
         fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(look(), []);
+        assert_eq!(look(), runs(None, None));
     }
 
     #[test]
     fn the_menu_reads_as_the_design_has_it() {
-        let names: Vec<_> = Action::ALL.iter().map(|a| a.name()).collect();
-        assert_eq!(names, ["lock", "sleep", "log out", "restart", "shut down"]);
-        assert_eq!(Action::ShutDown.sub(), "unsaved work is lost");
-        assert!(Action::ALL.iter().all(|a| a.sub() == a.sub().to_lowercase() && !a.sub().is_empty()));
+        let menu: Vec<_> = Action::ALL.iter().map(|a| (a.name(), a.sub())).collect();
+        assert_eq!(
+            menu,
+            [
+                ("lock", "everything keeps running"),
+                ("sleep", "windows stay where they are"),
+                ("hibernate", "off, windows come back"),
+                ("log out", "every window closes"),
+                ("restart", "every window closes"),
+                ("firmware", "restarts into the bios setup"),
+                ("shut down", "unsaved work is lost"),
+            ]
+        );
     }
 
     #[test]
@@ -289,14 +313,50 @@ mod tests {
         }
         assert_eq!(
             ran,
-            ["loginctl lock-session", "systemctl suspend", "hyprctl dispatch hl.dsp.exit()", "systemctl reboot", "systemctl poweroff"]
+            [
+                "/proc/self/exe lock",
+                "systemctl suspend",
+                "systemctl hibernate",
+                "hyprctl dispatch hl.dsp.exit()",
+                "systemctl reboot",
+                "systemctl reboot --firmware-setup",
+                "systemctl poweroff"
+            ]
         );
+    }
+
+    #[test]
+    fn the_lock_is_this_same_program() {
+        use std::os::unix::process::CommandExt;
+        let program = Action::Lock.command(ConfigProvider::Lua)[0];
+        let out = std::process::Command::new(program).args(["--list", "this_same_program"]).process_group(0).output().unwrap();
+        assert!(String::from_utf8_lossy(&out.stdout).contains("the_lock_is_this_same_program"));
     }
 
     #[test]
     fn logging_out_is_written_for_the_hyprland_that_runs() {
         assert_eq!(Action::LogOut.command(ConfigProvider::Legacy), ["hyprctl", "dispatch", "exit"]);
         assert_eq!(Action::Sleep.command(ConfigProvider::Legacy), Action::Sleep.command(ConfigProvider::Lua));
+    }
+
+    #[test]
+    fn the_lock_is_started_once_and_waited_for() {
+        let (asked, ran) = (std::cell::Cell::new(0), std::cell::RefCell::new(Vec::new()));
+        let run = |argv: &[String]| Ok::<_, &str>(ran.borrow_mut().push(argv.join(" ")));
+        let after = |n: u32| {
+            asked.set(0);
+            let asked = &asked;
+            move || {
+                asked.set(asked.get() + 1);
+                asked.get() > n
+            }
+        };
+        assert_eq!(lock_first(after(0), Duration::from_secs(5), run), Ok(true));
+        assert!(ran.borrow().is_empty(), "it was locked already");
+        assert_eq!(lock_first(after(2), Duration::from_secs(5), run), Ok(true));
+        assert_eq!(*ran.borrow(), ["/proc/self/exe lock"]);
+        assert_eq!(lock_first(|| false, Duration::from_millis(30), run), Ok(false));
+        assert_eq!(lock_first(|| false, Duration::from_secs(9), |_| Err("no lock")), Err("no lock"));
     }
 
     #[test]

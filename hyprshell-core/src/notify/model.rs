@@ -11,13 +11,12 @@ use crate::theme::motion::NOTIFICATION_LIFE;
 
 /// The row of dots under a note that has a life, when it is full.
 pub const DOTS: u32 = 42;
-/// The list never grows past this: any program can add to it.
-pub const HISTORY: usize = 100;
-
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Limits {
     /// At most this many cards on screen, those that are leaving included.
     pub max: usize,
+    /// The list never grows past this: any program can add to it.
+    pub keep: usize,
     pub life: Duration,
     pub pace: Pace,
 }
@@ -25,7 +24,7 @@ pub struct Limits {
 impl Limits {
     pub fn of(config: &Config) -> Self {
         let n = &config.notifications;
-        Self { max: n.max as usize, life: Duration::from_millis(n.life_ms.into()), pace: config.motion.pace() }
+        Self { max: n.max as usize, keep: n.keep as usize, life: Duration::from_millis(n.life_ms.into()), pace: config.motion.pace() }
     }
 
     /// How long a card takes to leave. It keeps its place until then.
@@ -36,7 +35,7 @@ impl Limits {
 
 impl Default for Limits {
     fn default() -> Self {
-        Self { max: 3, life: Duration::from_millis(NOTIFICATION_LIFE), pace: Pace::DESIGN }
+        Self { max: 3, keep: 200, life: Duration::from_millis(NOTIFICATION_LIFE), pace: Pace::DESIGN }
     }
 }
 
@@ -177,10 +176,11 @@ impl Notes {
     /// come since, and none of it pops up.
     pub fn restore(&mut self, old: Vec<Note>) {
         self.history.extend(old);
-        self.history.truncate(HISTORY);
+        self.history.truncate(self.limits.keep);
     }
 
-    /// The history by app, the app that said something last on top.
+    /// The history by app: those with something urgent, then the one that said
+    /// something last.
     pub fn groups(&self) -> Vec<Group<'_>> {
         let mut groups: Vec<Group> = Vec::new();
         for note in &self.history {
@@ -189,7 +189,14 @@ impl Notes {
                 None => groups.push(Group { app: &note.app, notes: vec![note], open: self.unfolded.contains(&note.app) }),
             }
         }
+        groups.sort_by_key(|g| !g.notes.iter().any(|n| n.urgent));
         groups
+    }
+
+    /// How many cards the list has: one for each app, or all of one that is
+    /// unfolded.
+    pub fn cards(&self) -> usize {
+        self.groups().iter().map(|g| if g.open { g.notes.len() } else { 1 }).sum()
     }
 
     /// Fold an app's group, or unfold it.
@@ -315,11 +322,11 @@ impl Notes {
         self.advance(now);
 
         let mut signals = Vec::new();
-        if self.history.len() > HISTORY
+        while self.history.len() > self.limits.keep
             && let Some(oldest) =
                 self.history.iter().rev().map(|n| n.id).find(|&id| !self.popups.iter().any(|p| p.note.id == id))
         {
-            signals = self.end(oldest, Reason::Expired, now);
+            signals.extend(self.end(oldest, Reason::Expired, now));
         }
         signals
     }
@@ -730,9 +737,9 @@ mod tests {
 
     #[test]
     fn a_full_list_drops_its_oldest_that_is_not_on_screen() {
-        let mut n = filled(HISTORY as u32);
+        let mut n = filled(200);
         assert_eq!(n.arrive(note(900), ms(0)), [closed(4, Reason::Expired)]);
-        assert_eq!(n.history().len(), HISTORY);
+        assert_eq!(n.history().len(), 200);
         assert_eq!(up(&n), [1, 2, 3]);
         n.dismiss(1, ms(0));
         n.advance(ms(380));
@@ -850,8 +857,10 @@ mod tests {
             n.groups().iter().map(|g| (g.app.into(), g.notes.iter().map(|n| n.id).collect(), g.open)).collect()
         };
         assert_eq!(seen(&n), [("zen".into(), vec![4], false), ("mail".into(), vec![3, 1], false), ("kitty".into(), vec![2], false)]);
+        assert_eq!(n.cards(), 3);
         n.fold("mail");
         n.fold("nobody");
+        assert_eq!(n.cards(), 4);
         assert!(seen(&n)[1].2);
         assert_eq!(n.dismiss_app("mail", ms(0)), [closed(3, Reason::Dismissed), closed(1, Reason::Dismissed)]);
         n.arrive(Note { app: "mail".into(), ..note(5) }, ms(0));
@@ -859,6 +868,9 @@ mod tests {
         n.fold("mail");
         n.fold("mail");
         assert!(!seen(&n)[0].2);
+        n.arrive(Note { app: "kitty".into(), urgent: true, ..note(6) }, ms(0));
+        n.arrive(Note { app: "mail".into(), ..note(7) }, ms(0));
+        assert_eq!(seen(&n).iter().map(|g| g.0.as_str()).collect::<Vec<_>>(), ["kitty", "mail", "zen"], "urgent ones first");
         assert!(Notes::default().groups().is_empty());
     }
 
@@ -923,8 +935,8 @@ mod tests {
     fn the_history_of_before_goes_under_what_came_since() {
         let mut n = filled(2);
         let was = n.changes();
-        n.restore((0..HISTORY as u32).map(|i| note(1000 + i)).collect());
-        assert_eq!((n.changes(), n.history().len(), up(&n)), (was, HISTORY, vec![1, 2]));
+        n.restore((0..200).map(|i| note(1000 + i)).collect());
+        assert_eq!((n.changes(), n.history().len(), up(&n)), (was, 200, vec![1, 2]));
         assert_eq!(list(&n)[..3], [2, 1, 1000]);
         n.dismiss(1000, ms(0));
         assert_ne!(n.changes(), was);

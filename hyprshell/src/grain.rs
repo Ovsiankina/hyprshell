@@ -38,6 +38,11 @@ pub fn set_pace(controls: f32) {
     PACE.store(controls.to_bits(), Ordering::Relaxed);
 }
 
+/// A time of the design's, in milliseconds, at the same pace.
+pub fn pace(ms: u64) -> u64 {
+    (ms as f32 * f32::from_bits(PACE.load(Ordering::Relaxed))) as u64
+}
+
 /// One more frame of the way to `to`. Answers when the next one is due.
 pub fn step(seen: &mut Seen, to: f32, now: Instant) -> Option<Instant> {
     seen.step(to, now, f32::from_bits(PACE.load(Ordering::Relaxed))).then(|| now + FRAME)

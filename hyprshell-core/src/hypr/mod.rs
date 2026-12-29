@@ -17,7 +17,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 pub use event::{Event, EventReader};
-pub use modes::Modes;
+pub use modes::{effects_off, set_effects_off};
 
 #[derive(Debug, thiserror::Error)]
 pub enum HyprError {

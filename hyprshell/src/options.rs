@@ -5,6 +5,7 @@
 use crate::face::Face;
 use crate::grain::{self, Grain};
 use crate::lettering::{chip, ink, words};
+use crate::link::link;
 use hyprshell_core::controls::Line;
 use hyprshell_core::grain::Grid;
 use hyprshell_core::theme::{Palette, text as type_};
@@ -49,6 +50,12 @@ pub fn slider<'a, Message: Clone + 'a>(
         (true, false) => face.hover(chip(slot, p.plate_hi)),
         _ => face,
     }
+}
+
+/// The value of a row that is on or off.
+pub fn switch<'a, Message: 'a>(p: &Palette, on: bool) -> Element<'a, Message> {
+    let word = words(if on { "on" } else { "off" }.into(), type_::TEXT, type_::OPTION, ink(p.ink));
+    row![link(p, on), word].spacing(8.0).align_y(Vertical::Center).into()
 }
 
 /// The dots of a row alone, as a control: as many columns as fit into

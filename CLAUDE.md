@@ -523,8 +523,9 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   `hyprshellctl quit` opens it on the focused monitor and closes it. Up and
   down or ctrl k and j move the selection and go round, enter picks, Esc
   closes. A menu that is leaving takes no key.
-- **What the entries run** is `hyprshell-core/src/session.rs`: `loginctl
-  lock-session` (hypridle's `lock_cmd` does the locking), `systemctl
+- **The entries, the card's size and the lock are others since 2026-12-29:** see
+  "The quit menu as designed".
+- **What the entries run** is `hyprshell-core/src/session.rs`: `systemctl
   suspend`, `hyprctl dispatch hl.dsp.exit()` (`dispatch exit` under a
   `.conf`), `systemctl reboot`, `systemctl poweroff`. The runner is passed
   in; the shell passes `apps::spawn`. **None of them was ever run.** On the
@@ -1100,8 +1101,8 @@ stop a running answer; a flood of notifications queues without a limit.
 ## The control menu's other functions: facts verified (2026-12-28)
 
 Power profile, game mode, anti-flash, keep awake at start, pomodoro, stopwatch,
-notes. Core, state, view-model, commands and keys; nothing new is drawn: David
-designs it. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
+notes. Core, state, view-model, commands and keys. **The first three are drawn and
+work otherwise now: see "The control menu as designed".** The rest waits. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
 
 - **What waits for its design is built and not listed.** `Tile::PowerProfile`,
   `GameMode` and `Flashbang` work as every other button does; in `Tile::ROWS`
@@ -1382,10 +1383,9 @@ has ever run for real, and nothing but a test's own `sleep` was ever sent a sign
   on.** Quickshell had the same.
 - **Hibernate does nothing on this machine today:** logind says `na`, there is no
   swap. Firmware: `yes`.
-- **Warnings** (`session::warnings`: program names in `/proc`, `db.lck`,
-  `*.part` and `*.crdownload` in `~/Downloads`) are looked for when the quit
-  menu opens. They are in `QuitView::warnings`, which the menu does not draw; one
-  of the shell's own cards says them while the menu is open, and goes with it.
+- **What runs on the machine** (`session::running`: program names in `/proc`,
+  `db.lck`, half files in `~/Downloads`) is looked for when the quit menu opens,
+  which draws it itself since 2026-12-29.
 - **A kitty on a private D-Bus starts a set of portals there;**
   `xdg-desktop-portal-kde` outlives that bus. End it by pid.
 
@@ -2127,6 +2127,110 @@ light and gamma. Not run on David's own monitors.
   stand-in's change is never noticed.
 - **The rows keep their order** (light, volume, gamma). The reference has volume
   first now; the control menu's layout is another piece of work.
+
+## The control menu as designed: facts verified (2026-12-29)
+
+Seen on H1 at 1920 x 1080, day and night, beside `control-day.png`,
+`control-power-day.png`, `control-game-mode-day.png`, `control-bluetooth-day.png`
+and their nights, at 2560 x 1440 beside `control-day-2560.png`, and at scale
+1.25. Every row of buttons and every option of a little menu lies on the
+reference or 1px off it (lettering). Power profiles, GameMode, UPower's battery,
+sound, light and gamma were stand-ins; game mode acted on the bench's own
+Hyprland. Never run with a real power-profiles-daemon, a real `gamemoded` or a
+real battery: this machine has none of the three.
+
+- **Files:** `hyprshell-core/src/game_mode.rs` (game mode, and the saver on a low
+  battery), `control/power.rs` (the profile, its reader, `Drain`), `little.rs`
+  (`Hand`, `OptionView`), `controls.rs` (`Tile::ROWS`, `State::has_tile`);
+  `hyprshell/src/link.rs` is the two dots that join in 250 ms, for every switch.
+- **Game mode lies over the config, it writes nothing into it.** What is drawn
+  asks `State::swirl_mode()` and `State::bar_hides()`, never `config.swirl.mode`
+  or `config.bar.autohide`: **use those two in anything new.** What it took is
+  in memory (`taken`), and a value the user changes meanwhile is let go: it stays.
+- **`State::follow_game_mode()` after every change** of the switch, the config or
+  the number of games; it answers with the orders to carry out. A part switched
+  in its menu while game mode is on takes effect at once.
+- **Effects off** are the six options of the spec in one `hl.config`, back on is a
+  reload of Hyprland. Seen: with game mode on, a reload by somebody else left
+  `animations.enabled` false, because `configreloaded` sets it again. A shell
+  that is killed leaves the effects off, and the next one starts with game mode
+  on: it takes six options that are all off for its own.
+- **The profile from before is remembered when it is set,** and given back only if
+  the profile is still ours. Seen: `profile power-saver` during game mode, then
+  game mode off, left `power-saver`.
+- **The saver** takes over at `[battery] saver_below` (20) while the battery runs
+  down, and gives back at the plug or two points above. Seen: 19%, 21%, charging.
+- **What a machine cannot do is not shown:** no daemon, no power button and no
+  `performance profile` row; no battery, no `saver below 20%`. Night mode then
+  has its row for itself.
+- **How long a profile lasts** is what is left divided by what this machine drew
+  in it before (`Drain`, in `power.json` beside `notifications.json`). The profile
+  in use needs no memory. No number, no second line.
+- **Anti-flash** is `[flash] on`, `strength` and `always`, and nothing else yet:
+  the shader that darkened the whole screen is gone, the shade is another
+  surface. The slider writes the file at each step of 5%.
+- **Notifications by app** (`view::note_groups`): urgent ones first, then the
+  newest. The fold is `Notes::fold`, by the app's name, and not kept over a
+  restart. The cross of a folded card takes all of it, that of an open one its
+  own note. 200 are kept (`[notifications] keep`), written one second after the
+  last change, no longer five after the first.
+- **The side panels have zone -1 and a margin of 32,** so they do not move when
+  the bar hides, comes back or is switched. With zone 0 the margin and the bar's
+  own zone would add up.
+- **The swirl button is gone** from the panel: `[swirl] mode` is in the file only.
+- **`wallpaper` and `keyboard` send `Command::Wallpaper` and `Command::Keyboard`**
+  (`Order::Do`): whoever builds those surfaces changes the commands, not the
+  buttons. The second line of `wallpaper` is the kind in use.
+- **Closed, the panel leaves nothing:** the threads `audio` and `power` and the
+  `pactl` child are gone. `games` stays while `starts = "with a game"`; it blocks
+  on the session bus. Rough, two sittings on a busy machine: 25 ms of CPU per
+  second closed, 47 open, 16 open in game mode.
+- **Testing:** a stand-in for
+  `org.freedesktop.UPower.PowerProfiles` on a private bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`, one for `com.feralinteractive.GameMode` on the
+  private session bus, `$HYPRSHELL_FAKES/power_supply/BAT0/uevent` with
+  `ENERGY_NOW`, `ENERGY_FULL` and `POWER_NOW`. A dry run turns no profile and
+  listens to no GameMode on the user's own buses.
+
+## The quit menu as designed, and the game menu's last difference: facts verified (2026-12-29)
+
+Seen on the bench's H1 beside `quit-day.png` and `quit-night.png`, and at scale
+1.25; typed at with `wtype`, clicked with `wlpointer`, recorded at 60 fps.
+logind was a stand-in on a private bus, and once the real one, only read. **No
+entry was ever carried out, not `lock` either:** each ended in a line of the log.
+
+- **Files:** `session.rs` (what an entry runs, what runs on the machine),
+  `logind.rs` (what it can do, what blocks a shutdown), `quit.rs` in both crates.
+- **Entries come from logind's `Can...` calls,** asked with everything else before
+  the surface opens (4 ms, 17 ms the first time). `na` and `no` are left out,
+  `challenge` stays. No answer: all seven. Here `CanHibernate` is `na`: six.
+- **The card is 46 a row** and centred 20 above the middle: `quit::size` and
+  `quit::top`. With seven rows it lies where the reference has it.
+- **The caption names one program,** in this order: package manager, the shell's
+  own video, logind's blockers, a download. Only `block` inhibitors on `shutdown`
+  count; the `delay` ones every desktop has do not. While the menu is open logind's
+  signal and an inotify on pacman's lock keep it right. The list of processes
+  is read once per opening, so an update that only `yay` shows is noticed at the
+  next opening.
+- **`sure?` is asked once,** by log out, restart, firmware and shut down. Another
+  entry, a closed menu or the end of that program takes it back; a pointer that
+  moves on the same entry does not.
+- **The entries pass under a resting pointer as they drop,** and iced reports each
+  as a move onto it: with six entries the menu opened on `log out`. Only the
+  place on the surface counts now, 1px of rounding aside, as in run.
+- **`lock` starts `/proc/self/exe lock`.** `sleep` and `hibernate` start it too and
+  wait up to 6 s until Hyprland says it is locked (`session::lock_first`); if
+  it does not, the machine stays awake and a card says so, but on an empty
+  battery it sleeps all the same.
+- **`HYPRSHELL_FAKES/db.lck`** stands for pacman's lock in a dry run.
+- **Closed, nothing of it is left:** the thread `logind` and its bus are gone,
+  the thread list 13 s later was the one from before.
+- **Interrupted twice within 240 ms** it turned around each time from what was on
+  screen: frame by frame in the recording.
+- **The game menu:** the design's update changed only the block behind the
+  crosshair (`well`), beyond sliders and cuts. All four cards were looked at
+  day and night. Their places differ from the reference where the content does
+  (24 threads, five disks, no app playing).
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

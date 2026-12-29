@@ -10,7 +10,7 @@ use crate::run::{self, Run};
 use crate::color_menu::ColorMenu;
 use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
-use crate::config::{self, Config};
+use crate::config::{self, Config, Does};
 use crate::control::Audio;
 use crate::controls::Controls;
 use crate::edges::{Peek, Place};
@@ -25,7 +25,7 @@ use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
 use crate::readout::{Readout, Touch};
-use crate::session::{self, Action, Warning};
+use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::system::Sample;
 use crate::updates::Updates;
@@ -94,6 +94,8 @@ pub struct State {
     pub ask: Ask,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
+    /// What the quit menu offers: all of it until logind has answered.
+    pub can: Vec<Action>,
     /// Snip or record, from the first frame to the last.
     pub snip: Option<Snip>,
     /// How many tips snip has shown: each time has another one.
@@ -110,6 +112,7 @@ pub struct State {
     pub notes_output: Option<String>,
     /// What the control menu shows of the machine.
     pub controls: Controls,
+    pub game_mode: crate::game_mode::GameMode,
     /// What a volume or light key did last, for as long as a popup would say
     /// it. See [`crate::osd`].
     pub osd: Option<Osd>,
@@ -282,6 +285,7 @@ impl State {
             sides: BTreeMap::new(),
             ask: Ask::default(),
             quit: None,
+            can: Action::ALL.to_vec(),
             snip: None,
             snip_tips: 0,
             game: None,
@@ -290,6 +294,7 @@ impl State {
             notes,
             notes_output: None,
             controls: Controls::default(),
+            game_mode: Default::default(),
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
@@ -523,7 +528,7 @@ impl State {
         let pace = self.config.motion.pace();
         match &mut self.quit {
             Some(quit) if quit.output == output && !quit.gone(self.now) => quit.open(self.now, pace),
-            _ => self.quit = Some(Quit::opening(output, self.now, pace)),
+            _ => self.quit = Some(Quit::opening(output, &self.can, self.now, pace)),
         }
     }
 
@@ -534,20 +539,17 @@ impl State {
         }
     }
 
-    /// What was looked for when the quit menu opened, and the card that says
-    /// it. `None` when there is nothing to say, or nobody to say it to.
-    pub fn quit_warned(&mut self, warnings: Vec<Warning>) -> Option<Note> {
-        let unix = self.unix;
-        let quit = self.open_quit_mut()?;
-        quit.warnings = warnings;
-        session::warning(&quit.warnings, unix)
+    /// What runs, as the shell found it.
+    pub fn quit_found(&mut self, found: Running) {
+        if let Some(quit) = self.open_quit_mut() {
+            quit.found = found;
+        }
     }
 
-    /// The card goes with the menu, however that was closed.
-    pub fn end_quit_warning(&mut self) {
-        if !self.quit_open() {
-            // The shell's own: there is nobody to tell.
-            let _ = self.notes.withdraw(session::WARNING, self.now);
+    /// Who holds a lock against the shutdown, as logind says.
+    pub fn quit_held(&mut self, held: Vec<String>) {
+        if let Some(quit) = self.open_quit_mut() {
+            quit.held = held;
         }
     }
 
@@ -560,10 +562,15 @@ impl State {
         self.quit.as_mut().filter(|q| q.open)
     }
 
+    pub fn recording(&self) -> bool {
+        self.snip.as_ref().is_some_and(|s| s.is_recording())
+    }
+
     /// Enter, or a click: the selected action, and the menu closes. Running
-    /// it is the caller's business.
+    /// it is the caller's business. `None` also while it asks once more.
     pub fn quit_pick(&mut self) -> Option<Action> {
-        let action = self.open_quit_mut()?.action();
+        let recording = self.recording();
+        let action = self.open_quit_mut()?.pick(recording)?;
         self.close_quit();
         Some(action)
     }
@@ -584,7 +591,7 @@ impl State {
             Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
         }
         let pace = self.config.motion.pace();
-        let rows = side.rows(self.notes.history().len());
+        let rows = side.rows(self.notes.cards());
         match self.sides.get_mut(&side) {
             Some(panel) if panel.output == output && !panel.gone(self.now) => panel.open(self.now, pace),
             _ => {
@@ -613,7 +620,7 @@ impl State {
     /// From the control menu to the color menu in the same frame, or back.
     pub fn swap_colors(&mut self) {
         let pace = self.config.motion.pace();
-        let notes = self.notes.history().len();
+        let notes = self.notes.cards();
         let Some(panel) = self.sides.get_mut(&Side::Right).filter(|p| p.open) else { return };
         if panel.color_shown() {
             panel.swap(&Side::Right.rows(notes), self.now, pace);
@@ -927,6 +934,11 @@ impl State {
                     self.weather_next = self.now;
                 }
                 self.set_wall(config.wallpaper.clone());
+                for (part, new) in [(Does::Paint, config.swirl.mode != self.config.swirl.mode), (Does::Bar, config.bar.autohide != self.config.bar.autohide)] {
+                    if new {
+                        self.game_mode.let_go(part);
+                    }
+                }
                 self.config = config;
                 self.config_error = None;
                 self.agenda.pomodoro.tune(&self.config.pomodoro);
