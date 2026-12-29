@@ -321,6 +321,7 @@ impl State {
         }
     }
 
+    /// The first one, as long as Hyprland has not said.
     pub fn focused_output(&self) -> String {
         let named = self.hypr_monitors.iter().find(|m| m.focused).map(|m| &m.name);
         named.or(self.monitors.keys().next()).cloned().unwrap_or_default()

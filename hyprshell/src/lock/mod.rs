@@ -33,8 +33,8 @@ mod pam;
 mod stand_in;
 
 use crate::freeze::Frozen;
-use hyprshell_core::clock::ClockTime;
 use hyprshell_core::battery::Handover;
+use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
 use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
 use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict, place};
