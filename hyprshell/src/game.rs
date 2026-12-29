@@ -44,6 +44,8 @@ const BUTTON: f32 = 30.0;
 /// A control drops this far into place.
 const DROP: f32 = 14.0;
 const ROW: f32 = 32.0;
+/// A line nobody clicks.
+const LINE: f32 = 24.0;
 /// Field units across the output's diagonal: in the strip, and in a card.
 const UNITS: (f32, f32) = (30.0, 44.0);
 /// One slot for the row the pointer is over, one for the one with the keys.
@@ -187,6 +189,7 @@ fn draw(v: &GameView) -> Drawing<Spot> {
             Body::Crosshair { shape, size } => crosshair(&pen, part, &mut sheets, *shape, *size),
             Body::Recorder(r) => recorder(&pen, part, &mut sheets, r),
             Body::Mixer { inputs, device, apps } => mixer(&pen, part, &mut sheets, *inputs, device, apps),
+            Body::Keys(all) => keys(&pen, part, &mut sheets, all),
             Body::System(view, joins) => system::panel(&pen, part, &mut sheets, view, *joins, v.typing),
         }
         piles.push(Pile { clip, sheets });
@@ -221,6 +224,7 @@ pub fn height(card: &CardView) -> f32 {
             // A side nothing uses says so on one line.
             Body::Mixer { apps, .. } => 72.0 + ROW * apps.len().max(1) as f32,
             Body::System(..) => system::HEIGHT,
+            Body::Keys(all) => LINE * all.len().max(1) as f32,
         }
 }
 
@@ -326,6 +330,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         Tool::Recorder => Cut::Two,
         Tool::Mixer => Cut::Arrow,
         Tool::System => Cut::Tally,
+        Tool::Keys => Cut::Rake,
     };
     page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint.cut(kind, End::Right)));
 
@@ -438,6 +443,23 @@ fn mixer(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<
     for (i, (name, volume, muted)) in apps.iter().enumerate() {
         sheets.extend(part(i + 2, 72.0 + ROW * i as f32).map(|mut page| {
             pen.slider(&mut page, 0.0, &name.to_lowercase(), (*volume, *muted), 1 + i as u32, Spot::App(i));
+            page
+        }));
+    }
+}
+
+/// The keys of the shell, a line each.
+fn keys(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, all: &[(String, String)]) {
+    if all.is_empty() {
+        sheets.extend(part(0, 0.0).map(|mut page| {
+            page.left(PAD, 2.0, "no line has -- [hyprshell]", (QUIET, type_::QUIET_SM), pen.p.ink);
+            page
+        }));
+    }
+    for (i, (keys, says)) in all.iter().enumerate() {
+        sheets.extend(part(i, LINE * i as f32).map(|mut page| {
+            page.left(PAD, 2.0, keys.as_str(), SMALL_BOLD, pen.p.ink);
+            page.left(180.0, 2.0, fit(says, SMALL, 244.0), SMALL, pen.p.ink);
             page
         }));
     }

@@ -133,6 +133,24 @@ fn request() -> String {
     format!("[[BATCH]]j/binds;repl {ASK}")
 }
 
+/// The binds of a Lua config whose line ends in `-- [hyprshell]`: the keys,
+/// and the bind's description. Words behind the tag take its place.
+pub fn tagged(lua: &str) -> Vec<(String, String)> {
+    let quoted = |text: &str| text.split_once('"').and_then(|(_, rest)| rest.split_once('"')).map(|(words, _)| words.to_string());
+    let line = |line: &str| {
+        let (bind, words) = line.trim().split_once("-- [hyprshell]")?;
+        let keys = quoted(bind.strip_prefix("hl.bind(")?)?;
+        let says = match words.trim() {
+            "" => bind.split_once("description =").and_then(|(_, rest)| quoted(rest)).unwrap_or_default(),
+            words => words.into(),
+        };
+        let held = if bind.contains("long_press = true") { " (held)" } else { "" };
+        let keys: Vec<String> = keys.split('+').map(|key| key_name(key.trim(), 0)).collect();
+        Some((keys.join(" + ") + held, says.to_lowercase()))
+    };
+    lua.lines().filter_map(line).collect()
+}
+
 /// Ask the running Hyprland. Blocking.
 pub fn read() -> Result<Sheet, HyprError> {
     parse(&hypr::request(&request())?).map_err(|source| HyprError::Json { request: "j/binds".into(), source })
@@ -605,6 +623,21 @@ mod tests {
         assert_eq!(line(&s, "super + alt + f1"), "in virtual-machine: a function");
         // Hyprland calls the submap without a name `default`.
         assert_eq!(line(&s, "super + k"), "in default: exit");
+    }
+
+    #[test]
+    fn only_tagged_lines_are_on_the_card() {
+        let lua = r#"
+hl.bind("SUPER + SHIFT + S", shell("snip", "hyprshot"), { description = "Picture of a part" }) -- [hyprshell]
+hl.bind("SUPER + Tab", shell("run"), { description = "Run", long_press = true }) -- [hyprshell]
+  hl.bind("Super_L", shell("peek on"), { transparent = true }) -- [hyprshell] Hold to show the bar
+hl.bind("SUPER + Q", hl.dsp.window.close(), { description = "Close" }) -- Close
+-- hl.bind("SUPER + W", shell("ask"), { description = "Old" }) -- [hyprshell]
+-- Lines that end in `-- [hyprshell]` are shown
+"#;
+        let pair = |keys: &str, says: &str| (keys.to_string(), says.to_string());
+        let want = [pair("super + shift + s", "picture of a part"), pair("super + tab (held)", "run"), pair("left super", "hold to show the bar")];
+        assert_eq!(tagged(lua), want);
     }
 
     #[test]

@@ -67,7 +67,8 @@ sound = true           # with each of them and at the plug (needs ffplay)
 saver_below = 20       # the saver profile takes over while it runs down below this many percent; 0 leaves the profile alone
 
 [game]
-tools = ["crosshair", "recorder", "mixer", "system"]  # which tabs the game menu has, in this order
+tools = ["crosshair", "recorder", "mixer", "system", "keys"]  # which tabs the game menu has, in this order
+binds = "~/.config/hypr/hyprland/keybinds.lua"  # keys shows its lines that end in: -- [hyprshell]
 
 # The game mode of the control menu. It writes these two keys itself, and lies
 # over the rest of this file without changing it.

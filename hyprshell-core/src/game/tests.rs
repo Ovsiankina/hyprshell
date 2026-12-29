@@ -91,7 +91,7 @@ fn a_tab_turns_a_tool_off_and_it_stays_off() {
     b.click(Spot::Close(Tool::Recorder));
     assert!(!b.kept.is_on(Tool::Recorder));
     b.click(Spot::Tab(Tool::Mixer));
-    assert_eq!(b.game.cards[3].tool, Tool::Mixer, "the last one switched on is on top");
+    assert_eq!(b.game.cards.last().unwrap().tool, Tool::Mixer, "the last one switched on is on top");
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn a_header_drags_its_card_and_the_screen_holds_it() {
     let mut b = Bench::new().open();
     assert_eq!(b.game.place(Tool::System, &b.kept), (484.0, 104.0));
     b.with(|g, a| g.press(Spot::Header(Tool::Recorder), (10.0, 4.0), (62.0, 120.0), a));
-    assert_eq!(b.game.cards[3].tool, Tool::Recorder);
+    assert_eq!(b.game.cards.last().unwrap().tool, Tool::Recorder);
     b.with(|g, a| g.drag((162.4, 220.0), a));
     assert_eq!(b.game.place(Tool::Recorder, &b.kept), (140.0, 204.0));
     b.with(|g, a| g.drag((9000.0, 9000.0), a));

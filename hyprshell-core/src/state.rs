@@ -111,6 +111,8 @@ pub struct State {
     pub game: Option<Game>,
     /// What the game menu remembers. Loaded and saved by the shell.
     pub kept: Kept,
+    /// The keys of the shell, for the game menu's card.
+    pub keys: Arc<Vec<(String, String)>>,
     /// The sound server's state. Known only while something shows it.
     pub audio: Option<Audio>,
     /// The notifications: the cards on screen and the list of all of them.
@@ -342,6 +344,7 @@ impl State {
             snip_tips: 0,
             game: None,
             kept: Kept::default(),
+            keys: Arc::default(),
             audio: None,
             notes,
             notes_output: None,

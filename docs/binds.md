@@ -47,7 +47,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+E | `overviewEmojiToggle`; a fallback line is on Super+Period | `hyprshellctl emoji`: run on the emoji |
 | Super+A, Super+B, Super+O | `sidebarLeftToggle` | `hyprshellctl ask` |
 | Super+N | `sidebarRightToggle` | `hyprshellctl control` |
-| Super+G | `overlayToggle` | `hyprshellctl game` |
+| Super+G | `overlayToggle` | `hyprshellctl game`. Its card `keys` lists every bind whose line in `[game] binds` ends in `-- [hyprshell]` |
 | Ctrl+Alt+Delete | `sessionToggle`, and a second line with `wlogout` | `hyprshellctl quit` |
 | Super+M | Hyprland's exit at once | `hyprshellctl quit` too. Its last entry, `kill hyprland`, does what the key did, and so does `hyprshellctl session kill` |
 | Super+J | `barToggle`, and the dead `overviewToggleRelease` | `hyprshellctl toggle`: hides the whole shell, not only the bar |

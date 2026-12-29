@@ -1551,6 +1551,9 @@ impl App {
                 }
             }
             Message::GameAt(Some(name)) => {
+                let binds = hyprshell_core::config::home(&self.state.config.game.binds);
+                // Without the file the card says that it has no keys.
+                self.state.keys = Arc::new(hyprshell_core::keys::tagged(&std::fs::read_to_string(binds).unwrap_or_default()));
                 self.state.open_game(&name);
                 self.reconcile()
             }

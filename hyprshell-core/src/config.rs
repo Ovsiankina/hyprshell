@@ -244,12 +244,14 @@ impl Rhythm {
 pub struct Game {
     /// Which tools have a tab, in this order.
     pub tools: Vec<crate::game::Tool>,
+    /// The Lua file whose lines with `-- [hyprshell]` are the card `keys`.
+    pub binds: String,
     pub mode: GameMode,
 }
 
 impl Default for Game {
     fn default() -> Self {
-        Self { tools: crate::game::Tool::ALL.to_vec(), mode: GameMode::default() }
+        Self { tools: crate::game::Tool::ALL.to_vec(), binds: "~/.config/hypr/hyprland/keybinds.lua".into(), mode: GameMode::default() }
     }
 }
 

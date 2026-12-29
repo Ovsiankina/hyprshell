@@ -28,10 +28,12 @@ pub enum Tool {
     Recorder,
     Mixer,
     System,
+    /// The keys of the shell, see [`crate::keys::tagged`].
+    Keys,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 4] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System];
+    pub const ALL: [Tool; 5] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System, Tool::Keys];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -39,11 +41,16 @@ impl Tool {
             Tool::Recorder => "recorder",
             Tool::Mixer => "mixer",
             Tool::System => "system",
+            Tool::Keys => "keys",
         }
     }
 
     pub fn width(self) -> f32 {
-        if self == Tool::System { 1376.0 } else { 380.0 }
+        match self {
+            Tool::System => 1376.0,
+            Tool::Keys => 460.0,
+            _ => 380.0,
+        }
     }
 
     /// Where it floats until somebody drags it.
@@ -53,6 +60,7 @@ impl Tool {
             Tool::Recorder => (40.0, 104.0),
             Tool::Mixer => (40.0, 348.0),
             Tool::System => ((output.0 as f32 - 1436.0).max(460.0), 104.0),
+            Tool::Keys => (440.0, 104.0),
         }
     }
 
@@ -63,6 +71,7 @@ impl Tool {
             Tool::Recorder => 4,
             Tool::Mixer => 8,
             Tool::System => 6,
+            Tool::Keys => 8,
         }
     }
 }
@@ -655,7 +664,7 @@ impl Game {
                 [Spot::Inputs(false), Spot::Inputs(true), Spot::Device].into_iter().chain(apps).collect()
             }
             Tool::Crosshair => vec![Spot::Shape, Spot::Size],
-            Tool::System => Vec::new(),
+            Tool::System | Tool::Keys => Vec::new(),
         };
         [Tool::Recorder, Tool::Mixer, Tool::Crosshair].into_iter().filter(|t| self.shows(*t)).flat_map(of).collect()
     }

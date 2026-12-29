@@ -2987,6 +2987,19 @@ question about the wallpaper: 7 s). Google Lens itself was never opened, nothing
   what is uploaded. Without `[snip] search_host` nothing is offered.
 - **On the bench snip needs a stand-in `grim`** for `WAYLAND-1` while its window is hidden.
 
+## The shell's keys in the game menu: facts verified (2026-12-29)
+
+Seen on the bench's H1: opened by its tab, pinned, with the menu closed.
+
+- **The card `keys`** (`Tool::Keys`) shows the lines of `[game] binds` (a Lua file) that end
+  in `-- [hyprshell]`, in the file's order (`keys::tagged`): the keys and the bind's
+  description, or the words behind the tag. A line that begins with `--` does not count.
+- **The file is read each time the menu opens,** so a pinned card is as old as that.
+- **Off until its tab is pressed:** at 1920 it lies over the system card. It does not scroll:
+  more than about 38 lines end below a screen of 1080.
+- **Five tabs fill the strip** at 1920: a sixth needs a wider one.
+- **Tests that send SIGINT fail in a shell job started with `&`,** which ignores it.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

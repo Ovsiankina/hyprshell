@@ -449,6 +449,8 @@ pub enum Body {
     Mixer { inputs: bool, device: String, apps: Vec<(String, f32, bool)> },
     /// The switches tree, per core and reverse: 0 apart, 1 joined.
     System(Arc<SystemView>, [f32; 3]),
+    /// Each key and what it does.
+    Keys(Arc<Vec<(String, String)>>),
 }
 
 /// The recorder: what is running, and for how long.
@@ -1274,6 +1276,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
             }
         }
         Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
+        Tool::Keys => Body::Keys(state.keys.clone()),
     };
     let cards = g.cards.iter().filter(|c| !c.gone(now)).map(|c| {
         let view = CardView {
