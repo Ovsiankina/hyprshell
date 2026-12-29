@@ -3,6 +3,7 @@
 //! What the machine cannot say leaves its cell out, or its part of the line.
 
 use crate::system::{Machine, text};
+use crate::vitals::fans::Speeds;
 use crate::vitals::trace::{Grid, Trace};
 use crate::vitals::{Gauge, Level, alarms, level};
 use serde::{Deserialize, Serialize};
@@ -128,6 +129,8 @@ pub struct Vitals {
     readings: Vec<Reading>,
     /// By the number of columns.
     traces: BTreeMap<usize, Vec<Trace>>,
+    /// The lines below them.
+    pub fans: Speeds,
 }
 
 impl Vitals {

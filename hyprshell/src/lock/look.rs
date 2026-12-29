@@ -120,6 +120,9 @@ fn bold() -> Font {
     Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT }
 }
 
+/// From one line of the fans to the next.
+const FAN: f32 = 24.0;
+
 /// One reading: its name and its value, its heartbeat, a line below.
 fn cell<'a>(slot: u32, r: &Reading, beat: Option<&Trace>, width: f32, p: &Palette, alpha: f32) -> Element<'a, Message> {
     // The level colours the heartbeat alone, as in the bar.
@@ -320,6 +323,15 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         let (alpha, drop) = unit(2 + i);
         readings = readings.push(pin(cell(i as u32, r, s.vitals.trace(pl.cols, i), wide, p, alpha)).x(9.0 + i as f32 * (wide + CELL_GAP)).y(14.0 + drop));
     }
+    // The fans, a line each, in the columns of the readings and below them.
+    let columns = cells.len().max(1);
+    let (alpha, drop) = unit(2 + cells.len());
+    let mut fans = stack![Space::new().width(across + 18.0).height(FAN * s.vitals.fans.len().div_ceil(columns) as f32 + 14.0)];
+    for (i, (name, speed)) in s.vitals.fans.iter().enumerate() {
+        let said = |text: &str, color| words(text.to_string(), type_::TEXT, type_::SMALL, faded(color, alpha));
+        let line = row![container(said(name, p.ink_2)).width(Length::Fill).clip(true), said(speed, p.ink)].width(wide);
+        fans = fans.push(pin(line).x(9.0 + (i % columns) as f32 * (wide + CELL_GAP)).y(14.0 + drop + FAN * (i / columns) as f32));
+    }
 
     // The plates hang off the right rail and are cut at it: they come out
     // from under it. What is on them fades in and drops, unit by unit.
@@ -398,6 +410,8 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         pin(container(date).height(NOTCH)).x(right + 44.0).y(top + date_drop),
         pin(tinted(digits, dw, dh, faded(p.ink, time_alpha))).x(right + 44.0).y(top + NOTCH + 14.0 + time_drop),
         pin(readings).x(right + 35.0).y(top + NOTCH + 14.0 + 6.0 * pl.pitch + 16.0),
+        // Below the red of a cell that alarms.
+        pin(fans).x(right + 35.0).y(top + NOTCH + 14.0 + 6.0 * pl.pitch + 16.0 + 122.0),
         pin(container(hang).width(w - right).height(h - floor).clip(true)).x(right).y(floor),
         pin(broken).x(right + 38.0).y(pl.password + 16.0),
         pin(column).x(lx - RAIL).y(-a.column * h),

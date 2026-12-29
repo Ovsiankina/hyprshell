@@ -46,6 +46,7 @@ use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Pas
 use hyprshell_core::media::{self, Cover, Do, Media, MediaReader, PlayerView};
 use hyprshell_core::system;
 use hyprshell_core::view::{PAINT_PERIOD, PAINT_SPEED};
+use hyprshell_core::vitals::fans::{Fans, Speeds};
 use hyprshell_core::vitals::trace::STEP_MS;
 use hyprshell_core::little::Secret;
 use hyprshell_core::theme::Palette;
@@ -283,7 +284,7 @@ pub enum Message {
     /// The config file has the look.
     Saved,
     /// What the machine says now.
-    Vitals(Vec<core::readings::Reading>),
+    Vitals(Vec<core::readings::Reading>, Speeds),
     /// The heartbeats go one step on.
     Beat,
     /// What plays.
@@ -501,8 +502,9 @@ impl App {
                 self.widths().remove(&id);
                 Task::none()
             }
-            Message::Vitals(now) => {
+            Message::Vitals(now, fans) => {
                 self.vitals.set(now);
+                self.vitals.fans = fans;
                 Task::none()
             }
             Message::Beat => {
@@ -939,20 +941,20 @@ pub fn stroke(event: iced::Event) -> Option<Stroke> {
 fn vitals(info: &Vec<Info>) -> impl iced::futures::Stream<Item = Message> + use<> {
     let info = info.clone();
     iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
-        let Ok(mut sampler) = tokio::task::spawn_blocking(system::Sampler::new).await else { return };
+        let Ok(mut sampler) = tokio::task::spawn_blocking(|| (system::Sampler::new(), Fans::default())).await else { return };
         // A load needs two samples: the second one comes early.
         let mut wait = Duration::from_millis(200);
         // The processes are read only for the line below a temperature.
         let mut busy = true;
         loop {
             let sample = tokio::task::spawn_blocking(move || {
-                let sample = sampler.vitals(busy);
-                (sampler, sample)
+                let (sample, speeds) = (sampler.0.vitals(busy), sampler.1.read());
+                (sampler, sample, speeds)
             });
-            let Ok((back, (machine, busiest))) = sample.await else { return };
+            let Ok((back, (machine, busiest), speeds)) = sample.await else { return };
             sampler = back;
             busy = shown_on(&machine, &info).contains(&Info::Temp);
-            if iced::futures::SinkExt::send(&mut out, Message::Vitals(readings(&machine, &info, busiest))).await.is_err() {
+            if iced::futures::SinkExt::send(&mut out, Message::Vitals(readings(&machine, &info, busiest), speeds)).await.is_err() {
                 return;
             }
             tokio::time::sleep(std::mem::replace(&mut wait, Duration::from_secs(1))).await;
