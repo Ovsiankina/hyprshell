@@ -1,4 +1,4 @@
-//! The game menu: the dimmed screen, a strip of paint with tabs hanging from
+//! The system overlay: the dimmed screen, a strip of paint with tabs hanging from
 //! the top, and the tools as cards that float under them. One surface, drawn
 //! as a stack of sheets (`sheet.rs`), because the system card has hundreds of
 //! words and is painted with every frame of its swirl.
@@ -201,7 +201,7 @@ fn draw(v: &GameView) -> Drawing<Spot> {
             Body::Recorder(r) => recorder(&pen, part, &mut sheets, r),
             Body::Mixer { inputs, device, apps } => mixer(&pen, part, &mut sheets, *inputs, device, apps),
             Body::Keys(all) => keys(&pen, part, &mut sheets, all),
-            Body::Vitals(all) => vitals(&pen, part, &mut sheets, all),
+            Body::Vitals(all, fans) => vitals(&pen, part, &mut sheets, all, fans),
             Body::Log(view) => log(&pen, part, &mut sheets, view),
             Body::System(view, joins) => system::panel(&pen, part, &mut sheets, view, *joins, v.typing),
         }
@@ -239,7 +239,7 @@ pub fn height(card: &CardView) -> f32 {
             Body::System(..) => system::HEIGHT,
             Body::Keys(all) => LINE * all.len().max(1) as f32,
             Body::Log(_) => feed::LINE * LINES as f32,
-            Body::Vitals(all) => BEAT * all.len().max(1) as f32 - size::SPACE_3,
+            Body::Vitals(all, fans) => BEAT * all.len().max(1) as f32 - if fans.is_empty() { size::SPACE_3 } else { 0.0 } + LINE * fans.len() as f32,
         }
 }
 
@@ -247,7 +247,7 @@ pub fn height(card: &CardView) -> f32 {
 fn tabs(v: &GameView, f: &GameFrame) -> Page {
     let p = &v.palette;
     let time: Type = (LETTERING, type_::MENU_XS);
-    let last = width("game menu", TITLE) + 14.0 + width(&f.time, time);
+    let last = width("system overlay", TITLE) + 14.0 + width(&f.time, time);
     let words: Vec<f32> = f.tabs.iter().map(|(tool, ..)| width(tool.name(), WORD_22)).chain([last]).collect();
     let n = words.len() as f32;
     let needs = words.iter().sum::<f32>() + 2.0 * TAB_PAD * n + TAB_GAP * (n - 1.0);
@@ -281,7 +281,7 @@ fn tabs(v: &GameView, f: &GameFrame) -> Page {
                 Some((tool, true)) => page.outlined(from, y + 8.0, tool.name(), WORD_22, p.on_accent, p.accent_fill),
                 Some((tool, false)) => page.left(from, y + 8.0, tool.name(), WORD_22, p.accent),
                 None => {
-                    page.left(from, y + 3.0, "game menu", TITLE, p.ink);
+                    page.left(from, y + 3.0, "system overlay", TITLE, p.ink);
                     page.left(from + word - width(&f.time, time), y + 11.0, f.time.as_str(), time, p.ink);
                 }
             }
@@ -485,8 +485,8 @@ fn keys(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<P
     }
 }
 
-/// The vitals of the bar with the heartbeats of their readouts.
-fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, all: &[VitalView]) {
+/// The vitals of the bar with the heartbeats of their readouts, and the fans.
+fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, all: &[VitalView], fans: &[(String, String)]) {
     let p = pen.p;
     for (i, vital) in all.iter().enumerate() {
         sheets.extend(part(i, BEAT * i as f32).map(|mut page| {
@@ -502,6 +502,15 @@ fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec
             // After the graphs of the system panel.
             let graph = Graph::beat(8 + i as u32, &vital.trace, READOUT, lit, unlit);
             page.graphs.push((Rectangle::new(Point::new(344.0 - graph.size().width, 0.0), graph.size()), graph));
+            page
+        }));
+    }
+    let y = BEAT * all.len().max(1) as f32;
+    for (i, (name, speed)) in fans.iter().enumerate() {
+        sheets.extend(part(all.len() + i, y + LINE * i as f32).map(|mut page| {
+            let from = 344.0 - width(speed, SMALL);
+            page.left(PAD, 2.0, fit(name, SMALL, from - 2.0 * PAD), SMALL, p.ink_2);
+            page.left(from, 2.0, speed.as_str(), SMALL, p.ink);
             page
         }));
     }

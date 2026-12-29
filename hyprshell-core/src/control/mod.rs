@@ -1,5 +1,5 @@
-//! The backends of the control menu's sliders and buttons, and of the game
-//! menu's mixer. Everything is done by the programs that are installed, or
+//! The backends of the control menu's sliders and buttons, and of the system
+//! overlay's mixer. Everything is done by the programs that are installed, or
 //! over D-Bus; nothing is polled.
 //!
 //! # How the shell wires it

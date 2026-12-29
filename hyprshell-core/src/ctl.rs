@@ -38,7 +38,7 @@ pub enum Command {
     Quit,
     /// What the quit menu does, at once and without asking.
     Session(Action),
-    /// Open the game menu on the focused monitor, or close it.
+    /// Open the system overlay on the focused monitor, or close it.
     Game,
     /// Open or close the wallpaper menu.
     Wallpaper,

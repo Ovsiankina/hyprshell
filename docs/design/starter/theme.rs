@@ -32,7 +32,7 @@ pub struct Palette {
     pub red: Rgba,
     /// Text and dots on red.
     pub on_red: Rgba,
-    /// Dims the screen behind the game menu and the snip layer.
+    /// Dims the screen behind the system overlay and the snip layer.
     pub scrim: Rgba,
     /// Dark edge around the crosshair, so it shows on any game.
     pub scrim_ink: Rgba,

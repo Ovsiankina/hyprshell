@@ -35,6 +35,7 @@ use crate::session::{Action, Running};
 use crate::color::Rgba;
 use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, OWN, Pins, Rect, Screen, Selection, Snip, Video, inks};
 use crate::updates::Updates;
+use crate::vitals::fans::Speeds;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{DEFAULT_SHOWN, Gauge, Reading, Vital};
 use crate::weather;
@@ -116,12 +117,14 @@ pub struct State {
     snip_own: Option<Rgba>,
     /// Pictures that float over the windows.
     pub pins: Pins,
-    /// The game menu, while it is open, leaving, or has something pinned.
+    /// The system overlay, while it is open, leaving, or has something pinned.
     pub game: Option<Game>,
-    /// What the game menu remembers. Loaded and saved by the shell.
+    /// What the system overlay remembers. Loaded and saved by the shell.
     pub kept: Kept,
-    /// The keys of the shell, for the game menu's card.
+    /// The keys of the shell, for the system overlay's card.
     pub keys: Arc<Vec<(String, String)>>,
+    /// The fans, as of the last time the card of the vitals was in sight.
+    pub fans: Arc<Speeds>,
     /// The sound server's state. Known only while something shows it.
     pub audio: Option<Audio>,
     /// The notifications: the cards on screen and the list of all of them.
@@ -242,7 +245,7 @@ pub struct State {
     /// The last sample of the vitals, one per cell. Empty before the first.
     pub vitals: Vec<Reading>,
     /// The heartbeat of each vital, in the same order: as its cell shows it,
-    /// and as the readout and the game menu do.
+    /// and as the readout and the system overlay do.
     pub traces: Vec<[Trace; 2]>,
 }
 
@@ -368,6 +371,7 @@ impl State {
             game: None,
             kept: Kept::default(),
             keys: Arc::default(),
+            fans: Arc::default(),
             audio: None,
             notes,
             notes_output: None,
@@ -643,7 +647,7 @@ impl State {
         self.hush_notes();
     }
 
-    /// Everything that happens to the game menu goes through here: it needs
+    /// Everything that happens to the system overlay goes through here: it needs
     /// a look at most of the state. `None` without a menu.
     pub fn with_game<T>(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> T) -> Option<T> {
         let game = self.game.as_mut()?;
@@ -663,7 +667,7 @@ impl State {
         Some(out)
     }
 
-    /// Open the game menu on a monitor. What is pinned on another one comes
+    /// Open the system overlay on a monitor. What is pinned on another one comes
     /// along. An unknown monitor gets none.
     pub fn open_game(&mut self, output: &str) {
         let Some(monitor) = self.monitors.get(output).copied().filter(|_| self.may_open(output)) else { return };
@@ -1111,7 +1115,7 @@ impl State {
             .collect();
     }
 
-    /// The vitals to sample: those of the bar, for the game menu too. A bar
+    /// The vitals to sample: those of the bar, for the system overlay too. A bar
     /// without any leaves it the default ones.
     pub fn sampled(&self) -> Option<Vec<Vital>> {
         let (bar, menu) = (&self.config.bar.vitals, self.game_shows(Tool::Vitals));

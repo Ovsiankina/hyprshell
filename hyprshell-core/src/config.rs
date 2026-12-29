@@ -239,7 +239,7 @@ impl Rhythm {
     }
 }
 
-/// The game menu.
+/// The system overlay.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Game {

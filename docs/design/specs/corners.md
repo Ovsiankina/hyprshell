@@ -9,7 +9,7 @@ The two top corners of the screen are buttons: hold the pointer in the left one 
 - **Leaving early** pulls the paint back in 90 ms.
 - **Shape:** a quarter ellipse, 150 by 96, with its cream frame. It is the corner of the panel that is about to come.
 - The bottom corners belong to the bar and stay empty.
-- **Off** while a mouse button is down, while something is full screen, and while the game menu, snip, a permission or the lock is open. A corner whose panel is open does nothing.
+- **Off** while a mouse button is down, while something is full screen, and while the system overlay, snip, a permission or the lock is open. A corner whose panel is open does nothing.
 
 ## In the shell
 

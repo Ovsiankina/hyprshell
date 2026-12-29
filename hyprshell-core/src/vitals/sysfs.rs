@@ -109,18 +109,18 @@ pub fn read_battery(uevent: &Path) -> Option<Battery> {
     parse_battery(&fs::read_to_string(uevent).ok()?)
 }
 
-/// One temperature of `/sys/class/hwmon`.
+/// One temperature or fan of `/sys/class/hwmon`.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Sensor {
     pub chip: String,
     /// Empty for the many that have none.
     pub label: String,
-    /// Its `temp*_input` file.
+    /// Its `temp*_input` or `fan*_input` file.
     pub input: PathBuf,
 }
 
-/// Every temperature hwmon has.
-pub fn sensors(hwmon: &Path) -> Vec<Sensor> {
+/// Every sensor of a kind hwmon has: `temp` or `fan`.
+pub fn sensors(hwmon: &Path, kind: &str) -> Vec<Sensor> {
     let mut sensors = Vec::new();
     for chip_dir in sorted_dir(hwmon) {
         let Ok(chip) = fs::read_to_string(chip_dir.join("name")) else { continue };
@@ -128,7 +128,7 @@ pub fn sensors(hwmon: &Path) -> Vec<Sensor> {
             let Some(stem) = input.file_name().and_then(|n| n.to_str()).and_then(|n| n.strip_suffix("_input")) else {
                 continue;
             };
-            if !stem.starts_with("temp") {
+            if !stem.starts_with(kind) {
                 continue;
             }
             let label = fs::read_to_string(chip_dir.join(format!("{stem}_label"))).unwrap_or_default();
@@ -140,7 +140,7 @@ pub fn sensors(hwmon: &Path) -> Vec<Sensor> {
 
 /// The `temp*_input` file of the cpu, if hwmon has one.
 pub fn find_cpu_temp(hwmon: &Path) -> Option<PathBuf> {
-    let mut sensors = sensors(hwmon);
+    let mut sensors = sensors(hwmon, "temp");
     let names: Vec<_> = sensors.iter().map(|s| (&s.chip, &s.label)).collect();
     cpu_sensor(&names).map(|i| sensors.swap_remove(i).input)
 }

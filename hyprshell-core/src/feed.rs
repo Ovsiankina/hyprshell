@@ -1,7 +1,7 @@
 //! The feed on the wallpaper: what happens on the desktop, line by line, as
 //! decoration. The lines are raw: Hyprland's events, what the shell does and
 //! logs, and what a few programs write to the journal. They are in memory only.
-//! The card `log` of the game menu shows the same ones to be read: [`History`].
+//! The card `log` of the system overlay shows the same ones to be read: [`History`].
 //!
 //! What could show something private is cut before it gets here: the titles of
 //! windows, the path in a command, the arguments of a program.

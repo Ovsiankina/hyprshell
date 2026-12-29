@@ -48,4 +48,4 @@ Done when: the live desktop is never visible once locked, on both monitors, and 
 
 ## 9. The rest
 
-Wallpaper and quit (`specs/desktop.md`, `specs/menu-list.md`), then the game menu and system panel, ask, and live previews in run. Then Quickshell can go.
+Wallpaper and quit (`specs/desktop.md`, `specs/menu-list.md`), then the system overlay and system panel, ask, and live previews in run. Then Quickshell can go.

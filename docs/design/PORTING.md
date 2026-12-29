@@ -54,7 +54,7 @@
 - `Margin` joins the `reexport` import
 - `layer_margin` returns `Margin { top, right, bottom, left }` instead of a tuple
 
-It brings a better input region type, which notifications, the game menu and snip want. Bump both `iced_exwlshell` and `iced_wayland_subscriber`, as a commit of its own before step 1. The crate has mostly one maintainer and breaks its API often, so keep every use of it in `main.rs` and one `surface.rs`.
+It brings a better input region type, which notifications, the system overlay and snip want. Bump both `iced_exwlshell` and `iced_wayland_subscriber`, as a commit of its own before step 1. The crate has mostly one maintainer and breaks its API often, so keep every use of it in `main.rs` and one `surface.rs`.
 
 ## Numbers to watch
 

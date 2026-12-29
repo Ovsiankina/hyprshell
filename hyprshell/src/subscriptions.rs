@@ -29,6 +29,7 @@ use hyprshell_core::osk::touch::Touches;
 use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::updates::{self, Updates};
+use hyprshell_core::vitals::fans::Fans;
 use hyprshell_core::vitals::{Sampler, Vital};
 use hyprshell_core::inks;
 use hyprshell_core::wall;
@@ -314,6 +315,30 @@ pub fn vitals(shown: Vec<Vital>) -> Subscription<Message> {
                 };
                 sampler = back;
                 if out.send(Message::Vitals(readings)).await.is_err() {
+                    return;
+                }
+                tokio::time::sleep(VITALS_EVERY).await;
+            }
+        })
+    })
+}
+
+/// How fast the fans turn, once per second while their card is in sight.
+pub fn fans() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let Ok(mut fans) = tokio::task::spawn_blocking(Fans::default).await else { return };
+            loop {
+                let Ok((back, speeds)) = tokio::task::spawn_blocking(move || {
+                    let speeds = fans.read();
+                    (fans, speeds)
+                })
+                .await
+                else {
+                    return;
+                };
+                fans = back;
+                if out.send(Message::Fans(speeds)).await.is_err() {
                     return;
                 }
                 tokio::time::sleep(VITALS_EVERY).await;

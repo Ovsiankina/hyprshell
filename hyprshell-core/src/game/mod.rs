@@ -1,4 +1,4 @@
-//! The game menu: the screen dims, tabs hang from the top, and tools float
+//! The system overlay: the screen dims, tabs hang from the top, and tools float
 //! under them as cards. Which cards there are and where, what a key or the
 //! pointer does, and where each moving part is right now.
 //!
@@ -70,8 +70,9 @@ impl Tool {
             Tool::Mixer => (40.0, 348.0),
             Tool::System => ((output.0 as f32 - 1436.0).max(460.0), 104.0),
             Tool::Keys => (440.0, 104.0),
-            // Under the crosshair, where a screen is high enough.
-            Tool::Vitals => (40.0, (output.1 as f32 - 340.0).clamp(104.0, 870.0)),
+            // Under the crosshair, where a screen is high enough. Room for three
+            // heartbeats and three fans.
+            Tool::Vitals => (40.0, (output.1 as f32 - 424.0).clamp(104.0, 870.0)),
             // Its last line is the one to see: at the bottom right, whole.
             Tool::Log => ((output.0 as f32 - 1060.0).max(440.0), (output.1 as f32 - 560.0).max(104.0)),
         }

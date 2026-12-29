@@ -207,6 +207,7 @@ pub enum Message {
     /// The notes, when the control menu opened.
     Jotter(Option<String>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
+    Fans(hyprshell_core::vitals::fans::Speeds),
     /// The pointer on a cell with a readout, on this monitor's bar.
     Cell(String, Cell, Touch),
     /// The pointer on the readout.
@@ -323,11 +324,11 @@ pub enum Message {
     QuitPointer(usize, (i32, i32)),
     /// A click on an entry of the quit menu.
     QuitPick(usize),
-    /// The focused monitor, asked for when the game menu is to open.
+    /// The focused monitor, asked for when the system overlay is to open.
     GameAt(Option<String>),
-    /// The pointer on the game menu.
+    /// The pointer on the system overlay.
     GamePointer(sheet::Pointer<Spot>),
-    /// A key on a surface that may be the game menu.
+    /// A key on a surface that may be the system overlay.
     GameKey(window::Id, hyprshell_core::game::Key),
     /// Typing in the filter of the process list.
     GameFilter(String),
@@ -335,7 +336,7 @@ pub enum Message {
     GameSure,
     /// What became of a signal or a nice value.
     Ordered(hyprshell_core::system::Order, Result<(), String>),
-    /// The file of the game menu is written.
+    /// The file of the system overlay is written.
     GameKept,
     /// The machine, for the system panel.
     Machine(std::sync::Arc<hyprshell_core::system::Sample>),
@@ -815,7 +816,7 @@ struct App {
     dressing: bool,
     /// The shell's own notes that have a button.
     own_notes: BTreeMap<u32, Own>,
-    /// What the game menu wants captured, once it is off the screen.
+    /// What the system overlay wants captured, once it is off the screen.
     asked: Option<(Kind, Extent)>,
     /// Surfaces on their way out that had the keyboard or the pointer.
     letting_go: std::collections::BTreeSet<window::Id>,
@@ -839,7 +840,7 @@ struct App {
     game_told: Option<bool>,
     down: Down,
     selected: subscriptions::Selected,
-    /// What the file of the game menu holds, and whether it is being written.
+    /// What the file of the system overlay holds, and whether it is being written.
     kept: Kept,
     keeping: bool,
     /// The same for the agenda.
@@ -1302,6 +1303,10 @@ impl App {
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
+                self.reconcile()
+            }
+            Message::Fans(speeds) => {
+                self.state.fans = Arc::new(speeds);
                 self.reconcile()
             }
             Message::Cell(output, cell, touch) => {
@@ -3096,7 +3101,7 @@ impl App {
         .map(|()| Message::Applied)
     }
 
-    /// Something happens to the game menu, and the shell does what follows.
+    /// Something happens to the system overlay, and the shell does what follows.
     fn game(&mut self, f: impl FnOnce(&mut Game, &mut Around) -> Option<Ask>) -> Task<Message> {
         let ask = self.state.with_game(f).flatten();
         let table = self.state.game.as_ref().map(|g| &g.panel.system.table);
@@ -3140,7 +3145,7 @@ impl App {
         Task::batch([self.reconcile(), self.keep(), sure]).chain(then)
     }
 
-    /// Write what the game menu remembers, when it changed and nothing is
+    /// Write what the system overlay remembers, when it changed and nothing is
     /// held: one write at a time, and the last state always.
     fn keep(&mut self) -> Task<Message> {
         let held = self.state.game.as_ref().is_some_and(Game::holds);
@@ -3406,7 +3411,7 @@ impl App {
                         tasks.insert(at, Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: is }));
                         let gone = KeyboardInteractivity::None;
                         let (was, is) = (was != gone, is != gone);
-                        // Run and the game menu tell their own region; see
+                        // Run and the system overlay tell their own region; see
                         // `run::view` and `game::view`.
                         if was != is && matches!(key.1, Role::Side(_) | Role::Quit | Role::Auth) {
                             let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
@@ -3638,6 +3643,10 @@ impl App {
             match &self.vm.sample {
                 Some(shown) => subscriptions::vitals(shown.clone()),
                 None => Subscription::none(),
+            },
+            match self.vm.fans {
+                true => subscriptions::fans(),
+                false => Subscription::none(),
             },
             match self.vm.trace {
                 true => iced::time::every(Duration::from_millis(trace::STEP_MS)).map(|_| Message::Trace),
@@ -3895,7 +3904,7 @@ fn keep_chat(chat: &Chat, settings: &hyprshell_core::ask::Settings) {
     }
 }
 
-/// Keys of the game menu. The filter takes the letters itself; the menu
+/// Keys of the system overlay. The filter takes the letters itself; the menu
 /// knows when it has the keyboard.
 fn game_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use hyprshell_core::game::Key as Game;

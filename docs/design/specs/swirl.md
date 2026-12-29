@@ -35,7 +35,7 @@ The moving paint seen through windows in the sheet. One swirl per panel, one per
 | wallpaper menu | `two`, `ends` |
 | quit menu, column | `slash` |
 | permission | `slash` |
-| game menu, then crosshair, recorder, mixer, system | `ends`, then `slash`, `two`, `arrow`, `tally` |
+| system overlay, then crosshair, recorder, mixer, system | `ends`, then `slash`, `two`, `arrow`, `tally` |
 | keyboard, left and right | `gap`, `rake` |
 | tray list, then the menus of its programs | `two`, then `slash`, `arrow`, `gap`, `rake` in turn |
 | notifications | `two`, `slash`, `ends`, `arrow`, `tally` in turn |

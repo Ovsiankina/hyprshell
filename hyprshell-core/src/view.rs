@@ -30,6 +30,7 @@ use crate::theme::Palette;
 use std::sync::Arc;
 use crate::tray::{self, ink::Mask};
 use crate::updates::Updates;
+use crate::vitals::fans::Speeds;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Reading, Vital};
 use crate::weather;
@@ -60,7 +61,7 @@ pub struct ViewModel {
     pub walls: BTreeMap<String, WallView>,
     /// One of them has the feed in sight: listen to what happens.
     pub feed: bool,
-    /// The card `log` of the game menu is on screen: it follows the journal.
+    /// The card `log` of the system overlay is on screen: it follows the journal.
     pub log: bool,
     /// The pictures they show, each to be decoded once.
     pub pictures: Vec<wall::Want>,
@@ -72,7 +73,7 @@ pub struct ViewModel {
     pub wall_folder: Option<PathBuf>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
-    /// The game menu, on one monitor, until it has left and nothing is pinned.
+    /// The system overlay, on one monitor, until it has left and nothing is pinned.
     /// Shared, and the same one while nothing in it changes: see the shell's
     /// `sheet.rs`.
     pub game: Option<Arc<GameView>>,
@@ -115,6 +116,8 @@ pub struct ViewModel {
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
     pub sample: Option<Vec<Vital>>,
+    /// The card `vitals` is in sight: read the fans once per second.
+    pub fans: bool,
     /// A heartbeat is being written: one column every `trace::STEP_MS`.
     pub trace: bool,
     /// The monitors whose bottom edge brings the bar back, and those whose
@@ -154,7 +157,7 @@ fn hosts_tray(state: &State) -> bool {
     state.visible
 }
 
-/// One vital with its heartbeat: a cell of the bar, or a row in the game menu.
+/// One vital with its heartbeat: a cell of the bar, or a row in the system overlay.
 #[derive(Clone, PartialEq, Debug)]
 pub struct VitalView {
     pub vital: Vital,
@@ -436,7 +439,7 @@ pub struct SnipView {
     pub sight: Sight,
 }
 
-/// The game menu: each part where it is right now, 1 away and 0 home.
+/// The system overlay: each part where it is right now, 1 away and 0 home.
 #[derive(Clone, PartialEq, Debug)]
 pub struct GameView {
     pub output: String,
@@ -503,7 +506,8 @@ pub enum Body {
     /// Each key and what it does.
     Keys(Arc<Vec<(String, String)>>),
     Log(Arc<LogView>),
-    Vitals(Vec<VitalView>),
+    /// And each fan with its speed.
+    Vitals(Vec<VitalView>, Arc<Speeds>),
 }
 
 /// The recorder: what is running, and for how long.
@@ -934,7 +938,7 @@ impl ViewModel {
         if state.monitors.keys().any(|name| state.bar_on(name).is_some()) {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
             let mut dots = workspaces::dots(&state.workspaces, &state.hypr_monitors, state.config.bar.workspaces);
-            // The game menu may have some where the bar has none.
+            // The system overlay may have some where the bar has none.
             let vitals = if state.config.bar.vitals.is_empty() { Vec::new() } else { VitalView::all(state, false) };
             let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
@@ -1265,7 +1269,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, fans: state.game_shows(Tool::Vitals), trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 
@@ -1347,7 +1351,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
         Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
         Tool::Keys => Body::Keys(state.keys.clone()),
         Tool::Log => Body::Log(g.log.view.clone()),
-        Tool::Vitals => Body::Vitals(VitalView::all(state, true)),
+        Tool::Vitals => Body::Vitals(VitalView::all(state, true), state.fans.clone()),
     };
     let cards = g.cards.iter().filter(|c| !c.gone(now)).map(|c| {
         let view = CardView {
@@ -2632,7 +2636,7 @@ mod tests {
         let press = |s: &mut State, spot| s.with_game(|g, a| g.press(spot, (0.0, 0.0), (0.0, 0.0), a));
         let card = |s: &State| {
             let (_, card) = s.view_model().game?.cards.iter().find(|(_, c)| c.tool == Tool::Vitals)?.clone();
-            let Body::Vitals(all) = card.body else { panic!("{:?}", card.body) };
+            let Body::Vitals(all, _) = card.body else { panic!("{:?}", card.body) };
             Some(all)
         };
         let mut s = with_vitals();
@@ -2660,6 +2664,29 @@ mod tests {
         s.now += Duration::from_secs(5);
         let vm = s.view_model();
         assert!(vm.sample.is_none() && !vm.trace);
+    }
+
+    #[test]
+    fn the_fans_are_read_only_while_the_card_of_the_vitals_is_in_sight() {
+        let press = |s: &mut State, spot| s.with_game(|g, a| g.press(spot, (0.0, 0.0), (0.0, 0.0), a));
+        let mut s = with_vitals();
+        assert!(s.view_model().sample.is_some() && !s.view_model().fans, "the bar has no fans");
+        s.open_game("DP-2");
+        assert!(!s.view_model().fans, "off until its tab is pressed");
+        press(&mut s, Spot::Tab(Tool::Vitals));
+        let before = s.view_model();
+        assert!(before.fans);
+        s.fans = Arc::default();
+        assert_eq!(s.view_model(), before, "the same speeds draw nothing");
+        s.fans = Arc::new(vec![("gpu fan".into(), "0%".into())]);
+        assert_ne!(s.view_model(), before);
+        press(&mut s, Spot::Pin(Tool::Vitals));
+        s.close_game();
+        s.now += Duration::from_secs(5);
+        assert!(s.view_model().fans, "pinned");
+        press(&mut s, Spot::Close(Tool::Vitals));
+        s.now += Duration::from_secs(5);
+        assert!(!s.view_model().fans);
     }
 
     #[test]

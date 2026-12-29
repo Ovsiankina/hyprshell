@@ -25,7 +25,7 @@ pub struct Grid {
 
 /// The trace in a cell of the bar.
 pub const CELL: Grid = Grid { cols: 30, rows: 10, pitch: 2, speed: 2 };
-/// The trace in the readout above a cell, and in the game menu.
+/// The trace in the readout above a cell, and in the system overlay.
 pub const READOUT: Grid = Grid { cols: 114, rows: 36, pitch: 2, speed: 3 };
 
 /// Radius of a lit dot in pitches: `r = p * 0.42`.

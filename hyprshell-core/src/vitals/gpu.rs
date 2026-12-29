@@ -77,6 +77,11 @@ impl Gpu {
         Some(rates.gpu.min(100) as f32)
     }
 
+    /// Percent, 0 when the card stopped it.
+    pub fn fan(&self) -> Option<u32> {
+        self.nvml()?.device_by_index(0).and_then(|gpu| gpu.fan_speed(0)).ok()
+    }
+
     fn nvml(&self) -> Option<&'static Nvml> {
         #[cfg(test)]
         if matches!(self, Gpu::Missing) {

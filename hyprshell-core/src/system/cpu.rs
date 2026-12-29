@@ -130,7 +130,7 @@ impl Source {
             })
             .collect();
         let hwmon = root.join(sysfs::HWMON);
-        let found = sysfs::sensors(&hwmon);
+        let found = sysfs::sensors(&hwmon, "temp");
         let near = thread_sensors(&found, &places);
         Source {
             stat: root.join("proc/stat"),

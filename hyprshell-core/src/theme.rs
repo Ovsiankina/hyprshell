@@ -48,7 +48,7 @@ pub struct Palette {
     pub on_well: Rgba,
     /// Secondary text on well: comments, line numbers, the name of the language.
     pub on_well_2: Rgba,
-    /// Dims the screen behind the game menu and the snip layer.
+    /// Dims the screen behind the system overlay and the snip layer.
     pub scrim: Rgba,
     /// Dark edge around the crosshair, so it shows on any game.
     pub scrim_ink: Rgba,

@@ -26,7 +26,7 @@ Never: titles of windows, what is asked or copied, the arguments of programs, `s
 
 ## To be read: the card `log`
 
-The game menu shows the same lines in a card, as a tool: in `ink`, without a fade, up to 2000 of them. David asked for it on 2026-12-29, see Game.
+The system overlay shows the same lines in a card, as a tool: in `ink`, without a fade, up to 2000 of them. David asked for it on 2026-12-29, see Game.
 
 - **It begins with the past:** the last 5000 lines of the journal are read when the card opens. What the shell and Hyprland say is there from when a feed or the card listened: not from under a fullscreen window, and not from game mode without the card.
 - **Nothing is left out.** What the journal says again within ten minutes, numbers aside, is one line with `×476` and the last time; after that a new line, so what comes from time to time shows when.

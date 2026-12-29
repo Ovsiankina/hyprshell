@@ -1,4 +1,4 @@
-//! What the game menu remembers: `game.toml` next to the config. Which tools
+//! What the system overlay remembers: `game.toml` next to the config. Which tools
 //! are on, where they stand, and the crosshair's look.
 
 use super::Tool;
@@ -58,7 +58,7 @@ impl Kept {
         let mut kept: Kept = match std::fs::read_to_string(path) {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Kept::default(),
             read => read.map_err(|e| e.to_string()).and_then(|text| toml::from_str(&text).map_err(|e| e.to_string())).unwrap_or_else(|problem| {
-                tracing::warn!("{}: {problem}; the game menu starts as new", path.display());
+                tracing::warn!("{}: {problem}; the system overlay starts as new", path.display());
                 Kept::default()
             }),
         };

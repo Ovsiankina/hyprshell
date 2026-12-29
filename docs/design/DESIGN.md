@@ -1,6 +1,6 @@
 # Slate
 
-hyprshell slate dresses David's Hyprland shell in the menus of his own game: the central, options and slate menus. It covers the bar with its readouts, the side panels, notifications, run, the wallpaper menu, the game menu with its system panel, permissions, the on-screen keyboard, the quit menu, the lockscreen and the wallpaper, by day and by night.
+hyprshell slate dresses David's Hyprland shell in the menus of his own game: the central, options and slate menus. It covers the bar with its readouts, the side panels, notifications, run, the wallpaper menu, the system overlay with its system panel, permissions, the on-screen keyboard, the quit menu, the lockscreen and the wallpaper, by day and by night.
 
 ## The one idea
 
@@ -23,13 +23,13 @@ hyprshell slate dresses David's Hyprland shell in the menus of his own game: the
 - **Buttons** share one height and take the width of their words. Never stretch a row of them to equal columns.
 - **Plates** hang off the frame through a double slit and round off on the free side. Related plates merge and step in by `space-5`. Never put a box inside a box: cut a plate into rows with slits.
 - **Notifications** hang on the right edge from the top, each on its own sliver of swirl.
-- **Run** hangs from the top centre, and **the wallpaper menu** and **a permission** in the same place. **The quit menu** floats in the middle, and so do the tools of the game menu, so each is a whole card: framed and rounded on all four sides. Only a surface that touches a screen edge may be cut square.
+- **Run** hangs from the top centre, and **the wallpaper menu** and **a permission** in the same place. **The quit menu** floats in the middle, and so do the tools of the system overlay, so each is a whole card: framed and rounded on all four sides. Only a surface that touches a screen edge may be cut square.
 - **Every menu ends its paint in its own way,** with one of seven cuts, see Swirl. Only the wallpaper stays whole.
 - **The bar** is a 32px strip of the sheet with equal square cells, and low swirl windows in the space between them.
 - **What rises from the bar** (levels, the keyboard) is a bulge of the bar itself: `plate`, with the wide curve on top and a hollow curve where it meets the bar. Readouts are separate small cards above their cell.
 - **The top corners** are held, not clicked: left for ask, right for control.
 - **Snip** dims a frozen screen and boxes what you can take. All its borders lie outside the box.
-- **The game menu** dims the screen. Its tabs hang from the top, its tools float as whole cards.
+- **The system overlay** dims the screen. Its tabs hang from the top, its tools float as whole cards.
 - **The lockscreen** is the slate menu at full size: a wide swirl column with its two rails, and on its right the clock, the readings, the password, the player and the day/night button. The three plates hang off the right rail.
 - **Two corner families.** Summoned surfaces have wide ellipses: `corner-x` with `corner-y`, or the small pair, on the free side only. Small square parts (bar cells, readouts, previews, swatches) have `cell`. Nothing else is round, except dots.
 - No shadows, no gradients, no blur, no outlines around plates.

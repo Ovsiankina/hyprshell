@@ -26,8 +26,8 @@ goes into a surface that exists; "surface" means a new one.
 | [6](#6-keybind-cheatsheet) | keybind cheatsheet | surface | Super+/ | ready |
 | [7](#7-copy-on-a-notification) | copy on a notification | part of card and list | mouse | mostly |
 | [8](#8-pulling-a-notification-aside) | pulling a notification aside | part of card and list | mouse | ready |
-| [9](#9-notes-page) | notes | part of the agenda or the game menu | Super+G | ready |
-| [10](#10-sound-switch-in-the-recorder-card) | game menu: sound switch | part of the game menu | Super+G | mostly |
+| [9](#9-notes-page) | notes | part of the agenda or the system overlay | Super+G | ready |
+| [10](#10-sound-switch-in-the-recorder-card) | system overlay: sound switch | part of the system overlay | Super+G | mostly |
 | [11](#11-popup-of-the-bars-clock) | bar: popup of the clock | surface | pointer over it | ready |
 | [12](#12-sign-on-the-bar-that-an-answer-came) | bar: an answer came | part of the bar | none | ready |
 | [13](#13-portal-and-details-in-the-little-menus) | portal and details | part of the little menus | Super+N | ready |
@@ -307,10 +307,10 @@ it is a card of the Super+G overlay. Nothing shows it today.
 - **Limits:** it takes the panel's whole keyboard while you write. What another
   editor writes into the file while the panel is open is lost at the next letter
   typed here.
-- **Lives:** in the agenda, or as a card of the game menu, which could be pinned
+- **Lives:** in the agenda, or as a card of the system overlay, which could be pinned
   over a game. Your choice. The agenda has three tabs in
   the design (days, to do, timer), and a fourth has no place there yet.
-- **Nearest part:** the to do page, or a card of the game menu (`specs/game.md`).
+- **Nearest part:** the to do page, or a card of the system overlay (`specs/game.md`).
 - **Ready:** `Page::Notes { text, bullets }`, `Hand::Write`, `Hand::Copy` in
   `hyprshell-core/src/agenda.rs`; the file in `hyprshell-core/src/jotter.rs`.
 
@@ -324,7 +324,7 @@ for every video.
 - **States:** off, on. While a video runs it changes nothing. Without a sound
   server the recording fails, and a card says so.
 - **Limits:** the card has a fixed height; one more row changes it.
-- **Lives:** in the game menu. **Nearest part:** the system card's `tree` and
+- **Lives:** in the system overlay. **Nearest part:** the system card's `tree` and
   `reverse` switches.
 - **Ready:** `Kind::Sound` with `Ask::Capture` in `hyprshell-core/src/game/mod.rs`.
   Missing: the yes or no in `RecorderView`, and in `game.toml` if it is to be
@@ -388,7 +388,7 @@ for every video.
 - **Limits:** editing needs a mode of its own in the panel, with dragging. A list
   in the config, as `[game] tools` is, does the same without a design. Do you
   want more than that?
-- **Lives:** in the control menu. **Nearest part:** the game menu's cards, which
+- **Lives:** in the control menu. **Nearest part:** the system overlay's cards, which
   can be dragged.
 - **Ready:** not built; the rows are fixed in `Tile::ROWS`.
 
@@ -443,7 +443,7 @@ Quickshell has these too. No core waits for them; say if you want one.
 
 - the icon of an app on its workspace in the bar;
 - pictures and links in notifications;
-- the game menu: a floating picture, cards that change size, cards that let the
+- the system overlay: a floating picture, cards that change size, cards that let the
   pointer through;
 - the weather on the desktop, and a clock there that can be dragged;
 - the periodic table of the cheatsheet;

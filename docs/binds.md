@@ -90,7 +90,7 @@ hl.bind("SUPER + A", hl.dsp.exec_cmd("hyprshellctl ask"), { description = "Ask" 
 hl.bind("SUPER + B", hl.dsp.exec_cmd("hyprshellctl ask"))
 hl.bind("SUPER + O", hl.dsp.exec_cmd("hyprshellctl ask"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("hyprshellctl control"), { description = "Control menu" })
-hl.bind("SUPER + G", hl.dsp.exec_cmd("hyprshellctl game"), { description = "Game menu" })
+hl.bind("SUPER + G", hl.dsp.exec_cmd("hyprshellctl game"), { description = "System overlay" })
 hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd("hyprshellctl quit"), { description = "Quit menu" })
 hl.bind("SUPER + M", hl.dsp.exec_cmd("hyprshellctl quit"), { description = "Quit menu" })
 hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Show or hide the shell" })
@@ -302,7 +302,7 @@ when Quickshell goes.
 | the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
-| record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
+| record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the system overlay |
 | notifications: a history that survives a restart | works |
 | notifications: grouped by app | works in the control menu |
 | notifications: swipe, copy | **Built, waiting for their design** |
