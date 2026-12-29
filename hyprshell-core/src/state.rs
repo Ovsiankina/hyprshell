@@ -1112,6 +1112,7 @@ impl State {
     /// after which the machine may have slept for a night.
     pub fn set_clock(&mut self, now: SystemTime) -> bool {
         self.unix = now;
+        self.ask.wall = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default();
         let minute = now.duration_since(SystemTime::UNIX_EPOCH).unwrap_or_default().as_secs() / 60;
         if std::mem::replace(&mut self.minute, minute) == minute {
             return false;

@@ -1454,7 +1454,7 @@ impl App {
                     let order = self.state.agenda_key(key);
                     return self.obey(order);
                 }
-                if let Some(key) = digit(&event).filter(|_| self.in_ask_list(id)) {
+                if let Some(key) = digit(&event).filter(|_| self.in_ask_list(id) && !self.types_command()) {
                     return self.update(ask_hand(AskHand::Digit(key)));
                 }
                 let mark = match copies(&event).filter(|_| self.in_ask(id)) {
@@ -1499,11 +1499,8 @@ impl App {
             // It moves no slider.
             Message::Tab(id, by) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
-                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Move(by))),
-                Some((_, Role::Side(Side::Left))) => {
-                    self.state.ask.complete();
-                    Task::batch([self.reconcile(), focus_ask(), iced::widget::operation::move_cursor_to_end(ask::FIELD)])
-                }
+                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() && !self.types_command() => self.update(ask_hand(AskHand::Move(by))),
+                Some((_, Role::Side(Side::Left))) => self.update(ask_hand(AskHand::Complete)),
                 _ => Task::none(),
             },
             Message::Across(id, by) => match self.names.get(&id) {
@@ -1783,6 +1780,16 @@ impl App {
                 }
                 focus_ask()
             }
+            Message::Ask(ask::Touch::Picture(id, line)) => {
+                let picture = self.state.ask.picture(id, line);
+                let open = worker(move || {
+                    if let Err(e) = picture?.open() {
+                        tracing::warn!("a picture of an answer: {e}");
+                    }
+                    None
+                });
+                Task::batch([open, focus_ask()])
+            }
             Message::Ask(ask::Touch::Copy(id, block)) => {
                 let Some(text) = self.state.ask.text(id, block) else { return Task::none() };
                 let _ = self.state.ask_hand(AskHand::Copied(Some((id, block))));
@@ -1797,14 +1804,20 @@ impl App {
                 // What stands in the thread, or comes to stand at its end.
                 let down = matches!(hand, AskHand::Pick(_) | AskHand::Send | AskHand::Again | AskHand::Chat(_) | AskHand::Enter | AskHand::Run(..));
                 let types = matches!(hand, AskHand::Type(_) | AskHand::Find(_));
+                let before = self.state.ask.field.clone();
                 let job = self.state.ask_hand(hand);
                 let answer = self.answer(job);
+                // A command that was written out goes on at its end.
+                let cursor = match types || self.state.ask.field == before {
+                    true => Task::none(),
+                    false => iced::widget::operation::move_cursor_to_end(ask::FIELD),
+                };
                 let end = match down {
                     true => iced::widget::operation::snap_to(ask::THREAD, iced::widget::operation::RelativeOffset::END),
                     false => Task::none(),
                 };
                 let focus = if types { Task::none() } else { self.focus_asked() };
-                Task::batch([self.reconcile(), focus, end, answer])
+                Task::batch([self.reconcile(), focus, cursor, end, answer])
             }
             Message::AskAbout(output, picture) => {
                 self.state.open_side(Side::Left, &output);
@@ -2756,6 +2769,11 @@ impl App {
         self.in_ask(id) && self.state.ask.menu.as_ref().is_some_and(|m| m.list != AskList::Chats)
     }
 
+    /// The list over the ask panel is that of a `/`: the field types on.
+    fn types_command(&self) -> bool {
+        self.state.ask.menu.as_ref().is_some_and(|m| m.list == AskList::Commands)
+    }
+
     /// Nothing of the thread is marked any more.
     fn unmark(&self, id: window::Id) -> Task<Message> {
         match self.in_ask(id) {
@@ -2768,7 +2786,7 @@ impl App {
     /// has no field, and takes it from the one below.
     fn focus_asked(&self) -> Task<Message> {
         iced::widget::operation::focus(match self.state.ask.menu.as_ref().map(|m| m.list) {
-            None => ask::FIELD,
+            None | Some(AskList::Commands) => ask::FIELD,
             Some(AskList::Chats) => ask_lists::FIND,
             Some(_) => "nothing",
         })

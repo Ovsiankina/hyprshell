@@ -67,7 +67,7 @@ What is only content (your 24 threads and five disks, no battery, the time) is l
 | control | `gamma` 1.00 fills the slider; in the picture it is half full | 1.00 is the most hyprsunset gives without `max-gamma` |
 | control, power | `saver` and `performance` have no time | only the profile in use can be measured |
 | color | a row `preset` and the word `save as preset`; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
-| ask | `not yet` beside `see the screen`; no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
+| ask | no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
 | battery | one card at a time, the picture has two | a new warning takes the place of the last |
 | system panel | the user's column is 16 wider, the pid's 8, the program's narrower | `ovsiankina` and long pids |
 | tray list | a program without a second line has none | your programs often say nothing |
@@ -1111,7 +1111,7 @@ this machine: `clean the package cache`, read what it wants to run, press `no`.
 Rulings, and what each costs if it is wrong:
 
 - The names say `claude opus`, without a version: the shell does not know it. Cost: one function (`shown`)
-- `see the screen` says `not yet`, and so does `search the web` with an Ollama. Cost: the tools have to be written
+- `see the screen` and `search the web` say `not yet` with an Ollama. Cost: the tools have to be written
 - A command that waits for a yes wraps, where the design scrolls it sideways: all of it is in sight. Cost: one argument
 - `change shell settings` says `asks first`; the picture says `on`. It does ask. Cost: a word
 - `find a chat` has the ring, as it has the keyboard; the picture keeps it on the field below. Cost: one line

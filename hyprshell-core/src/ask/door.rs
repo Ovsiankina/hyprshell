@@ -12,7 +12,7 @@
 //! yes to one, so a permit is still given on the panel alone.
 
 use super::start::Stop;
-use super::{Tool, tools};
+use super::{Picture, Tool, claude, tools};
 use serde_json::{Value, json};
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::os::unix::net::{UnixListener, UnixStream};
@@ -26,18 +26,31 @@ pub(super) const NAME: &str = "desktop";
 /// More than any call: a command has no more room in Linux either.
 const MAX_LINE: u64 = 1 << 21;
 
+/// What a tool gives.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Said {
+    pub text: String,
+    pub picture: Option<Picture>,
+}
+
+impl<T: Into<String>> From<T> for Said {
+    fn from(text: T) -> Self {
+        Self { text: text.into(), picture: None }
+    }
+}
+
 /// Who waits for what a tool gives. Dropped without a word it hears that
 /// nobody decided.
 #[derive(Clone, Debug)]
-pub struct Caller(Arc<Sender<String>>);
+pub struct Caller(Arc<Sender<Said>>);
 
 impl Caller {
-    pub(super) fn new() -> (Self, Receiver<String>) {
+    pub(super) fn new() -> (Self, Receiver<Said>) {
         let (says, hears) = channel();
         (Self(Arc::new(says)), hears)
     }
 
-    pub(super) fn tell(&self, said: impl Into<String>) {
+    pub(super) fn tell(&self, said: impl Into<Said>) {
         // One that is gone was stopped.
         let _ = self.0.send(said.into());
     }
@@ -153,7 +166,9 @@ fn answer(line: &[u8], offered: &Value, on: &OnCall) -> Option<Value> {
             let (caller, hears) = Caller::new();
             on(json!({ "function": { "name": given["name"], "arguments": given["arguments"] } }), caller);
             let said = hears.recv().unwrap_or_else(|_| "error: nobody decided".into());
-            json!({ "content": [{ "type": "text", "text": said }] })
+            let picture = said.picture.and_then(|p| claude::jpeg(&p).map_err(|e| tracing::warn!("ask: a picture for a tool: {e}")).ok());
+            let picture = picture.map(|data| json!({ "type": "image", "data": data, "mimeType": "image/jpeg" }));
+            json!({ "content": picture.into_iter().chain([json!({ "type": "text", "text": said.text })]).collect::<Vec<_>>() })
         }
         _ => return Some(json!({ "jsonrpc": "2.0", "id": id, "error": { "code": -32601, "message": "there is no such method" } })),
     };
@@ -208,6 +223,20 @@ mod tests {
         assert_eq!(heard.lock().unwrap()[0], json!({ "function": { "name": "read_file", "arguments": { "path": "/x" } } }));
         assert_eq!(say(call).unwrap()["result"]["content"][0]["text"], "error: nobody decided");
         assert_eq!(say("no json"), None);
+    }
+
+    #[test]
+    fn a_picture_goes_to_the_program_as_a_jpeg() {
+        use crate::snip::Frame;
+        use base64::Engine;
+        let on: OnCall = Arc::new(|_, caller: Caller| {
+            caller.tell(Said { text: "a screen".into(), picture: Some(Picture(Arc::new(Frame { width: 4, height: 2, rgb: vec![200; 24] }))) });
+        });
+        let call = r#"{"method":"tools/call","params":{"name":"see_screen","arguments":{}},"jsonrpc":"2.0","id":2}"#;
+        let content = answer(call.as_bytes(), &json!([]), &on).unwrap()["result"]["content"].clone();
+        assert_eq!((&content[0]["type"], &content[0]["mimeType"], &content[1]["text"]), (&json!("image"), &json!("image/jpeg"), &json!("a screen")));
+        let jpeg = base64::engine::general_purpose::STANDARD.decode(content[0]["data"].as_str().unwrap()).unwrap();
+        assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 4);
     }
 
     #[test]

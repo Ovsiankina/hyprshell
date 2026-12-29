@@ -16,6 +16,8 @@ pub enum List {
     Efforts,
     More,
     Tools,
+    /// While a `/` is typed: the field keeps the keyboard.
+    Commands,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -48,6 +50,8 @@ pub enum Hand {
     /// Arrow keys in a list: down is 1.
     Move(isize),
     Enter,
+    /// Tab: write out the command the light is on.
+    Complete,
     /// A key from 1 to 4 over the models.
     Digit(usize),
     Row(usize),
@@ -148,7 +152,11 @@ enum Act {
     Go(List),
     Switch(Tool),
     Approve,
+    Command(&'static str),
 }
+
+/// Commands that mean nothing more with a word behind them.
+const BARE: [&str; 3] = ["/clear", "/approve", "/deny"];
 
 struct Model {
     who: Who,
@@ -206,7 +214,7 @@ impl Ask {
 
     /// For the button beside it.
     pub fn tools_label(&self, s: &Settings) -> String {
-        match s.tools.len() {
+        match self.on(s).len() {
             _ if s.backend == Who::Ollama && self.away(s) => "no tools".into(),
             0 => "no tools".into(),
             1 => "1 tool".into(),
@@ -261,9 +269,14 @@ impl Ask {
                 let effort = |(name, word): (&'static str, &'static str)| (RowView::Pick { name: name.into(), word, key: 0, on: name == s.claude_effort }, Act::Effort(name));
                 std::iter::once((RowView::Head("effort"), Act::Back)).chain(EFFORTS.into_iter().map(effort)).collect()
             }
+            List::Commands => {
+                let row = |(name, does): (&'static str, &'static str)| (RowView::Pick { name: name.into(), word: does, key: 0, on: false }, Act::Command(name));
+                self.commands().into_iter().map(row).collect()
+            }
             List::Tools => {
+                let tools = self.on(s);
                 let switch = |tool: Tool| {
-                    let on = s.tools.contains(&tool);
+                    let on = tools.contains(&tool);
                     let state = match on {
                         // The switch is kept, and nothing is behind it yet.
                         _ if !tool.built(s.backend) => "not yet",
@@ -344,9 +357,23 @@ impl Ask {
                 self.open(List::Models, s);
                 keep(vec![("ask.claude_effort", name.into())])
             }
+            Act::Switch(Tool::Screen) => {
+                self.sees = (!self.sees()).then_some(self.wall);
+                None
+            }
             Act::Switch(tool) => {
-                let on: Vec<Tool> = Tool::ALL.into_iter().filter(|t| s.tools.contains(t) != (*t == tool)).collect();
+                let on: Vec<Tool> = Tool::ALL.into_iter().filter(|t| *t != Tool::Screen && s.tools.contains(t) != (*t == tool)).collect();
                 keep(vec![("ask.tools", listed(&on))])
+            }
+            // Written whole it is meant without a word behind it too.
+            Act::Command(name) if BARE.contains(&name) || self.field == name => {
+                self.menu = None;
+                self.field.clear();
+                self.put(name, &[], config)
+            }
+            Act::Command(name) => {
+                self.write_out(name);
+                None
             }
             Act::Approve => {
                 let other = if s.approve == Approve::Ask { "auto" } else { "ask" };
@@ -355,15 +382,35 @@ impl Ask {
         }
     }
 
+    fn write_out(&mut self, name: &str) {
+        self.field = format!("{name} ");
+        self.menu = None;
+    }
+
     /// What a press or a key does. `notes` as for [`Ask::put`].
     pub fn hand(&mut self, hand: Hand, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         let s = &config.ask;
+        // The shell says `Copied(None)` by itself.
+        if hand != Hand::Copied(None) {
+            self.sees = self.sees().then_some(self.wall);
+        }
         // A press beside a list closes it.
         if matches!(hand, Hand::Type(_) | Hand::Pick(_) | Hand::Put(_) | Hand::Picture(_) | Hand::Send | Hand::Permit(..) | Hand::Unfold(..) | Hand::Run(..) | Hand::Again) {
             self.menu = None;
         }
         match hand {
-            Hand::Type(text) => self.field = text,
+            Hand::Type(text) => {
+                self.field = text;
+                if !self.commands().is_empty() {
+                    self.open(List::Commands, s);
+                }
+            }
+            Hand::Complete => {
+                let at = self.menu.as_ref().filter(|m| m.list == List::Commands).map_or(0, |m| m.sel);
+                if let Some((name, _)) = self.commands().get(at) {
+                    self.write_out(name);
+                }
+            }
             Hand::Pick(which) => return self.put(QUESTIONS.get(which)?, notes, config),
             Hand::Put(question) => return self.put(&question, notes, config),
             Hand::Picture(picture) => return self.look_at(picture, config),
@@ -373,12 +420,12 @@ impl Ask {
                 self.menu = None;
                 self.fresh();
             }
-            Hand::Open(list) if self.menu.as_ref().is_some_and(|m| m.list == list || (list == List::Models && m.list != List::Chats && m.list != List::Tools)) => self.menu = None,
+            Hand::Open(list) if self.menu.as_ref().is_some_and(|m| m.list == list || (list == List::Models && !matches!(m.list, List::Chats | List::Tools | List::Commands))) => self.menu = None,
             Hand::Open(list) => {
                 self.open(list, s);
                 return match list {
                     List::Chats => Some(Job::Entries),
-                    List::Tools => None,
+                    List::Tools | List::Commands => None,
                     _ => Some(Job::Look),
                 };
             }
@@ -435,7 +482,7 @@ impl Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Event, Reply, Status};
+    use super::super::{Event, IDLE, Reply, Status};
     use super::*;
 
     fn with(change: impl FnOnce(&mut Settings)) -> Config {
@@ -566,15 +613,13 @@ mod tests {
         let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(6), &[], &c) else { panic!() };
         assert_eq!(set, [("ask.approve", "auto".into())]);
         let auto = with(|s| (s.backend, s.approve) = (Who::Claude, Approve::Auto));
-        let all = [">search the web [on] ", " read my files [on] ", " see the screen [off] not yet", " change shell settings [on] ", " run commands [on] ", "---", " ask before each [off] "];
+        let all = [">search the web [on] ", " read my files [on] ", " see the screen [off] ", " change shell settings [on] ", " run commands [on] ", "---", " ask before each [off] "];
         assert_eq!(rows(&ask, &auto), all);
         // What claude reads leaves the machine.
         assert_eq!(rows(&ask, &with(|s| s.backend = Who::Claude))[1], " read my files [on] asks first");
         assert_eq!(ask.tools_label(&c.ask), "4 tools");
         let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(4), &[], &c) else { panic!() };
         assert_eq!(set, [("ask.tools", r#"["web", "files", "settings"]"#.into())]);
-        let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(2), &[], &c) else { panic!() };
-        assert_eq!(set, [("ask.tools", r#"["web", "files", "screen", "settings", "run"]"#.into())]);
         // It stays open, and what it writes is what the config reads.
         assert!(ask.menu.is_some());
         let text = crate::config::changed("", "ask.tools", &listed(&[Tool::Run])).unwrap();
@@ -585,6 +630,94 @@ mod tests {
         assert_eq!(ask.tools_label(&with(|s| s.url = "http://10.0.0.2:11434".into()).ask), "no tools");
         ask.hand(Hand::Close, &[], &c);
         assert_eq!(ask.menu, None);
+    }
+
+    #[test]
+    fn the_screen_is_seen_only_while_the_panel_is_used() {
+        // A file that names it turns nothing on.
+        let c = with(|s| (s.backend, s.tools) = (Who::Claude, Tool::ALL.to_vec()));
+        let mut ask = Ask { wall: Duration::from_secs(100_000), ..Ask::default() };
+        let seen = |ask: &Ask| ask.offered(&c.ask).contains(&Tool::Screen);
+        assert!(!seen(&ask));
+        assert_eq!(ask.tools_label(&c.ask), "4 tools");
+        ask.hand(Hand::Open(List::Tools), &[], &c);
+        assert_eq!(rows(&ask, &c)[2], " see the screen [off] ");
+        assert_eq!(ask.hand(Hand::Row(2), &[], &c), None, "nothing is written");
+        assert_eq!((seen(&ask), rows(&ask, &c)[2].as_str(), ask.tools_label(&c.ask).as_str()), (true, " see the screen [on] asks first", "5 tools"));
+        // Another switch writes the file without it.
+        let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(4), &[], &c) else { panic!() };
+        assert_eq!(set, [("ask.tools", r#"["web", "files", "settings"]"#.into())]);
+        // Every hand counts, what the shell does by itself does not.
+        ask.wall += IDLE - Duration::from_secs(1);
+        ask.hand(Hand::Type("w".into()), &[], &c);
+        ask.wall += IDLE - Duration::from_secs(1);
+        assert!(seen(&ask));
+        ask.hand(Hand::Copied(None), &[], &c);
+        ask.wall += Duration::from_secs(1);
+        assert!(!seen(&ask));
+        // The hand that comes too late does not bring it back.
+        ask.hand(Hand::Type("why".into()), &[], &c);
+        assert!(!seen(&ask));
+        // Off by hand, by `/tool none`, and by a clock that was turned back.
+        let on = |ask: &mut Ask| {
+            ask.hand(Hand::Close, &[], &c);
+            ask.hand(Hand::Open(List::Tools), &[], &c);
+            ask.hand(Hand::Row(2), &[], &c);
+            assert!(seen(ask));
+            ask.hand(Hand::Close, &[], &c);
+        };
+        on(&mut ask);
+        ask.hand(Hand::Open(List::Tools), &[], &c);
+        ask.hand(Hand::Row(2), &[], &c);
+        assert!(!seen(&ask));
+        on(&mut ask);
+        ask.hand(Hand::Put("/tool none".into()), &[], &c);
+        assert!(!seen(&ask));
+        on(&mut ask);
+        ask.wall -= Duration::from_secs(60);
+        assert!(!seen(&ask));
+        // An Ollama looks at no picture.
+        on(&mut ask);
+        assert!(!ask.offered(&with(|s| s.tools = Tool::ALL.to_vec()).ask).contains(&Tool::Screen));
+    }
+
+    #[test]
+    fn a_slash_opens_the_commands_and_a_row_writes_or_does_one() {
+        let (mut ask, c) = (Ask::default(), Config::default());
+        let typed = |ask: &mut Ask, text: &str| ask.hand(Hand::Type(text.into()), &[], &c);
+        typed(&mut ask, "/");
+        assert_eq!(rows(&ask, &c).len(), super::super::COMMANDS.len());
+        assert_eq!(rows(&ask, &c)[0], ">/clear (start over) 0");
+        typed(&mut ask, "/s");
+        assert_eq!(rows(&ask, &c), [">/save (keep this conversation under a name) 0"]);
+        // One that takes a word is written out, and the list goes.
+        assert_eq!(ask.hand(Hand::Enter, &[], &c), None);
+        assert_eq!((ask.field.as_str(), &ask.menu, ask.thread().len()), ("/save ", &None, 0));
+        // Written whole it is done, without its word too.
+        typed(&mut ask, "/backend");
+        ask.hand(Hand::Enter, &[], &c);
+        assert_eq!((ask.field.as_str(), ask.thread()[0].question.as_str()), ("", "/backend"));
+        // One that takes none is done at once.
+        typed(&mut ask, "/");
+        ask.hand(Hand::Row(0), &[], &c);
+        assert_eq!((ask.field.as_str(), &ask.menu, ask.thread().len()), ("", &None, 0));
+        // Tab writes the row the arrows are on.
+        typed(&mut ask, "/");
+        ask.hand(Hand::Move(2), &[], &c);
+        ask.hand(Hand::Complete, &[], &c);
+        assert_eq!((ask.field.as_str(), &ask.menu), ("/model ", &None));
+        // Esc closes it and leaves what is typed; a question has none.
+        typed(&mut ask, "/m");
+        ask.hand(Hand::Close, &[], &c);
+        assert_eq!((ask.field.as_str(), &ask.menu), ("/m", &None));
+        for text in ["why", "/x", ""] {
+            typed(&mut ask, "/");
+            typed(&mut ask, text);
+            assert_eq!(ask.menu, None, "{text}");
+        }
+        typed(&mut ask, "/");
+        ask.hand(Hand::Open(List::Models), &[], &c);
+        assert_eq!(ask.menu.as_ref().unwrap().list, List::Models);
     }
 
     fn entry(name: &str, title: &str, group: Group, text: &str) -> Entry {

@@ -10,7 +10,8 @@
 //! Quickshell's names for the config; there a change needed no yes.
 
 use super::door::Caller;
-use super::{Approve, Ask, Did, Icon, Job, Message, Picture, Status, Stop, Tool, Who, start};
+use super::{Approve, Ask, Did, Icon, Job, Message, PICTURE_SIDE, Picture, Shown, Status, Stop, Tool, Who, start};
+use crate::snip::Frame;
 use crate::config::{self, Config};
 use crate::control::dry_run;
 use serde_json::{Value, json};
@@ -22,6 +23,8 @@ const READ: &str = "get_shell_config";
 const SET: &str = "set_shell_config";
 const RUN: &str = "run_command";
 const FILE: &str = "read_file";
+const SEE: &str = "see_screen";
+const SHOW: &str = "show_picture";
 /// The start of a command's output, or of a file, that is shown and told.
 const OUTPUT: u64 = 16 * 1024;
 /// A folder is told by this many names.
@@ -54,6 +57,11 @@ pub enum What {
     Look(String),
     /// The shell's config.
     Config,
+    /// Look at the windows on this monitor; empty: the one that has the focus.
+    /// `show`: the user wants to see it too.
+    Screen { monitor: String, show: bool },
+    /// Put a picture in the thread: a file, or an https address.
+    Show(String),
     /// Upload the picture that was asked about to this host, and open Google
     /// Lens on it. The shell offers it, never the assistant.
     Lens { picture: Picture, host: String },
@@ -74,7 +82,7 @@ pub(super) fn offer(tools: &[Tool]) -> Value {
         json!({ "type": "function", "function": { "name": name, "description": description,
             "parameters": { "type": "object", "properties": properties, "required": required } } })
     };
-    let text = |description| json!({ "type": "string", "description": description });
+    let text = |description: &str| json!({ "type": "string", "description": description });
     let mut all = Vec::new();
     if tools.contains(&Tool::Settings) {
         all.push(tool(READ, "Get the desktop shell's config, as TOML.", json!({})));
@@ -86,6 +94,14 @@ pub(super) fn offer(tools: &[Tool]) -> Value {
     }
     if tools.contains(&Tool::Files) {
         all.push(tool(FILE, "Read the start of a text file, or the names in a folder.", json!({ "path": text("An absolute path, or one that starts with ~/") })));
+    }
+    if tools.contains(&Tool::Screen) {
+        let properties = json!({ "monitor": text("The monitor's name, e.g. DP-2. Empty: the one the user asks from"), "show": { "type": "boolean", "description": "true when the user wants to have the screenshot in front of them" } });
+        all.push(tool(SEE, "Look at the windows on one monitor as they are now. The desktop's own panels and the wallpaper are not in the picture.", properties));
+    }
+    let places: Vec<&str> = [(Tool::Files, "an absolute path of an image file on this machine"), (Tool::Web, "the https address of an image file itself, not of a page")].into_iter().filter(|(t, _)| tools.contains(t)).map(|(_, place)| place).collect();
+    if !places.is_empty() {
+        all.push(tool(SHOW, "Show the user a picture in this panel. It fetches the address by itself and needs no permission: never download a picture first. You do not see it yourself, only whether it worked; if it did not, try another address.", json!({ "from": text(&places.join(", or ")) })));
     }
     if tools.contains(&Tool::Run) {
         let arguments = json!({ "type": "array", "items": { "type": "string" }, "description": "The program, then each of its arguments. No shell reads them: no pipes, no quotes." });
@@ -132,6 +148,8 @@ impl What {
             What::Run(_) => RUN,
             What::Look(_) => FILE,
             What::Config => READ,
+            What::Screen { .. } => SEE,
+            What::Show(_) => SHOW,
             What::Lens { .. } => "",
         }
     }
@@ -142,6 +160,8 @@ impl What {
             What::Set { .. } => "wants to set",
             What::Run(_) => "wants to run",
             What::Look(_) | What::Config => "wants to read",
+            What::Screen { .. } => "wants to see",
+            What::Show(_) => "wants to show",
             What::Lens { .. } => "google lens instead?",
         }
     }
@@ -152,6 +172,8 @@ impl What {
             What::Set { .. } => "set",
             What::Run(_) => "run",
             What::Look(_) | What::Config => "read",
+            What::Screen { .. } => "look",
+            What::Show(_) => "show",
             What::Lens { .. } => "search",
         }
     }
@@ -163,6 +185,9 @@ impl What {
             What::Run(argv) => argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" "),
             What::Look(path) => path.clone(),
             What::Config => "the shell's settings".into(),
+            What::Screen { monitor, .. } if monitor.is_empty() => "the windows on this monitor".into(),
+            What::Screen { monitor, .. } => format!("the windows on {monitor}"),
+            What::Show(from) => from.clone(),
             What::Lens { host, .. } => format!("uploads the picture to {host}, where anybody with its address can see it"),
         }
     }
@@ -190,6 +215,8 @@ impl What {
             What::Run(_) => Did::new(Icon::Keys, "did not run", why),
             What::Look(path) => Did::new(Icon::Folder, format!("did not look at {path}"), why),
             What::Config => Did::new(Icon::Tool, "did not read the shell's settings", why),
+            What::Screen { .. } => Did::new(Icon::Look, "did not look at the screen", why),
+            What::Show(from) => Did::new(sign(from), format!("did not show {from}"), why),
             What::Lens { .. } => Did::new(Icon::Look, "did not ask google lens", why),
         }
     }
@@ -200,6 +227,20 @@ impl What {
         let (said, did) = match self {
             What::Look(path) => look(path),
             What::Config => settings(config),
+            What::Screen { monitor, show } => {
+                let (turn, did) = match see(monitor) {
+                    Ok((name, others, frame)) => seen(&name, &others, frame, *show),
+                    Err(e) => (Message::tool(SEE, format!("error: {e}")), Did { full: e, ..self.refused("it did not work") }),
+                };
+                return (turn, did);
+            }
+            What::Show(from) => match picture(from) {
+                Ok((frame, (w, h))) => {
+                    let did = Did { open: true, picture: Some(Shown::new(Picture(frame.into()))), ..Did::new(sign(from), format!("showed {}", place(from)), format!("{w} x {h}")) };
+                    (format!("the user sees it now, {w} x {h}."), did)
+                }
+                Err(e) => (format!("error: {e}"), Did { full: e, ..self.refused("it did not work") }),
+            },
             _ if dry_run() => {
                 tracing::warn!("dry run, not done: {self:?}");
                 ("dry run, not done.".into(), self.refused("dry run"))
@@ -223,6 +264,56 @@ impl What {
         };
         (Message::tool(self.tool(), said), did)
     }
+}
+
+fn on_web(from: &str) -> bool {
+    from.starts_with("https://")
+}
+
+/// The site, or the path.
+fn place(from: &str) -> &str {
+    from.strip_prefix("https://").map_or(from, |rest| rest.split('/').next().unwrap_or(rest))
+}
+
+fn sign(from: &str) -> Icon {
+    if on_web(from) { Icon::Look } else { Icon::Folder }
+}
+
+/// The windows on a monitor, its name and those of the others.
+fn see(monitor: &str) -> Result<(String, Vec<String>, Frame), String> {
+    let mut all = crate::hypr::monitors().map_err(|e| e.to_string())?;
+    let names = |all: &[crate::hypr::Monitor]| all.iter().map(|m| m.name.clone()).collect::<Vec<_>>();
+    let at = all.iter().position(|m| if monitor.is_empty() { m.focused } else { m.name == monitor });
+    let one = all.swap_remove(at.ok_or_else(|| format!("there is no monitor {monitor}. there are {}", names(&all).join(", ")))?);
+    Ok((one.name, names(&all), crate::flash::eye::windows(&one.active_workspace.name)?))
+}
+
+/// What is told of a look at the screen, and its line. The user can always
+/// see what was seen.
+fn seen(monitor: &str, others: &[String], frame: Frame, show: bool) -> (Message, Did) {
+    let picture = Picture(frame.at_most(PICTURE_SIDE).into());
+    let mut said = format!("the windows on {monitor} now.");
+    if !others.is_empty() {
+        said += &format!(" there is also {}.", others.join(", "));
+    }
+    if show {
+        said += " the user sees the picture too.";
+    }
+    let did = Did { open: show, picture: Some(Shown::new(picture.clone())), ..Did::new(Icon::Look, format!("looked at {monitor}"), "") };
+    (Message { picture: Some(picture), ..Message::tool(SEE, said) }, did)
+}
+
+/// A picture to show, and its own size. One from the web is fetched as the
+/// covers are, with their limits, and only shown: nobody is told what is in it.
+fn picture(from: &str) -> Result<(Frame, (u32, u32)), String> {
+    let fetched = || crate::media::cover::fetch(&*crate::control::runner(), from, &crate::snip::private_dir().join("hyprshell-shown")).ok_or("it could not be fetched");
+    let path = if on_web(from) { fetched()? } else { from.into() };
+    let all = crate::pictures::decode(&path, (1000, 1000))?;
+    let size = all.dimensions();
+    // What is transparent in it was made to lie on a page.
+    let on_white = |p: &image::Rgba<u8>| [0, 1, 2].map(|i| ((u32::from(p[i]) * u32::from(p[3]) + 255 * (255 - u32::from(p[3])) + 127) / 255) as u8);
+    let frame = Frame { width: size.0, height: size.1, rgb: all.pixels().flat_map(on_white).collect() };
+    Ok((frame.at_most(PICTURE_SIDE), size))
 }
 
 /// What a program printed, and how it ended.
@@ -289,6 +380,18 @@ fn read(call: &Value, now: &toml::Table, offered: &[Tool]) -> Result<What, Strin
             }
         }
         FILE if offered.contains(&Tool::Files) => What::Look(asked_path(&given)),
+        SEE if offered.contains(&Tool::Screen) => {
+            What::Screen { monitor: given["monitor"].as_str().unwrap_or_default().trim().into(), show: given["show"] == true }
+        }
+        SHOW if offered.contains(&Tool::Web) && on_web(given["from"].as_str().unwrap_or_default().trim()) => What::Show(given["from"].as_str().unwrap_or_default().trim().into()),
+        SHOW if offered.contains(&Tool::Files) => {
+            let path = asked_path(&json!({ "path": given["from"] }));
+            if !path.starts_with('/') || given["from"].as_str().unwrap_or_default().contains("://") {
+                return Err("give an absolute path, or an https address if you may use the web".into());
+            }
+            What::Show(path)
+        }
+        SHOW if offered.contains(&Tool::Web) => return Err("give the https address of an image".into()),
         READ if offered.contains(&Tool::Settings) => What::Config,
         _ => return Err(format!("there is no tool {name}")),
     })
@@ -335,7 +438,7 @@ impl Ask {
     /// The assistant has ended with these calls: answer what may be answered,
     /// and put the rest before the user.
     pub(super) fn called(&mut self, id: usize, config: &Config) -> Option<Job> {
-        let offered = config.ask.offered();
+        let offered = self.offered(&config.ask);
         let calls = self.thread.iter().find(|e| e.id == id)?.turns.last()?.tool_calls.clone();
         let now = toml::Table::try_from(config).unwrap_or_default();
         for call in calls {
@@ -371,7 +474,7 @@ impl Ask {
     /// The assistant wants this in the middle of its answer, and waits.
     pub(super) fn call(&mut self, id: usize, call: &Value, caller: Caller, config: &Config) -> Option<Job> {
         let now = toml::Table::try_from(config).unwrap_or_default();
-        let wish = read(call, &now, &config.ask.offered());
+        let wish = read(call, &now, &self.offered(&config.ask));
         if let Err(why) = wish.and_then(|what| self.propose(id, what, true, Some(caller.clone()), config)) {
             caller.tell(format!("error: {why}"));
         }
@@ -389,11 +492,13 @@ impl Ask {
         let held = match &what {
             What::Run(argv) => wants_root(argv),
             What::Set { key, .. } => LATER.contains(&key.as_str()),
-            What::Look(_) | What::Config => false,
+            What::Look(_) | What::Config | What::Screen { .. } | What::Show(_) => false,
             // Everybody could see the picture.
             What::Lens { .. } => true,
         };
-        let auto = (config.ask.approve == Approve::Auto && !held) || what.program().is_some_and(|p| self.always.contains(&p));
+        // It tells the assistant nothing.
+        let shows = matches!(what, What::Show(_));
+        let auto = shows || (config.ask.approve == Approve::Auto && !held) || what.program().is_some_and(|p| self.always.contains(&p));
         self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked, auto, to });
         Ok(())
     }
@@ -495,7 +600,8 @@ impl Ask {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Event, NOTES, Reply, Role, Settings};
+    use super::super::{Event, Hand, List, NOTES, PICTURE_SIDE, Reply, Role, SMALL, Settings};
+    use crate::snip::Frame;
     use super::*;
 
     fn call(name: &str, arguments: Value) -> Value {
@@ -716,7 +822,7 @@ mod tests {
 
     #[test]
     fn tools_are_for_an_ollama_on_this_machine_and_only_those_that_are_on() {
-        let offered = |url: &str, backend, tools: &[Tool]| Settings { url: url.into(), backend, tools: tools.to_vec(), ..Settings::default() }.offered();
+        let offered = |url: &str, backend, tools: &[Tool]| Ask::default().offered(&Settings { url: url.into(), backend, tools: tools.to_vec(), ..Settings::default() });
         for url in ["http://127.0.0.1:11434", "http://localhost:11434/", "http://localhost", "http://[::1]:1", "http://[::1]"] {
             assert_eq!(offered(url, Who::Ollama, &Tool::ALL), [Tool::Files, Tool::Settings, Tool::Run], "{url}");
         }
@@ -727,8 +833,10 @@ mod tests {
             assert!(offered(url, Who::Ollama, &Tool::ALL).is_empty(), "{url}");
         }
         let names = |tools: &[Tool]| offer(tools).as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
-        assert_eq!(names(&[Tool::Run, Tool::Web, Tool::Screen]), [RUN]);
-        assert_eq!(names(&Tool::ALL), [READ, SET, FILE, RUN]);
+        assert_eq!(names(&[Tool::Run]), [RUN]);
+        assert_eq!(names(&[Tool::Web]), [SHOW]);
+        assert_eq!(names(&[Tool::Screen]), [SEE]);
+        assert_eq!(names(&Tool::ALL), [READ, SET, FILE, SEE, SHOW, RUN]);
         // A tool that is off is not there, also when the model calls it.
         let off = Config { ask: Settings { tools: vec![Tool::Files], ..Settings::default() }, ..Config::default() };
         let mut ask = Ask::default();
@@ -836,7 +944,7 @@ mod tests {
         assert!(file.try_recv().is_err() && config.try_recv().is_err() && command.try_recv().is_err());
         // What it may never have is refused at once, and hidden signs too.
         let hidden = wish(&mut ask, run(&["ls", "\u{202e}fr- mr"]));
-        assert!(hidden.recv().unwrap().contains("nobody can see"));
+        assert!(hidden.recv().unwrap().text.contains("nobody can see"));
 
         // The answer is still on its way: enter stops it, but not a yes that is typed.
         assert!(ask.pending(id) && ask.stops());
@@ -847,11 +955,11 @@ mod tests {
         let Some(Job::Do { what, tell: true, to: Some(to), .. }) = ask.permit(1, Verdict::Yes, &c) else { panic!() };
         let (turn, did) = what.carry_out(&c, Path::new("/nowhere"), &Stop::default());
         assert_eq!(ask.apply(Reply { id, event: Event::Ran { turn, did, tell: true, to: Some(to) } }, &c), None);
-        assert_eq!(file.recv().unwrap(), std::fs::read_to_string("/etc/hostname").unwrap());
+        assert_eq!(file.recv().unwrap().text, std::fs::read_to_string("/etc/hostname").unwrap());
         assert!(ask.pending(id), "it goes on by itself");
         ask.now += READ_FIRST;
         assert_eq!(ask.permit(2, Verdict::No, &c), None);
-        assert_eq!(config.recv().unwrap(), "the user said no");
+        assert_eq!(config.recv().unwrap().text, "the user said no");
         assert!(ask.pending(id));
         assert_eq!(ask.thread()[0].did.iter().map(|d| d.what.as_str()).collect::<Vec<_>>(), ["looked at /etc/hostname", "did not read the shell's settings"]);
         // It ended without waiting for the last one.
@@ -895,8 +1003,8 @@ mod tests {
         assert!(LATER.iter().all(|key| key.split_once('.').is_some_and(|(section, name)| now[section].get(name).is_some())));
         assert!(!wants_root(&["ls".into(), "/usr/share/sudoku".into(), "result".into()]));
         let (job, hears) = wish(&mut ask, run(&["ls", "\u{200b}"]));
-        assert!(job.is_none() && hears.recv().unwrap().contains("nobody can see"));
-        assert!(wish(&mut ask, call(SET, json!({ "key": "ask.approve", "value": "ask" }))).1.recv().unwrap().contains("only the user"));
+        assert!(job.is_none() && hears.recv().unwrap().text.contains("nobody can see"));
+        assert!(wish(&mut ask, call(SET, json!({ "key": "ask.approve", "value": "ask" }))).1.recv().unwrap().text.contains("only the user"));
 
         // An Ollama on this machine too, one after the other; `run` on a block as well.
         let c = Config { ask: Settings { approve: Approve::Auto, ..Settings::default() }, ..Config::default() };
@@ -906,5 +1014,78 @@ mod tests {
         let Some(Job::Do { what, .. }) = ask.apply(Reply { id, event: Event::Done }, &c) else { panic!() };
         assert_eq!((what.shown().as_str(), ask.proposals().len()), ("ls", 1));
         assert!(matches!(ask.run_block(id, "sh", "ls", &c), Some(Job::Do { tell: false, .. })));
+    }
+
+    fn halves(w: u32, h: u32) -> Frame {
+        Frame { width: w, height: h, rgb: (0..w * h).flat_map(|i| if i % w < w / 2 { [200, 0, 0] } else { [0, 0, 200] }).collect() }
+    }
+
+    #[test]
+    fn a_picture_is_shown_without_a_question_and_its_pixels_go_to_nobody() {
+        let c = claude(Approve::Ask);
+        let dir = std::env::temp_dir().join(format!("hyprshell-ask-show-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        // Its bytes say what it is, not its name.
+        std::fs::write(dir.join("a.txt"), halves(3000, 1500).png().unwrap()).unwrap();
+        std::fs::write(dir.join("b.png"), "no picture").unwrap();
+        let (mut ask, id) = answering(&c);
+        let mut show = |name: &str| {
+            let (caller, hears) = Caller::new();
+            let job = ask.apply(Reply { id, event: Event::Call(call(SHOW, json!({ "from": dir.join(name) })), caller) }, &c);
+            let Some(Job::Do { what, tell: true, to: Some(to), .. }) = job else { panic!("{job:?}") };
+            let (turn, did) = what.carry_out(&c, Path::new("/nowhere"), &Stop::default());
+            assert_eq!(ask.apply(Reply { id, event: Event::Ran { turn, did, tell: true, to: Some(to) } }, &c), None);
+            hears.recv().unwrap()
+        };
+        let said = show("a.txt");
+        assert!(said.picture.is_none() && said.text.contains("3000 x 1500"), "{said:?}");
+        let said = show("b.png");
+        assert!(said.picture.is_none() && said.text.starts_with("error: "), "{said:?}");
+        let [shown, not] = ask.thread()[0].did.as_slice() else { panic!() };
+        let picture = shown.picture.as_ref().unwrap();
+        assert_eq!((shown.open, shown.came.as_str(), picture.whole.0.width, picture.small.0.width), (true, "3000 x 1500", PICTURE_SIDE, SMALL));
+        assert!(not.picture.is_none() && !not.open);
+        assert_eq!((place("https://a.example/b/c.png"), place("/a/b.png")), ("a.example", "/a/b.png"));
+        // A press hides it, and the kept chat has no pixels.
+        ask.unfold(id, 0);
+        assert!(!ask.thread()[0].did[0].open);
+        assert!(serde_json::to_string(&ask.chat()).unwrap().len() < 2000);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn where_a_picture_may_come_from_is_what_the_switches_say() {
+        let now = toml::Table::new();
+        let from = |from: &str, tools: &[Tool]| read(&call(SHOW, json!({ "from": from })), &now, tools);
+        assert_eq!(from("https://a.example/b.png", &[Tool::Web]), Ok(What::Show("https://a.example/b.png".into())));
+        assert_eq!(from("/a/b.png", &[Tool::Files]), Ok(What::Show("/a/b.png".into())));
+        for (place, tools) in [("https://a.example/b.png", [Tool::Files]), ("/a/b.png", [Tool::Web]), ("http://192.168.1.1/x", [Tool::Web]), ("file:///a/b.png", [Tool::Web]), ("", [Tool::Web])] {
+            assert!(from(place, &tools).is_err(), "{place}");
+        }
+    }
+
+    #[test]
+    fn the_screen_waits_for_a_yes_and_only_claude_gets_it() {
+        let c = claude(Approve::Ask);
+        let (mut ask, id) = answering(&c);
+        let look = |ask: &mut Ask| {
+            let (caller, hears) = Caller::new();
+            (ask.apply(Reply { id, event: Event::Call(call(SEE, json!({ "monitor": "DP-3", "show": true })), caller) }, &c), hears)
+        };
+        assert!(look(&mut ask).1.recv().unwrap().text.contains("no tool see_screen"));
+        ask.hand(Hand::Open(List::Tools), &[], &c);
+        ask.hand(Hand::Row(2), &[], &c);
+        let (job, hears) = look(&mut ask);
+        assert_eq!((job, ask.proposals()[0].what.caption(), ask.proposals()[0].what.shown().as_str()), (None, "wants to see", "the windows on DP-3"));
+        ask.now += READ_FIRST;
+        let Some(Job::Do { to, .. }) = ask.permit(ask.proposals()[0].number, Verdict::Yes, &c) else { panic!() };
+        // As `carry_out` makes it of a real screen.
+        let (turn, did) = seen("DP-3", &["DP-2".into()], halves(40, 20), true);
+        let _ = ask.apply(Reply { id, event: Event::Ran { turn, did, tell: true, to } }, &c);
+        let said = hears.recv().unwrap();
+        assert_eq!((said.picture.unwrap().0.width, said.text.as_str()), (40, "the windows on DP-3 now. there is also DP-2. the user sees the picture too."));
+        let did = &ask.thread()[0].did[0];
+        assert!(did.open && did.picture.is_some() && did.what == "looked at DP-3");
+        assert!(!seen("DP-3", &[], halves(4, 2), false).1.open, "a press shows it");
     }
 }

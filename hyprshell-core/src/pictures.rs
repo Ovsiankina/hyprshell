@@ -4,6 +4,7 @@
 
 use image::{DynamicImage, ImageDecoder, ImageReader, RgbaImage, imageops};
 use resvg::{tiny_skia, usvg};
+use std::io::Read;
 use std::hash::{BuildHasher, DefaultHasher, Hash, Hasher, RandomState};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -14,6 +15,23 @@ const ENDINGS: [&str; 7] = ["jpg", "jpeg", "png", "webp", "avif", "bmp", "svg"];
 
 fn ending(path: &Path) -> String {
     path.extension().unwrap_or_default().to_string_lossy().to_lowercase()
+}
+
+/// The file's ending, or what its first bytes say when it has none: a file from
+/// the web. Only for the two that the `image` crate does not know.
+fn format(path: &Path) -> String {
+    let ending = ending(path);
+    if !ending.is_empty() {
+        return ending;
+    }
+    let mut start = Vec::new();
+    let _ = std::fs::File::open(path).and_then(|file| file.take(256).read_to_end(&mut start));
+    let text = start.trim_ascii_start();
+    match () {
+        _ if start.get(4..12).is_some_and(|b| b == b"ftypavif" || b == b"ftypavis") => "avif".into(),
+        _ if text.starts_with(b"<svg") || text.starts_with(b"<?xml") => "svg".into(),
+        _ => String::new(),
+    }
 }
 
 /// Make the folder when it is not there. A dry run makes none in the user's home.
@@ -65,7 +83,7 @@ pub fn random(dir: &Path, current: &Path) -> Result<PathBuf, String> {
 /// The pixels of an image file, as it is to be looked at. An SVG has none of
 /// its own and is drawn large enough to cover `least`.
 pub fn decode(path: &Path, least: (u32, u32)) -> Result<RgbaImage, String> {
-    match ending(path).as_str() {
+    match format(path).as_str() {
         "svg" => svg(&std::fs::read(path).map_err(|e| e.to_string())?, least),
         "avif" => avif(path),
         _ => {
@@ -180,6 +198,19 @@ mod tests {
     /// Red on the left, blue on the right.
     fn halves(w: u32, h: u32) -> RgbaImage {
         RgbaImage::from_fn(w, h, |x, _| if x < w / 2 { Rgba([200, 0, 0, 255]) } else { Rgba([0, 0, 200, 255]) })
+    }
+
+    #[test]
+    fn a_file_without_a_name_for_it_is_known_by_its_bytes() {
+        let dir = folder("bytes");
+        let svg = br##"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="4" height="2"><rect width="4" height="2" fill="#f00"/></svg>"##;
+        std::fs::write(dir.join("0a1b"), svg).unwrap();
+        assert_eq!(decode(&dir.join("0a1b"), (40, 20)).unwrap().dimensions(), (40, 20));
+        halves(4, 2).save_with_format(dir.join("0a1c"), image::ImageFormat::Png).unwrap();
+        assert_eq!(decode(&dir.join("0a1c"), (1, 1)).unwrap().dimensions(), (4, 2));
+        std::fs::write(dir.join("0a1d"), b"\0\0\0\x20ftypavif").unwrap();
+        assert_eq!(format(&dir.join("0a1d")), "avif");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -102,11 +102,16 @@ impl Claude {
     }
 }
 
-/// The message that has the picture in it.
-fn shown(picture: &Picture, prompt: &str) -> Result<String, AskError> {
+/// The bytes of a JPEG in base64.
+pub(super) fn jpeg(picture: &Picture) -> Result<String, AskError> {
     use base64::Engine;
     let jpeg = picture.0.jpeg().map_err(|e| AskError::Local(e.to_string()))?;
-    let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+    Ok(base64::engine::general_purpose::STANDARD.encode(jpeg))
+}
+
+/// The message that has the picture in it.
+fn shown(picture: &Picture, prompt: &str) -> Result<String, AskError> {
+    let data = jpeg(picture)?;
     let image = json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } });
     let content = json!([image, { "type": "text", "text": prompt }]);
     Ok(format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": content } })))
