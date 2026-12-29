@@ -22,6 +22,7 @@ pub mod game;
 pub mod game_mode;
 pub mod grain;
 pub mod hypr;
+pub mod inks;
 pub mod jotter;
 pub mod keys;
 pub mod layout;
