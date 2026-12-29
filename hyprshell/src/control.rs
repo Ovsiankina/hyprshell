@@ -11,7 +11,7 @@ use crate::mark;
 use crate::options::slider;
 use crate::plate::Plate;
 use crate::toasts::Click;
-use hyprshell_core::agenda::Hand as Paper;
+use hyprshell_core::agenda::{Hand as Paper, Page};
 use hyprshell_core::color_menu;
 use hyprshell_core::controls::{Slider, Tile, TileView};
 use hyprshell_core::little::Hand;
@@ -68,6 +68,8 @@ const HEAD: f32 = 52.0;
 const HEAD_QUIET: f32 = 60.0;
 const HEAD_TOP: f32 = 12.0;
 const AGENDA: f32 = 284.0;
+/// Its tabs alone.
+const FOLDED: f32 = 50.0;
 const CROSS: f32 = 30.0;
 /// Lines of a note.
 const TITLE: (f32, f32) = (type_::OPTION.0, 24.0);
@@ -125,7 +127,8 @@ pub fn plates<'a, Message: Clone + 'a>(
 
     let (head, head_h) = head(p, c.count, width, drop(2, 0), on_touch);
     let list_top = top + SLIDERS + GAP + BUTTONS + head_h;
-    let agenda_top = body - top - AGENDA;
+    let agenda_h = if c.page == Page::Folded { FOLDED } else { AGENDA };
+    let agenda_top = body - top - agenda_h;
     let list_h = (agenda_top - GAP - list_top).max(0.0);
     let mut card = 0;
     let notes = c.notes.iter().flat_map(|g| {
@@ -150,7 +153,7 @@ pub fn plates<'a, Message: Clone + 'a>(
 
     let page = agenda::view(p, &c.page, &v.plates[5].rows, move |hand| on_touch(Touch::Agenda(hand)));
     let pad = Padding { top: 10.0, bottom: 10.0, ..pad };
-    let agenda = Face::new(container(page).padding(pad).width(width).height(AGENDA)).plate(plate(5));
+    let agenda = Face::new(container(page).padding(pad).width(width).height(agenda_h)).plate(plate(5));
 
     [
         (top, sliders.into()),

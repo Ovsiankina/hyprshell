@@ -404,7 +404,7 @@ for every video.
 ## 15. Editing the buttons
 
 - **Shows and lets you:** in Quickshell, add, remove, resize and move the
-  buttons. (Folding the agenda is designed, `specs/agenda.md`.)
+  buttons.
 - **States:** editing or not.
 - **Limits:** editing needs a mode of its own in the panel, with dragging. A list
   in the config, as `[game] tools` is, does the same without a design. Do you
@@ -467,8 +467,6 @@ Nothing of this is drawn yet.
 | [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-| [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
-| [l](#l-stopwatch-page) | stopwatch page | `specs/agenda.md` |
 | [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
@@ -657,56 +655,6 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
   `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
   are not in the data. Missing: the role and the widget.
 
-## k. Pomodoro page
-
-- **Design:** `specs/agenda.md`: one `timer` tab for both clocks, days and to do
-  beside it.
-- **Differs, or is not said:**
-  - **a part that is over waits for you.** The core starts the next one by itself;
-  - the rhythm is chosen from three, `skip` is new, and the bar has a cell with its
-    own readout while it runs: not built;
-  - the agenda folds, and starts folded on a screen lower than 1200px: not built.
-
-`hyprshellctl pomodoro start`, `stop`, `reset` work, and cards say what happens.
-
-- **Shows:** the time left (`25:00`, at most `180:00`); focus, break or long break;
-  the part that is left, 1 to 0, for a ring or a bar; the round (`2 of 4`, at most
-  12); running or not; whether nothing of this part has run yet.
-- **Lets you:** start or go on, pause, go back to the first focus. Quickshell:
-  space or s, and r. The lengths, the rounds and the sound are in the config.
-- **States:** fresh, running, paused, each in one of three parts. At the end of a
-  part the next one starts by itself.
-- **Limits:** the agenda is 320px wide and its height is fixed. Three tabs at 20px
-  fill about 290px, so six do not fit on one line: The design
-  answers it: one `timer` tab.
-- **Lives:** in the agenda of the control menu. **Nearest part:** the timer page.
-- **Ready:** `PomodoroView` in `hyprshell-core/src/pomodoro.rs`,
-  `agenda::Hand::Pomodoro(Go)`; add `Tab::Pomodoro` to `Tab::ALL` in
-  `hyprshell-core/src/agenda.rs` and fill the empty arm in
-  `hyprshell/src/agenda.rs`.
-
-## l. Stopwatch page
-
-- **Design:** `specs/agenda.md`: in the same `timer` tab.
-- **Differs, or is not said:**
-  - tenths, the core gives hundredths and wakes for them;
-  - it runs beside the pomodoro, and the bar has its cell too.
-
-`hyprshellctl stopwatch start`, `lap`, `stop`, `reset` work.
-
-- **Shows:** the time as `03:12` and the hundredths `45` apart; minutes go on past
-  60; running or not; the laps, newest first, each with its number, the whole time
-  (`03:12.45`) and its own (`+01:02.30`). None as a rule, usually under 10, no
-  limit.
-- **Lets you:** start or go on, pause, take a lap (only while it runs), reset.
-  Quickshell: space or s, l, r.
-- **States:** zero, running, paused; without laps, with a few, with more than fit.
-- **Limits:** running hundredths redraw the whole panel 120 times a second while
-  the page is in sight: are they needed? The laps have to scroll inside the fixed
-  plate. 
-- **Lives:** in the agenda. **Nearest part:** the timer page.
-- **Ready:** `StopwatchView` in `hyprshell-core/src/stopwatch.rs`,
-  `Hand::Stopwatch(Go)`, `Hand::Lap`; `Tab::Stopwatch` as above.
 
 ## r. Weather popup
 

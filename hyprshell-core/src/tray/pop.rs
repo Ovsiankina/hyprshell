@@ -146,6 +146,7 @@ impl State {
     pub fn close_pops(&mut self, on: impl Fn(&str) -> bool) {
         self.readout.take_if(|r| on(&r.output));
         self.tray_pop.take_if(|p| on(&p.output));
+        self.clock_pop.take_if(|p| on(&p.output));
     }
 
     pub(crate) fn tray_view(&self, output: &str) -> Option<TrayView> {
