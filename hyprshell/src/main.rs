@@ -756,8 +756,8 @@ struct App {
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
     asked: Option<(Kind, Extent)>,
-    /// Surfaces of snip that are on their way out.
-    unfrozen: std::collections::BTreeSet<window::Id>,
+    /// Surfaces on their way out that had the keyboard or the pointer.
+    letting_go: std::collections::BTreeSet<window::Id>,
     /// The machine does not go idle while this is there.
     awake: Option<Arc<Awake>>,
     /// The look the config file gets, while it is being written.
@@ -852,7 +852,7 @@ impl App {
             dressing: false,
             own_notes: BTreeMap::new(),
             asked: None,
-            unfrozen: Default::default(),
+            letting_go: Default::default(),
             awake: None,
             saving: None,
             epoch,
@@ -967,7 +967,7 @@ impl App {
                     self.state.monitor_removed(&name);
                     self.vm = self.state.view_model();
                 }
-                match self.unfrozen.remove(&id) && self.unfrozen.is_empty() {
+                match self.letting_go.remove(&id) && self.letting_go.is_empty() {
                     true => self.regrab(),
                     false => Task::none(),
                 }
@@ -2919,8 +2919,8 @@ impl App {
     }
 
     /// Hyprland gives the keyboard to the window below when a surface that had
-    /// it goes, also when a menu that lies between still wants it. That one
-    /// asks again.
+    /// it goes, or only had the pointer on it, also when another menu still
+    /// wants it. That one asks again.
     fn regrab(&self) -> Task<Message> {
         let wants = |key: &Key| holds(&self.vm, key) == Some(KeyboardInteractivity::Exclusive);
         let Some((_, &id)) = self.windows.iter().rev().find(|(key, _)| wants(key)) else { return Task::none() };
@@ -3003,8 +3003,8 @@ impl App {
                 self.windows.remove(&key);
                 self.names.remove(&id);
                 tasks.push(window::close(id));
-                if key.1 == Role::Snip {
-                    self.unfrozen.insert(id);
+                if matches!(key.1, Role::Snip | Role::Snipped | Role::Toasts(_)) || holds(&self.vm, &key).is_some() {
+                    self.letting_go.insert(id);
                 }
                 // Another one takes its place, and never hears that the finger left.
                 if matches!(key.1, Role::Osk(_)) {
