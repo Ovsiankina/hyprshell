@@ -117,7 +117,7 @@ pub struct Art {
 
 impl State {
     /// The file of a player's cover, once it is on this machine.
-    fn cover_file(&self, m: &Media) -> Option<PathBuf> {
+    pub(crate) fn cover_file(&self, m: &Media) -> Option<PathBuf> {
         match m.cover.as_ref()? {
             Cover::File(path) => Some(path.clone()),
             Cover::Remote(url) => self.covers.get(url).cloned().flatten(),
@@ -152,6 +152,7 @@ impl State {
         let players = &self.media.players;
         self.covers.retain(|url, _| players.iter().any(|m| matches!(&m.cover, Some(Cover::Remote(u)) if u == url)));
         self.settle_readout();
+        self.settle_cd();
     }
 
     fn media_now(&self) -> Instant {

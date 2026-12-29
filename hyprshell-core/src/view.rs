@@ -1,6 +1,7 @@
 //! The view-model: plain data derived from `State`, compared with `PartialEq`
 //! before anything touches the GPU.
 
+use crate::cd::CdView;
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
 use crate::feed;
@@ -383,6 +384,8 @@ pub struct WallView {
     pub arrival: Arrival<f32>,
     /// The dot field of this wallpaper.
     pub dots: Arc<Drawn>,
+    /// The player that parts the paint; the wallpapers without a window have none.
+    pub cd: Option<CdView>,
     /// What happened last, the newest at the end. Empty where there is no
     /// room for it.
     pub feed: Vec<feed::Line>,
@@ -978,6 +981,7 @@ impl ViewModel {
         let shades = shades.map(|(name, alpha)| (name.clone(), alpha)).collect();
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
+        let cd = state.cd_view();
         let (mut wall_paints, mut wall_ticks, mut feeds) = (false, false, false);
         for (name, scene) in state.scenes.iter().filter(|_| state.visible) {
             let Some(monitor) = state.monitors.get(name) else { continue };
@@ -1005,6 +1009,8 @@ impl ViewModel {
                     time: word(time.clone()),
                     arrival: scene.arrival(now),
                     dots: state.dots(name, &base),
+                    // Nor does the disc turn where nobody sees it.
+                    cd: cd.clone().map(|cd| CdView { turn: if monitor.fullscreen { 0.0 } else { cd.turn }, ..cd }).filter(|_| base.paints() && base.has_date()),
                     feed: feed.map_or_else(Vec::new, |(_, rows)| state.feed.last(rows)),
                     base,
                     coming,
@@ -1214,6 +1220,7 @@ impl ViewModel {
             || state.visible && state.shades.running(now)
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
             || state.scenes.values().any(|scene| scene.running(now))
+            || state.cd.running(now) && !walls.is_empty()
             || state.wall_menu.as_ref().is_some_and(|m| m.running(now))
             || state.ask_over.as_ref().is_some_and(|o| o.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))

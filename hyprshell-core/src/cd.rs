@@ -1,0 +1,375 @@
+//! The player in the wallpaper: while there is a track, the largest paint
+//! parts, and in the gap a case holds the cover, cut round, that turns while
+//! the music plays (`docs/design/specs/cd.md`). An arm lies on it, and leaves
+//! in a pause. It takes no input.
+
+use crate::config::SwirlMode;
+use crate::media::Playback;
+use crate::motion::{EASE, Pace, SLOW, Tween};
+use crate::sheets::{Box4, Sheets};
+use crate::state::State;
+use crate::wall::Base;
+use std::collections::BTreeSet;
+use std::path::PathBuf;
+use std::time::Duration;
+
+/// Seconds for one turn. A real one takes a fifth of a second.
+const TURN: f64 = 9.0;
+/// The cover's diameter, in parts of the case.
+pub const COVER: f32 = 0.868;
+/// Plate between the case and the paint.
+const GAP: f32 = 12.0;
+/// The case on slate, how far its middle is above the floor, and the most it
+/// takes of a low screen.
+const CASE: f32 = 360.0;
+const ABOVE: f32 = 280.0;
+const MOST: f32 = 0.4;
+
+/// Where the arm comes from.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Exit {
+    Floor,
+    Right,
+}
+
+/// The case in a design of 1920 x 1080: its middle, its side and its arm.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Spot {
+    pub middle: [f32; 2],
+    pub side: f32,
+    pub exit: Exit,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Place {
+    /// x and y of the case, and its side.
+    pub at: [f32; 2],
+    pub side: f32,
+    pub exit: Exit,
+}
+
+/// Where the case is on this wallpaper; `None` where there is no paint in a
+/// window to part.
+pub fn place(base: &Base, (w, h): (f32, f32)) -> Option<Place> {
+    let ([x, y], side, exit) = match base {
+        Base::Slate => {
+            let side = CASE.min(h * MOST);
+            ([w / 2.0, h - ABOVE * side / CASE], side, Exit::Floor)
+        }
+        Base::Sheets(sheets) => sheets.cd((w, h)),
+        Base::Bare | Base::Swirl | Base::Picture(..) => return None,
+    };
+    let side = side.round();
+    Some(Place { at: [(x - side / 2.0).round(), (y - side / 2.0).round()], side, exit })
+}
+
+impl Sheets {
+    /// As the clock and the windows: from the right edge, and from the floor
+    /// where the window stands on it.
+    fn cd(self, size: (f32, f32)) -> ([f32; 2], f32, Exit) {
+        let (spot, k) = (self.design().cd, self.scale(size));
+        let [x, y] = spot.middle;
+        let window = self.design().paint[1].at;
+        let y = if window[1] + window[3] == 1080.0 { size.1 - (1080.0 - y) * k } else { y * k };
+        ([size.0 - (1920.0 - x) * k, y], spot.side * k, spot.exit)
+    }
+}
+
+/// A piece of a window: where it is, how round its corners are, from 0 to 1,
+/// and what is covered of it.
+pub type Piece = (Box4, [f32; 4], [f32; 4]);
+
+/// The window in two around the case. `open` is 0 for whole and 1 for all of
+/// the gap.
+pub fn part(window: Box4, round: [bool; 4], inset: [f32; 4], place: Option<(Place, f32)>) -> Vec<Piece> {
+    let [x, y, w, h] = window;
+    let round = round.map(|r| f32::from(u8::from(r)));
+    let Some((place, open)) = place.filter(|(_, open)| *open > 0.0) else { return vec![(window, round, inset)] };
+    let lies = w > h;
+    let (from, long, middle) = if lies { (x, w, place.at[0]) } else { (y, h, place.at[1]) };
+    let middle = middle + place.side / 2.0 - from;
+    let half = open * (place.side / 2.0 + GAP);
+    let (first, second) = ((middle - half).round().clamp(0.0, long), (middle + half).round().clamp(0.0, long));
+    let [top_left, top_right, bottom_right, bottom_left] = round;
+    let [top, right, bottom, left] = inset;
+    let rest = |covered: f32, before: f32| (covered - before).max(0.0);
+    let pieces = if lies {
+        [
+            ([x, y, first, h], [top_left, open, open, bottom_left], [top, rest(right, w - first), bottom, left]),
+            ([x + second, y, w - second, h], [open, top_right, bottom_right, open], [top, right, bottom, rest(left, second)]),
+        ]
+    } else {
+        [
+            ([x, y, w, first], [top_left, top_right, open, open], [top, right, rest(bottom, h - first), left]),
+            ([x, y + second, w, h - second], [open, open, bottom_right, bottom_left], [rest(top, second), right, bottom, left]),
+        ]
+    };
+    pieces.into_iter().filter(|([.., w, h], ..)| *w > 0.0 && *h > 0.0).collect()
+}
+
+/// A cover cut round for the largest case, as it is asked for and kept.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Disc {
+    pub file: PathBuf,
+    /// Of the track: some players write every cover into one file.
+    pub title: Option<String>,
+    /// Its diameter in pixels.
+    pub size: u32,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct CdView {
+    /// How far the paint has parted, and how far the arm is away.
+    pub open: f32,
+    pub arm: f32,
+    /// Of a turn, from 0 to 1.
+    pub turn: f32,
+    /// The cover on it. `None`: a bare disc.
+    pub disc: Option<Disc>,
+}
+
+#[derive(Clone, PartialEq, Debug)]
+pub struct Cd {
+    open: Tween,
+    arm: Tween,
+    turn: f64,
+    /// The one that was asked for last, and the one that is there.
+    asked: Option<Disc>,
+    here: Option<Disc>,
+}
+
+impl Default for Cd {
+    fn default() -> Self {
+        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None }
+    }
+}
+
+impl Cd {
+    pub fn running(&self, now: Duration) -> bool {
+        self.open.running(now) || self.arm.running(now)
+    }
+
+    /// The arm comes when the paint has made room, and leaves before it closes.
+    fn head(&mut self, there: bool, plays: bool, now: Duration, pace: Pace) {
+        let open = if there { 1.0 } else { 0.0 };
+        if self.open.target() != open {
+            self.open.retarget(open, now, if there { 0 } else { pace.decor(160) }, pace.decor(560), SLOW);
+        }
+        let arm = if there && plays { 0.0 } else { 1.0 };
+        if self.arm.target() != arm {
+            let wait = if plays && self.open.value(now) < 0.5 { 380 } else { 0 };
+            self.arm.retarget(arm, now, pace.decor(wait), pace.decor(480), EASE);
+        }
+    }
+}
+
+impl State {
+    /// After every change of the players: whether there is a track, whether it
+    /// plays.
+    pub(crate) fn settle_cd(&mut self) {
+        let status = self.playing().map(|m| m.status).filter(|status| *status != Playback::Stopped);
+        let pace = match self.swirl_mode() {
+            // A window that changes its size keeps a texture for each in
+            // `screen`, and `still` moves nothing.
+            SwirlMode::Screen | SwirlMode::Still => Pace { decor: 0.0, ..self.config.motion.pace() },
+            SwirlMode::Panel => self.config.motion.pace(),
+        };
+        self.cd.head(status.is_some(), status == Some(Playback::Playing), self.now, pace);
+    }
+
+    /// The disc turns with the paint, for as long.
+    pub(crate) fn step_cd(&mut self, seconds: f64) {
+        if self.visible && self.dots_move() && self.playing().is_some_and(|m| m.status == Playback::Playing) {
+            self.cd.turn = (self.cd.turn + seconds / TURN).fract();
+        }
+    }
+
+    pub(crate) fn cd_view(&self) -> Option<CdView> {
+        let open = self.cd.open.value(self.now);
+        (open > 0.0).then(|| CdView { open, arm: self.cd.arm.value(self.now), turn: self.cd.turn as f32, disc: self.cd.here.clone() })
+    }
+
+    /// The cover that has to be cut now, once for each. One on the web is
+    /// fetched for the lock; until it is there the disc is bare.
+    pub fn next_disc(&mut self) -> Option<Disc> {
+        let of = self.playing().and_then(|m| Some((self.cover_file(m)?, m.title.clone())));
+        let pace = self.config.motion.pace();
+        let sizes: BTreeSet<u32> = self
+            .scenes
+            .iter()
+            .filter_map(|(name, scene)| {
+                let size = self.monitors.get(name)?.size;
+                let place = place(&scene.at(self.now, pace).0, (size.0 as f32, size.1 as f32))?;
+                let scale = self.pixels(name).map_or(1.0, |(w, _)| w as f32 / size.0 as f32);
+                Some((place.side * COVER * scale).round() as u32)
+            })
+            .collect();
+        let want = of.zip(sizes.last().copied()).map(|((file, title), size)| Disc { file, title, size });
+        if want == self.cd.asked {
+            return None;
+        }
+        self.cd.asked = want.clone();
+        if want.is_none() {
+            self.cd.here = None;
+        }
+        want
+    }
+
+    /// It was cut, or could not be. One that nobody waits for is dropped.
+    pub fn disc_came(&mut self, disc: Disc, good: bool) -> bool {
+        let wanted = self.cd.asked.as_ref() == Some(&disc);
+        if wanted {
+            self.cd.here = good.then_some(disc);
+        }
+        wanted && good
+    }
+}
+
+/// What does not turn, under the cover, over it, and the arm: SVGs in parts of
+/// the case, 100 a side.
+pub mod draw {
+    use super::Exit;
+    use crate::theme::Palette;
+
+    fn svg(wide: f32, high: f32, unit: f32, body: &str) -> String {
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {wide} {high}">{body}</svg>"#, wide * unit, high * unit)
+    }
+
+    /// The case and the bare disc. `unit` is a hundredth of its side.
+    pub fn case(p: &Palette, unit: f32) -> String {
+        let (plate, ink, disc, line) = (p.plate.hex(), p.ink.hex(), p.well.hex(), p.on_well.hex());
+        svg(100.0, 100.0, unit, &format!(
+            r#"<rect x=".6" y=".6" width="98.8" height="98.8" rx="8" fill="{plate}" stroke="{ink}" stroke-width="1.2"/><circle cx="50" cy="50" r="47.2" fill="{disc}"/><circle cx="50" cy="50" r="45.4" fill="none" stroke="{line}" stroke-width="1"/>"#
+        ))
+    }
+
+    /// The hole of the disc, and shade that stands still on it.
+    pub fn hub(p: &Palette, unit: f32) -> String {
+        let (disc, line) = (p.well.hex(), p.on_well.hex());
+        svg(100.0, 100.0, unit, &format!(
+            r#"<path d="M50 50L79.500 21.500A41 41 0 0 1 90.500 44Z" opacity=".12"/><path d="M50 50L20.500 78.500A41 41 0 0 1 9.500 56Z" opacity=".07"/><circle cx="50" cy="50" r="13" fill="{disc}" stroke="{line}" stroke-width="1"/><circle cx="50" cy="50" r="9" fill="none" stroke="{line}" stroke-width="2"/>"#
+        ))
+    }
+
+    /// The arm, as wide and high as it has to be from the case's corner to
+    /// where it comes from, and so far `away`, from 0 to 1. It is moved in here:
+    /// iced makes a widget smaller that would reach over the edge.
+    pub fn arm(p: &Palette, unit: f32, exit: Exit, (wide, high): (f32, f32), away: f32) -> String {
+        let (plate, arm, line) = (p.plate.hex(), p.well.hex(), p.on_well.hex());
+        let (dx, dy) = match exit {
+            Exit::Right => (away * wide, 0.0),
+            Exit::Floor => (0.0, away * high),
+        };
+        let out = match exit {
+            Exit::Right => format!("H{0}V101.500H84", wide + 2.0),
+            Exit::Floor => format!("H107Q121 83 121 94V{0}H103V101.500H84", high + 2.0),
+        };
+        svg(wide, high, unit, &format!(
+            r#"<g transform="translate({dx} {dy})"><path d="M66.500 43.500L72.800 38 98.800 66V83H92.500L67 57Z M36.200 75.500L42 69.800 57 71 86 98.800H58.500Z" fill="{plate}"/><circle cx="69.500" cy="40.800" r="4.300" fill="{plate}"/><circle cx="39" cy="72.500" r="4.300" fill="{plate}"/><circle cx="69.500" cy="40.800" r="2" fill="{arm}"/><circle cx="39" cy="72.500" r="2" fill="{arm}"/><path d="M44 30.500Q50 27.500 56 30.500L65 39.500Q68 43 67.500 48L68.500 57 92.500 83{out}L56.500 71.800 45 69.500 33 57.500Q29.500 53 31 47Z" fill="{arm}" stroke="{line}" stroke-width="1" stroke-linejoin="round"/><circle cx="50" cy="50" r="13" fill="none" stroke="{line}" stroke-width="1"/><circle cx="50" cy="50" r="9" fill="none" stroke="{line}" stroke-width="2.200"/><g stroke-linecap="round" fill="none"><path d="M66.500 67.500L78.500 81.500" stroke="{line}" stroke-width="3"/><path d="M66.500 67.500h.01M72.500 74.500h.01M78.500 81.500h.01" stroke="{line}" stroke-width="7"/><path d="M66.500 67.500L78.500 81.500" stroke="{arm}" stroke-width="1.200"/><path d="M66.500 67.500h.01M72.500 74.500h.01M78.500 81.500h.01" stroke="{arm}" stroke-width="5.200"/></g></g>"#
+        ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::clock::ClockTime;
+    use crate::config::Config;
+    use crate::media::{Cover, Media};
+    use crate::wall::COLUMN;
+    use crate::media::view::tests::{playing, song};
+
+    const SIZES: [(f32, f32); 5] = [(1920.0, 1080.0), (1920.0, 1200.0), (2560.0, 1440.0), (3440.0, 1440.0), (1366.0, 768.0)];
+
+    #[test]
+    fn the_case_is_on_every_screen_and_over_the_largest_paint() {
+        for size in SIZES {
+            for base in [Base::Slate].into_iter().chain(Sheets::ALL.map(Base::Sheets)) {
+                let place = place(&base, size).unwrap();
+                let [x, y] = place.at;
+                assert!(x >= 0.0 && y >= 0.0 && x + place.side <= size.0 && y + place.side <= size.1 - 40.0, "{base:?} on {size:?}: {place:?}");
+                if let Base::Sheets(sheets) = base {
+                    let [wx, wy, w, h] = sheets.place(sheets.design().paint[1].at, size);
+                    let (cx, cy) = (x + place.side / 2.0, y + place.side / 2.0);
+                    assert!(cx > wx && cx < wx + w && cy > wy && cy < wy + h, "{base:?} on {size:?}");
+                }
+            }
+        }
+        assert_eq!(place(&Base::Swirl, SIZES[0]), None);
+        let slate = place(&Base::Slate, (2560.0, 1440.0)).unwrap();
+        assert_eq!((slate.at, slate.side), ([1100.0, 980.0], 360.0));
+        assert!(slate.side > COLUMN, "it sticks out");
+    }
+
+    #[test]
+    fn a_window_parts_around_the_case_and_closes_without_a_seam() {
+        let place = Place { at: [0.0, 300.0], side: 100.0, exit: Exit::Floor };
+        let window = [10.0, 100.0, 80.0, 900.0];
+        let whole = part(window, [true, true, false, false], [0.0; 4], Some((place, 0.0)));
+        assert_eq!(whole, [(window, [1.0, 1.0, 0.0, 0.0], [0.0; 4])]);
+        let two = part(window, [true, true, false, false], [300.0, 0.0, 0.0, 0.0], Some((place, 1.0)));
+        assert_eq!(two[0], ([10.0, 100.0, 80.0, 188.0], [1.0; 4], [300.0, 0.0, 0.0, 0.0]));
+        assert_eq!(two[1], ([10.0, 412.0, 80.0, 588.0], [1.0, 1.0, 0.0, 0.0], [0.0; 4]));
+        let lying = part([0.0, 0.0, 900.0, 80.0], [false; 4], [0.0; 4], Some((Place { at: [400.0, 0.0], ..place }, 1.0)));
+        assert_eq!((lying[0].0, lying[1].0), ([0.0, 0.0, 388.0, 80.0], [512.0, 0.0, 388.0, 80.0]));
+    }
+
+    fn state() -> State {
+        let mut s = State::new(Config::default(), ClockTime::hms(10, 0, 0), chrono::NaiveDate::from_ymd_opt(2026, 12, 30).unwrap());
+        s.monitor_added("DP-2", (2560, 1440));
+        s
+    }
+
+    fn track(status: Playback) -> Media {
+        let mut track = song("a", "one");
+        (track.status, track.cover) = (status, Some(Cover::File("/a.png".into())));
+        track
+    }
+
+    #[test]
+    fn it_comes_with_a_track_turns_while_it_plays_and_goes_with_the_player() {
+        let mut s = state();
+        assert!(s.cd_view().is_none());
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        assert!(s.cd.running(s.now));
+        s.now += Duration::from_secs(20);
+        s.step_cd(TURN / 4.0);
+        let view = s.cd_view().unwrap();
+        assert_eq!((view.open, view.arm, view.turn), (1.0, 0.0, 0.25));
+
+        s.set_media(playing(vec![track(Playback::Paused)]));
+        s.now += Duration::from_secs(20);
+        s.step_cd(TURN / 4.0);
+        let view = s.cd_view().unwrap();
+        assert_eq!((view.open, view.arm, view.turn), (1.0, 1.0, 0.25), "it stops where it is, the arm leaves");
+
+        s.set_media(playing(vec![]));
+        s.now += Duration::from_secs(20);
+        assert!(s.cd_view().is_none() && !s.cd.running(s.now));
+    }
+
+    #[test]
+    fn a_cover_is_cut_once_for_a_track_and_as_large_as_it_is_shown() {
+        let mut s = state();
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        let disc = s.next_disc().unwrap();
+        assert_eq!((disc.size, s.next_disc()), (312, None));
+        assert!(s.disc_came(disc, true));
+        let mut other = track(Playback::Playing);
+        other.title = Some("two".into());
+        s.set_media(playing(vec![other]));
+        assert_eq!(s.next_disc().unwrap().title.as_deref(), Some("two"), "the same file, another picture");
+        s.set_media(playing(vec![]));
+        assert_eq!((s.next_disc(), &s.cd.here), (None, &None));
+    }
+
+    #[test]
+    fn only_the_cover_of_the_track_that_is_on_lies_on_it() {
+        let mut s = state();
+        let disc = Disc { file: "/a.png".into(), title: None, size: 300 };
+        (s.cd.asked, s.cd.here) = (Some(disc.clone()), None);
+        assert!(s.disc_came(disc.clone(), true) && s.cd.here == Some(disc.clone()));
+        assert!(!s.disc_came(Disc { size: 200, ..disc.clone() }, true), "of another screen");
+        assert!(!s.disc_came(disc, false) && s.cd.here.is_none(), "no picture: a bare disc");
+    }
+}

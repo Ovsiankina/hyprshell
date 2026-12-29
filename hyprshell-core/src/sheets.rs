@@ -5,6 +5,7 @@
 //! Every number is a pixel of a 1920 x 1080 screen. On another one they grow
 //! with its width, see [`Sheets::place`].
 
+use crate::cd::{Exit, Spot};
 use crate::dots::FIELD;
 use crate::living::{Drawn, Field};
 use std::sync::{Arc, LazyLock};
@@ -58,6 +59,8 @@ pub struct Design {
     pub inner: Option<Box4>,
     /// The middle of what a narrow slat of the wallpaper menu shows.
     pub slat: f32,
+    /// The player that parts the second window, see [`crate::cd`].
+    pub cd: Spot,
 }
 
 const NONE: [bool; 4] = [false; 4];
@@ -86,6 +89,7 @@ static SHELF: Design = Design {
     seed: 52.0,
     inner: None,
     slat: 760.0,
+    cd: Spot { middle: [1330.0, 730.0], side: 320.0, exit: Exit::Right },
 };
 
 static RAILS: Design = Design {
@@ -104,6 +108,7 @@ static RAILS: Design = Design {
     seed: 31.0,
     inner: None,
     slat: 1460.0,
+    cd: Spot { middle: [1460.0, 850.0], side: 320.0, exit: Exit::Right },
 };
 
 static PAIR: Design = Design {
@@ -118,6 +123,7 @@ static PAIR: Design = Design {
     seed: 77.0,
     inner: None,
     slat: 960.0,
+    cd: Spot { middle: [1120.0, 850.0], side: 340.0, exit: Exit::Floor },
 };
 
 static CORNER: Design = Design {
@@ -132,6 +138,7 @@ static CORNER: Design = Design {
     seed: 63.0,
     inner: Some([1510.0, 151.0, 31.0, 20.0]),
     slat: 1640.0,
+    cd: Spot { middle: [1730.0, 850.0], side: 320.0, exit: Exit::Right },
 };
 
 /// The fields where nothing moves, in the order of [`Sheets::ALL`].

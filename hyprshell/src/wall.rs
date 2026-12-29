@@ -3,6 +3,7 @@
 //! places ([`scene`]), or the swirl over the whole screen. Or a picture, over all of it or in the column where the paint was;
 //! it comes in slats over what was there. It takes no input.
 
+use crate::cd;
 use crate::feed;
 use crate::living;
 use crate::plate::Plate;
@@ -10,6 +11,7 @@ use crate::quads::{Quads, Shape};
 use crate::slats::{Picture, Slats, Window};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
+use hyprshell_core::cd as cd_core;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::dots;
 use hyprshell_core::sheets::Sheets;
@@ -41,7 +43,7 @@ const SEED: f32 = 31.0;
 pub type Cuts = BTreeMap<(u32, u32), Arc<Picture>>;
 pub type Pictures = BTreeMap<Pic, Cuts>;
 
-pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, Message> {
+pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, disc: Option<&cd::Cut>) -> Element<'a, Message> {
     let p = &v.palette;
     let (w, h) = (v.output.0 as f32, v.output.1 as f32);
     let a = v.arrival;
@@ -63,6 +65,9 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
         half: screen,
     };
     let ground = slab(p.ground, w, h);
+    // The gap grows no faster than the paint around it arrives.
+    let player = v.cd.as_ref().and_then(|c| Some((cd_core::place(&v.base, (w, h))?, c.open * (1.0 - a.bottom))));
+    let the_cd = || v.cd.as_ref().zip(player).map(|(c, (place, open))| cd::view(c, place, open, disc, p, (w, h)));
 
     // The two windows of the column share one pattern, a sixth above the
     // date and the rest below it.
@@ -90,11 +95,11 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     let coming = || v.coming.iter().enumerate().filter_map(|(i, c)| picture(i + 1, &c.pic, c.fit, c.ms));
 
     if let Some(sheets) = v.base.sheets() {
-        let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, date: Some([&v.day, &v.date]), away: a };
+        let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, date: Some([&v.day, &v.date]), away: a, player };
         let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * sheets.scale((w, h)));
         // In `screen` mode it is the paint of every other surface.
         let paint = |slot, eye, seed| Swirl { phase: v.phase + if screen { SEED } else { seed }, ..swirl(slot, 0.0, [w, h], eye, [[0.0; 2]; 4], [0.0; 4]) };
-        return coming().fold(stack![scene(&own, field, paint), feed::view(v)], |all, one| all.push(one)).into();
+        return coming().fold(stack![scene(&own, field, paint), feed::view(v), the_cd()], |all, one| all.push(one)).into();
     }
 
     if !v.base.has_column() {
@@ -116,10 +121,13 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     // Under a picture that stands there is no paint.
     let painted = v.base.paints();
     let upper = painted.then(|| pin(shader(window(0, [none, none, big, big], [0.0, 0.0, a.top * above, 0.0])).width(inner).height(above)).x(PAD));
-    let lower = painted.then(|| {
-        pin(shader(window(1, [big, big, none, none], [a.bottom * below, 0.0, 0.0, 0.0])).width(inner).height(below)).x(PAD).y(above + NOTCH)
-    });
-    let pillar = stack![slab(p.plate, COLUMN, h), upper, pin(date).x(PAD).y(above), lower];
+    let mut pillar = stack![slab(p.plate, COLUMN, h), upper, pin(date).x(PAD).y(above)];
+    if painted {
+        let lower = cd_core::part([x + PAD, above + NOTCH, inner, below], [true, true, false, false], [a.bottom * below, 0.0, 0.0, 0.0], player);
+        for (([left, y, w, h], round, inset), slot) in lower.into_iter().zip(1..) {
+            pillar = pillar.push(pin(shader(window(slot, round.map(|r| big.map(|v| v * r)), inset)).width(w).height(h)).x(left - x).y(y));
+        }
+    }
 
     let slate = stack![
         ground,
@@ -127,6 +135,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
         pin(ghost(clock(&v.time), p.plate, 1.0)).x(x - GHOST.0).y(GHOST.1),
         feed::view(v),
         pin(pillar).x(x).y(-a.column * h),
+        the_cd(),
         under,
     ];
     coming().fold(slate, |all, one| all.push(one)).width(Length::Fill).height(Length::Fill).into()
@@ -143,6 +152,8 @@ pub struct Scene<'s> {
     pub time: &'s str,
     pub date: Option<[&'s str; 2]>,
     pub away: Arrival<f32>,
+    /// Where the player is, and how far the second window has parted for it.
+    pub player: Option<(cd_core::Place, f32)>,
 }
 
 /// `paint` gives the paint for a slot, an eye in parts of the screen and a seed.
@@ -166,9 +177,13 @@ pub fn scene<'a, Message: 'a>(s: &Scene, field: Element<'a, Message>, paint: imp
         let [x, y, w, h] = s.sheets.place(inner, s.size);
         all = all.push(pin(hollow(w, h, size::CORNER_X * k, size::CORNER_Y * k, p.plate).opacity(1.0 - s.away.inner)).x(x).y(y));
     }
-    for (part, slot) in d.paint.iter().zip(s.slot..) {
-        let [x, y, w, h] = s.sheets.place(part.at, s.size);
-        let window = Swirl { radii: radii(part.round), inset: part.from.cover(s.away.bottom, w, h), ..paint(slot, d.eye, d.seed) };
+    let windows = d.paint.iter().zip([None, s.player]).flat_map(|(part, player)| {
+        let at = s.sheets.place(part.at, s.size);
+        cd_core::part(at, part.round, part.from.cover(s.away.bottom, at[2], at[3]), player)
+    });
+    for (([x, y, w, h], round, inset), slot) in windows.zip(s.slot..) {
+        let radii = round.map(|r| [size::CORNER_X * k * r, size::CORNER_Y * k * r]);
+        let window = Swirl { radii, inset, ..paint(slot, d.eye, d.seed) };
         all = all.push(pin(shader(window).width(w).height(h)).x(x).y(y));
     }
     let words = s.date.map(|lines| {
@@ -238,7 +253,7 @@ fn clock(time: &str) -> Dots {
     }
 }
 
-fn slab(color: Rgba, w: f32, h: f32) -> Quads {
+pub fn slab(color: Rgba, w: f32, h: f32) -> Quads {
     let shape: Shape = (Rectangle::with_size(Size::new(w, h)), 0.0, ink(color));
     Quads { size: Size::new(w, h), shapes: vec![shape] }
 }

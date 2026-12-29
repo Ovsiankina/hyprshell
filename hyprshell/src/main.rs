@@ -3,6 +3,7 @@
 //! Data flow: events -> `State` -> `ViewModel` (plain data) -> per-surface
 //! diff -> only surfaces whose view changed are redrawn.
 
+mod cd;
 mod agenda;
 mod answer;
 mod ask;
@@ -54,6 +55,7 @@ mod swirl;
 mod system;
 mod toasts;
 
+use hyprshell_core::cd::Disc;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
@@ -224,6 +226,8 @@ pub enum Message {
     Cover(String, Option<PathBuf>),
     /// The small cover in the bar.
     Art(media::ArtOf, Result<iced::widget::image::Handle, String>),
+    /// A cover was cut round for the player in the wallpaper, or why not.
+    Disc(Disc, Result<iced::widget::image::Handle, String>),
     /// From the tray's host; `None` when it has ended.
     Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
@@ -792,6 +796,8 @@ struct App {
     pictures: run::Pictures,
     /// The wallpaper's, for as long as the state holds them.
     wall_pictures: wall::Pictures,
+    /// The cover in the wallpaper's player.
+    disc: Option<cd::Cut>,
     /// The small ones of the wallpaper menu.
     small: wall_menu::Small,
     /// The small cover in the bar.
@@ -904,6 +910,7 @@ impl App {
             pinned: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
+            disc: None,
             small: wall_menu::Small::new(),
             art: None,
             change_kept: mark,
@@ -1350,6 +1357,15 @@ impl App {
                 let made = made.ok();
                 if self.state.art_came(of, made.is_some()) {
                     self.art = made;
+                }
+                self.reconcile()
+            }
+            Message::Disc(disc, made) => {
+                if let Err(e) = &made {
+                    tracing::warn!("no disc: {}: {e}", disc.file.display());
+                }
+                if self.state.disc_came(disc.clone(), made.is_ok()) {
+                    self.disc = made.ok().map(|picture| (disc, picture));
                 }
                 self.reconcile()
             }
@@ -3312,6 +3328,9 @@ impl App {
         while let Some(path) = self.state.next_small() {
             tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
         }
+        if let Some(disc) = self.state.next_disc() {
+            tasks.push(blocking(move || (cd::cut(&disc), disc)).map(|(made, disc)| Message::Disc(disc, made)));
+        }
         if let Some(space) = self.state.next_look() {
             // Windows that make room say nothing when they are there.
             tasks.push(query_hypr());
@@ -3522,7 +3541,7 @@ impl App {
                 let output = name.as_str();
                 tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
             }),
-            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
+            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures, self.disc.as_ref())),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Star => self.vm.star.as_ref().map(star::view),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),

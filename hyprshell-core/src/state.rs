@@ -1,6 +1,7 @@
 //! Everything the shell knows, in one plain struct. Events mutate it; the
 //! view-model is derived from it. No I/O here.
 
+use crate::cd::Cd;
 use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
@@ -171,6 +172,8 @@ pub struct State {
     /// The dot fields that have moved, by output and by wallpaper: `None` is
     /// the one beside the column.
     pub(crate) fields: BTreeMap<(String, Option<Sheets>), Field>,
+    /// The player in the wallpaper.
+    pub(crate) cd: Cd,
     /// The last lines of the wallpaper's feed.
     pub feed: Feed,
     /// The pictures the shell has decoded, and those it could not.
@@ -390,6 +393,7 @@ impl State {
             typing: false,
             scenes: BTreeMap::new(),
             fields: BTreeMap::new(),
+            cd: Cd::default(),
             feed: Feed::default(),
             ready: BTreeMap::new(),
             unread: BTreeSet::new(),
@@ -1202,6 +1206,7 @@ impl State {
         let gap = elapsed.saturating_sub(self.paint).as_secs_f64();
         // The slowest usual paint is a dozen frames a second.
         self.step_fields(gap.min(0.25));
+        self.step_cd(gap.min(0.25));
         let dt = gap.min(0.1);
         self.surge_phase = (self.surge_phase + dt * PAINT_SPEED * f64::from(self.surge)) % PAINT_PERIOD;
         self.surge *= (-dt * SURGE_DECAY).exp() as f32;

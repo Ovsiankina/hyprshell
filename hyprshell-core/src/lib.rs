@@ -8,6 +8,7 @@ pub mod apps;
 pub mod ask;
 pub mod battery;
 pub mod bluetooth;
+pub mod cd;
 pub mod clock;
 pub mod clocks;
 pub mod color;
