@@ -1,0 +1,29 @@
+# The feed on the wallpaper
+
+What happens on the desktop, as raw lines at the bottom left. Decoration: it takes no input and nobody has to read it. David asked for it and approved this on 2026-12-29, after the terminal in the corner of Palantir's shop.
+
+`[23:06:32] hyprland openwindow 55e1c0,3,kitty`
+
+| | |
+|---|---|
+| **where** | slate, shelf, rails, pair, corner, and a picture in the column. Not on swirl or a picture over the whole screen |
+| **place** | 16 from the left, 44 above the lower edge (the bar is 32), at most 760 wide and never up to a sheet |
+| **height** | a quarter of the screen at most: 15 lines at 1080, 8 under the band of shelf |
+| **text** | the monospace font, 13 on 17. The one place besides ask where it is used |
+| **color** | the time in `accent`, the rest in `ink-2` at 55 %: 2.3 to 1 by day. The gray of the dots (1.1 to 1) cannot be read this small |
+| **the oldest six lines** | fade, a seventh more each |
+
+## What it says
+
+- **`hyprland`**: every event of its socket, but for titles. Events that come twice are said once, as `v2`.
+- **`hyprshellctl`**: each command that reaches the shell, without the path of a picture.
+- **`hyprshell`**: the surfaces it opens, and what it logs from `info` up: a path keeps its last part, and of a warning or an error only its subject is said.
+- **the journal**: systemd, logind, bluetoothd, wireplumber, pipewire, dbus, rtkit and Hyprland's desktop portal. The list is in `feed.rs`. A line that comes again within ten minutes is left out.
+
+Never: titles of windows, what is asked or copied, the arguments of programs, `sudo`.
+
+## Cost
+
+Nothing polls. Lines within 250 ms are one frame. In game mode, where the lines stand still, under a fullscreen window and on a wallpaper without it nothing listens and `journalctl` does not run. The lines are in memory only.
+
+Approaches: a wrapper around `hyprctl` misses what Hyprland starts itself, a log file has to be cleaned up; so the shell listens itself.

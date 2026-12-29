@@ -4,6 +4,7 @@
 use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
+use crate::feed::Feed;
 use crate::living::Field;
 use crate::sheets::Sheets;
 use crate::layout::Layout;
@@ -170,6 +171,8 @@ pub struct State {
     /// The dot fields that have moved, by output and by wallpaper: `None` is
     /// the one beside the column.
     pub(crate) fields: BTreeMap<(String, Option<Sheets>), Field>,
+    /// The last lines of the wallpaper's feed.
+    pub feed: Feed,
     /// The pictures the shell has decoded, and those it could not.
     pub(crate) ready: BTreeMap<Pic, Ready>,
     pub(crate) unread: BTreeSet<Pic>,
@@ -384,6 +387,7 @@ impl State {
             typing: false,
             scenes: BTreeMap::new(),
             fields: BTreeMap::new(),
+            feed: Feed::default(),
             ready: BTreeMap::new(),
             unread: BTreeSet::new(),
             rounds: BTreeMap::new(),

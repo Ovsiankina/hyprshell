@@ -3,6 +3,7 @@
 
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
+use crate::feed;
 use crate::living::Drawn;
 use crate::mark::{Mark, MarkView};
 use crate::media::{self, MusicView};
@@ -56,6 +57,8 @@ pub struct ViewModel {
     pub shades: BTreeMap<String, f32>,
     /// The wallpaper, by monitor name. Empty while hidden.
     pub walls: BTreeMap<String, WallView>,
+    /// One of them has the feed in sight: listen to what happens.
+    pub feed: bool,
     /// The pictures they show, each to be decoded once.
     pub pictures: Vec<wall::Want>,
     /// When another picture is to come.
@@ -354,6 +357,9 @@ pub struct WallView {
     pub arrival: Arrival<f32>,
     /// The dot field of this wallpaper.
     pub dots: Arc<Drawn>,
+    /// What happened last, the newest at the end. Empty where there is no
+    /// room for it.
+    pub feed: Vec<feed::Line>,
 }
 
 /// The quit menu: each part where it is right now, 1 away and 0 home.
@@ -947,7 +953,7 @@ impl ViewModel {
         let shades = shades.map(|(name, alpha)| (name.clone(), alpha)).collect();
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
-        let (mut wall_paints, mut wall_ticks) = (false, false);
+        let (mut wall_paints, mut wall_ticks, mut feeds) = (false, false, false);
         for (name, scene) in state.scenes.iter().filter(|_| state.visible) {
             let Some(monitor) = state.monitors.get(name) else { continue };
             let (base, coming) = scene.at(now, state.config.motion.pace());
@@ -957,6 +963,9 @@ impl ViewModel {
             let paints = base.paints() && (base.sheets().is_none() || state.config.motion.decor_ms > 0);
             wall_paints |= (paints || base.has_date() && state.dots_move()) && !monitor.fullscreen;
             wall_ticks |= base.has_date();
+            let feed = feed::area(&base, monitor.size).filter(|_| !monitor.fullscreen);
+            // In game mode it stands still, as the dots do.
+            feeds |= feed.is_some() && !state.game_mode.on;
             walls.insert(
                 name.clone(),
                 WallView {
@@ -971,6 +980,7 @@ impl ViewModel {
                     time: word(time.clone()),
                     arrival: scene.arrival(now),
                     dots: state.dots(name, &base),
+                    feed: feed.map_or_else(Vec::new, |(_, rows)| state.feed.last(rows)),
                     base,
                     coming,
                 },
@@ -1224,7 +1234,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, feed: feeds, hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 
@@ -2562,6 +2572,26 @@ mod tests {
         s.set_fullscreen_monitors(&[]);
         s.config.swirl.mode = SwirlMode::Still;
         assert_eq!(s.view_model().paint, None, "still costs nothing");
+    }
+
+    #[test]
+    fn the_feed_is_heard_only_while_a_wallpaper_shows_it() {
+        let mut s = state();
+        s.feed.push(vec![feed::Line { time: "23:06:32".into(), text: "hyprshellctl ask".into() }]);
+        let vm = s.view_model();
+        assert!(vm.feed && vm.walls.values().all(|w| w.feed.len() == 1));
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        let vm = s.view_model();
+        assert!(vm.feed && vm.walls["DP-2"].feed.is_empty(), "a covered wallpaper is not redrawn for it");
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        assert!(!s.view_model().feed);
+        s.set_fullscreen_monitors(&[]);
+        s.game_mode.on = true;
+        let vm = s.view_model();
+        assert!(!vm.feed && vm.walls["DP-2"].feed.len() == 1, "it stands still");
+        s.game_mode.on = false;
+        s.toggle();
+        assert!(!s.view_model().feed);
     }
 
     #[test]

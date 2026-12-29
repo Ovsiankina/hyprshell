@@ -19,6 +19,7 @@ pub mod controls;
 pub mod ctl;
 pub mod cut;
 pub mod edges;
+pub mod feed;
 pub mod flash;
 pub mod game;
 pub mod game_mode;

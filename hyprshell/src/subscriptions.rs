@@ -14,6 +14,7 @@ use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, PowerReader, light};
 use hyprshell_core::game_mode::GameReader;
 use hyprshell_core::ctl::{self, Command};
+use hyprshell_core::feed;
 use hyprshell_core::hypr;
 use hyprshell_core::logind::Logind;
 use hyprshell_core::media::{MediaReader, cover};
@@ -54,6 +55,7 @@ const ACCEPT_RETRY_DELAY: Duration = Duration::from_millis(200);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 /// Outputs that come together are one search.
 const LIGHTS_QUIET: Duration = Duration::from_millis(500);
+const FEED_QUIET: Duration = Duration::from_millis(250);
 const READER_RETRY: Duration = Duration::from_secs(3);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
 const MACHINE_FIRST: Duration = Duration::from_millis(200);
@@ -249,6 +251,27 @@ pub fn hyprland_events() -> Subscription<Message> {
             Ok((missed.chain(events.filter(used)), stop))
         };
         reader("hypr-events", connect, |event| event.map_or(Message::HyprDisconnected, Message::Hypr))
+    })
+}
+
+/// The wallpaper's feed. Lines that come together are one message, and one
+/// frame.
+pub fn feed() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let (tx, mut rx) = mpsc::unbounded();
+            let _stops = feed::listen(move |line| drop(tx.unbounded_send(line)));
+            while let Some(first) = rx.next().await {
+                tokio::time::sleep(FEED_QUIET).await;
+                let mut lines = vec![first];
+                while let Ok(line) = rx.try_recv() {
+                    lines.push(line);
+                }
+                if out.send(Message::Feed(lines)).await.is_err() {
+                    break;
+                }
+            }
+        })
     })
 }
 
@@ -818,7 +841,7 @@ pub fn ctl_server() -> Subscription<Message> {
                         };
                         let mut line = String::new();
                         let reply = match BufReader::new(&conn).read_line(&mut line) {
-                            Ok(_) => match line.parse::<Command>() {
+                            Ok(_) => match line.parse::<Command>().inspect(|c| feed::say("hyprshellctl", c.as_str())) {
                                 // The loop itself has to say this one.
                                 Ok(Command::Healthcheck(_)) => {
                                     let (answer, said) = std::sync::mpsc::channel();

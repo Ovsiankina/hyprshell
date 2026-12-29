@@ -3,6 +3,7 @@
 //! places ([`scene`]), or the swirl over the whole screen. Or a picture, over all of it or in the column where the paint was;
 //! it comes in slats over what was there. It takes no input.
 
+use crate::feed;
 use crate::living;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -14,7 +15,7 @@ use hyprshell_core::dots;
 use hyprshell_core::sheets::{Sheets, place, scale};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::WallView;
-use hyprshell_core::wall::{Arrival, Base, Fit, LATE_MS, Pic};
+use hyprshell_core::wall::{Arrival, Base, COLUMN, Fit, LATE_MS, Pic};
 use iced::alignment::Horizontal;
 use iced::widget::text::LineHeight;
 use iced::widget::{column, container, pin, shader, stack, svg, text};
@@ -22,8 +23,7 @@ use iced::{Color, Element, Font, Length, Rectangle, Size};
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
-/// The column, and the sheet on both sides of its windows.
-const COLUMN: f32 = 320.0;
+/// The sheet on both sides of the column's windows.
 const PAD: f32 = 12.0;
 /// The notch that holds the date: two lines of lettering.
 const NOTCH: f32 = 92.0;
@@ -94,7 +94,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
         let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * scale(w));
         // In `screen` mode it is the paint of every other surface.
         let paint = |slot, eye, seed| Swirl { phase: v.phase + if screen { SEED } else { seed }, ..swirl(slot, 0.0, [w, h], eye, [[0.0; 2]; 4], [0.0; 4]) };
-        return coming().fold(stack![scene(&own, field, paint)], |all, one| all.push(one)).into();
+        return coming().fold(stack![scene(&own, field, paint), feed::view(v)], |all, one| all.push(one)).into();
     }
 
     if !v.base.has_column() {
@@ -125,6 +125,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
         ground,
         pin(living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32)).x(x + COLUMN + FIELD.0).y(FIELD.1),
         pin(ghost(clock(&v.time), p.plate, 1.0)).x(x - GHOST.0).y(GHOST.1),
+        feed::view(v),
         pin(pillar).x(x).y(-a.column * h),
         under,
     ];

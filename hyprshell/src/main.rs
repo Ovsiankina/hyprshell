@@ -13,6 +13,7 @@ mod corner;
 mod edge;
 mod control;
 mod face;
+mod feed;
 mod freeze;
 mod lettering;
 mod levels;
@@ -109,16 +110,14 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tracing_subscriber::EnvFilter;
+use tracing_subscriber::layer::SubscriberExt;
+use tracing_subscriber::util::SubscriberInitExt;
 
 const NAMESPACE: &str = "hyprshell";
 
 fn main() -> iced_exwlshell::Result {
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info")),
-        )
-        .init();
+    let filter = EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info"));
+    tracing_subscriber::registry().with(filter).with(tracing_subscriber::fmt::layer()).with(feed::Said).init();
     hyprshell_core::restart::adopt();
     // A picture of a screen has many megabytes. By itself glibc begins to keep
     // such blocks once it has seen one go, 64 MB for each thread that decodes.
@@ -184,6 +183,8 @@ pub enum Message {
     WallsCovered(Vec<String>),
     /// The window that has the focus, and the monitors.
     StarAt(Option<hypr::Client>, Vec<hypr::Monitor>),
+    /// What happened, for the wallpaper.
+    Feed(Vec<hyprshell_core::feed::Line>),
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
@@ -1075,6 +1076,10 @@ impl App {
                 event if event.changes_workspaces() => query_hypr(),
                 _ => Task::none(),
             },
+            Message::Feed(lines) => {
+                self.state.feed.push(lines);
+                self.reconcile()
+            }
             Message::StarAt(window, monitors) => {
                 self.state.star_at(window.as_ref(), &monitors);
                 self.reconcile()
@@ -3313,6 +3318,10 @@ impl App {
                     };
                     let id = window::Id::unique();
                     tracing::debug!("opening {key:?} as {id}");
+                    // The star comes with every focus, which Hyprland says.
+                    if key.1 != Role::Star {
+                        hyprshell_core::feed::say("hyprshell", &format!("open {:?} {}", key.1, key.0).to_lowercase());
+                    }
                     self.windows.insert(key.clone(), id);
                     self.names.insert(id, key.clone());
                     tasks.push(Task::done(Message::NewLayerShell {
@@ -3551,6 +3560,10 @@ impl App {
                     _ => None,
                 }),
                 true => Subscription::none(),
+            },
+            match self.vm.feed {
+                true => subscriptions::feed(),
+                false => Subscription::none(),
             },
             match self.vm.machine {
                 true => subscriptions::machine(self.selected.clone()),
