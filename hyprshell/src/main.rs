@@ -523,7 +523,7 @@ enum Role {
     Pins,
     /// The bulge of the bar.
     Level,
-    /// The star on the window that just got the focus.
+    /// The mark on the window that just got the focus.
     Star,
     /// A corner that opens a panel.
     Corner(CornerAt),

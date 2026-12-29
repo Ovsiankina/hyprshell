@@ -9,6 +9,7 @@ Twenty blobs and plain geometric forms that stand in for the letters of a passwo
 - **Random, never derived from the key.** None of the last eight comes up again, so a row never shows a pattern. The same password looks different every time.
 - **Arrival:** 0.2 s on the spot, in four steps. A torn band with `glitch-red` on the left and `glitch-cyan` on the right, closing until the shape holds. **Exit:** three torn steps in 0.12 s, in a layer that no panel moves. Deleting one letter removes its shape at once.
 - **Only for hidden text.** Never as an icon for an action, never beside a label.
+- **One exception, David's:** ten of them with needle points flash in the middle of the window that gets the focus, `accent-fill` with a thin white line, and a Bayer dither in place of the glitch. `hyprshell-core/src/star.rs` has their corners.
 - Reduced motion shows them whole from the start.
 
 ## In the shell

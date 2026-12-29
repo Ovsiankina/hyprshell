@@ -433,6 +433,7 @@ mod tests {
             ("mark", include_str!("shaders/mark.wgsl")),
             ("plate", include_str!("shaders/plate.wgsl")),
             ("slats", include_str!("shaders/slats.wgsl")),
+            ("star", include_str!("shaders/star.wgsl")),
             ("swirl", include_str!("shaders/swirl.wgsl")),
         ] {
             parsed(name, source);
@@ -444,6 +445,7 @@ mod tests {
         for (name, source, size) in [
             ("swirl", include_str!("shaders/swirl.wgsl"), size_of::<Uniforms>()),
             ("living", include_str!("shaders/living.wgsl"), size_of::<crate::living::Uniforms>()),
+            ("star", include_str!("shaders/star.wgsl"), size_of::<crate::star::Uniforms>()),
         ] {
             let module = parsed(name, source);
             let (_, uniforms) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Uniforms")).unwrap();

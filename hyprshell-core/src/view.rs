@@ -1157,7 +1157,7 @@ impl ViewModel {
             })
         });
         let osd = state.osd.as_ref().and_then(|osd| LevelView::of(state, osd, &palette));
-        let star = state.star_view();
+        let star = state.star_view(palette.accent_fill);
         // Also while the shell is hidden: the program that asked waits.
         let auth = state.auth.as_ref().filter(|c| !c.gone(now));
         let auth_wakes = auth.and_then(|c| c.wake(now));
