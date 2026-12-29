@@ -60,11 +60,17 @@ impl Inline {
     }
 }
 
+/// Quotes, lists and items in one another. What lies deeper is shown at this
+/// depth: a block is copied, compared, drawn and dropped by recursion.
+const DEEP: usize = 16;
+
 pub fn parse(text: &str) -> Vec<Block> {
     let mut open = vec![Open::Blocks(Vec::new())];
     let mut inline = Inline::default();
     let mut code: Option<(String, String)> = None;
     let mut heading = 0;
+    // Open ones that lie too deep to be blocks of their own.
+    let mut deeper = 0;
 
     fn add(open: &mut [Open], block: Block) {
         match open.last_mut() {
@@ -83,6 +89,14 @@ pub fn parse(text: &str) -> Vec<Block> {
 
     for event in Parser::new_ext(text, Options::ENABLE_TABLES) {
         match event {
+            Event::Start(Tag::BlockQuote(_) | Tag::List(_) | Tag::Item | Tag::Table(_)) if deeper > 0 || open.len() > DEEP => {
+                flush(&mut open, &mut inline);
+                deeper += 1;
+            }
+            Event::End(TagEnd::BlockQuote(_) | TagEnd::List(_) | TagEnd::Item | TagEnd::Table) if deeper > 0 => {
+                flush(&mut open, &mut inline);
+                deeper -= 1;
+            }
             Event::Start(tag) => match tag {
                 Tag::Paragraph => flush(&mut open, &mut inline),
                 Tag::Heading { level, .. } => {
@@ -146,12 +160,10 @@ pub fn parse(text: &str) -> Vec<Block> {
                         add(&mut open, Block::Code { lang, code: text });
                     }
                 }
-                TagEnd::TableCell => {
-                    let cell = inline.take();
-                    if let Some(Open::Table { row, .. }) = open.last_mut() {
-                        row.push(cell);
-                    }
-                }
+                TagEnd::TableCell => match open.last_mut() {
+                    Some(Open::Table { row, .. }) => row.push(inline.take()),
+                    _ => flush(&mut open, &mut inline),
+                },
                 TagEnd::TableHead => {
                     if let Some(Open::Table { head, row, .. }) = open.last_mut() {
                         *head = std::mem::take(row);
@@ -410,5 +422,28 @@ mod tests {
         assert_eq!(lights("#!/bin/sh"), [(Plain, "#!/bin/sh")]);
         assert_eq!(lights("it's é"), [(Plain, "it's é")]);
         assert_eq!(lights(""), []);
+    }
+
+    #[test]
+    fn an_answer_nested_without_end_is_still_an_answer() {
+        fn deep(blocks: &[Block]) -> usize {
+            let inner = |b: &Block| match b {
+                Block::Quote(blocks) => 1 + deep(blocks),
+                Block::List { items, .. } => 1 + items.iter().map(|i| deep(i)).max().unwrap_or(0),
+                _ => 0,
+            };
+            blocks.iter().map(inner).max().unwrap_or(0)
+        }
+        let list: String = (0..200).map(|n| format!("{}- a\n", "  ".repeat(n))).collect();
+        let table = format!("{} |a|b|\n{} |-|-|\n{} |c|d|", ">".repeat(40), ">".repeat(40), ">".repeat(40));
+        for text in [format!("{} end", ">".repeat(100_000)), list, table.clone(), format!("{}end", "> - ".repeat(500))] {
+            let blocks = parse(&text);
+            assert!(deep(&blocks) <= DEEP, "{}", deep(&blocks));
+            assert_eq!(blocks, blocks.clone());
+        }
+        // Nothing of it is lost, and what comes after it is as ever.
+        let all = format!("{:?}", parse(&format!("{} end\n\n- after", ">".repeat(100))));
+        assert!(all.contains("end") && parse("> a\n\n- after").last() == parse(&format!("{} end\n\n- after", ">".repeat(100))).last());
+        assert!(["a", "b", "c", "d"].iter().all(|cell| format!("{:?}", parse(&table)).contains(cell)));
     }
 }
