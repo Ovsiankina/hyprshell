@@ -951,6 +951,10 @@ impl App {
                 self.reconcile()
             }
             Message::Media(media) => {
+                // The lock shows the same one, and has only this to know it by.
+                if let Some(player) = media.current().filter(|now| self.state.media.current().is_none_or(|was| was.key != now.key)) {
+                    media::remember(&player.key);
+                }
                 self.state.set_media(media);
                 self.reconcile()
             }

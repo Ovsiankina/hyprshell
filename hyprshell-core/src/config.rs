@@ -5,6 +5,8 @@
 
 use crate::color::Rgba;
 use crate::snip;
+use crate::lock::SHAPES;
+use crate::lock::readings::Info;
 use crate::vitals::Vital;
 use crate::wall::Wallpaper;
 use serde::{Deserialize, Serialize};
@@ -73,11 +75,35 @@ impl Wall {
 pub struct Lock {
     /// The PAM service that checks the password: a file under /etc/pam.d.
     pub pam: String,
+    /// The readings under the clock, in this order. Without a battery `bat`
+    /// is `temp`.
+    pub info: Vec<Info>,
+    /// Whether what plays has a plate.
+    pub media: bool,
+    /// What can stand for a letter.
+    pub shapes: Shapes,
 }
 
 impl Default for Lock {
     fn default() -> Self {
-        Self { pam: "hyprlock".into() }
+        Self { pam: "hyprlock".into(), info: Info::DEFAULT.to_vec(), media: true, shapes: Shapes::Word("all".into()) }
+    }
+}
+
+/// `"all"`, or a list of names.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Shapes {
+    Word(String),
+    Names(Vec<String>),
+}
+
+impl Shapes {
+    pub fn names(&self) -> Vec<&'static str> {
+        match self {
+            Shapes::Word(_) => SHAPES.to_vec(),
+            Shapes::Names(own) => own.iter().filter_map(|name| SHAPES.into_iter().find(|s| s == name)).collect(),
+        }
     }
 }
 
@@ -607,6 +633,22 @@ impl Config {
         if pam.is_empty() || !pam.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || pam.starts_with('.') {
             p.push(format!("lock.pam must be the name of a file under /etc/pam.d, got {pam:?}"));
         }
+        let lock = &self.lock;
+        if let Some((_, twice)) = lock.info.iter().enumerate().find(|(i, info)| lock.info[..*i].contains(info)) {
+            p.push(format!("lock.info lists {} twice", twice.name()));
+        }
+        match &lock.shapes {
+            Shapes::Word(all) if all == "all" => {}
+            Shapes::Names(own) if !own.is_empty() => {
+                if let Some(name) = own.iter().find(|name| !SHAPES.contains(&name.as_str())) {
+                    p.push(format!("lock.shapes has no shape {name:?}; there are {}", SHAPES.join(", ")));
+                }
+                if let Some((_, twice)) = own.iter().enumerate().find(|(i, name)| own[..*i].contains(name)) {
+                    p.push(format!("lock.shapes lists {twice} twice"));
+                }
+            }
+            _ => p.push("lock.shapes must be \"all\" or a list of names".to_string()),
+        }
         let song = &self.song;
         if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
             p.push(format!("song.every_s must be at least 1 and song.timeout_s from there to 120, got {} and {}", song.every_s, song.timeout_s));
@@ -1124,6 +1166,29 @@ mod tests {
         }
         assert_eq!(Config::parse("[lock]\npam = \"system-local-login\"\n").unwrap().lock.pam, "system-local-login");
         assert_eq!(Config::default().lock.pam, "hyprlock");
+    }
+
+    #[test]
+    fn the_lock_shows_what_it_is_told_to() {
+        use crate::lock::{SHAPES, readings::Info};
+        let lock = |text: &str| Config::parse(&format!("[lock]\n{text}\n")).map(|c| c.lock);
+        let plain = Config::default().lock;
+        assert_eq!((plain.info.as_slice(), plain.media, plain.shapes.names()), ([Info::Cpu, Info::Gpu, Info::Mem, Info::Bat].as_slice(), true, SHAPES.to_vec()));
+        let own = lock("info = [\"temp\", \"mem\"]\nmedia = false\nshapes = [\"star\", \"blob\"]").unwrap();
+        assert_eq!((own.info, own.media, own.shapes.names()), (vec![Info::Temp, Info::Mem], false, vec!["star", "blob"]));
+        assert_eq!(lock("shapes = \"all\"").unwrap(), plain);
+        assert_eq!(lock("info = []").unwrap().info, []);
+        for (bad, says) in [
+            ("info = [\"cpu\", \"cpu\"]", "lock.info lists cpu twice"),
+            ("shapes = \"some\"", "lock.shapes must be \"all\" or a list"),
+            ("shapes = []", "lock.shapes must be \"all\" or a list"),
+            ("shapes = [\"blob\", \"circle\"]", "\"circle\""),
+            ("shapes = [\"blob\", \"blob\"]", "lock.shapes lists blob twice"),
+        ] {
+            let problems = lock(bad).unwrap_err().to_string();
+            assert!(problems.contains(says), "{bad}: {problems}");
+        }
+        assert!(lock("info = [\"fan\"]").is_err());
     }
 
     #[test]

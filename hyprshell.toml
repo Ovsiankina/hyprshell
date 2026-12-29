@@ -106,3 +106,6 @@ recognize = "songrec recognize --json"  # gets the path of a wav file; songrec s
 
 [lock]
 pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d
+info = ["cpu", "gpu", "mem", "bat"]  # the readings under the clock, in this order; also "temp", which takes the place of bat on a machine without a battery
+media = true           # what plays, with its controls; false: no plate, and no player is asked
+shapes = "all"         # what stands for the letters of the password, or a list of names: blob splat puddle drip bean pair trio clover petal slab leaf tri kite hex star burst arch pill step cross
