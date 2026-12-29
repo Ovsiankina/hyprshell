@@ -49,7 +49,8 @@ use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList};
 use hyprshell_core::apply::Told;
-use hyprshell_core::config::{self, Boxes, Config, Does, Look};
+use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
+use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::Turn;
 use hyprshell_core::battery::{self, Watch};
 use hyprshell_core::edges;
@@ -70,7 +71,7 @@ use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
 use hyprshell_core::osk;
 use hyprshell_core::polkit;
-use hyprshell_core::tray::{self as programs, Hand as TrayHand};
+use hyprshell_core::tray::{self as tray_core, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
@@ -195,7 +196,7 @@ pub enum Message {
     /// The file of a cover on the web, `None` when it did not come.
     Cover(String, Option<PathBuf>),
     /// From the tray's host; `None` when it has ended.
-    Tray(Option<programs::Update>),
+    Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
     TrayHand(String, TrayHand),
     Updates(hyprshell_core::updates::Updates),
@@ -226,8 +227,10 @@ pub enum Message {
     WallChanged(Option<String>, PathBuf),
     /// Why this file, or none in this folder, is the wallpaper.
     NoPicture(PathBuf, String),
-    /// The other programs have the colors.
+    /// The command of `[colors] apply` has run.
     Applied,
+    /// The programs of `[apps]` have the colors.
+    Dressed,
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
     /// The clipboard history, read when run is to list it.
@@ -648,7 +651,7 @@ struct App {
     chat_kept: u64,
     chat_keeping: bool,
     /// The way to the tray's host, while it runs.
-    tray: Option<programs::Orders>,
+    tray: Option<tray_core::Orders>,
     /// The polkit agent, while the shell is one.
     polkit: Option<polkit::Door>,
     /// Counts the tries to become it.
@@ -670,6 +673,10 @@ struct App {
     telling: bool,
     /// What the file says since it was last written.
     news: Told,
+    /// The colors for the programs of `[apps]` that are still to be written,
+    /// and whether some are being written.
+    wear: Option<(Apps, Colors)>,
+    dressing: bool,
     /// The shell's own notes that have a button.
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
@@ -758,6 +765,8 @@ impl App {
             news: told.clone(),
             told,
             telling: false,
+            wear: None,
+            dressing: false,
             own_notes: BTreeMap::new(),
             asked: None,
             unfrozen: Default::default(),
@@ -794,7 +803,12 @@ impl App {
         .map(|(file, drain)| Message::BatteryFound(file, drain));
         // Known before the menu opens: without it there is no button.
         let power = blocking(Power::read).map(Message::PowerRead);
-        (app, Task::batch([hypr_start(), awake, power, battery]))
+        // Not with the defaults a broken file leaves.
+        let dress = match app.state.config_error {
+            None => app.dress_apps(app.state.config.apps.clone(), app.state.config.colors.clone()),
+            Some(_) => Task::none(),
+        };
+        (app, Task::batch([hypr_start(), awake, power, battery, dress]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -883,7 +897,12 @@ impl App {
                     Ok(_) => tracing::info!("config reloaded from {}", self.config_path.display()),
                     Err(e) => tracing::error!("{e}"),
                 }
-                self.set_config(result)
+                // The file's colors, not those of a dot in the hand.
+                let dress = match &result {
+                    Ok(config) => self.dress_apps(config.apps.clone(), config.colors.clone()),
+                    Err(_) => Task::none(),
+                };
+                Task::batch([self.set_config(result), dress])
             }
             Message::Hypr(event) => match event {
                 hypr::Event::Workspace { .. } => {
@@ -1099,14 +1118,14 @@ impl App {
             }
             Message::Tray(update) => {
                 match update {
-                    Some(programs::Update::Ready(orders)) => self.tray = Some(orders),
-                    Some(programs::Update::Now(tray)) => {
+                    Some(tray_core::Update::Ready(orders)) => self.tray = Some(orders),
+                    Some(tray_core::Update::Now(tray)) => {
                         tracing::debug!("tray: {} items, menu {}", tray.items.len(), tray.menu.is_some());
                         self.state.set_tray(tray);
                     }
                     None => {
                         self.tray = None;
-                        self.state.set_tray(programs::Tray::default());
+                        self.state.set_tray(tray_core::Tray::default());
                     }
                 }
                 self.reconcile()
@@ -1875,9 +1894,13 @@ impl App {
                 Some(newer) if newer != look => self.save(newer),
                 _ => {
                     self.news = Told::of(&look);
-                    self.tell_others()
+                    Task::batch([self.dress_apps(look.apps, look.colors), self.tell_others()])
                 }
             },
+            Message::Dressed => {
+                self.dressing = false;
+                self.dress_next()
+            }
             Message::Applied => {
                 self.telling = false;
                 self.tell_others()
@@ -2516,6 +2539,27 @@ impl App {
         blocking(write).map(Message::Saved)
     }
 
+    /// The programs of `[apps]` get these colors: one writing at a time, and
+    /// the last colors always. Files that are right already are left alone.
+    fn dress_apps(&mut self, apps: Apps, colors: Colors) -> Task<Message> {
+        self.wear = Some((apps, colors));
+        self.dress_next()
+    }
+
+    fn dress_next(&mut self) -> Task<Message> {
+        let Some((apps, colors)) = self.wear.take_if(|_| !self.dressing) else { return Task::none() };
+        self.dressing = true;
+        blocking(move || match programs::Home::find() {
+            Some(home) => {
+                for problem in programs::follow(&home, &apps, &colors, &*runner()) {
+                    tracing::error!("colors: {problem}");
+                }
+            }
+            None => tracing::info!("dry run: no colors for other programs"),
+        })
+        .map(|()| Message::Dressed)
+    }
+
     /// Hand what the file says now to the command of the config, if it is
     /// news to it: one at a time, and the last state always.
     fn tell_others(&mut self) -> Task<Message> {
@@ -2697,7 +2741,7 @@ impl App {
         }
         self.state.settle_bars();
         if self.state.stray_menu() && let Some(orders) = &self.tray {
-            orders.send(programs::Order::Close);
+            orders.send(tray_core::Order::Close);
         }
         let mut new = self.state.view_model();
         // An agent that may show no card is none: polkit hears a dismissal

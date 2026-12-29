@@ -4,8 +4,9 @@
 //! What the hand picks goes into `config.colors` at once, so every surface
 //! recolors during a drag. The file follows when the hand lets go.
 
-use crate::config::{Colors, Mode};
-use crate::controls::{Field, Order};
+use crate::config::{Colors, Does, Mode, SwirlMode};
+use crate::controls::{Field, Order, Tile};
+use crate::little::LittleView;
 use crate::mark::{Mark, MarkView};
 use crate::side::Panel;
 use crate::state::State;
@@ -33,6 +34,12 @@ pub enum Hand {
     Enter,
     Harmony,
     Night,
+    /// The next way the paint moves.
+    Moves,
+    /// Open the list of the programs that follow.
+    Programs,
+    /// Take the colors of the picture on the wallpaper.
+    Picture,
     /// The preset after the one that shows.
     NextPreset,
     /// Keep the colors as a new preset.
@@ -75,6 +82,13 @@ pub struct ColorView {
     pub typing: bool,
     pub note: String,
     pub night: bool,
+    pub moves: SwirlMode,
+    /// How many programs follow.
+    pub programs: String,
+    /// The little menu with the programs, until it has left.
+    pub little: Option<LittleView>,
+    /// There is a picture whose colors it could take.
+    pub picture: bool,
     /// The preset the colors are, or that they are none.
     pub preset: String,
     pub can_save: bool,
@@ -99,7 +113,9 @@ impl ColorMenu {
 impl State {
     /// A hand in the color menu.
     pub fn colors(&mut self, hand: Hand) -> Order {
-        if !self.color_open() {
+        // The arrows are not the wheel's while the list of programs lies over it.
+        let covered = self.controls.menu.as_ref().is_some_and(|m| m.open && m.tile == Tile::Colors);
+        if !self.color_open() || covered && matches!(hand, Hand::Key(_)) {
             return Order::Nothing;
         }
         let Some(menu) = &mut self.color else { return Order::Nothing };
@@ -144,16 +160,34 @@ impl State {
             Hand::NextPreset => wheel.next_preset(),
             Hand::SavePreset => wheel.save_preset(),
             Hand::Revert => wheel.revert(),
-            Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back => {}
+            Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back | Hand::Moves | Hand::Programs | Hand::Picture => {}
         }
         self.config.colors = wheel.colors().clone();
         match hand {
             Hand::Back => self.swap_colors(),
+            Hand::Moves => {
+                // On from what is to be seen; game mode has no say in it then.
+                let at = SwirlMode::ALL.iter().position(|m| *m == self.swirl_mode()).map_or(0, |i| i + 1);
+                self.game_mode.let_go(Does::Paint);
+                self.config.swirl.mode = SwirlMode::ALL[at % SwirlMode::ALL.len()];
+                order = Order::Save;
+            }
+            Hand::Programs => self.open_programs(),
+            Hand::Picture => {
+                self.colors_from_picture(true, None);
+                self.sync_colors();
+                order = Order::Save;
+            }
             // Nothing goes up after these, and a preset is kept at once.
             Hand::LetGo | Hand::Enter | Hand::LightStep(_) | Hand::SavePreset if self.colors_changed() => order = Order::Save,
             _ => {}
         }
         order
+    }
+
+    /// The little menu that is there is the color menu's.
+    pub(crate) fn programs_there(&self) -> bool {
+        self.controls.menu.as_ref().is_some_and(|m| m.tile == Tile::Colors)
     }
 
     /// Whether the file has to follow. It says so once.
@@ -188,6 +222,10 @@ impl State {
             typing: menu.typed.is_some(),
             note: wheel.note(),
             night: self.config.colors.mode == Mode::Night,
+            moves: self.swirl_mode(),
+            programs: self.config.apps.says(),
+            little: self.controls.little_view(&panel.output, self.now, &self.config).filter(|_| self.programs_there()),
+            picture: self.picture_shows(),
             preset: wheel.preset().to_string(),
             can_save: wheel.can_save(),
             can_revert: wheel.can_revert(),
@@ -253,6 +291,51 @@ mod tests {
         s.colors(Hand::Revert);
         assert_eq!(s.config.colors, Colors::default());
         assert_eq!(s.colors(Hand::LetGo), Order::Save);
+    }
+
+    #[test]
+    fn the_paint_moves_another_way_at_once_and_game_mode_lets_go_of_it() {
+        let mut s = open();
+        assert_eq!((view(&s).moves, s.colors(Hand::Moves)), (SwirlMode::Panel, Order::Save));
+        assert_eq!((view(&s).moves, s.config.swirl.mode), (SwirlMode::Screen, SwirlMode::Screen));
+        (s.config.game.mode.does, s.game_mode.on) = (vec![Does::Paint], true);
+        s.follow_game_mode();
+        assert_eq!(view(&s).moves, SwirlMode::Still, "what is to be seen");
+        s.colors(Hand::Moves);
+        assert_eq!((view(&s).moves, s.config.swirl.mode), (SwirlMode::Panel, SwirlMode::Panel));
+    }
+
+    #[test]
+    fn the_list_of_programs_lies_over_the_menu_and_esc_takes_it_away_first() {
+        use crate::little::{Choice, Hand as Little};
+        use crate::programs::Program;
+        let mut s = open();
+        assert_eq!((view(&s).programs.as_str(), view(&s).little.is_some()), ("all 4", false));
+        assert_eq!(s.colors(Hand::Programs), Order::Nothing);
+        s.advance(Duration::from_secs(5));
+        let little = view(&s).little.unwrap();
+        assert_eq!((little.title, little.slide, little.dim), ("programs", 0.0, 0.0));
+        let rows: Vec<_> = little.options.iter().map(|o| (o.name.as_str(), o.value, o.apart)).collect();
+        assert_eq!(rows[0], ("gtk", Choice::Says { on: true, word: "when a program opens" }, false));
+        assert_eq!(rows[3], ("vs code", Choice::Says { on: true, word: "at once" }, false));
+        assert_eq!(rows[4], ("editors stay dark", Choice::Switch { on: true, narrow: false }, true));
+        assert_eq!(little.small, Some("kitty and vs code keep their dark ground by day."));
+        assert_eq!(s.little(Little::Follow(Program::Qt)), Order::Save);
+        assert_eq!(s.little(Little::EditorsDark), Order::Save);
+        assert_eq!((view(&s).programs.as_str(), s.config.apps.editors_dark), ("3 of 4", false));
+        let before = s.config.colors.clone();
+        s.colors(Hand::Key(Arrow::Right));
+        assert_eq!(s.config.colors, before, "the wheel is covered");
+        assert!(s.back());
+        assert!(s.color_open() && s.view_model().motion);
+        s.advance(Duration::from_secs(6));
+        assert!(view(&s).little.is_none() && !s.view_model().motion);
+        assert!(!s.back(), "then the panel");
+        // It leaves with the panel, and does not come back in the control menu.
+        s.colors(Hand::Programs);
+        s.close_side(Side::Right);
+        assert!(!s.controls.menu.as_ref().unwrap().open);
+        assert_eq!(s.colors(Hand::Programs), Order::Nothing);
     }
 
     #[test]
