@@ -34,6 +34,8 @@ mod stand_in;
 
 use crate::freeze::Frozen;
 use hyprshell_core::battery::Handover;
+use hyprshell_core::game_mode;
+use hyprshell_core::living::{self, Drawn, Field};
 use hyprshell_core::lock::faillock::Record;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
@@ -294,6 +296,8 @@ pub enum Message {
     Told,
     /// The machine hibernates soon, or no longer does: the shell says so.
     Battery(Option<Handover>),
+    /// Game mode went on or off.
+    Gaming(bool),
     /// The record of failures blocks the account no more.
     Cleared,
     /// What the compositor says of its monitors, asked once a minute.
@@ -346,6 +350,8 @@ struct Shown {
     player: Option<look::Player>,
     /// `hibernates in 42 s`.
     battery: Option<String>,
+    /// The dot field of each output.
+    dots: BTreeMap<String, Arc<Drawn>>,
 }
 
 /// The hand on the player's line. One order at a time: the knob follows the
@@ -400,6 +406,11 @@ struct App {
     asleep: bool,
     /// The countdown the shell told of.
     handover: Option<Handover>,
+    /// The dot field of each output, and when they went on last.
+    fields: BTreeMap<String, Field>,
+    dotted: Duration,
+    /// Game mode is on: they stand still.
+    gaming: bool,
     /// Where failures are counted.
     record: Option<Record>,
 }
@@ -446,6 +457,9 @@ impl App {
             begun: false,
             asleep: false,
             handover: None,
+            fields: BTreeMap::new(),
+            dotted: Duration::ZERO,
+            gaming: game_mode::mark().is_some_and(|path| path.exists()),
             record,
         };
         // The lock is asked for with the first message; its surfaces follow.
@@ -539,6 +553,10 @@ impl App {
             }
             Message::Battery(handover) => {
                 self.handover = handover;
+                Task::none()
+            }
+            Message::Gaming(on) => {
+                self.gaming = on;
                 Task::none()
             }
             Message::Cleared => {
@@ -764,6 +782,13 @@ impl App {
             // The stills have done their part: they are freed here.
             self.stills.values_mut().for_each(|still| *still = None);
         }
+        // The time in which they stood still does not count.
+        let gap = now.saturating_sub(std::mem::replace(&mut self.dotted, now)).as_secs_f64().min(0.25);
+        let go = self.config.dots_live() && !self.gaming && !self.asleep;
+        for name in self.surfaces.values().filter_map(|s| s.output.as_ref()) {
+            let field = self.fields.entry(name.clone()).or_insert_with(|| Field::new(&look::FIELD, living::seed()));
+            field.step(if go { gap } else { 0.0 });
+        }
         let local = chrono::Local::now();
         let shown = Shown {
             view,
@@ -776,6 +801,7 @@ impl App {
             vitals: self.vitals.clone(),
             player: self.player(now),
             battery: battery.and_then(|b| b.says(clock)),
+            dots: self.fields.iter().map(|(name, field)| (name.clone(), field.drawn())).collect(),
         };
         if self.shown.as_ref() != Some(&shown) {
             self.shown = Some(shown);
@@ -815,6 +841,7 @@ impl App {
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
                     battery: shown.battery.as_deref(),
+                    living: here.and_then(|name| shown.dots.get(name)),
                 },
                 size,
             )
@@ -832,6 +859,7 @@ impl App {
             if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
             if self.exit == Exit::No && self.config.lock.media { Subscription::run(playing) } else { Subscription::none() },
             if self.exit == Exit::No { Subscription::run(countdown) } else { Subscription::none() },
+            if self.exit == Exit::No { Subscription::run(gaming) } else { Subscription::none() },
             match self.record.clone().filter(|_| self.lock.waits()) {
                 Some(record) => Subscription::run_with(record, cleared),
                 None => Subscription::none(),
@@ -977,6 +1005,23 @@ fn countdown() -> impl iced::futures::Stream<Item = Message> {
             let file = path.clone();
             let now = tokio::task::spawn_blocking(move || Handover::read(&file)).await.ok().flatten();
             if iced::futures::SinkExt::send(&mut out, Message::Battery(now)).await.is_err() || iced::futures::StreamExt::next(&mut rx).await.is_none() {
+                return;
+            }
+        }
+    })
+}
+
+/// Whether game mode is on, which the shell marks with a file.
+fn gaming() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let Some(path) = game_mode::mark() else { return };
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel(1);
+        let _watcher = match crate::subscriptions::watch_file(&path, None, tx) {
+            Ok(watcher) => watcher,
+            Err(e) => return tracing::warn!("lock: a change of game mode will not be seen: {e}"),
+        };
+        loop {
+            if iced::futures::SinkExt::send(&mut out, Message::Gaming(path.exists())).await.is_err() || iced::futures::StreamExt::next(&mut rx).await.is_none() {
                 return;
             }
         }

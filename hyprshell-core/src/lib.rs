@@ -30,6 +30,7 @@ pub mod jotter;
 pub mod keys;
 pub mod layout;
 pub mod little;
+pub mod living;
 pub mod lock;
 pub mod logind;
 pub mod mark;

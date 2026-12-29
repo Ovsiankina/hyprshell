@@ -429,6 +429,7 @@ mod tests {
             ("freeze", include_str!("shaders/freeze.wgsl")),
             ("grain", include_str!("shaders/grain.wgsl")),
             ("graph", include_str!("shaders/graph.wgsl")),
+            ("living", include_str!("shaders/living.wgsl")),
             ("mark", include_str!("shaders/mark.wgsl")),
             ("plate", include_str!("shaders/plate.wgsl")),
             ("slats", include_str!("shaders/slats.wgsl")),
@@ -440,9 +441,14 @@ mod tests {
 
     #[test]
     fn the_uniforms_are_as_large_as_the_shader_reads_them() {
-        let module = parsed("swirl", include_str!("shaders/swirl.wgsl"));
-        let (_, uniforms) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Uniforms")).unwrap();
-        let naga::TypeInner::Struct { span, .. } = uniforms.inner else { panic!("a struct") };
-        assert_eq!(span as usize, size_of::<Uniforms>());
+        for (name, source, size) in [
+            ("swirl", include_str!("shaders/swirl.wgsl"), size_of::<Uniforms>()),
+            ("living", include_str!("shaders/living.wgsl"), size_of::<crate::living::Uniforms>()),
+        ] {
+            let module = parsed(name, source);
+            let (_, uniforms) = module.types.iter().find(|(_, t)| t.name.as_deref() == Some("Uniforms")).unwrap();
+            let naga::TypeInner::Struct { span, .. } = uniforms.inner else { panic!("a struct") };
+            assert_eq!(span as usize, size, "{name}");
+        }
     }
 }

@@ -835,6 +835,12 @@ pub enum ConfigError {
 }
 
 impl Config {
+    /// The dot fields may move: neither a still paint nor motion without
+    /// decoration was asked for.
+    pub fn dots_live(&self) -> bool {
+        self.swirl.mode != SwirlMode::Still && self.motion.decor_ms > 0
+    }
+
     /// `$HYPRSHELL_CONFIG`, else `$XDG_CONFIG_HOME/hyprshell/hyprshell.toml`,
     /// else `~/.config/hyprshell/hyprshell.toml`.
     pub fn default_path() -> PathBuf {

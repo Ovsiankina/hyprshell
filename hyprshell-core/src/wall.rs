@@ -12,6 +12,8 @@ use crate::color::Rgba;
 use crate::config::{Colors, home};
 use crate::hypr::Layer;
 use crate::inks::Inks;
+use crate::dots::FIELD;
+use crate::living::{self, DESIGN, Drawn, Field};
 use crate::motion::{Pace, SLOW, Tween};
 use crate::state::State;
 use chrono::{DateTime, DurationRound, Local, TimeDelta};
@@ -19,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
 use std::fmt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 /// One wallpaper, as the config names it.
@@ -289,6 +292,33 @@ impl Scene {
 pub(crate) type Own = (Option<[Rgba; 4]>, Option<Rgba>);
 
 impl State {
+    /// The dots of the wallpapers move. Never in game mode, whatever belongs
+    /// to it, and not with a still paint or without decoration in motion.
+    pub(crate) fn dots_move(&self) -> bool {
+        self.config.dots_live() && !self.game_mode.on
+    }
+
+    /// The fields somebody can see go on.
+    pub(crate) fn step_fields(&mut self, seconds: f64) {
+        if !self.visible || !self.dots_move() {
+            return;
+        }
+        let pace = self.config.motion.pace();
+        for (name, scene) in &self.scenes {
+            let base = scene.at(self.now, pace).0;
+            if self.monitors.get(name).is_some_and(|m| !m.fullscreen) && base.has_column() {
+                self.fields.entry(name.clone()).or_insert_with(|| Field::new(&FIELD, living::seed())).step(seconds);
+            }
+        }
+    }
+
+    pub(crate) fn dots(&self, output: &str) -> Arc<Drawn> {
+        match self.fields.get(output).filter(|_| self.config.dots_live()) {
+            Some(field) => field.drawn(),
+            None => DESIGN.clone(),
+        }
+    }
+
     /// What the config wants on this output.
     pub fn wall(&self, output: &str) -> &Show {
         self.config.wallpaper.on.get(output).unwrap_or(&self.config.wallpaper.show)

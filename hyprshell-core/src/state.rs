@@ -4,6 +4,7 @@
 use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
+use crate::living::Field;
 use crate::layout::Layout;
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
@@ -165,6 +166,8 @@ pub struct State {
     pub typing: bool,
     /// The wallpaper of every output. See [`crate::wall`].
     pub(crate) scenes: BTreeMap<String, Scene>,
+    /// The dot fields that have moved, by output.
+    pub(crate) fields: BTreeMap<String, Field>,
     /// The pictures the shell has decoded, and those it could not.
     pub(crate) ready: BTreeMap<Pic, Ready>,
     pub(crate) unread: BTreeSet<Pic>,
@@ -378,6 +381,7 @@ impl State {
             draft: String::new(),
             typing: false,
             scenes: BTreeMap::new(),
+            fields: BTreeMap::new(),
             ready: BTreeMap::new(),
             unread: BTreeSet::new(),
             rounds: BTreeMap::new(),
@@ -600,6 +604,7 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
+        self.fields.remove(name);
         self.shades.forget(name);
         self.bar_under.retain(|(n, _)| n != name);
         self.close_pops(|output| output == name);
@@ -1179,7 +1184,10 @@ impl State {
     /// One frame of the paint, `elapsed` after the shell started.
     pub fn paint_tick(&mut self, elapsed: Duration) {
         // A long gap means the timer was off, not that a frame took that long.
-        let dt = elapsed.saturating_sub(self.paint).as_secs_f64().min(0.1);
+        let gap = elapsed.saturating_sub(self.paint).as_secs_f64();
+        // The slowest usual paint is a dozen frames a second.
+        self.step_fields(gap.min(0.25));
+        let dt = gap.min(0.1);
         self.surge_phase = (self.surge_phase + dt * PAINT_SPEED * f64::from(self.surge)) % PAINT_PERIOD;
         self.surge *= (-dt * SURGE_DECAY).exp() as f32;
         if self.surge < 0.01 {

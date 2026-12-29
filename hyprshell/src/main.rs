@@ -18,6 +18,7 @@ mod lettering;
 mod levels;
 mod link;
 mod little;
+mod living;
 mod lock;
 mod mark;
 mod options;
@@ -60,7 +61,7 @@ use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList, PICTURE_SIDE, 
 use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
 use hyprshell_core::programs::{self, Apps};
-use hyprshell_core::game_mode::Turn;
+use hyprshell_core::game_mode::{self, Turn};
 use hyprshell_core::battery::{self, Handover};
 use hyprshell_core::edges::{self, CornerAt};
 use hyprshell_core::flash;
@@ -820,6 +821,9 @@ struct App {
     battery: Option<PathBuf>,
     /// The countdown the lock screen was told.
     handover: Option<Handover>,
+    /// Whether it was told of game mode. Not yet at the start: a shell that
+    /// died leaves its mark.
+    game_told: Option<bool>,
     down: Down,
     selected: subscriptions::Selected,
     /// What the file of the game menu holds, and whether it is being written.
@@ -910,6 +914,7 @@ impl App {
             writer: None,
             battery: None,
             handover: None,
+            game_told: None,
             down: Down::default(),
             selected: subscriptions::Selected::default(),
             kept,
@@ -3381,6 +3386,20 @@ impl App {
             tasks.push(
                 blocking(move || {
                     if let Err(e) = Handover::keep(handover, &path) {
+                        tracing::warn!("{}: {e}", path.display());
+                    }
+                })
+                .discard(),
+            );
+        }
+        let game = self.state.game_mode.on;
+        if self.game_told != Some(game)
+            && let Some(path) = game_mode::mark()
+        {
+            self.game_told = Some(game);
+            tasks.push(
+                blocking(move || {
+                    if let Err(e) = game_mode::set_mark(game, &path) {
                         tracing::warn!("{}: {e}", path.display());
                     }
                 })

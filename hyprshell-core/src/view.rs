@@ -3,6 +3,7 @@
 
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
+use crate::living::Drawn;
 use crate::mark::{Mark, MarkView};
 use crate::media::{self, MusicView};
 use crate::run::{Held, Mini};
@@ -351,6 +352,8 @@ pub struct WallView {
     /// `11:39`, for the ghost clock.
     pub time: String,
     pub arrival: Arrival<f32>,
+    /// The dot field of this wallpaper.
+    pub dots: Arc<Drawn>,
 }
 
 /// The quit menu: each part where it is right now, 1 away and 0 home.
@@ -950,7 +953,7 @@ impl ViewModel {
             let (base, coming) = scene.at(now, state.config.motion.pace());
             // Nothing of this is on a picture: its view does not change with it.
             let word = |text: String| if base.has_column() { text.to_lowercase() } else { String::new() };
-            wall_paints |= base.paints() && !monitor.fullscreen;
+            wall_paints |= (base.paints() || base.has_column() && state.dots_move()) && !monitor.fullscreen;
             wall_ticks |= base.has_column();
             walls.insert(
                 name.clone(),
@@ -965,6 +968,7 @@ impl ViewModel {
                     date: word(state.date.format("%-d %B").to_string()),
                     time: word(time.clone()),
                     arrival: scene.arrival(now),
+                    dots: state.dots(name),
                     base,
                     coming,
                 },
@@ -2556,6 +2560,35 @@ mod tests {
         s.set_fullscreen_monitors(&[]);
         s.config.swirl.mode = SwirlMode::Still;
         assert_eq!(s.view_model().paint, None, "still costs nothing");
+    }
+
+    #[test]
+    fn the_dots_stop_where_they_are_in_game_mode_and_go_on_from_there() {
+        let mut s = state();
+        s.config.game.mode.does.clear();
+        let mut at = 0;
+        let mut run = |s: &mut State, seconds: u64| {
+            (0..seconds * 10).for_each(|_| {
+                at += 100;
+                s.paint_tick(Duration::from_millis(at));
+            });
+            s.view_model()
+        };
+        let design = s.view_model().walls["DP-2"].dots.clone();
+        let moved = run(&mut s, 20);
+        assert_ne!(moved.walls["DP-2"].dots, design);
+        assert_ne!(moved.walls["DP-2"].dots, moved.walls["DP-3"].dots, "two monitors do not move in step");
+        s.game_mode.on = true;
+        let held = run(&mut s, 20);
+        assert_eq!(held.walls["DP-2"].dots, moved.walls["DP-2"].dots, "though the paint moves");
+        assert_ne!(held.walls["DP-2"].phase, moved.walls["DP-2"].phase);
+        s.game_mode.on = false;
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        let covered = run(&mut s, 20);
+        assert_eq!(covered.walls["DP-2"], WallView { phase: 0.0, ..held.walls["DP-2"].clone() });
+        assert_ne!(covered.walls["DP-3"].dots, held.walls["DP-3"].dots);
+        s.config.swirl.mode = SwirlMode::Still;
+        assert_eq!(s.view_model().walls["DP-3"].dots, design);
     }
 
     #[test]

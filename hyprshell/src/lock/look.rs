@@ -11,6 +11,7 @@ use super::{Message, Stroke};
 use crate::bar::trace;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
+use crate::living;
 use crate::lettering::{caption, chip, faded, icon, known_width, small, words};
 use crate::options;
 use crate::plate::Plate;
@@ -19,6 +20,7 @@ use crate::shapes::{self, slab, tinted};
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind};
+use hyprshell_core::living::Drawn;
 use hyprshell_core::lock::place::{self, BEAT_PITCH, CELL_GAP, MODE, NOTCH, PASSWORD, PLAYER, Place, RAIL};
 use hyprshell_core::lock::readings::{Reading, Vitals};
 use hyprshell_core::lock::{LockView, Sheet};
@@ -65,6 +67,8 @@ pub struct Scene<'a> {
     pub player: Option<&'a Player>,
     /// How long until the machine hibernates.
     pub battery: Option<&'a str>,
+    /// The dots behind the plates, once it is known which output this is.
+    pub living: Option<&'a Arc<Drawn>>,
 }
 
 const SEED: f32 = 52.0;
@@ -77,7 +81,8 @@ const RAISE: f32 = 1.0;
 /// The two slits of a plate: 3 wide, 13 and 25 from the rail.
 const SLITS: [[f32; 2]; 2] = [[10.0, 3.0], [22.0, 3.0]];
 /// The lock's own dot field.
-const FIELD: [&str; 5] = [r"....\.o.o\..o", r".....oo/..o.o", r"....o/o/.....", r"o.\./...o....", r"...o.o......."];
+pub const FIELD: [&str; 5] = [r"....\.o.o\..o", r".....oo/..o.o", r"....o/o/.....", r"o.\./...o....", r"...o.o......."];
+const FIELD_PITCH: f32 = 40.0;
 const CONTRAST: &[u8] = include_bytes!("../../assets/icons/contrast.svg");
 
 /// The player's two arrows: the shell's icons with the lock's heavier line.
@@ -306,7 +311,6 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     .width(across - 5.0)
     .height(NOTCH);
     let (digits, dw, dh) = clock(s.time, f64::from(pl.pitch));
-    let field = picture(&FIELD, 40.0);
     let wide = pl.cols as f32 * BEAT_PITCH;
     let mut readings = stack![Space::new().width(across + 18.0).height(140.0)];
     for (i, r) in cells.iter().enumerate() {
@@ -317,6 +321,17 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     // The plates hang off the right rail and are cut at it: they come out
     // from under it. What is on them fades in and drops, unit by unit.
     let floor = (h * 0.44).round();
+    let field = s.living.map(|drawn| {
+        let width = living::size(drawn, FIELD_PITCH).0;
+        pin(living::view(drawn.clone(), Rgba { a: seen * (1.0 - a.field), ..p.plate }, FIELD_PITCH)).x(w - 30.0 - width).y(floor)
+    });
+    // No dot shows in the slit between two plates. Below the player's there is
+    // no field: that one ends higher on every output.
+    let between = s.field.then(|| {
+        let (next, width) = pl.player.map_or((pl.mode, MODE.0), |y| (y, PLAYER.0 - pl.shrink));
+        let top = pl.password + PASSWORD.1;
+        pin(slab(Rgba { a: seen * (1.0 - a.field), ..p.ground }, width, next - top)).x(right).y(top)
+    });
     let content = |i: usize| (1.0 - a.content[i], a.content[i]);
     let password_w = PASSWORD.0 - pl.shrink;
     let (field_alpha, field_drop) = content(0);
@@ -373,7 +388,8 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     let mut all = stack![
         still,
         ground,
-        pin(tinted(field.0, field.1, field.2, faded(p.plate, seen * (1.0 - a.field)))).x(w - 30.0 - field.1).y(floor),
+        field,
+        between,
         pin(container(date).height(NOTCH)).x(right + 44.0).y(top + date_drop),
         pin(tinted(digits, dw, dh, faded(p.ink, time_alpha))).x(right + 44.0).y(top + NOTCH + 14.0 + time_drop),
         pin(readings).x(right + 35.0).y(top + NOTCH + 14.0 + 6.0 * pl.pitch + 16.0),

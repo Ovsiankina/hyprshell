@@ -15,6 +15,7 @@ use crate::state::State;
 use crate::sysbus::{BusError, Follower, Stop, builder};
 use crate::vitals::sysfs::Battery;
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use zbus::Address;
 
@@ -83,6 +84,20 @@ impl GameMode {
     /// Whether Hyprland's effects are to be off.
     pub fn effects_off(&self) -> bool {
         self.taken.contains_key(&Does::Effects)
+    }
+}
+
+/// Is there while game mode is on, beside Hyprland's sockets: the lock screen
+/// is another process, and its dots stand still too. `None` without a session.
+pub fn mark() -> Option<PathBuf> {
+    Some(crate::hypr::instance_dir().ok()?.join(".hyprshell.game"))
+}
+
+/// Blocking.
+pub fn set_mark(on: bool, path: &Path) -> std::io::Result<()> {
+    match on {
+        true => std::fs::write(path, ""),
+        false => std::fs::remove_file(path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }),
     }
 }
 

@@ -3,6 +3,7 @@
 //! screen. Or a picture, over all of it or in the column where the paint was;
 //! it comes in slats over what was there. It takes no input.
 
+use crate::living;
 use crate::quads::{Quads, Shape};
 use crate::slats::{Picture, Slats, Window};
 use crate::swirl::Swirl;
@@ -17,7 +18,7 @@ use iced::widget::text::LineHeight;
 use iced::widget::{column, container, pin, shader, stack, svg, text};
 use iced::{Color, Element, Font, Length, Rectangle, Size};
 use std::collections::BTreeMap;
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::{Arc, Mutex};
 
 /// The column, and the sheet on both sides of its windows.
 const COLUMN: f32 = 320.0;
@@ -124,7 +125,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     };
     let slate = stack![
         ground,
-        pin(ghost(FIELD_SVG.clone())).x(x + COLUMN + FIELD.0).y(FIELD.1),
+        pin(living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32)).x(x + COLUMN + FIELD.0).y(FIELD.1),
         pin(ghost(clock(&v.time))).x(x - GHOST.0).y(GHOST.1),
         pin(pillar).x(x).y(-a.column * h),
         under,
@@ -138,8 +139,6 @@ fn drawn(rows: &[impl AsRef<str>], pitch: f64) -> Dots {
     let (svg, w, h) = dots::svg(rows, pitch);
     (svg::Handle::from_memory(svg.into_bytes()), w, h)
 }
-
-static FIELD_SVG: LazyLock<Dots> = LazyLock::new(|| drawn(&dots::FIELD, dots::FIELD_PITCH));
 
 /// The time in dots. It is drawn anew once per minute, not once per view.
 fn clock(time: &str) -> Dots {
