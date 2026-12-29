@@ -5,8 +5,8 @@
 
 use crate::Message;
 use hyprshell_core::agenda::Timer;
-use crate::freeze::Frozen;
 use crate::run::Want;
+use crate::slats::Picture;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::battery::BatteryReader;
@@ -29,7 +29,9 @@ use hyprshell_core::polkit;
 use hyprshell_core::tray;
 use hyprshell_core::updates::Updates;
 use hyprshell_core::vitals::{Sampler, Vital};
+use hyprshell_core::inks;
 use hyprshell_core::wall;
+use hyprshell_core::wall_menu::SLAT;
 use iced::advanced::image::Handle;
 use iced::futures::channel::mpsc;
 use iced::futures::{SinkExt, StreamExt};
@@ -343,18 +345,70 @@ pub fn wallpaper(want: wall::Want) -> Subscription<Message> {
             let made = tokio::task::spawn_blocking(move || {
                 let start = Instant::now();
                 let least = of.sizes.iter().fold((1, 1), |a, b| (a.0.max(b.0), a.1.max(b.1)));
-                let picture = pictures::decode(&of.path, least)?;
-                let cut = |size: &(u32, u32)| {
-                    let part = pictures::cover(&picture, *size);
-                    (*size, Arc::new(Frozen::picture(part.width(), part.height(), part.into_raw())))
-                };
+                let picture = pictures::decode(&of.pic.path, least)?;
+                let cut = |size: &(u32, u32)| (*size, Arc::new(Picture::new(*size, pictures::cover(&picture, *size).into_raw())));
                 let all = of.sizes.iter().map(cut).collect();
+                // The ones the menu shows for it.
+                let inks = inks::of(&pictures::cover(&picture, SLAT));
                 tracing::info!("wallpaper: {}x{} for {:?} in {:?}", picture.width(), picture.height(), of.sizes, start.elapsed());
-                Ok(all)
+                Ok((all, inks))
             });
             // An error here is a panic in a decoder: a file nobody can read.
             let made = made.await.unwrap_or_else(|e| Err(e.to_string()));
             let _ = out.send(Message::WallPicture(want, made)).await;
+        })
+    })
+}
+
+/// The pictures in this folder, now and after every change in it.
+pub fn wall_folder(folder: PathBuf) -> Subscription<Message> {
+    Subscription::run_with(folder, |folder| {
+        let folder = folder.clone();
+        stream::channel(1, async move |mut out| {
+            let (mut tx, mut rx) = mpsc::channel::<()>(1);
+            let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
+                // Reading a file is an event too; only a change counts.
+                if res.is_ok_and(|ev| !matches!(ev.kind, notify::EventKind::Access(_))) {
+                    let _ = tx.try_send(());
+                }
+            });
+            let mut watcher = match watcher {
+                Ok(watcher) => watcher,
+                Err(e) => return tracing::warn!("wallpaper: {e}"),
+            };
+            if let Err(e) = notify::Watcher::watch(&mut watcher, &folder, notify::RecursiveMode::NonRecursive) {
+                tracing::warn!("wallpaper: cannot watch {}: {e}", folder.display());
+            }
+            loop {
+                let dir = folder.clone();
+                let Ok(found) = tokio::task::spawn_blocking(move || pictures::list(&dir)).await else { return };
+                let found = found.unwrap_or_else(|e| {
+                    tracing::warn!("wallpaper: {}: {e}", folder.display());
+                    Vec::new()
+                });
+                if out.send(Message::WallFiles(found)).await.is_err() || rx.next().await.is_none() {
+                    return;
+                }
+                // A copy of many files says it many times.
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        })
+    })
+}
+
+/// The moment another wallpaper is to come.
+pub fn wall_change(at: SystemTime) -> Subscription<Message> {
+    Subscription::run_with(at, |at| {
+        let at = *at;
+        stream::channel(1, async move |mut out| {
+            loop {
+                // Not before now, which no timer can be set to; and a clock that
+                // was set may end the sleep too early.
+                until(at.max(SystemTime::now()) + TICK_MARGIN).await;
+                if out.send(Message::WallChange).await.is_err() {
+                    return;
+                }
+            }
         })
     })
 }

@@ -7,6 +7,7 @@ mode = "day"           # day | night
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]  # the four inks, most to least
 # text = "#15101A"     # moved in lightness, never in hue, until it reads
 # accent = "#6F1FD0"   # the same as lettering; exact as a fill
+from_picture = false   # true: swirl and accent are those of the picture on the wallpaper, and the next one brings its own
 # apply = ""           # a command that gives the colors to other programs, see docs/colors.md; empty: none
 # "save as preset" in the color menu adds these at the end of the file, 32 at most. Rename or
 # delete them there; a color that is left out is the design's.
@@ -20,10 +21,13 @@ mode = "day"           # day | night
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame
 fps = 24               # 1 to 240; screen mode uses half
 
-[wallpaper]
-kind = "slate"         # slate | swirl | picture; the control menu and hyprshellctl wallpaper write this and the next one
-picture = ""           # the image file of the kind picture: png, jpg, webp, bmp, svg, and avif with magick
-folder = "~/Pictures/Wallpapers"  # where hyprshellctl wallpaper random looks; not in the folders inside it
+[wallpaper]             # hyprshellctl wallpaper opens a menu that writes all of this but the folder
+show = "slate"         # slate | swirl | an image file: png, jpg, webp, bmp, svg, and avif with magick
+folder = "~/Pictures/Wallpapers"  # the pictures of the menu and of hyprshellctl wallpaper random; not those in the folders inside it
+fit = "screen"         # screen: the picture fills the screen; column: it takes the place of the paint in the slate column
+change = "never"       # never | hour | day | login: when another picture comes by itself, while a picture is the wallpaper
+# [wallpaper.on]       # what one screen shows in place of show, by its name
+# DP-3 = "swirl"
 
 [motion]
 controls_ms = 90       # per control; larger is slower, 0 turns it off

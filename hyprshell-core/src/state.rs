@@ -34,7 +34,8 @@ use crate::vitals::{Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
-use crate::wall::Arrival;
+use crate::wall::{Own, Pic, Ready, Scene};
+use crate::wall_menu::WallMenu;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -140,12 +141,22 @@ pub struct State {
     /// keyboard.
     pub draft: String,
     pub typing: bool,
-    /// The picture of the config could not be read.
-    pub(crate) picture_failed: bool,
-    /// Counts the times it was asked for by hand.
-    pub(crate) picture_round: u32,
-    /// The wallpaper's slow parts, the same on every monitor.
-    pub wall: Arrival<Tween>,
+    /// The wallpaper of every output. See [`crate::wall`].
+    pub(crate) scenes: BTreeMap<String, Scene>,
+    /// The pictures the shell has decoded, and those it could not.
+    pub(crate) ready: BTreeMap<Pic, Ready>,
+    pub(crate) unread: BTreeSet<Pic>,
+    /// How often each file was to be read again.
+    pub(crate) rounds: BTreeMap<PathBuf, u32>,
+    /// The user's own swirl and accent, while a picture's are in the config.
+    pub(crate) own_inks: Option<Own>,
+    pub(crate) look_news: bool,
+    /// The hour, day or session the picture last changed in, and this session.
+    pub(crate) change_mark: Option<String>,
+    pub(crate) session: String,
+    /// The wallpaper menu, until it has left, and the pictures it last found.
+    pub wall_menu: Option<WallMenu>,
+    pub(crate) wall_files: Vec<PathBuf>,
     /// The last `j/monitors` and `j/workspaces` replies. Empty until
     /// Hyprland has answered.
     pub hypr_monitors: Vec<hypr::Monitor>,
@@ -236,6 +247,7 @@ impl BarMotion {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Keys {
     Run,
+    Walls,
     Ask,
     Quit,
     Game,
@@ -266,6 +278,7 @@ impl State {
         let pace = config.motion.pace();
         let mut notes = Notes::default();
         notes.limits = Limits::of(&config);
+        let own_inks = Self::own_inks_at_start(&config);
         Self {
             config,
             config_error: None,
@@ -314,9 +327,16 @@ impl State {
             jotter: String::new(),
             draft: String::new(),
             typing: false,
-            picture_failed: false,
-            picture_round: 0,
-            wall: Arrival::playing(Duration::ZERO, pace),
+            scenes: BTreeMap::new(),
+            ready: BTreeMap::new(),
+            unread: BTreeSet::new(),
+            rounds: BTreeMap::new(),
+            own_inks,
+            look_news: false,
+            change_mark: None,
+            session: String::new(),
+            wall_menu: None,
+            wall_files: Vec::new(),
             hypr_monitors: Vec::new(),
             workspaces: Vec::new(),
             focused: FocusedWindow::desktop(),
@@ -355,6 +375,8 @@ impl State {
             snip.settle(now, pace);
         }
         self.snip.take_if(|s| s.gone(now));
+        self.wall_menu.take_if(|m| m.gone(now));
+        self.hang();
     }
 
     /// The one rule for the keyboard: whoever takes it closes the others that
@@ -364,6 +386,9 @@ impl State {
         self.snip.take_if(|s| s.is_picking());
         if who != Keys::Run {
             self.close_run();
+        }
+        if who != Keys::Walls {
+            self.close_wall_menu();
         }
         if who != Keys::Ask {
             self.close_side(Side::Left);
@@ -464,6 +489,7 @@ impl State {
     /// Also called when a known monitor changes its mode or scale.
     pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
         self.monitors.entry(name.to_string()).or_default().size = size;
+        self.hang();
         self.with_game(|_, _| ());
     }
 
@@ -475,6 +501,8 @@ impl State {
             self.run = None;
         }
         self.sides.retain(|_, panel| panel.output != name);
+        self.wall_menu.take_if(|m| m.output == name);
+        self.hang();
         self.quit.take_if(|q| q.output == name);
         self.osk.take_if(|k| k.output == name);
         // The frames no longer fit the outputs. A recorder ends by itself.
@@ -598,8 +626,12 @@ impl State {
                 self.take_keyboard(Keys::Ask);
                 self.answered = false;
             }
-            // It takes no keys before it is clicked, but snip is in its way.
-            Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
+            // It takes no keys before it is clicked, but snip is in its way,
+            // and the wallpaper menu reaches under it.
+            Side::Right => {
+                self.snip.take_if(|s| s.is_picking());
+                self.close_wall_menu();
+            }
         }
         let pace = self.config.motion.pace();
         let rows = side.rows(self.notes.cards());
@@ -945,7 +977,8 @@ impl State {
                     self.weather_more = None;
                     self.weather_next = self.now;
                 }
-                self.set_wall(config.wallpaper.clone());
+                let changes = config.wallpaper.change != self.config.wallpaper.change;
+                let follows = config.colors.from_picture && !self.config.colors.from_picture;
                 for (part, new) in [(Does::Paint, config.swirl.mode != self.config.swirl.mode), (Does::Bar, config.bar.autohide != self.config.bar.autohide)] {
                     if new {
                         self.game_mode.let_go(part);
@@ -955,6 +988,13 @@ impl State {
                 self.config_error = None;
                 self.agenda.pomodoro.tune(&self.config.pomodoro);
                 self.sync_colors();
+                if changes {
+                    self.set_change(self.config.wallpaper.change);
+                }
+                if follows {
+                    self.colors_from_picture(true, None);
+                }
+                self.hang();
                 self.with_game(|_, _| ());
             }
             Err(e) => self.config_error = Some(e),
@@ -1001,7 +1041,6 @@ impl State {
         let (now, pace) = (self.now, self.config.motion.pace());
         if self.visible {
             self.bar.come(now, pace);
-            self.wall = Arrival::playing(now, pace);
         } else {
             self.bar.leave(now);
             // Their surfaces go without a word about the pointer.
@@ -1010,6 +1049,8 @@ impl State {
         // Whatever held the keyboard lets go and does not come back by itself.
         self.osk = None;
         self.run = None;
+        self.wall_menu = None;
+        self.hang();
         self.close_pops(|_| true);
         self.sides.clear();
         self.quit = None;

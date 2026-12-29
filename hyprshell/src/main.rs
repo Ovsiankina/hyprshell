@@ -22,6 +22,7 @@ mod quads;
 mod quit;
 mod readout;
 mod wall;
+mod wall_menu;
 mod tray;
 mod bar;
 mod game;
@@ -31,6 +32,7 @@ mod hit;
 mod icons;
 mod run;
 mod sheet;
+mod slats;
 mod side;
 mod snip;
 mod subscriptions;
@@ -69,6 +71,9 @@ use hyprshell_core::tray::{self as programs, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
+use hyprshell_core::inks::Inks;
+use hyprshell_core::wall::{Show, Want};
+use hyprshell_core::wall_menu::{self as wall_small, Button as WallButton, Hand as WallHand};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
 use hyprshell_core::readout::Touch;
@@ -199,9 +204,18 @@ pub enum Message {
     RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>, Vec<apps::slash::Script>)>),
     RunInput(String),
     /// The wallpaper's picture, or why there is none.
-    WallPicture(hyprshell_core::wall::Want, Result<wall::Pictures, String>),
-    /// Another picture out of the folder.
-    WallChosen(PathBuf),
+    WallPicture(Want, Result<(wall::Cuts, Inks), String>),
+    /// The wallpaper menu: the monitor to open it on, a hand on it, the
+    /// pictures in its folder, and a small one.
+    WallsAt(Option<String>),
+    Walls(WallHand),
+    WallFiles(Vec<PathBuf>),
+    WallSmall(PathBuf, Result<(wall_small::Small, iced::widget::image::Handle), String>),
+    /// Another picture out of the folder, for one screen or for all.
+    WallRandom(Option<String>, PathBuf),
+    /// It is time for another one, and there it is.
+    WallChange,
+    WallChanged(Option<String>, PathBuf),
     /// Why this file, or none in this folder, is the wallpaper.
     NoPicture(PathBuf, String),
     /// The other programs have the colors.
@@ -400,6 +414,8 @@ pub struct Captured {
 enum Role {
     Side(Side),
     Run,
+    /// The wallpaper menu.
+    Walls,
     /// The strip that brings a hidden bar back. It is there before the bar,
     /// which comes up over it.
     Edge,
@@ -458,6 +474,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let run = vm.run.iter().map(|r| {
         let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
         ((r.output.clone(), Role::Run), place)
+    });
+    let wall_menu = vm.wall_menu.iter().map(|m| {
+        let place = Place { size: LayerSize::px(m.width as u32, wall_menu::HEIGHT as u32), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
+        ((m.output.clone(), Role::Walls), place)
     });
     let bars = vm.bars.keys().map(|name| {
         let place = Place {
@@ -527,13 +547,14 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
         })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    edges.chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Run => a.run == b.run,
+        Role::Walls => a.wall_menu == b.wall_menu,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Readout(_) => a.readout == b.readout,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
@@ -559,6 +580,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
             v.open
         }
         Role::Run => vm.run.as_ref()?.open,
+        Role::Walls => vm.wall_menu.as_ref()?.open,
         Role::Quit => vm.quit.as_ref()?.open,
         Role::Game => vm.game.as_ref()?.open,
         Role::Tray(pinned) => *pinned,
@@ -607,8 +629,12 @@ struct App {
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
     pictures: run::Pictures,
-    /// The wallpaper's, while a picture is it.
+    /// The wallpaper's, for as long as the state holds them.
     wall_pictures: wall::Pictures,
+    /// The small ones of the wallpaper menu.
+    small: wall_menu::Small,
+    /// When the wallpaper last changed by itself, as the file has it.
+    change_kept: Option<String>,
     /// What the other programs were told last, and whether they are being told.
     told: Told,
     telling: bool,
@@ -667,6 +693,8 @@ impl App {
         state.kept = kept.clone();
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
+        let mark = change_file().and_then(|path| std::fs::read_to_string(path).ok());
+        state.restore_change(mark.clone(), std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default());
         let vm = state.view_model();
         let epoch = state.epoch;
         let told = Told::of(&Look::of(&state.config));
@@ -695,6 +723,8 @@ impl App {
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
+            small: wall_menu::Small::new(),
+            change_kept: mark,
             news: told.clone(),
             told,
             telling: false,
@@ -1070,7 +1100,7 @@ impl App {
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
-                self.state.read_picture_again();
+                self.state.read_all_again();
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
@@ -1222,6 +1252,10 @@ impl App {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
                     Some((_, Role::Quit)) => quit_key(event, id),
+                    Some((_, Role::Walls)) => {
+                        let empty = self.state.wall_menu.as_ref().is_some_and(|m| m.text.is_empty());
+                        wall_key(&event, empty).map(Message::Walls).or_else(|| menu_key(event, id))
+                    }
                     Some(_) => menu_key(event, id),
                     None => None,
                 };
@@ -1385,20 +1419,78 @@ impl App {
             // `hyprshellctl` answers this one by itself.
             Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
-                self.state.switch_wallpaper();
-                Task::batch([self.reconcile(), self.keep_look()])
+                if self.state.wall_menu_open() {
+                    self.state.close_wall_menu();
+                    self.reconcile()
+                } else {
+                    focused_monitor(Message::WallsAt)
+                }
             }
-            Message::Ctl(Command::WallpaperRandom) => {
-                let (folder, current) = (self.state.config.wallpaper.folder(), self.state.config.wallpaper.path());
-                worker(move || match hyprshell_core::pictures::random(&folder, &current) {
-                    Ok(picture) => Some(Message::WallChosen(picture)),
-                    Err(e) => Some(Message::NoPicture(folder, e)),
-                })
+            Message::WallsAt(name) => {
+                if let Some(name) = name {
+                    self.state.open_wall_menu(&name);
+                }
+                self.reconcile()
+            }
+            Message::Walls(hand) => {
+                // The pointer takes the keyboard from the field.
+                let pressed = matches!(hand, WallHand::Press | WallHand::Button(_));
+                let random = match self.state.walls_do(hand) {
+                    true => self.random_wall(self.state.wall_target(), self.state.wall_menu.as_ref().map(|m| m.output.clone())),
+                    false => Task::none(),
+                };
+                let focus = if pressed && self.state.wall_menu_open() { focus_walls() } else { Task::none() };
+                Task::batch([self.reconcile(), random, focus])
+            }
+            Message::WallFiles(files) => {
+                self.state.walls_found(files);
+                self.reconcile()
+            }
+            Message::WallSmall(path, made) => {
+                let small = made.map(|(small, picture)| {
+                    self.small.insert(path.clone(), picture);
+                    small
+                });
+                if let Err(e) = &small {
+                    tracing::warn!("wallpaper: {}: {e}", path.display());
+                }
+                self.state.small_came(path, small);
+                self.reconcile()
+            }
+            Message::Ctl(Command::WallpaperRandom) => self.random_wall(None, None),
+            Message::WallRandom(target, path) => {
+                let Some(show) = path.to_str().map(|path| Show::File(path.into())) else { return Task::none() };
+                self.state.random_came(show, target.as_deref());
+                self.reconcile()
+            }
+            Message::WallChange => {
+                let folder = self.state.config.wallpaper.folder();
+                let due = self.state.change_due().into_iter().map(|(output, current)| {
+                    let folder = folder.clone();
+                    worker(move || match hyprshell_core::pictures::random(&folder, &current) {
+                        Ok(path) => Some(Message::WallChanged(output, path)),
+                        Err(e) => {
+                            tracing::error!("wallpaper: {}: {e}", folder.display());
+                            None
+                        }
+                    })
+                });
+                let due = Task::batch(due.collect::<Vec<_>>());
+                Task::batch([self.reconcile(), due])
+            }
+            Message::WallChanged(output, path) => {
+                // Not over what was chosen meanwhile.
+                let now = output.as_deref().map_or(&self.state.config.wallpaper.show, |o| self.state.wall(o)).clone();
+                if let (Some(path), Show::File(_)) = (path.to_str(), now) {
+                    self.state.change_wall(Show::File(path.into()), output.as_deref());
+                }
+                self.reconcile()
             }
             // Relative to what, or no text: the config could not hold it.
-            Message::Ctl(Command::WallpaperPicture(path)) | Message::WallChosen(path) => match path.to_str().filter(|_| path.is_absolute()) {
-                Some(path) => {
-                    self.state.choose_picture(path);
+            Message::Ctl(Command::WallpaperPicture(path)) => match path.to_str().filter(|_| path.is_absolute()) {
+                Some(name) => {
+                    self.state.read_again(path.clone());
+                    self.state.choose(Show::File(name.into()), None);
                     Task::batch([self.reconcile(), self.keep_look()])
                 }
                 None => {
@@ -1414,18 +1506,21 @@ impl App {
             }
             Message::WallPicture(want, made) => {
                 // Another one was chosen meanwhile.
-                if self.vm.picture.as_ref() != Some(&want) {
+                if !self.vm.pictures.contains(&want) {
                     return Task::none();
                 }
                 match made {
-                    Ok(pictures) => {
-                        self.wall_pictures = pictures;
+                    Ok((cuts, inks)) => {
+                        self.wall_pictures.insert(want.pic.clone(), cuts);
+                        self.state.picture_ready(want, inks);
+                        // One that only came in another size is no other view.
                         let walls = self.windows.iter().filter(|((_, role), _)| *role == Role::Wall);
-                        Task::batch(walls.map(|(_, id)| Task::done(Message::Redraw(*id))))
+                        let walls = Task::batch(walls.map(|(_, id)| Task::done(Message::Redraw(*id))).collect::<Vec<_>>());
+                        Task::batch([self.reconcile(), walls])
                     }
                     Err(e) => {
-                        self.state.picture_unreadable();
-                        Task::batch([self.reconcile(), Task::done(Message::NoPicture(want.path, e))])
+                        self.state.picture_unreadable(want.pic.clone());
+                        Task::batch([self.reconcile(), Task::done(Message::NoPicture(want.pic.path, e))])
                     }
                 }
             }
@@ -1735,6 +1830,7 @@ impl App {
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
+                    Some((_, Role::Walls)) => self.state.close_wall_menu(),
                     Some((_, Role::Side(Side::Right))) if self.state.back() => {}
                     Some((_, Role::Side(side))) => self.state.close_side(*side),
                     Some((_, Role::Quit)) => self.state.close_quit(),
@@ -1761,6 +1857,7 @@ impl App {
             }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
+                Some((_, Role::Walls)) => focus_walls(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1866,10 +1963,7 @@ impl App {
                 self.state.agenda.add(&text);
                 self.keep_agenda()
             }
-            Slash::Wallpaper => {
-                self.state.switch_wallpaper();
-                self.keep_look()
-            }
+            Slash::Wallpaper => focused_monitor(Message::WallsAt),
             Slash::WipeClipboard => worker(move || failed("clipboard", "not wiped", apps::clip::wipe(shots::runner()).err()?.to_string())),
             Slash::Script { path, args } => {
                 let argv: Vec<_> = std::iter::once(path.to_string_lossy().into_owned()).chain(args).collect();
@@ -2123,7 +2217,7 @@ impl App {
     fn battery_read(&mut self, battery: &hyprshell_core::vitals::sysfs::Battery) -> Task<Message> {
         let orders = self.state.set_battery(battery.clone());
         if let (Some(text), Some(path)) = (self.state.controls.drain.news(), Drain::path()) {
-            keep_drain(path, text);
+            keep_text(path, text);
         }
         let power = self.obey_all(orders);
         let said = self.watch.read(battery, &self.state.config.battery, std::time::SystemTime::now());
@@ -2310,6 +2404,18 @@ impl App {
 
     fn in_colors(&self, id: window::Id) -> bool {
         matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) && self.state.color_open()
+    }
+
+    /// Another picture of the folder than the one that is there, for one screen
+    /// or for all.
+    fn random_wall(&self, target: Option<String>, seen: Option<String>) -> Task<Message> {
+        let wall = &self.state.config.wallpaper;
+        let current = seen.as_deref().map_or(&wall.show, |output| self.state.wall(output)).path().unwrap_or_default();
+        let folder = wall.folder();
+        worker(move || match hyprshell_core::pictures::random(&folder, &current) {
+            Ok(picture) => Some(Message::WallRandom(target, picture)),
+            Err(e) => Some(Message::NoPicture(folder, e)),
+        })
     }
 
     fn keep_look(&mut self) -> Task<Message> {
@@ -2525,15 +2631,25 @@ impl App {
         if new.run.is_none() {
             self.pictures.clear();
         }
-        if new.picture.is_none() {
-            self.wall_pictures.clear();
-        }
+        self.wall_pictures.retain(|pic, _| self.state.picture_held(pic));
+        self.small.retain(|path, _| self.state.small_kept(path));
         if new.game == self.vm.game {
             new.game = self.vm.game.clone();
         }
         let wanted = places(&new);
         let before = places(&self.vm);
         let mut tasks = Vec::new();
+        if self.state.look_news() {
+            tasks.push(self.keep_look());
+        }
+        while let Some(path) = self.state.next_small() {
+            tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
+        }
+        let mark = self.state.change_mark().map(String::from);
+        if mark.is_some() && mark != self.change_kept && let (Some(path), Some(text)) = (change_file(), mark.clone()) {
+            self.change_kept = mark;
+            keep_text(path, text);
+        }
 
         for (key, id) in self.windows.clone() {
             if !wanted.contains_key(&key) {
@@ -2567,7 +2683,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
                                 // The tray's sheets lie where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
+                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -2658,6 +2774,7 @@ impl App {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
+            Role::Walls => self.vm.wall_menu.as_ref().map(|m| wall_menu::view(m, &self.small, Message::Walls)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
                 let on_media = |what| Message::MediaDo(None, what);
@@ -2751,7 +2868,9 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
-            self.vm.picture.clone().map_or_else(Subscription::none, subscriptions::wallpaper),
+            Subscription::batch(self.vm.pictures.iter().cloned().map(subscriptions::wallpaper)),
+            self.vm.wall_folder.clone().map_or_else(Subscription::none, subscriptions::wall_folder),
+            self.vm.wall_change.map_or_else(Subscription::none, subscriptions::wall_change),
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::ctl_server(),
@@ -2851,7 +2970,7 @@ const MOTION_FRAME: Duration = Duration::from_micros(8333);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Walls | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }
@@ -2902,6 +3021,25 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
     }
 }
 
+/// Keys of the wallpaper menu that no other has. Held down, a key flies
+/// through the folder, and uses nothing.
+fn wall_key(event: &iced::Event, empty: bool) -> Option<WallHand> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
+    match key.as_ref() {
+        Key::Named(Named::ArrowRight | Named::ArrowDown) => Some(WallHand::Step(1)),
+        Key::Named(Named::ArrowLeft | Named::ArrowUp) => Some(WallHand::Step(-1)),
+        Key::Named(Named::Tab) => Some(WallHand::Step(if modifiers.shift() { -1 } else { 1 })),
+        Key::Named(Named::Home) if empty => Some(WallHand::Home),
+        Key::Named(Named::End) if empty => Some(WallHand::End),
+        Key::Named(Named::Enter) if !repeat => Some(if modifiers.shift() { WallHand::Keep } else { WallHand::Use }),
+        Key::Character("l") if modifiers.control() => Some(WallHand::Step(1)),
+        Key::Character("h") if modifiers.control() => Some(WallHand::Step(-1)),
+        Key::Character("r") if modifiers.control() && !repeat => Some(WallHand::Button(WallButton::Random)),
+        _ => None,
+    }
+}
+
 /// The quit menu has no field, so `j` and `k` need no ctrl there.
 fn quit_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use iced::keyboard::{Event::KeyPressed, Key};
@@ -2939,7 +3077,7 @@ fn keep_notes_soon(at: u64) -> Task<Message> {
 }
 
 /// It says nothing when it is done: nobody waits.
-fn keep_drain(path: PathBuf, text: String) {
+fn keep_text(path: PathBuf, text: String) {
     std::thread::spawn(move || {
         let done = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
         if let Err(e) = done {
@@ -3159,6 +3297,22 @@ fn run_at(place: Option<char>) -> Task<Message> {
     )
 }
 
+/// When the wallpaper last changed by itself.
+fn change_file() -> Option<PathBuf> {
+    Some(config::state_dir()?.join("wallpaper"))
+}
+
+/// Blocking.
+fn small_picture(path: &std::path::Path) -> Result<(wall_small::Small, iced::widget::image::Handle), String> {
+    let (picture, size) = hyprshell_core::pictures::small(path, wall_small::SLAT, config::cache_dir().as_deref())?;
+    let inks = hyprshell_core::inks::of(&picture);
+    Ok((wall_small::Small { size, inks }, iced::widget::image::Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())))
+}
+
+fn focus_walls() -> Task<Message> {
+    iced::widget::operation::focus(wall_menu::ID)
+}
+
 fn focus_ask() -> Task<Message> {
     iced::widget::operation::focus(ask::FIELD)
 }
@@ -3324,6 +3478,28 @@ mod tests {
         for k in ["h", "j", "k", "l"].map(letter) {
             assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
+    }
+
+    #[test]
+    fn a_held_key_flies_through_the_wallpapers_and_uses_none() {
+        use key::Named::*;
+        let hand = |key: Key, modifiers, repeat, empty| {
+            let iced::Event::Keyboard(KeyPressed { physical_key, location, .. }) = super::tests::key(key.clone(), false) else { panic!() };
+            let event = KeyPressed { modified_key: key.clone(), key, physical_key, location, modifiers, text: None, repeat };
+            wall_key(&iced::Event::Keyboard(event), empty)
+        };
+        let (none, ctrl, shift) = (Modifiers::empty(), Modifiers::CTRL, Modifiers::SHIFT);
+        let letter = |c: &str| Key::Character(c.into());
+        assert_eq!(hand(Key::Named(ArrowRight), none, true, true), Some(WallHand::Step(1)));
+        assert_eq!(hand(letter("h"), ctrl, true, true), Some(WallHand::Step(-1)));
+        assert_eq!(hand(letter("h"), none, false, true), None, "a letter to look for");
+        assert_eq!(hand(Key::Named(Enter), none, true, true), None);
+        assert_eq!(hand(Key::Named(Enter), none, false, true), Some(WallHand::Use));
+        assert_eq!(hand(Key::Named(Enter), shift, false, true), Some(WallHand::Keep));
+        assert_eq!(hand(letter("r"), ctrl, true, true), None);
+        assert_eq!(hand(letter("r"), ctrl, false, true), Some(WallHand::Button(WallButton::Random)));
+        // With text in the field they move its caret.
+        assert_eq!((hand(Key::Named(Home), none, false, false), hand(Key::Named(Home), none, false, true)), (None, Some(WallHand::Home)));
     }
 
     #[test]

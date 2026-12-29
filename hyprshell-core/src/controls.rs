@@ -16,7 +16,6 @@ use crate::side::Side;
 use crate::state::State;
 use crate::sysbus::Call;
 use crate::vitals::sysfs::Battery;
-use crate::wall::Wallpaper;
 use std::collections::BTreeSet;
 use std::time::Duration;
 
@@ -538,14 +537,7 @@ impl State {
             Tile::Keyboard => (false, None),
             Tile::Quiet => (self.notes.quiet(), None),
             Tile::Colors => (false, None),
-            Tile::Wallpaper => {
-                let picture = match self.wall_kind() {
-                    Wallpaper::Slate => "slate",
-                    Wallpaper::Swirl => "swirl",
-                    Wallpaper::Picture => "picture",
-                };
-                (false, Some(picture.into()))
-            }
+            Tile::Wallpaper => (false, Some(self.config.wallpaper.show.name())),
         };
         TileView { tile, on, line }
     }
@@ -745,8 +737,8 @@ mod tests {
         assert!(s.notes.quiet() && line(&s, Tile::Quiet).0);
         assert_eq!(s.press_tile(Tile::Wallpaper), Order::Do(Command::Wallpaper));
         assert_eq!(line(&s, Tile::Wallpaper), (false, Some("slate".into())));
-        s.switch_wallpaper();
-        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("swirl".into())));
+        s.choose(crate::wall::Show::File("/w/Night-city.png".into()), None);
+        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("night city".into())));
         // Awake is on once logind has said so, and off at once.
         assert_eq!(s.press_tile(Tile::Awake), Order::HoldAwake);
         assert!(!line(&s, Tile::Awake).0);

@@ -10,7 +10,7 @@ use crate::hit::Hit;
 use crate::lettering::{icon, ink, small, width_in, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
-use crate::{bar, game, quit, run, side, toasts};
+use crate::{bar, game, quit, run, side, toasts, wall_menu};
 use hyprshell_core::Rgba;
 use hyprshell_core::Side as Edge;
 use hyprshell_core::config::SwirlMode;
@@ -114,6 +114,9 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
     }
     for r in vm.run.iter().filter(|r| r.output == name) {
         all.extend(run::boxes(r).map(|(name, b)| (name, Rect { x: b.x + (w - run::SIZE.0 as i32) / 2, ..b })));
+    }
+    for m in vm.wall_menu.iter().filter(|m| m.output == name) {
+        all.extend(wall_menu::boxes(m).map(|(name, b)| (name, Rect { x: b.x + (w - m.width as i32) / 2, ..b })));
     }
     if let Some(q) = vm.quit.as_ref().filter(|q| q.output == name) {
         let (wide, tall) = quit::size(q.entries.len());

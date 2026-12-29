@@ -431,6 +431,7 @@ mod tests {
             ("graph", include_str!("shaders/graph.wgsl")),
             ("mark", include_str!("shaders/mark.wgsl")),
             ("plate", include_str!("shaders/plate.wgsl")),
+            ("slats", include_str!("shaders/slats.wgsl")),
             ("swirl", include_str!("shaders/swirl.wgsl")),
         ] {
             parsed(name, source);

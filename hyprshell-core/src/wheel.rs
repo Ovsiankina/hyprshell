@@ -249,6 +249,7 @@ impl Wheel {
 
     /// Back to the design's colors, for the group that shows and no other.
     pub fn revert(&mut self) {
+        self.own();
         match self.group {
             Group::Swirl => self.colors.swirl = None,
             Group::Text => self.colors.text = None,
@@ -289,6 +290,7 @@ impl Wheel {
     pub fn next_preset(&mut self) {
         let after = self.same(self.colors.own()).map_or(0, |i| i + 1);
         let next = (after..=self.colors.preset.len()).map(|i| (i, self.look(i))).find(|(i, own)| self.same(*own) == Some(*i));
+        self.colors.from_picture = false;
         (self.colors.swirl, self.colors.text, self.colors.accent) = next.map_or_else(Own::default, |(_, own)| own);
         self.harmony = Harmony::Free;
         self.pull();
@@ -377,8 +379,15 @@ impl Wheel {
         }
     }
 
+    /// A hand on the paint or the accent takes them back from the picture on
+    /// the wallpaper.
+    fn own(&mut self) {
+        self.colors.from_picture &= self.group == Group::Text;
+    }
+
     /// Dots to colors.
     fn push(&mut self) {
+        self.own();
         let color = |i: usize| self.dots[i].rgba();
         match self.group {
             Group::Swirl => self.colors.swirl = Some(std::array::from_fn(color)),
@@ -571,6 +580,24 @@ mod tests {
         assert_eq!(w.corrected(), None, "the stock accent has two shades at night, that is no correction");
         w.set_hex("#12B5CE");
         assert_eq!(w.corrected(), None, "it reads as it is");
+    }
+
+    #[test]
+    fn a_hand_on_the_paint_takes_the_colors_back_from_the_picture() {
+        type Move = fn(&mut Wheel);
+        let moves: [(Group, Move, bool); 5] = [
+            (Group::Swirl, |w| w.drag(3.0, 4.0), false),
+            (Group::Accent, |w| assert!(w.set_hex("#123456")), false),
+            (Group::Accent, Wheel::revert, false),
+            (Group::Text, |w| w.drag(3.0, 4.0), true),
+            (Group::Text, Wheel::next_preset, false),
+        ];
+        for (group, hand, still) in moves {
+            let mut w = Wheel::new(&Colors { from_picture: true, ..Colors::default() });
+            w.pick(group);
+            hand(&mut w);
+            assert_eq!(w.colors().from_picture, still, "{group:?}");
+        }
     }
 
     #[test]

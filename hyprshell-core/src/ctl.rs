@@ -35,7 +35,7 @@ pub enum Command {
     Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
-    /// The next kind of wallpaper: slate, swirl, and the picture if there is one.
+    /// Open or close the wallpaper menu.
     Wallpaper,
     /// Another picture out of the folder in the config.
     WallpaperRandom,

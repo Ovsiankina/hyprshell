@@ -60,6 +60,12 @@ pub fn rank(query: &str, apps: &[App]) -> Vec<Match> {
     found.into_iter().take(MAX_APPS).map(|(_, app, hits)| Match { app: app.clone(), hits }).collect()
 }
 
+/// Whether `query` is in `name`, as one run or its letters scattered in order.
+pub fn matches(query: &str, name: &str) -> bool {
+    let (q, name) = (lower(query.trim()), lower(name));
+    q.is_empty() || run(&name, &q).is_some() || scattered(&name, &q).is_some()
+}
+
 /// One lower-case character per character, so positions stay those of the text.
 fn lower(text: &str) -> Vec<char> {
     text.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect()

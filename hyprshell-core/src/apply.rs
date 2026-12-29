@@ -14,7 +14,6 @@ use crate::color::Rgba;
 use crate::apps::exec;
 use crate::config::{Look, Mode};
 use crate::theme::Palette;
-use crate::wall::Wallpaper;
 use std::process::{Command, Stdio};
 
 #[derive(Clone, PartialEq, Debug)]
@@ -29,7 +28,7 @@ pub struct Told {
 
 impl Told {
     pub fn of(look: &Look) -> Self {
-        let picture = (look.wallpaper.kind == Wallpaper::Picture).then(|| look.wallpaper.path().to_string_lossy().into_owned());
+        let picture = look.wallpaper.show.path().map(|path| path.to_string_lossy().into_owned());
         Self {
             accent: Palette::of(&look.colors).accent_fill.hex(),
             own: look.colors.accent,
@@ -86,7 +85,7 @@ mod tests {
         Told::of(&Look::of(&Config::parse(config).unwrap()))
     }
 
-    const PICTURE: &str = "[wallpaper]\nkind = \"picture\"\npicture = \"/w/a 'b' $c.png\"\n";
+    const PICTURE: &str = "[wallpaper]\nshow = \"/w/a 'b' $c.png\"\n";
 
     #[test]
     fn the_command_runs_for_an_accent_a_mode_and_a_picture_only() {
@@ -100,7 +99,7 @@ mod tests {
         assert_eq!(told(&format!("{PICTURE}[colors]\nmode = \"night\"")).changed(&told(PICTURE)), Some("mode"));
         // No picture, or the same: nothing to say.
         assert_eq!(plain.changed(&told(PICTURE)), None);
-        assert_eq!(told("[wallpaper]\nkind = \"swirl\"").changed(&plain), None);
+        assert_eq!(told("[wallpaper]\nshow = \"swirl\"").changed(&plain), None);
         assert_eq!(told("[colors]\ntext = \"#111111\"").changed(&plain), None);
     }
 
