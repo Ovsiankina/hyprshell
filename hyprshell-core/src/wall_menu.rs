@@ -244,7 +244,9 @@ impl WallMenu {
 
     /// What the text leaves, in the order of the folder.
     fn found(&self) -> Vec<&Show> {
-        self.all.iter().filter(|show| rank::matches(&self.text, &show.name())).collect()
+        // Written as the file is, or as its name is shown.
+        let text = Show::File(self.text.clone()).name();
+        self.all.iter().filter(|show| rank::matches(&text, &show.name())).collect()
     }
 
     fn selected(&self) -> Option<Show> {
@@ -610,6 +612,11 @@ mod tests {
         assert_eq!(view(&s).name, "red dunes");
         hands(&mut s, &[typed("nci")]);
         assert_eq!((view(&s).name.as_str(), view(&s).slats.len()), ("night city", 1));
+        // As the file is called, too.
+        for name in ["night-city", "Night_city.png", "t-c"] {
+            hands(&mut s, &[typed(name)]);
+            assert_eq!((view(&s).name.as_str(), view(&s).slats.len()), ("night city", 1), "{name}");
+        }
         hands(&mut s, &[typed("zzz")]);
         let v = view(&s);
         assert_eq!((v.name.as_str(), v.line.as_str(), v.usable, v.slats.len()), ("no picture by that name", "/w", false, 0));

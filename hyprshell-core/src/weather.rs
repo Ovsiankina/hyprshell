@@ -293,14 +293,18 @@ impl State {
 
     /// Ask for it again now.
     pub fn weather_again(&mut self) {
-        self.weather_next = self.now;
+        self.weather_in(Duration::ZERO);
+    }
+
+    fn weather_in(&mut self, wait: Duration) {
+        (self.weather_next, self.weather_hour) = (self.now + wait, self.unix + wait);
     }
 
     /// It is time to ask. The next time is set here and not by the answer, so
     /// no failure and no hiding makes the shell ask more often.
     pub fn weather_due(&mut self) -> Option<Weather> {
-        self.weather_at().filter(|at| *at <= self.now)?;
-        self.weather_next = self.now + EVERY;
+        self.weather_at().filter(|at| *at <= self.now || self.weather_hour <= self.unix)?;
+        self.weather_in(EVERY);
         Some(self.config.weather.clone())
     }
 
@@ -319,7 +323,7 @@ impl State {
     pub fn weather_was(&mut self, report: Report) {
         let age = report.age(self.unix);
         if age < OLD {
-            self.weather_next = self.now + EVERY.saturating_sub(age);
+            self.weather_in(EVERY.saturating_sub(age));
             self.weather = Some(Arc::new(report));
         }
     }

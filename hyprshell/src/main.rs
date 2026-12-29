@@ -1117,7 +1117,7 @@ impl App {
             }
             Message::BatteryOver(action, battery) => match battery {
                 // The machine may have slept over the end of it.
-                Some(battery) if battery.status.as_deref() != Some("discharging") => self.battery_read(&battery),
+                Some(battery) if !self.state.nearly_empty(&battery) => self.battery_read(&battery),
                 _ => {
                     tracing::warn!("battery: nearly empty, {}", action.name());
                     Task::batch([self.reconcile(), self.session(action, true)])

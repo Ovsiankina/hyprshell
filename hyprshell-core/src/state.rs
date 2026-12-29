@@ -213,6 +213,8 @@ pub struct State {
     pub layout: Option<Layout>,
     /// When to ask for it again, in shell time.
     pub(crate) weather_next: Duration,
+    /// The same on the wall clock, which goes on while the machine sleeps.
+    pub(crate) weather_hour: SystemTime,
     /// Pending updates, as of the last count. Unknown before the first one.
     pub updates: Updates,
     /// The last sample of the vitals, one per cell. Empty before the first.
@@ -387,6 +389,7 @@ impl State {
             weather: None,
             layout: None,
             weather_next: Duration::ZERO,
+            weather_hour: SystemTime::UNIX_EPOCH,
             updates: Updates::default(),
             vitals: Vec::new(),
             traces: Vec::new(),
@@ -679,14 +682,14 @@ impl State {
             Side::Left => {
                 self.take_keyboard(Keys::Ask);
                 self.answered = false;
+                // Nobody read what came while it was closed.
+                self.ask.moved = self.now;
             }
             // It takes no keys before it is clicked, but snip is in its way,
             // and the wallpaper menu reaches under it.
             Side::Right => {
                 self.snip.take_if(|s| s.is_picking());
                 self.close_wall_menu();
-                // Nobody read what came while it was closed.
-                self.ask.moved = self.now;
             }
         }
         let pace = self.config.motion.pace();
@@ -763,13 +766,13 @@ impl State {
     pub fn ask_hand(&mut self, hand: ask::Hand) -> Option<ask::Job> {
         let notes: Vec<(&str, &str, bool)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str(), n.urgent)).collect();
         let before = self.ask.menu_view(&self.config.ask);
+        self.ask.now = self.now;
         let job = self.ask.hand(hand, &notes, &self.config);
         self.turn_list(before);
         self.mark_ask();
         job
     }
 
-        self.ask.now = self.now;
     /// The list over the ask panel comes or goes. `before`: what was there.
     fn turn_list(&mut self, before: Option<ask::MenuView>) {
         let (now, pace) = (self.now, self.config.motion.pace());
@@ -793,13 +796,13 @@ impl State {
         }
         let loaded = matches!(reply.event, ask::Event::Loaded(_));
         let (id, waited) = (reply.id, self.ask.pending(reply.id));
+        self.ask.now = self.now;
         let job = self.ask.apply(reply, &self.config);
         self.answered |= waited && !self.ask.pending(id) && !self.side_open(Side::Left);
         if loaded {
             self.mark_ask();
         }
         job
-        self.ask.now = self.now;
     }
 
     /// The conversation of before the restart.
@@ -1057,7 +1060,7 @@ impl State {
                 self.notes.limits = Limits::of(&config);
                 if !config.weather.asks_the_same(&self.config.weather) {
                     self.weather = None;
-                    self.weather_next = self.now;
+                    self.weather_again();
                 }
                 let changes = config.wallpaper.change != self.config.wallpaper.change;
                 let follows = config.colors.from_picture && !self.config.colors.from_picture;

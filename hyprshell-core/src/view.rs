@@ -2351,11 +2351,11 @@ mod tests {
         let mut s = state();
         s.set_config(weather(BERN));
         s.now = ms(500);
+        s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
         assert!(s.view_model().wake.is_some_and(|at| at <= s.now), "at once");
         let asked = s.weather_due().unwrap();
         assert_eq!(asked.at, [1.0, 2.0]);
         assert_eq!((s.weather_due(), s.view_model().wake), (None, Some(ms(500) + EVERY)));
-        s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
         s.weather_came(&asked, Some(report()));
         assert_eq!(s.view_model().bars["DP-2"].weather, Some((crate::weather::Icon::Cloud, "0 °C".into())));
         s.now = ms(499) + EVERY;
@@ -2386,6 +2386,20 @@ mod tests {
     }
 
     #[test]
+    fn after_a_night_asleep_the_weather_is_asked_for_at_once() {
+        let mut s = state();
+        let evening = std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000);
+        s.set_clock(evening);
+        s.set_config(weather(BERN));
+        assert!(s.weather_due().is_some());
+        // The clock of the timers stands still in a suspend, the wall clock does not.
+        s.advance(ms(2000));
+        s.set_clock(evening + Duration::from_secs(9 * 3600));
+        assert!(s.weather_due().is_some());
+        assert_eq!(s.weather_due(), None, "once");
+    }
+
+    #[test]
     fn nobody_is_asked_for_the_weather_while_no_bar_can_be_seen() {
         let mut s = state();
         s.set_config(weather(BERN));
@@ -2407,8 +2421,8 @@ mod tests {
         use crate::weather::tests::report;
         let mut s = state();
         s.set_config(weather(BERN));
-        let bern = s.weather_due().unwrap();
         s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
+        let bern = s.weather_due().unwrap();
         s.weather_came(&bern, Some(report()));
         s.set_config(Ok(Config::parse("[weather]\nplace = \"bern\"\nat = [1.0, 2.0]").unwrap()));
         assert!(s.weather_due().is_none() && outside(&s).is_some(), "another name asks nothing");

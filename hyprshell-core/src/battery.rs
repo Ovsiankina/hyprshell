@@ -133,6 +133,10 @@ impl State {
         for (said, limit) in [(&mut w.low, warn.low), (&mut w.empty, warn.empty), (&mut w.last, LAST)] {
             *said &= percent < limit as f32 + FORGET;
         }
+        let recovered = w.count.is_some() && !w.empty;
+        if recovered {
+            w.count = None;
+        }
         if !empties {
             // It would die the next time it is unplugged.
             (w.empty, w.last, w.count) = (false, false, None);
@@ -164,7 +168,13 @@ impl State {
             let value = if empties { Value::On(false) } else { Value::Words(format!("{percent:.0}%")) };
             self.say_here(What::Charging, value);
         }
-        Said { withdraw: note.is_none() && turned, note, sound: sound.filter(|_| warn.sound).map(play) }
+        Said { withdraw: note.is_none() && (turned || recovered), note, sound: sound.filter(|_| warn.sound).map(play) }
+    }
+
+    /// What a countdown is for still holds. Asked at its end: the machine may
+    /// have slept over it and been charged.
+    pub fn nearly_empty(&self, battery: &Battery) -> bool {
+        battery.status.as_deref() == Some("discharging") && battery.percent < self.config.battery.empty as f32 + FORGET
     }
 
     /// The saver can be turned on and is not on or about to be.
@@ -417,7 +427,7 @@ mod tests {
         assert_eq!(d.read(4, DOWN), said("", ""));
         assert_eq!(d.keys(), [NOW, NOT_YET]);
         // Two points above its limit it is forgotten.
-        assert_eq!([d.read(22, DOWN), d.read(20, DOWN)], [said("", ""), said("20% left", "dialog-warning")]);
+        assert_eq!([d.read(22, DOWN), d.read(20, DOWN)], [(String::new(), String::new(), true), said("20% left", "dialog-warning")]);
     }
 
     #[test]
@@ -472,6 +482,26 @@ mod tests {
         d.s.notes.act(NOTE, NOW, d.s.now);
         assert_eq!(d.s.down_now(), Some(session::Action::Hibernate));
         assert_eq!(d.s.down_now(), None);
+    }
+
+    #[test]
+    fn a_charge_that_is_back_stops_it_without_the_plug() {
+        // One wrong reading, and a machine that was charged while it slept.
+        for (wrong, right) in [(0, 64), (5, 100), (2, 7)] {
+            let mut d = Desk::new("back", "");
+            d.read(64, DOWN);
+            d.read(wrong, DOWN);
+            assert!(d.note().is_some());
+            assert!(d.read(right, DOWN).2, "{wrong} {right}");
+            assert_eq!(d.note(), None, "{wrong} {right}");
+            assert_eq!(d.wait(100), None, "{wrong} {right}");
+        }
+        // A reading that wobbles does not.
+        let mut d = Desk::new("back", "");
+        assert_eq!([(6, DOWN), (7, DOWN), (100, DOWN), (5, "Charging")].map(|(percent, status)| d.s.nearly_empty(&battery(&d.dir, percent, status))), [true, false, false, false]);
+        d.read(5, DOWN);
+        assert!(!d.read(6, DOWN).2);
+        assert_eq!(d.wait(60), Some(session::Action::Hibernate));
     }
 
     #[test]
