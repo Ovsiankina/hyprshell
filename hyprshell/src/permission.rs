@@ -9,7 +9,7 @@
 use crate::face::Face;
 use crate::lettering::{caption, chip, faded, faded_rgba, ink, known_width, words};
 use crate::plate::Plate;
-use crate::quads::{Quads, flare};
+use crate::quads::{Quads, flare_up};
 use crate::shapes::{self, slab};
 use crate::sheet::{Type, fit, width};
 use crate::swirl::Swirl;
@@ -153,7 +153,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &AuthView, on: fn(Hand) -> Message) -> E
     let title = words(says.title.clone(), type_::LETTERING, type_::TITLE, faded(p.ink, 1.0 - a.title));
     let title_w = known_width(&says.title, type_::LETTERING, type_::TITLE.0);
     let from = words(says.from.clone(), type_::TEXT, type_::SMALL, ink(p.ink_2));
-    let ears = flare(size::CORNER_X, size::CORNER_X + FRAME.0, size::CORNER_Y, ink(p.plate));
+    let ears = flare_up(size::CORNER_X, size::CORNER_X + FRAME.0, ink(p.plate));
     let mut frame = stack![
         Space::new().width(FRAME.0 + 2.0 * size::CORNER_X).height(FRAME.1),
         Quads { size: Size::new(FRAME.0 + 2.0 * size::CORNER_X, size::CORNER_Y), shapes: ears },
