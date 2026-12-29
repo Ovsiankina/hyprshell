@@ -64,6 +64,8 @@ libc = "0.2"
 # The lock asks PAM through it: safe bindings over libpam, no bindgen, and the
 # only crate for it with a release in the last year.
 nonstick = "0.1"
+# Where a word ends, for a double click. iced's text already pulls it in.
+unicode-segmentation = "1"
 # Writes snips. The version iced's svg renderer already pulls in.
 png = "0.17"
 # The on-screen keyboard: its protocol, and the keymap that says what a key

@@ -4,7 +4,8 @@
 
 use crate::ask::Touch;
 use crate::face::Face;
-use crate::lettering::{ink, words};
+use crate::lettering::{faded_rgba, ink, words};
+use crate::passage::{PAD, Passage};
 use crate::quads::Rail;
 use hyprshell_core::Rgba;
 use hyprshell_core::ask::Hand;
@@ -16,7 +17,7 @@ use iced::advanced::widget::{Tree, Widget, tree};
 use iced::advanced::{Clipboard, Shell, renderer};
 use iced::font::Weight;
 use iced::widget::scrollable::{Direction, Scrollbar};
-use iced::widget::text::{LineHeight, Rich, Span, Wrapping};
+use iced::widget::text::{LineHeight, Span, Wrapping};
 use iced::widget::{Column, Row, Space, column, container, row, scrollable};
 use iced::{Border, Color, Element, Event, Font, Length, Padding, Rectangle, Renderer, Size, Theme, Vector, mouse};
 
@@ -39,6 +40,8 @@ pub struct Inks {
     ink: Rgba,
     ink_2: Rgba,
     accent: Rgba,
+    /// Over marked text.
+    tint: Rgba,
     /// Under code inside a line, and the lines between the parts.
     plate: Rgba,
     slit: Rgba,
@@ -52,7 +55,7 @@ impl Inks {
     pub fn of(p: &Palette) -> Self {
         let on = |c: Rgba| c.readable(&[p.well], 5.0);
         let code = [p.on_well, on(p.accent_fill), on(p.swirl[1]), on(p.swirl[2]), on(p.on_well_2)];
-        Self { ink: p.ink, ink_2: p.ink_2, accent: p.accent, plate: p.plate, slit: p.slit, well: p.well, lang: p.on_well_2, code }
+        Self { ink: p.ink, ink_2: p.ink_2, accent: p.accent, tint: faded_rgba(p.accent_fill, 0.3), plate: p.plate, slit: p.slit, well: p.well, lang: p.on_well_2, code }
     }
 }
 
@@ -80,11 +83,10 @@ fn block_<'a, Message: Clone + 'a>(c: &Inks, block: &Block, color: Rgba, on: fn(
     match block {
         Block::Heading(level, words) => {
             let (size, height) = if *level == 1 { LARGE } else { type_::HEAD };
-            let head = iced::widget::text(words.clone()).font(Font::with_name(type_::LETTERING)).size(size);
-            let head = head.line_height(LineHeight::Absolute(height.into())).wrapping(Wrapping::WordOrGlyph).color(ink(c.ink));
-            container(head).padding(Padding::ZERO.top(4.0)).into()
+            let head = Span::new(words.clone()).color(ink(c.ink));
+            container(passage(c, vec![head], Font::with_name(type_::LETTERING), (size, height), Wrapping::WordOrGlyph)).padding(Padding::ZERO.top(4.0)).into()
         }
-        Block::Text(spans) => line(c, spans, type_::BODY, color, on),
+        Block::Text(spans) => line(c, spans, type_::BODY, (color, color), on).into(),
         // Inside another block it has no buttons: they are found by their place.
         Block::Code { code, .. } => well(c, None, code, false),
         Block::List { start, items } => {
@@ -107,7 +109,7 @@ fn block_<'a, Message: Clone + 'a>(c: &Inks, block: &Block, color: Rgba, on: fn(
         }
         Block::Table { head, rows } => {
             let cells = |cells: &[md::Line], size, color| {
-                let cell = |spans: &md::Line| container(line(c, spans, size, color, on)).padding(Padding { top: 3.0, right: 8.0, bottom: 5.0, left: 0.0 }).width(Length::FillPortion(1)).into();
+                let cell = |spans: &md::Line| container(line(c, spans, size, (color, color), on)).padding(Padding { top: 3.0, right: 8.0, bottom: 5.0, left: 0.0 }).width(Length::FillPortion(1)).into();
                 Row::with_children(cells.iter().map(cell)).into()
             };
             let head = cells(head, (type_::SMALL.0, type_::BODY.1), c.ink_2);
@@ -122,15 +124,16 @@ fn filled<'a, Message: 'a>(color: Rgba, radius: f32) -> iced::widget::Container<
     container(Space::new()).style(move |_| container::Style { background: Some(color.into()), border, ..Default::default() })
 }
 
-fn line<'a, Message: Clone + 'a>(c: &Inks, spans: &[md::Span], (size, height): (f32, f32), color: Rgba, on: fn(Touch) -> Message) -> Element<'a, Message> {
+/// `code`: of the letters of code, which stand on the plate's color.
+pub fn line<'a, Message: 'a>(c: &Inks, spans: &[md::Span], at: (f32, f32), (color, code): (Rgba, Rgba), on: fn(Touch) -> Message) -> Passage<'a, Message> {
     let mut out: Vec<Span<'a, String>> = Vec::with_capacity(spans.len());
     for s in spans {
-        let color = ink(if s.link.is_some() { c.accent } else { color });
+        let color = ink(if s.link.is_some() { c.accent } else if s.code { code } else { color });
         let span = Span::new(s.text.clone()).color(color).link_maybe(s.link.clone()).underline(s.link.is_some());
         if s.code {
             // Two pixels of its line are left free above and below.
             let round = Border { radius: size::CELL.into(), ..Border::default() };
-            let beside = || Span::new("\u{a0}").font(Font::MONOSPACE).size(BESIDE / 0.6);
+            let beside = || Span::new(PAD).font(Font::MONOSPACE).size(BESIDE / 0.6);
             let code = span.font(Font::MONOSPACE).size(type_::CODE.0).background(ink(c.plate)).border(round).padding(Padding { top: -1.0, right: BESIDE, bottom: -1.0, left: BESIDE });
             out.extend([beside(), code, beside()]);
         } else if s.strong {
@@ -139,11 +142,17 @@ fn line<'a, Message: Clone + 'a>(c: &Inks, spans: &[md::Span], (size, height): (
             out.push(span);
         }
     }
-    rich(out, Font::with_name(type_::TEXT), (size, height)).wrapping(Wrapping::WordOrGlyph).width(Length::Fill).on_link_click(move |url| on(Touch::Link(url))).into()
+    let on_link = Box::new(move |url| on(Touch::Link(url)));
+    Passage { width: Length::Fill, on_link: Some(on_link), ..passage(c, out, Font::with_name(type_::TEXT), at, Wrapping::WordOrGlyph) }
 }
 
-fn rich<'a, Message: 'a>(spans: Vec<Span<'a, String>>, font: Font, (size, height): (f32, f32)) -> Rich<'a, String, Message> {
-    Rich::with_spans(spans).font(font).size(size).line_height(LineHeight::Absolute(height.into()))
+fn passage<'a, Message>(c: &Inks, spans: Vec<Span<'a, String>>, font: Font, size: (f32, f32), wrapping: Wrapping) -> Passage<'a, Message> {
+    Passage { spans, font, size, wrapping, width: Length::Shrink, tint: ink(c.tint), on_plate: false, on_link: None }
+}
+
+/// Text on the dark ground of code.
+fn on_dark<'a, Message>(c: &Inks, spans: Vec<Span<'a, String>>, wrapping: Wrapping) -> Passage<'a, Message> {
+    Passage { tint: ink(faded_rgba(c.code[Ink::Word as usize], 0.4)), ..passage(c, spans, Font::MONOSPACE, LINE, wrapping) }
 }
 
 fn mono<'a>(words: String, (size, height): (f32, f32), color: Color) -> iced::widget::Text<'a> {
@@ -156,7 +165,7 @@ pub fn well<'a, Message: 'a>(c: &Inks, head: Option<Element<'a, Message>>, code:
     let line = |words: &str| {
         let spans = md::lights(words).into_iter().map(|(ink_, part)| Span::new(part.to_string()).color(ink(c.code[ink_ as usize]))).collect();
         let wrap = if whole { Wrapping::Glyph } else { Wrapping::None };
-        container(rich(spans, Font::MONOSPACE, LINE).wrapping(wrap)).height(if whole && !words.is_empty() { Length::Shrink } else { LINE.1.into() }).into()
+        container(on_dark(c, spans, wrap)).height(if whole && !words.is_empty() { Length::Shrink } else { LINE.1.into() }).into()
     };
     // The monospace sits 1px lower here than in the browser.
     let lines = container(Column::with_children(code.lines().map(line))).padding(Padding { top: 7.0, right: 12.0, bottom: 11.0, left: 12.0 });
@@ -169,7 +178,8 @@ pub fn well<'a, Message: 'a>(c: &Inks, head: Option<Element<'a, Message>>, code:
 
 /// What a program printed: one text, however long.
 pub fn printed<'a, Message: 'a>(c: &Inks, said: &str) -> Element<'a, Message> {
-    let said = mono(said.to_string(), LINE, ink(c.code[Ink::Plain as usize])).wrapping(Wrapping::WordOrGlyph);
+    let said = Span::new(said.to_string()).color(ink(c.code[Ink::Plain as usize]));
+    let said = on_dark(c, vec![said], Wrapping::WordOrGlyph);
     on_well(c, container(said).padding(Padding { top: 8.0, right: 12.0, bottom: 10.0, left: 12.0 }))
 }
 

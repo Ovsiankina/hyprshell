@@ -220,6 +220,28 @@ pub fn plain(text: &str) -> String {
     out
 }
 
+/// What somebody typed: code between two backticks, and nothing else of
+/// markdown.
+pub fn typed(text: &str) -> Line {
+    let mut inline = Inline::default();
+    let mut rest = text;
+    while let Some(at) = rest.find('`') {
+        let after = rest[at..].trim_start_matches('`');
+        let ticks = rest.len() - at - after.len();
+        let code = after.split(['`', '\n']).next().unwrap_or_default();
+        let closed = ticks == 1 && !code.trim().is_empty() && after[code.len()..].starts_with('`') && !after[code.len()..].starts_with("``");
+        inline.push(&rest[..if closed { at } else { at + ticks }], false);
+        rest = after;
+        if closed {
+            inline.push(code, true);
+            rest = &after[code.len() + 1..];
+        }
+    }
+    inline.push(rest, false);
+    inline.line.retain(|s| !s.text.is_empty());
+    inline.line
+}
+
 /// A block in this language can be handed to a shell: it gets `run`.
 pub fn runs(lang: &str) -> bool {
     matches!(lang, "sh" | "bash" | "zsh" | "fish")
@@ -445,5 +467,18 @@ mod tests {
         let all = format!("{:?}", parse(&format!("{} end\n\n- after", ">".repeat(100))));
         assert!(all.contains("end") && parse("> a\n\n- after").last() == parse(&format!("{} end\n\n- after", ">".repeat(100))).last());
         assert!(["a", "b", "c", "d"].iter().all(|cell| format!("{:?}", parse(&table)).contains(cell)));
+    }
+
+    #[test]
+    fn what_was_typed_has_code_and_nothing_else_of_markdown() {
+        let parts = |text: &str| typed(text).into_iter().map(|s| (s.text, s.code)).collect::<Vec<_>>();
+        let plain = |t: &str| (t.to_string(), false);
+        let code = |t: &str| (t.to_string(), true);
+        assert_eq!(parts("what does your `pwd` prints ?"), [plain("what does your "), code("pwd"), plain(" prints ?")]);
+        assert_eq!(parts("`a` `b`"), [code("a"), plain(" "), code("b")]);
+        for text in ["**no** _no_ # no [a](http://b)", "one ` alone", "`over\ntwo lines`", "``", "```sh\nls\n```", "``ls``", "` `", ""] {
+            assert_eq!(typed(text).iter().map(|s| s.text.as_str()).collect::<String>(), text);
+            assert!(typed(text).iter().all(|s| !s.code), "{text}");
+        }
     }
 }

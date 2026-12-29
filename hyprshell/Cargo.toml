@@ -21,6 +21,7 @@ chrono.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 nonstick.workspace = true
+unicode-segmentation.workspace = true
 
 [features]
 # NEVER for a build anybody uses. `hyprshell lock` then takes one fixed word in

@@ -21,6 +21,7 @@ mod little;
 mod lock;
 mod mark;
 mod options;
+mod passage;
 mod plate;
 mod quads;
 mod permission;
@@ -278,6 +279,8 @@ pub enum Message {
     Fresh(window::Id),
     /// A click that no widget of this surface took.
     Pressed(window::Id),
+    /// One that a button or the field took.
+    Took(window::Id),
     /// A key went down or up on a surface, or the keyboard came or left.
     Key(window::Id, Pressed),
     /// The focused monitor when the quit menu is to open, what the machine
@@ -1442,6 +1445,11 @@ impl App {
                 if let Some(key) = digit(&event).filter(|_| self.in_ask_list(id)) {
                     return self.update(ask_hand(AskHand::Digit(key)));
                 }
+                let mark = match copies(&event).filter(|_| self.in_ask(id)) {
+                    Some(true) => passage::marked().then(|text| if text.is_empty() { Task::none() } else { iced::clipboard::write(text) }),
+                    Some(false) => self.unmark(id),
+                    None => Task::none(),
+                };
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
@@ -1453,7 +1461,7 @@ impl App {
                     Some(_) => menu_key(event, id),
                     None => None,
                 };
-                message.map_or_else(Task::none, |message| self.update(message))
+                Task::batch([mark, message.map_or_else(Task::none, |message| self.update(message))])
             }
             Message::Arrow(id, by) if self.in_colors(id) => {
                 self.update(Message::Touch(control::Touch::Colors(Hand::Key(if by > 0 { Arrow::Down } else { Arrow::Up }))))
@@ -1804,6 +1812,7 @@ impl App {
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
+            Message::Took(id) => self.unmark(id),
             Message::SideClose(side) => {
                 self.state.close_side(side);
                 self.reconcile()
@@ -2666,6 +2675,14 @@ impl App {
         self.in_ask(id) && self.state.ask.menu.as_ref().is_some_and(|m| m.list != AskList::Chats)
     }
 
+    /// Nothing of the thread is marked any more.
+    fn unmark(&self, id: window::Id) -> Task<Message> {
+        match self.in_ask(id) {
+            true => Task::batch([passage::unmark(), Task::done(Message::Redraw(id))]),
+            false => Task::none(),
+        }
+    }
+
     /// Give the keyboard to what is typed in now; a list of models or tools
     /// has no field, and takes it from the one below.
     fn focus_asked(&self) -> Task<Message> {
@@ -3216,8 +3233,9 @@ impl App {
                     .then_some(Message::Key(id, Pressed(event)))
             }),
             match self.state.side_open(Side::Left) {
-                true => iced::event::listen_with(|event, status, id| match event {
-                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Ignored => Some(Message::Pressed(id)),
+                true => iced::event::listen_with(|event, status, id| match (event, status) {
+                    (iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)), iced::event::Status::Ignored) => Some(Message::Pressed(id)),
+                    (iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)), _) => Some(Message::Took(id)),
                     _ => None,
                 }),
                 false => Subscription::none(),
@@ -3744,6 +3762,20 @@ fn digit(event: &iced::Event) -> Option<usize> {
     use iced::keyboard::{Event::KeyPressed, Key};
     let iced::Event::Keyboard(KeyPressed { key: Key::Character(c), modifiers, repeat: false, .. }) = event else { return None };
     c.parse().ok().filter(|_| modifiers.is_empty())
+}
+
+/// Whether a key copies what is marked in the thread, or is for the field,
+/// which has a mark of its own: then the thread's goes. `None`: neither.
+fn copies(event: &iced::Event) -> Option<bool> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, .. }) = event else { return None };
+    match key.as_ref() {
+        Key::Character("c") if modifiers.command() => Some(true),
+        Key::Named(Named::Control | Named::Shift | Named::Alt | Named::AltGraph | Named::Super | Named::CapsLock) => None,
+        // They scroll the thread.
+        Key::Named(Named::ArrowUp | Named::ArrowDown | Named::PageUp | Named::PageDown) => None,
+        _ => Some(false),
+    }
 }
 
 fn focus_ask() -> Task<Message> {
