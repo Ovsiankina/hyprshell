@@ -678,6 +678,47 @@ Deleting one is done in the file only.
 
 **Not checked:** David's real monitors and his real config file; more than two presets on screen; the slide of the two new rows in a recording.
 
+## The new slider
+
+**What exists.** Every slider of the shell is the design's rows of small dots
+(`docs/design/specs/options.md`): the control menu's three, the warmth in the
+night light's menu, the lightness in the color menu, the crosshair's size and
+the mixer's apps. The math is `hyprshell-core/src/grain.rs` (15 tests), the
+drawing `hyprshell/src/grain.rs` and `shaders/grain.wgsl`. CLAUDE.md, "The new
+slider", says how to put one into a surface.
+
+**Try it.** `hyprshellctl control`: drag a slider, turn the wheel over it, then
+the left and right arrows. `hyprshellctl game`: the same on `size` and on the
+apps of the mixer. `[motion] controls_ms = 540` shows the bar's motion six
+times slower. Pictures: `slider-*-compare.png` in the scratchpad's `final4`.
+
+**Rulings.**
+- The value on screen is the widget's own, not the state's. Why: a later
+  surface gets the motion by drawing a grain, with no state, timer or
+  view-model of its own. Cost if wrong: its frames cannot be asserted from a
+  view-model; the core's `Seen` is tested instead, and the frames were counted
+  on the bench.
+- The pace is one number for the process (`grain::set_pace`), set from the
+  config. Why: nothing had to be threaded through the surfaces other agents
+  are changing tonight. Cost: the lock, another process, must call it too.
+- Muted shows in the volume row and in the mixer, not only in the level over
+  the bar as in the prototype. Why: the state exists and the row otherwise says
+  nothing of it. Cost: two lines to take out.
+- In the game menu the whole row lifts and the wheel works anywhere on it; a
+  press counts only on the dots. Why: the spec lifts the row. Cost: the wheel
+  over a name moves a value.
+- Necks follow the prototype's curve (0.7 of the dot in the middle), not the
+  spec's sentence (0.4), and are painted over the dots as there. Why: the
+  reference's pixels. Cost: one constant.
+- The rows keep their order and the gamma its range (1.00 is the right end
+  without `max-gamma`). The reference has volume first: the control menu's
+  layout is separate work.
+
+**Not seen.** David's monitors. The game menu's sliders at scale 1.25 (covered
+by the system card on the small output). A touchpad's scroll. The bare grain in
+a surface of the shell: no surface hangs one yet, it was looked at in a build
+that was not committed.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.
@@ -921,7 +962,7 @@ Written by the agent that built each surface, unedited.
 - Networks that need more than a password open to nothing, rather than offering a form that cannot work
 - The timer's end is an urgent notification: it stays until dismissed and gets through quiet
 - Moving warmth turns night light on, so the hand sees what it changes
-- The warmth row gives its value 10px more than the other sliders, because 3400 K ran into the dashed line
+- The warmth row gives its value 10px more than the other sliders, because 3400 K ran into the line (since 2026-12-29: the dots)
 - Adding a task keeps the keyboard in the field; pressing anything else releases it
 - The timer lengths are 25, 5, 15 and 50 minutes, one press each
 

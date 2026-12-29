@@ -489,7 +489,7 @@ Nothing of this is drawn yet.
 | [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`), sliders made of dots (`specs/options.md`), the cut
+VS Code (`specs/app-colors.md`), the cut
 ends of the paint (`specs/swirl.md`), and updates as two counts with icons
 (`specs/bar.md`).
 

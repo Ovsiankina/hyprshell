@@ -1861,6 +1861,94 @@ Never on his session. No finger ever touched a key: nothing draws one.
 - **A bench script that starts stand-ins with `&`** gives them an ignored SIGINT:
   the song's answer then comes ten seconds late.
 
+## The new slider: facts verified (2026-12-29)
+
+**To put one into a surface** (all of it is `hyprshell/src/grain.rs`, the math
+is `hyprshell-core/src/grain.rs`):
+
+- **A row** (name, dots, value at the right end, 32 high, lifts under the pointer
+  and when `held`): `options::slider(p, slot, (name, width of the name, room for
+  the dots), &line, held, on_slide, on_step)`, a `Face`. `line` is a
+  `controls::Line`; `Line::At { at, steps, text, muted }` draws the dots.
+- **The dots alone as a control** (the color menu's lightness):
+  `options::dots(p, slot, width, at, muted, on_slide, on_step)`.
+- **A bare grain** (the level over the bar, the lock screen, the timer):
+  `grain::bare(Grain::new(p, slot, Grid::new(width, rows, pitch, tail), value,
+  muted))`. The level is `Grid::new(324.0, 4, 6.0, 16.0)`; `Grid::row(width)` is
+  an options row's: four rows, 5px, a tail of 14. `grain::slider(grain, height,
+  on_slide, on_step)` is the same with a hand.
+- **On a `Sheet`** (the game menu and whatever else `sheet.rs` draws):
+  `page.grain(x, y, Grain::new(..))`, the corner of the dots.
+- `slot` is unique among the grains of one surface (plates count their own).
+  `on_slide` gets where the hand is along the dots, 0 to 1, not yet on a step;
+  `on_step` gets notches of the wheel, up is more. Steps and arrow keys are the
+  owner's (`State::slide`, `step_slider`), as before.
+- A grain takes whole columns: 194 of room is 190 of dots (`grain.size()`).
+- **Something else that draws one** keeps a `hyprshell_core::grain::Seen`, calls
+  `grain::step(&mut seen, value, now)` on `RedrawRequested`, asks for a redraw
+  at the instant it answers, and draws `grain.seen(seen.value())` as a
+  primitive. `Slider` in `grain.rs` and `Surface` in `sheet.rs` do that.
+
+Seen on the bench's H1 (1920 x 1080) beside `control-day.png`,
+`control-night.png`, `game-day.png`, `game-night.png`, `color-day.png` and
+`levels-day.png`, and on a second headless output at scale 1.25; dragged,
+scrolled and typed at with `wlpointer` and `wtype`, against stand-ins for sound,
+light and gamma. Not run on David's own monitors.
+
+- **Every slider is the new one:** the control menu's three, the warmth in the
+  night light's little menu, the lightness in the color menu, the size of the
+  crosshair and the apps of the mixer. The dashed line and its knob are gone
+  from the code. The lock has none of its own yet (`hyprshell/src/lock/` was
+  left alone).
+- **The same pixels as the prototype.** At 60% and 70% the ragged edge is dot
+  for dot the reference's (the key is computed in `f64`, as JavaScript does). Of
+  the 3800 pixels of the 60% slider, 5 differ by more than 6% of the range.
+  The middle of a loose dot has the reference's color to within one step of 255.
+- **Necks and dots are painted over each other,** as the prototype's canvas does:
+  the shader multiplies what each leaves open. With the larger of the two the
+  bar's outer pixels were lighter than the reference's (0.7 covered against 0.9).
+- **The spec's "0.4 in the middle" is the curve's control point:** the neck is
+  0.7 of the dot's width in the middle. The prototype's path was followed.
+- **One draw per slider:** one triangle, the grid in the fragment shader
+  (`grain.wgsl`), the dots packed into a uniform with room for 1024 of them
+  (256 columns of four). A wider one would lose its right end.
+- **The value on screen lives in the widget,** not in the state or the
+  view-model: a `Seen` in the widget's tree state, or per slot in a `Surface`.
+  A slider that appears is at its value; only a change moves. It goes by the
+  time that passed (0.6 to the power of the frames), so a late frame goes as
+  far as the frames it stands for, and a turn starts from what is on screen
+  (seen six times slower: from 90% towards 15% and back from halfway).
+- **A widget asks for its own frames:** `shell.request_redraw_at` during
+  `RedrawRequested` reaches `iced_exwlshell` 0.21.4 (`handle_ui_state`), with no
+  message, timer or subscription of the shell.
+- **`grain::set_pace`** gets `[motion] controls_ms` over 90 at start and with
+  every config that is read; 0 is there at once, 540 is six times slower. It
+  is one number for the process. The lock is another process and has to call
+  it itself; without that it has the design's pace.
+- **Frames,** counted from the `grain <slot> <value>` line of
+  `RUST_LOG=hyprshell::gpu=trace`, with `still`: the open control menu at rest
+  drew 0 in 5 s, the open color menu 0 in 3 s. A drag of 600 ms over the volume
+  drew 39 frames (117 lines: the panel is one surface, so each frame draws its
+  three sliders), 5 more in the second after it, then none.
+- **Muted** (the bar in `ink-2`, the loose dots in `slit`): the volume row when
+  the default output is muted (`Line::At { muted }`), and an app of the mixer
+  (the third field of `Body::Mixer`'s apps). The prototype mutes only the
+  level over the bar.
+- **In the game menu the row is the spot,** so it lifts as a whole under the
+  pointer and with the focus; `game::DOTS` and `game::DASH` say where in it the
+  dots are, and a press beside them holds nothing. The wheel moves the value
+  anywhere on the row; in the prototype only over the dots.
+- **At 1.25** the dots and holes are even, no seam or double line. The game
+  menu's were not seen there: at 1536 x 864 the system card covers them.
+- **The bare grain was seen in a build that was not committed:** three of 324px
+  at 6px (65% beside `levels-day.png`, 0, muted) and one of two rows at 4px.
+- **Stand-ins for sound must also be first on the shell's `PATH`:**
+  `AudioReader::connect` starts `pactl subscribe` by name, not through the
+  runner. With `HYPRSHELL_FAKES` alone the real one runs (it only reads), and a
+  stand-in's change is never noticed.
+- **The rows keep their order** (light, volume, gamma). The reference has volume
+  first now; the control menu's layout is another piece of work.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is
