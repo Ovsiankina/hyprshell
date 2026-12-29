@@ -6,7 +6,6 @@
 //! windows, the path in a command, the arguments of a program.
 
 use crate::hypr;
-use crate::sheets::place;
 use crate::sysbus::Stop;
 use crate::wall::Base;
 use chrono::{DateTime, Local};
@@ -94,7 +93,7 @@ pub fn area(base: &Base, (w, h): (u32, u32)) -> Option<([f32; 4], usize)> {
     let (mut top, mut end) = (bottom - h * SHARE, w);
     match base.sheets() {
         Some(sheets) => {
-            for [x, y, _, tall] in sheets.design().sheets.iter().map(|part| place(part.at, (w, h))) {
+            for [x, y, _, tall] in sheets.design().sheets.iter().map(|part| sheets.place(part.at, (w, h))) {
                 if x < LEFT + NARROW {
                     top = top.max(y + tall + LINE);
                 } else if y < bottom && y + tall > top {
@@ -302,7 +301,7 @@ mod tests {
                 assert!(h <= size.1 as f32 / 4.0 && h == rows as f32 * LINE, "{base:?} {size:?}");
                 assert!(y + h <= size.1 as f32 - 32.0 && x + w < size.0 as f32, "{base:?} {size:?}");
                 let screen = (size.0 as f32, size.1 as f32);
-                let sheets = base.sheets().map_or_else(|| vec![[(screen.0 - 320.0) / 2.0, 0.0, 320.0, screen.1]], |s| s.design().sheets.iter().map(|p| place(p.at, screen)).collect());
+                let sheets = base.sheets().map_or_else(|| vec![[(screen.0 - 320.0) / 2.0, 0.0, 320.0, screen.1]], |s| s.design().sheets.iter().map(|p| s.place(p.at, screen)).collect());
                 for [sx, sy, sw, sh] in sheets {
                     assert!(x + w <= sx || x >= sx + sw || y + h <= sy || y >= sy + sh, "{base:?} {size:?}: over a sheet");
                 }
@@ -310,7 +309,7 @@ mod tests {
         }
         assert_eq!(area(&Base::Slate, (1920, 1080)), Some(([16.0, 781.0, 760.0, 255.0], 15)));
         assert_eq!(area(&bases[0], (1920, 1080)).unwrap().1, 8, "under the band");
-        assert_eq!(area(&bases[0], (3440, 1440)), None, "the band goes past the floor");
+        assert_eq!(area(&bases[0], (3440, 1440)).unwrap().1, 12);
         assert_eq!(area(&Base::Slate, (1280, 720)).unwrap().0[2], 448.0);
         assert_eq!((area(&Base::Swirl, (1920, 1080)), area(&Base::Bare, (1920, 1080))), (None, None));
         let picture = |fit| Base::Picture(crate::wall::Pic { path: "/a".into(), round: 0 }, fit);

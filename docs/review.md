@@ -1200,9 +1200,7 @@ show` and `[wallpaper.on]`.
 
 **Only you can see:**
 
-- `shelf` on the ultrawide. The design grows with the width, so at 3440 x 1440 the band
-  starts at 1053 and runs past the bottom of the screen: its lower sheet edge and lower round
-  corners are not there. `[wallpaper.on]` can give that screen another one
+- `shelf` on the ultrawide, where the band grows with the height and not with the width
 - The arrival on your monitors, at their own rate
 
 **Decided:**

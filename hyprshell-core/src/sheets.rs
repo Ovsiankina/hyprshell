@@ -3,7 +3,7 @@
 //! onto one paint, the date, the ghost clock and a dot field.
 //!
 //! Every number is a pixel of a 1920 x 1080 screen. On another one they grow
-//! with its width, see [`place`].
+//! with its width, see [`Sheets::place`].
 
 use crate::dots::FIELD;
 use crate::living::{Drawn, Field};
@@ -161,19 +161,32 @@ impl Sheets {
     pub fn still(self) -> Arc<Drawn> {
         STILL[self as usize].clone()
     }
-}
 
-/// How large a pixel of the design is on a screen this wide.
-pub fn scale(width: f32) -> f32 {
-    width / 1920.0
-}
+    /// How large a pixel of the design is on this screen. The band of shelf
+    /// lies: on a wide screen it grows with the height, or it would leave it.
+    pub fn scale(self, (width, height): (f32, f32)) -> f32 {
+        match self {
+            Sheets::Shelf => (width / 1920.0).min(height / 1080.0),
+            _ => width / 1920.0,
+        }
+    }
 
-/// Where a box of the design is on this screen, its edges on whole pixels.
-/// What ends at the floor of the design ends at the floor of any screen.
-pub fn place([x, y, w, h]: Box4, (width, height): (f32, f32)) -> Box4 {
-    let at = |v: f32| (v * scale(width)).round();
-    let bottom = if y + h == 1080.0 { height } else { at(y + h) };
-    [at(x), at(y), at(x + w) - at(x), (bottom - at(y)).max(0.0)]
+    /// Where a box of the design is on this screen, its edges on whole pixels.
+    /// What ends at the floor or at the right edge of the design ends there on
+    /// any screen.
+    pub fn place(self, [x, y, w, h]: Box4, (width, height): (f32, f32)) -> Box4 {
+        let at = |v: f32| (v * self.scale((width, height))).round();
+        let bottom = if y + h == 1080.0 { height } else { at(y + h) };
+        let right = if x + w == 1920.0 { width } else { at(x + w) };
+        [at(x), at(y), right - at(x), (bottom - at(y)).max(0.0)]
+    }
+
+    /// The top left corner of the ghost clock, as far from the right edge as in
+    /// the design.
+    pub fn clock(self, size: (f32, f32)) -> [f32; 2] {
+        let ([x, y], k) = (self.design().clock, self.scale(size));
+        [size.0 - (1920.0 - x) * k, y * k]
+    }
 }
 
 impl Edge {
@@ -240,8 +253,9 @@ mod tests {
             assert_eq!((d.rows, d.seed, d.about), (&rows[..], v["seed"].as_f64().unwrap() as f32, v["about"].as_str().unwrap()));
             assert_eq!(d.inner, v.get("inner_corner").map(boxed));
             for p in d.sheets.iter().chain(&d.paint) {
-                assert_eq!(place(p.at, (1920.0, 1080.0)), p.at);
+                assert_eq!(sheets.place(p.at, (1920.0, 1080.0)), p.at);
             }
+            assert_eq!(sheets.clock((1920.0, 1080.0)), d.clock);
             assert!(sheets.still().dots.len() < crate::living::ROOM);
         }
     }
@@ -250,14 +264,24 @@ mod tests {
     fn it_grows_with_the_width_and_what_stands_reaches_the_floor() {
         // 2560 x 1600: a third larger, and 160 taller than that.
         let to = (2560.0, 1600.0);
-        assert_eq!(place(CORNER.paint[1].at, to), [2069.0, 325.0, 491.0, 1275.0]);
-        assert_eq!(place(RAILS.sheets[2].at, to), [2292.0, 0.0, 28.0, 1133.0], "one that hangs keeps its height");
-        assert_eq!(place(SHELF.sheets[0].at, to), [0.0, 784.0, 2560.0, 379.0]);
+        assert_eq!(Sheets::Corner.place(CORNER.paint[1].at, to), [2069.0, 325.0, 491.0, 1275.0]);
+        assert_eq!(Sheets::Rails.place(RAILS.sheets[2].at, to), [2292.0, 0.0, 28.0, 1133.0], "one that hangs keeps its height");
+        assert_eq!(Sheets::Shelf.place(SHELF.sheets[0].at, to), [0.0, 784.0, 2560.0, 379.0]);
         // The window ends where its sheet does.
-        let (sheet, window) = (place(RAILS.sheets[0].at, to), place(RAILS.paint[1].at, to));
+        let (sheet, window) = (Sheets::Rails.place(RAILS.sheets[0].at, to), Sheets::Rails.place(RAILS.paint[1].at, to));
         assert_eq!((window[0], window[2], window[1] + window[3]), (sheet[0], sheet[2], 1600.0));
         // A part that starts below the floor of a wide screen is not there.
-        assert_eq!(place(PAIR.sheets[1].at, (7680.0, 1080.0))[3], 0.0);
+        assert_eq!(Sheets::Pair.place(PAIR.sheets[1].at, (7680.0, 1080.0))[3], 0.0);
+    }
+
+    #[test]
+    fn on_a_wide_screen_the_band_of_shelf_grows_with_the_height() {
+        let (wide, usual) = ((3440.0, 1440.0), (2560.0, 1440.0));
+        let shelf = |at, size| Sheets::Shelf.place(at, size);
+        assert_eq!(shelf(SHELF.sheets[0].at, wide), [0.0, 784.0, 3440.0, 379.0]);
+        assert_eq!(shelf(SHELF.paint[0].at, wide), shelf(SHELF.paint[0].at, usual));
+        assert_eq!(shelf(SHELF.paint[1].at, wide), [800.0, 800.0, 2640.0, 347.0], "to the edge");
+        assert_eq!(wide.0 - Sheets::Shelf.clock(wide)[0], usual.0 - Sheets::Shelf.clock(usual)[0]);
     }
 
     #[test]

@@ -12,7 +12,7 @@ use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::dots;
-use hyprshell_core::sheets::{Sheets, place, scale};
+use hyprshell_core::sheets::Sheets;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::WallView;
 use hyprshell_core::wall::{Arrival, Base, COLUMN, Fit, LATE_MS, Pic};
@@ -91,7 +91,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
 
     if let Some(sheets) = v.base.sheets() {
         let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, date: Some([&v.day, &v.date]), away: a };
-        let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * scale(w));
+        let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * sheets.scale((w, h)));
         // In `screen` mode it is the paint of every other surface.
         let paint = |slot, eye, seed| Swirl { phase: v.phase + if screen { SEED } else { seed }, ..swirl(slot, 0.0, [w, h], eye, [[0.0; 2]; 4], [0.0; 4]) };
         return coming().fold(stack![scene(&own, field, paint), feed::view(v)], |all, one| all.push(one)).into();
@@ -148,25 +148,26 @@ pub struct Scene<'s> {
 /// `paint` gives the paint for a slot, an eye in parts of the screen and a seed.
 pub fn scene<'a, Message: 'a>(s: &Scene, field: Element<'a, Message>, paint: impl Fn(u32, [f32; 2], f32) -> Swirl) -> Element<'a, Message> {
     let (p, d, (w, h)) = (s.palette, s.sheets.design(), s.size);
-    let k = scale(w);
+    let k = s.sheets.scale(s.size);
+    let clock_at = s.sheets.clock(s.size);
     let radii = |round: [bool; 4]| round.map(|r| if r { [size::CORNER_X * k, size::CORNER_Y * k] } else { [0.0; 2] });
     let mut all = stack![
         slab(p.ground, w, h),
         pin(field).x(d.dots[0] * k).y(d.dots[1] * k),
-        pin(ghost(clock(s.time), p.plate, k)).x(d.clock[0] * k).y(d.clock[1] * k),
+        pin(ghost(clock(s.time), p.plate, k)).x(clock_at[0]).y(clock_at[1]),
     ];
     for (part, slot) in d.sheets.iter().zip(s.slot..) {
-        let [x, y, w, h] = place(part.at, s.size);
+        let [x, y, w, h] = s.sheets.place(part.at, s.size);
         let [dx, dy] = part.from.slide(s.away.column, w, h);
         let plate = Plate { slot, color: p.plate, radii: radii(part.round), inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
         all = all.push(pin(shader(plate).width(w).height(h)).x(x + dx).y(y + dy));
     }
     if let Some(inner) = d.inner {
-        let [x, y, w, h] = place(inner, s.size);
+        let [x, y, w, h] = s.sheets.place(inner, s.size);
         all = all.push(pin(hollow(w, h, size::CORNER_X * k, size::CORNER_Y * k, p.plate).opacity(1.0 - s.away.inner)).x(x).y(y));
     }
     for (part, slot) in d.paint.iter().zip(s.slot..) {
-        let [x, y, w, h] = place(part.at, s.size);
+        let [x, y, w, h] = s.sheets.place(part.at, s.size);
         let window = Swirl { radii: radii(part.round), inset: part.from.cover(s.away.bottom, w, h), ..paint(slot, d.eye, d.seed) };
         all = all.push(pin(shader(window).width(w).height(h)).x(x).y(y));
     }

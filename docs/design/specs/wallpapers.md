@@ -19,7 +19,7 @@ Four wallpapers made of slate's parts in other places. **Every position and size
 
 ## Other screens
 
-With `s = output width / 1920` every number is multiplied by `s`, corners, text, clock and dots included. **What ends at 1080 ends at the floor** of any screen. Slate keeps its pixels.
+With `s = output width / 1920` every number is multiplied by `s`, corners, text, clock and dots included. **What ends at 1080 ends at the floor** of any screen. Slate keeps its pixels. **`shelf` takes the smaller of width / 1920 and height / 1080** (David, 2026-12-29): on a wide screen the band would leave it otherwise. It still reaches both edges, and the clock keeps its distance from the right one.
 
 ## Arriving
 

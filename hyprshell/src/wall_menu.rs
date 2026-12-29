@@ -15,7 +15,7 @@ use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::Kind;
 use hyprshell_core::dots;
 use hyprshell_core::notify::fit;
-use hyprshell_core::sheets::{Sheets, scale};
+use hyprshell_core::sheets::Sheets;
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::wall::{Arrival, Show};
@@ -224,7 +224,7 @@ static FIELDS: LazyLock<[Dots; 4]> = LazyLock::new(|| Sheets::ALL.map(|kind| wal
 /// matters in it.
 fn sheets<'a>(v: &WallMenuView, s: &SlatView, kind: Sheets) -> Element<'a, Hand> {
     let p = &v.palette;
-    let (w, k) = (SLAT.0 as f32, scale(SLAT.0 as f32));
+    let (w, k) = (SLAT.0 as f32, kind.scale((SLAT.0 as f32, TALL)));
     let slot = SHEETS + SLOTS * kind as u32;
     let x = (s.w / 2.0 - if s.open { w / 2.0 } else { kind.design().slat * k }).round();
     let small = Scene { sheets: kind, palette: p, size: (w, TALL), slot, time: &v.time, date: None, away: Arrival::default() };
