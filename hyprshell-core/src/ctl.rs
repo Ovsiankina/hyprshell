@@ -99,6 +99,10 @@ pub enum Command {
     /// Print what a tray would show. `hyprshellctl` reads it from the session
     /// bus itself and prints it; the shell is not asked.
     Tray,
+    /// Print what works and what does not, see [`crate::health`]. With `full`
+    /// every command is tried, in a Hyprland that nobody sees. The shell only
+    /// says how it is.
+    Healthcheck(bool),
 }
 
 impl Command {
@@ -168,6 +172,8 @@ impl Command {
         Command::Keyboard,
         Command::Keys,
         Command::Tray,
+        Command::Healthcheck(false),
+        Command::Healthcheck(true),
     ];
 
     /// The words of a command. A path is not in them, see [`Command::line`].
@@ -238,6 +244,8 @@ impl Command {
             Command::Keyboard => "keyboard",
             Command::Keys => "keys",
             Command::Tray => "tray",
+            Command::Healthcheck(false) => "healthcheck",
+            Command::Healthcheck(true) => "healthcheck full",
         }
     }
 

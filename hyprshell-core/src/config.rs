@@ -942,7 +942,7 @@ pub enum ParseError {
 }
 
 impl ParseError {
-    fn of(self, path: &Path) -> ConfigError {
+    pub(crate) fn of(self, path: &Path) -> ConfigError {
         match self {
             ParseError::Toml(source) => ConfigError::Parse { path: path.to_path_buf(), source },
             ParseError::Invalid(problems) => ConfigError::Invalid { path: path.to_path_buf(), problems },

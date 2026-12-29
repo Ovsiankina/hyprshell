@@ -246,7 +246,7 @@ impl Settings {
 
     /// Ollama is on this machine: what a tool reads does not leave it, unless
     /// the model is [away](ollama::Installed::away).
-    fn local(&self) -> bool {
+    pub(crate) fn local(&self) -> bool {
         local(&self.url)
     }
 

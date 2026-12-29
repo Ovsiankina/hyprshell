@@ -1,6 +1,7 @@
 //! `hyprshellctl <command>`: send one command to the running shell.
 
 use hyprshell_core::ctl::{self, Command};
+use hyprshell_core::health;
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
@@ -25,6 +26,20 @@ fn main() -> ExitCode {
     if command == Command::Tray {
         // Read here: the shell hosts no tray until something shows one.
         return print(hyprshell_core::tray::snapshot());
+    }
+    if let Command::Healthcheck(full) = command {
+        // The full one starts this program again, inside its hidden Hyprland.
+        if full && !health::full::inside() {
+            return match health::full::start() {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => print(Err::<String, _>(e)),
+            };
+        }
+        let report = if full { health::full::check() } else { Ok(health::check()) };
+        let failed = report.as_ref().is_ok_and(|r| r.failed());
+        let printed = print(report);
+        return if failed { ExitCode::FAILURE } else { printed };
     }
     // The lock is a process of its own and does not need the shell: start
     // it from here, in place of this one, so that whoever waits for

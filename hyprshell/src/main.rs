@@ -72,6 +72,7 @@ use hyprshell_core::logind::Logind;
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
 use hyprshell_core::apps::Slash;
+use hyprshell_core::health;
 use hyprshell_core::hypr::{self, WindowOrder};
 use hyprshell_core::song::Heard;
 use hyprshell_core::run::{Action, Do, TERMINAL};
@@ -172,6 +173,8 @@ fn main() -> iced_exwlshell::Result {
 pub enum Message {
     Shell(ShellEvent),
     WindowClosed(window::Id),
+    /// `hyprshellctl healthcheck` waits for this line.
+    Health(std::sync::mpsc::Sender<String>),
     ConfigChanged,
     Hypr(hypr::Event),
     HyprDisconnected,
@@ -524,6 +527,17 @@ enum Role {
 
 /// Output name and role.
 type Key = (String, Role);
+
+fn layer(role: Role) -> Layer {
+    match role {
+        // Not on `background`: Quickshell's wallpaper is on `bottom`, and
+        // would lie over it. See `Event::LayerOpened`.
+        Role::Wall => Layer::Bottom,
+        Role::Shade | Role::Edge | Role::Bar | Role::Pins => Layer::Top,
+        // What hangs over the bar lies where the control menu may be, and over it.
+        Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
+    }
+}
 
 /// Where a surface sits on its output. A change is a new layout request.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -1670,7 +1684,11 @@ impl App {
                 self.reconcile()
             }
             // `hyprshellctl` answers this one by itself.
-            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
+            Message::Ctl(Command::Keys | Command::Tray | Command::Healthcheck(_)) => Task::none(),
+            Message::Health(answer) => {
+                let _ = answer.send(self.health());
+                Task::none()
+            }
             Message::Ctl(Command::Wallpaper) => {
                 if self.state.wall_menu_open() {
                     self.state.close_wall_menu();
@@ -2590,6 +2608,25 @@ impl App {
         Task::batch(light.into_iter().chain([night]).chain(notes))
     }
 
+    /// How the shell is, as one line. It changes nothing.
+    fn health(&self) -> String {
+        let name = |role: &Role| if let Role::Corner(_) = role { "corner".into() } else { format!("{role:?}").to_lowercase() };
+        let surface = |(output, role): &Key| health::Surface { output: output.clone(), role: name(role), level: layer(*role) as u8 };
+        health::Shell {
+            version: env!("CARGO_PKG_VERSION").into(),
+            pid: std::process::id(),
+            up_ms: self.epoch.elapsed().as_millis() as u64,
+            path: std::env::var("PATH").unwrap_or_default(),
+            visible: self.state.visible,
+            config_used: self.state.config_error.is_none(),
+            outputs: self.outputs.values().cloned().collect(),
+            surfaces: places(&self.vm).keys().map(surface).collect(),
+            notifications: self.notes_server.is_some(),
+            polkit: self.polkit.is_some(),
+        }
+        .line()
+    }
+
     fn read_config(&self) -> Result<Config, String> {
         Config::again(&self.config_path, &self.state.config).map_err(|e| e.to_string())
     }
@@ -3244,14 +3281,7 @@ impl App {
                     tasks.push(Task::done(Message::NewLayerShell {
                         settings: NewLayerShellSettings {
                             size: place.size,
-                            layer: match key.1 {
-                                // Not on `background`: Quickshell's wallpaper is on `bottom`, and
-                                // would lie over it. See `Event::LayerOpened`.
-                                Role::Wall => Layer::Bottom,
-                                Role::Shade | Role::Edge | Role::Bar | Role::Pins => Layer::Top,
-                                // What hangs over the bar lies where the control menu may be, and over it.
-                                Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
-                            },
+                            layer: layer(key.1),
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
                             margin: Some(place.margin),

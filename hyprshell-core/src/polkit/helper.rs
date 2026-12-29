@@ -21,10 +21,10 @@ use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
 
-const SOCKET: &str = "/run/polkit/agent-helper.socket";
+pub(crate) const SOCKET: &str = "/run/polkit/agent-helper.socket";
 // shortcut: where Arch has it. Some systems keep it in /usr/libexec; look
 // there too when the shell runs on one without the socket.
-const PROGRAM: &str = "/usr/lib/polkit-1/polkit-agent-helper-1";
+pub(crate) const PROGRAM: &str = "/usr/lib/polkit-1/polkit-agent-helper-1";
 /// PAM's texts are a line or two. A helper that writes more is not one.
 const MAX_LINE: u64 = 16 * 1024;
 

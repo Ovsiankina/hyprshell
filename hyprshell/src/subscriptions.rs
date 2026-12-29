@@ -784,11 +784,14 @@ pub fn updates(minutes: u32) -> Subscription<Message> {
     })
 }
 
+/// Less than `hyprshellctl healthcheck` waits, so that it hears why.
+const HEALTH_WAIT: Duration = Duration::from_secs(3);
+
 /// The `hyprshellctl` server: one line per connection, `ok` or `err ...` back.
 pub fn ctl_server() -> Subscription<Message> {
     Subscription::run(|| {
         stream::channel(8, async move |mut out| {
-            let (tx, mut rx) = mpsc::channel::<Command>(8);
+            let (tx, mut rx) = mpsc::channel::<Message>(8);
             std::thread::Builder::new()
                 .name("hyprshellctl".into())
                 .spawn(move || {
@@ -813,7 +816,15 @@ pub fn ctl_server() -> Subscription<Message> {
                         let mut line = String::new();
                         let reply = match BufReader::new(&conn).read_line(&mut line) {
                             Ok(_) => match line.parse::<Command>() {
-                                Ok(cmd) => match iced::futures::executor::block_on(tx.send(cmd)) {
+                                // The loop itself has to say this one.
+                                Ok(Command::Healthcheck(_)) => {
+                                    let (answer, said) = std::sync::mpsc::channel();
+                                    match iced::futures::executor::block_on(tx.send(Message::Health(answer))) {
+                                        Ok(()) => said.recv_timeout(HEALTH_WAIT).unwrap_or_else(|_| ctl::reply_err("the shell's loop hangs")),
+                                        Err(_) => return,
+                                    }
+                                }
+                                Ok(cmd) => match iced::futures::executor::block_on(tx.send(Message::Ctl(cmd))) {
                                     Ok(()) => ctl::reply_ok().to_string(),
                                     Err(_) => return,
                                 },
@@ -825,8 +836,8 @@ pub fn ctl_server() -> Subscription<Message> {
                     }
                 })
                 .expect("spawn hyprshellctl thread");
-            while let Some(cmd) = rx.next().await {
-                if out.send(Message::Ctl(cmd)).await.is_err() {
+            while let Some(message) = rx.next().await {
+                if out.send(message).await.is_err() {
                     break;
                 }
             }
