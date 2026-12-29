@@ -26,7 +26,8 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | run: buttons for image search and music | core | `hyprshellctl snip search`, `song` |
 | overview: previews, click, close; drag to another workspace | works; core | `run.rs` (`Do::Grab`) |
 | notifications: server, cards, actions, history over a restart, clear, quiet | works | `notify/` |
-| notifications: groups, swipe, copy | core | `view::note_groups`, `Notes::grab`, `Note::copy` |
+| notifications: groups | works | `Notes::groups`, one card per program |
+| notifications: swipe, copy | core | `Notes::grab`, `Note::copy` |
 | notifications: pictures and links in the text | no | the design's card has none |
 | control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
 | control: power profile, game mode, anti-flashbang buttons | works | |
@@ -36,7 +37,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | calendar, tasks | works | `agenda.rs` |
 | pomodoro, stopwatch | works, with a cell in the bar | `clocks.rs`, `hyprshellctl timer`, `pomodoro`, `stopwatch` |
 | notes | core | `jotter.rs` |
-| colors for GTK, Qt, terminals, VS Code | works, off | `[colors] apply`, `docs/colors.md` |
+| colors for GTK, Qt, terminals, VS Code | works | `programs.rs`, `docs/colors.md`; more with `[colors] apply` |
 | settings app, welcome app | no | by decision. 12-hour time and other languages have no other home |
 | ask: chat, models, prompts, saved chats, tools with approval | works | `ask/` |
 | ask: markdown, code to copy or save, LaTeX, edit, again, delete | no | wait for a design |
@@ -96,7 +97,7 @@ Most used first, as far as the keybinds tell.
 | weather | the bar has the cell, no source | Quickshell asks `wttr.in` for Lausanne every 30 min |
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
-| colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | the design recolors the shell only |
+| colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | `other programs`, designed 2026-12-29, built |
 | keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the first two are built without their look; the config is one TOML file by decision |
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |

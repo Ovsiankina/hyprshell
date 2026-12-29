@@ -1027,6 +1027,45 @@ rotated output, avif, a picture that changes at midnight or at a real login.
 **Risks.** While Quickshell runs, its wallpaper covers this one. The small pictures in
 `~/.cache/hyprshell/thumbnails` are never swept, up to 200 kB each.
 
+## Notifications, the color menu and other programs
+
+**Before the first start outside a dry run:** the shell writes the colors of GTK and kitty
+right away, because `[apps] follow` lists all four, as in the design's config. That adds one
+line to your `gtk.css` (both) and one to `kitty.conf`, which is a link into your dotfiles.
+`follow = []` in `hyprshell.toml` prevents it. Turning a program off later takes it back.
+
+**Try it**
+
+1. `notify-send -a test one`, then `notify-send -a test two`: one card, with a 2.
+2. `hyprshellctl control`, `colors`, `other programs`: turn `kitty` off and on, and watch a
+   terminal. Open a GTK program after that.
+3. Choose a picture as wallpaper, open the color menu, `take the picture's`. Move a dot.
+
+**Decided**
+
+- `[colors] apply` stays beside `[apps]`: it is your own command, and off. Cost if wrong: delete `apply.rs`
+- `preset` is the last row under `night mode`, and `save as preset` the first word under it (`take the picture's` stands above it), so the design's own rows keep their places. Cost: two lines
+- The brain stands beside `back` at 1080, and is not there when `take the picture's` is. Cost: one condition
+- `swirl moves` says what you see: `still` in game mode. A press takes the paint back from game mode. Cost: small
+- Notes of different urgency do not share a card. Cost: one comparison
+- Buttons that do not fit beside the others are left out. Cost: a second line, and higher cards
+- The control menu's list shows one button for each note, as before. Cost: small
+- GTK 3 gets the names with `_`, as libadwaita had them before its variables. The design's note says only "the same names". Cost: one function
+- `color-scheme` goes back to what it was when GTK is turned off. Cost: small
+- Your own `workbench.colorCustomizations` give way while VS Code follows, and come back
+
+**Can go wrong**
+
+- Quickshell's `matugen` writes `gtk.css` anew with each wallpaper. The shell's line is then gone until its next start or change of colors.
+- Qt needs `QT_QPA_PLATFORMTHEME=qt6ct` in the session and a `~/.config/qt6ct`. Without the folder the switch does nothing, and nothing says so.
+
+**Nobody saw:** a real program in these colors; a real `SIGUSR1`; the cards on your own
+monitors; the control menu's list with grouped notes that have buttons.
+
+**It happened:** while this was built, four test notifications (`discord`, `hello` and
+`test`, twice, at 04:35) went to your real session, because a script had not loaded the
+bench's environment. Nothing else left the bench.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.
