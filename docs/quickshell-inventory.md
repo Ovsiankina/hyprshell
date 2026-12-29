@@ -32,7 +32,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
 | control: power profile, game mode, anti-flashbang buttons | works | |
 | control: captive portal, details | core | `little::Hand::Portal`, `Details` |
-| control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
+| control: uptime, buttons for reload, settings, session | work | reload and power are beside the cross; settings are the config file, uptime is in the system card |
 | control: reorder and resize the buttons | no | the design's order is fixed |
 | calendar, tasks | works | `agenda.rs` |
 | pomodoro, stopwatch | works, with a cell in the bar | `clocks.rs`, `hyprshellctl timer`, `pomodoro`, `stopwatch` |

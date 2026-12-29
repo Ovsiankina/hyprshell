@@ -34,5 +34,6 @@ pub const RESTART: &[u8] = include_bytes!("../assets/icons/restart.svg");
 pub const SLEEP: &[u8] = include_bytes!("../assets/icons/sleep.svg");
 pub const SPEAKER: &[u8] = include_bytes!("../assets/icons/speaker.svg");
 pub const SUN: &[u8] = include_bytes!("../assets/icons/sun.svg");
+pub const SYNC: &[u8] = include_bytes!("../assets/icons/sync.svg");
 pub const TOOL: &[u8] = include_bytes!("../assets/icons/tool.svg");
 pub const UP: &[u8] = include_bytes!("../assets/icons/up.svg");

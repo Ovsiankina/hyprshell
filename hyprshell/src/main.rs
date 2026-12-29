@@ -115,6 +115,7 @@ fn main() -> iced_exwlshell::Result {
                 .unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info")),
         )
         .init();
+    hyprshell_core::restart::adopt();
     // A picture of a screen has many megabytes. By itself glibc begins to keep
     // such blocks once it has seen one go, 64 MB for each thread that decodes.
     // SAFETY: a number in the allocator, set before any other thread runs.
@@ -1304,6 +1305,7 @@ impl App {
                 }
                 self.set_config(result)
             }
+            Message::Ctl(Command::Restart) => self.restart(),
             Message::Ctl(Command::Toggle) => {
                 self.state.toggle();
                 tracing::info!("hyprshellctl toggle -> visible={}", self.state.visible);
@@ -2286,14 +2288,53 @@ impl App {
         self.reconcile()
     }
 
+    /// Hyprland's config anew and a new shell in the place of this one, unless
+    /// something would be lost.
+    fn restart(&mut self) -> Task<Message> {
+        let note = |title: &str, why: &str| Note { id: u32::MAX - 8, ..own_note("hyprshell", title.into(), why, None) };
+        if let Some(why) = self.state.restart_waits_for() {
+            tracing::info!("not restarted: {why}");
+            return say(note("not restarted", why));
+        }
+        tracing::info!("restarting");
+        let keep = self.keep_all();
+        worker(move || {
+            keep();
+            if dry_run() {
+                tracing::warn!("dry run, Hyprland is not told to reload");
+            } else if let Err(e) = hypr::request("reload") {
+                tracing::warn!("hyprland: {e}");
+            }
+            let e = hyprshell_core::restart::anew();
+            // It had put this back to what a new program expects.
+            // SAFETY: what Rust itself does before `main`.
+            unsafe { libc::signal(libc::SIGPIPE, libc::SIG_IGN) };
+            tracing::error!("not restarted: {e}");
+            Some(Message::Tell(note("not restarted", &e.to_string()), hypr::ask_focused_monitor()?, None))
+        })
+    }
+
+    /// What is not in a file yet goes there. Blocking, for another thread.
+    fn keep_all(&self) -> impl FnOnce() + Send + 'static {
+        let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
+        let chat = self.chat_read.then(|| self.state.ask.chat());
+        let asks = self.state.config.ask.clone();
+        move || {
+            if let Some(chat) = chat {
+                keep_chat(&chat, &asks);
+            }
+            if let (Some(notes), Some(path)) = (notes, history::path()) {
+                keep_notes(&path, &notes);
+            }
+        }
+    }
+
     /// Do it to the session. When that ends it, what is not in a file yet
     /// goes there first, then the programs end, then the session. A machine
     /// that cannot be locked does not go to sleep, unless it `must`.
     fn session(&self, action: session::Action, must: bool) -> Task<Message> {
         let provider = self.state.provider;
-        let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
-        let chat = self.chat_read.then(|| self.state.ask.chat());
-        let asks = self.state.config.ask.clone();
+        let keep = self.keep_all();
         let run = move || {
             let failed = |title: &str, e: String| {
                 tracing::error!("{}: {title}: {e}", action.name());
@@ -2316,12 +2357,7 @@ impl App {
                 }
             }
             if action.ends() {
-                if let Some(chat) = chat {
-                    keep_chat(&chat, &asks);
-                }
-                if let (Some(notes), Some(path)) = (notes, history::path()) {
-                    keep_notes(&path, &notes);
-                }
+                keep();
                 let windows = hypr::clients().map_err(|e| tracing::warn!("windows: {e}")).unwrap_or_default();
                 let proc = std::path::Path::new("/proc");
                 let pids = session::programs(windows.iter().map(|w| w.pid), proc);
@@ -3162,7 +3198,7 @@ impl App {
     fn view(&self, id: window::Id) -> Element<'_, Message> {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
             Role::Shade => self.vm.shades.get(name).map(|alpha| shade(*alpha)),
-            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
+            Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ctl, Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Walls => self.vm.wall_menu.as_ref().map(|m| wall_menu::view(m, &self.small, Message::Walls)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {

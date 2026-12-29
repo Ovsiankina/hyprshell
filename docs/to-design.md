@@ -31,7 +31,7 @@ goes into a surface that exists; "surface" means a new one.
 | [11](#11-popup-of-the-bars-clock) | bar: popup of the clock | surface | pointer over it | ready |
 | [12](#12-sign-on-the-bar-that-an-answer-came) | bar: an answer came | part of the bar | none | ready |
 | [13](#13-portal-and-details-in-the-little-menus) | portal and details | part of the little menus | Super+N | ready |
-| [14](#14-header-line-of-the-control-menu) | header line: uptime, reload, settings | part of the control menu | Super+N | not built |
+| [14](#14-header-line-of-the-control-menu) | header line: uptime, settings | part of the control menu | Super+N | reload and power are there |
 | [15](#15-editing-the-buttons) | editing the buttons | part of the control menu | Super+N | not built |
 | [16](#16-song-button-in-run) | song button | part of run | mouse | ready |
 | [17](#17-ask-in-a-window-and-wider) | ask in a window, and wider | surface | Super+Alt+A, ctrl+D, ctrl+O | not built |
@@ -382,17 +382,11 @@ for every video.
 
 ## 14. Header line of the control menu
 
-- **Shows:** in Quickshell, how long the machine is up. The system panel has it
-  (`13 h 46 min`).
-- **Lets you:** in Quickshell, reload Hyprland and the shell, open the settings,
-  open the session menu. `hyprshellctl reload` and `quit` do two of these; the
-  settings are the config file.
-- **States:** one line, always there.
-- **Limits:** the top of the panel is its title and the cross, in your new design
-  too. The system panel and the lock screen show the uptime.
-- **Lives:** in the control menu. **Nearest part:** its title.
-- **Ready:** not built. `Command::Reload`, `Command::Quit`,
-  `hypr::request("reload")` and `system::Machine::uptime` are there to call.
+- **There since 2026-12-29,** because you missed them: power, which opens the quit menu,
+  and reload, which reads Hyprland's config again and starts the shell anew. They are
+  two icons beside the cross, made like it.
+- **Not there:** how long the machine is up (the system panel and the lock screen say it)
+  and the settings, which are the config file.
 
 ## 15. Editing the buttons
 

@@ -1848,3 +1848,16 @@ It lies over the windows and moves none of them. It opens in the middle of the b
 - What hangs over the bar lies over the keys until you leave the cell or unpin it
 
 **Nobody saw** a finger drag it, your monitors, or a game under it.
+
+### Power and reload in the control menu
+
+Two icons beside the cross. Nothing that was in the panel moved.
+
+- **Ruling:** nothing is thrown away without a word. Reload does nothing, and a card
+  names the reason, while a program asks for a password, a video runs, ask writes or waits
+  for a yes, something is half typed, or game mode is on. Cost: one more click
+- While `quiet` is on the card is only in the control menu's list
+- `quiet` is off after it, as after every start
+- If the new program ends at once, for example after a broken build, no shell is left:
+  start `hyprshell` from a terminal
+- **Nobody saw** it reload the real Hyprland: on the bench that part is only in the log

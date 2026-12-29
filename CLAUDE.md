@@ -2212,6 +2212,14 @@ real battery: this machine has none of the three.
 - **The side panels have zone -1 and a margin of 32,** so they do not move when
   the bar hides, comes back or is switched. With zone 0 the margin and the bar's
   own zone would add up.
+- **Beside the cross** are power, which opens the quit menu, and reload:
+  `Command::Restart`. That tells Hyprland to read its config again and then executes the
+  program anew in the same process (`restart.rs`: same pid, arguments and environment),
+  found by the name it was started as, so an update is taken up. Seen on the bench with
+  the file replaced; 177 open files before, 174 after. What would be lost blocks it and is
+  named in a card: `State::restart_waits_for`. **Add to it whatever a new surface holds
+  that is in no file.** `quiet`, what ask may `always` run and a hidden shell are not
+  carried over.
 - **The swirl button is gone** from the panel: `[swirl] mode` is in the file only.
 - **`wallpaper` and `keyboard` send `Command::Wallpaper` and `Command::Keyboard`**
   (`Order::Do`): whoever builds those surfaces changes the commands, not the

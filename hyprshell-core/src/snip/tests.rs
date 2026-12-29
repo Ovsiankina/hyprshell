@@ -972,6 +972,9 @@ fn a_recording_shows_its_time_until_it_stops() {
     assert_eq!(s.sight("DP-3", ms(3500)), Some(Sight::Record { rect: video.rect, time: "00:02".into() }));
     assert_eq!(s.sight("DP-2", ms(3500)), None);
     assert_eq!(s.deadline(ms(3500)), Some(ms(4000)));
+    let mut state = crate::state::State::new(config::Config::default(), crate::clock::ClockTime::hms(10, 0, 0), NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+    state.snip = Some(s.clone());
+    assert_eq!(state.restart_waits_for(), Some("a video is being recorded"));
     // One that arrives when nobody waits for it is handed back.
     assert_eq!(open(Kind::Video).started(video.clone()), Some(video));
 }

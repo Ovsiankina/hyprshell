@@ -29,6 +29,7 @@ The Hyprcustom widget and shell system
 | `peek on`, `peek off` | show a bar that hides by itself, while Super is held |
 | `toggle` | hides or shows everything |
 | `reload` | reads the config and Hyprland's options again |
+| `restart` | Hyprland reads its config again, and hyprshell starts anew |
 
 [`docs/binds.md`](docs/binds.md) has the binds to paste, how to move over from
 Quickshell part by part, and what has no replacement yet.

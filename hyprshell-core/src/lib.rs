@@ -41,6 +41,7 @@ pub mod polkit;
 pub mod programs;
 pub mod pomodoro;
 pub mod readout;
+pub mod restart;
 pub mod run;
 pub mod quit;
 pub mod session;

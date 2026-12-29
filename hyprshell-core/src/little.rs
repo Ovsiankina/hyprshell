@@ -164,6 +164,11 @@ impl Little {
         self.open && self.password.is_some()
     }
 
+    /// Something stands in it.
+    pub(crate) fn password_typed(&self) -> bool {
+        self.open && self.password.as_ref().is_some_and(|p| !p.0.is_empty())
+    }
+
     pub(crate) fn end_typing(&mut self) {
         self.password = None;
     }
@@ -880,6 +885,7 @@ mod tests {
         assert_eq!(s.little(Hand::Connect(id.clone())), Order::Type(Field::Password), "enter in an empty field");
         s.little(Hand::Password(Secret("correct horse".into())));
         assert!(!format!("{s:?}").contains("correct horse"), "it is never printed");
+        assert_eq!(s.restart_waits_for(), Some("a password is half typed"));
         let Order::Join { calls, .. } = act(&mut s, "upstairs", "connect") else { panic!() };
         assert_eq!(methods(&calls), ["AddAndActivateConnection"]);
         assert_eq!(row(&s, "upstairs").password, None);

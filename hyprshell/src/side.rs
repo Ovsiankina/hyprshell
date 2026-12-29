@@ -10,6 +10,7 @@ use crate::ask_lists;
 use crate::color;
 use crate::control::{self, Touch};
 use crate::face::Face;
+use crate::icons;
 use crate::little;
 use crate::lettering::{self, CROSS_SIZE, chip, icon, ink};
 use crate::mark;
@@ -17,6 +18,7 @@ use crate::plate::Plate;
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::ctl::Command;
 use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::mark::MARGIN;
 use hyprshell_core::side::Side;
@@ -39,9 +41,13 @@ const COLUMN: f32 = size::COLUMN_WIDTH;
 /// The body's padding above and below.
 const BODY_PAD: f32 = 14.0;
 const CROSS: f32 = 30.0;
+/// Power and reload, beside the cross.
+const HEAD_ICON: f32 = 16.0;
 /// The notch is plate number ten, after every plate of the body.
 const NOTCH_SLOT: u32 = 10;
 const CROSS_SLOT: u32 = 11;
+const SYNC_SLOT: u32 = 14;
+const POWER_SLOT: u32 = 15;
 /// The plate under the other page's paint, strip and column.
 const OVER_SLOT: u32 = 12;
 /// Field units across the output's diagonal.
@@ -50,18 +56,20 @@ const UNITS: f32 = 30.0;
 pub fn view<'a, Message: Clone + 'a>(
     v: &SideView,
     on_close: Message,
+    on_head: fn(Command) -> Message,
     on_ask: fn(ask::Touch) -> Message,
     on_control: fn(control::Touch) -> Message,
 ) -> Element<'a, Message> {
     let v = v.clone();
     // The compositor decides the height: the output's, less the bar's.
-    responsive(move |size| panel(&v, size, on_close.clone(), on_ask, on_control)).into()
+    responsive(move |size| panel(&v, size, on_close.clone(), on_head, on_ask, on_control)).into()
 }
 
 fn panel<'a, Message: Clone + 'a>(
     v: &SideView,
     size: Size,
     on_close: Message,
+    on_head: fn(Command) -> Message,
     on_ask: fn(ask::Touch) -> Message,
     on_control: fn(control::Touch) -> Message,
 ) -> Element<'a, Message> {
@@ -162,15 +170,25 @@ fn panel<'a, Message: Clone + 'a>(
         .size(type_::TITLE.0)
         .line_height(LineHeight::Absolute(type_::TITLE.1.into()))
         .color(ink(Rgba { a: p.ink.a * (1.0 - f.title), ..p.ink }));
-    let cross: Element<'a, Message> = if f.cross < 1.0 {
-        let mark = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);
-        Face::new(mark).hover(chip(CROSS_SLOT, p.plate_hi)).on_press(Some(on_close)).drop(f.cross).into()
-    } else {
-        Space::new().width(CROSS).into()
+    let button = |slot, svg, size, press| -> Element<'a, Message> {
+        if f.cross < 1.0 {
+            let mark = container(icon(svg, size, ink(p.accent))).center(CROSS);
+            Face::new(mark).hover(chip(slot, p.plate_hi)).on_press(Some(press)).drop(f.cross).into()
+        } else {
+            Space::new().width(CROSS).into()
+        }
     };
+    let cross = button(CROSS_SLOT, lettering::CROSS, CROSS_SIZE, on_close);
     let grow = || Space::new().width(Length::Fill);
     let words = match right {
-        true => row![cross, grow(), title].padding(Padding::ZERO.left(14.0).right(12.0)),
+        true => row![
+            cross,
+            button(POWER_SLOT, icons::POWER, HEAD_ICON, on_head(Command::Quit)),
+            button(SYNC_SLOT, icons::SYNC, HEAD_ICON, on_head(Command::Restart)),
+            grow(),
+            title,
+        ]
+        .padding(Padding::ZERO.left(14.0).right(12.0)),
         false => row![title, grow(), cross].padding(Padding::ZERO.left(12.0).right(14.0)),
     };
     let notch = pin(stack![

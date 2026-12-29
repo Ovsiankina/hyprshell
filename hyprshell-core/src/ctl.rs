@@ -14,6 +14,8 @@ pub const SOCKET_NAME: &str = ".hyprshell.sock";
 pub enum Command {
     /// Re-read the config file and Hyprland options.
     Reload,
+    /// Reload Hyprland's config, and put a new shell in the place of this one.
+    Restart,
     /// Show or hide every surface.
     Toggle,
     /// Super went down, or up: held a moment, it shows the bars that hide
@@ -88,6 +90,7 @@ pub enum Command {
 impl Command {
     pub const ALL: &[Command] = &[
         Command::Reload,
+        Command::Restart,
         Command::Toggle,
         Command::Peek(true),
         Command::Peek(false),
@@ -151,6 +154,7 @@ impl Command {
     pub fn as_str(&self) -> &'static str {
         match self {
             Command::Reload => "reload",
+            Command::Restart => "restart",
             Command::Toggle => "toggle",
             Command::Peek(true) => "peek on",
             Command::Peek(false) => "peek off",
