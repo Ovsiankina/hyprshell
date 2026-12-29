@@ -15,6 +15,7 @@ use hyprshell_core::theme::{Palette, size, text as type_};
 use iced::alignment::Horizontal;
 use iced::widget::{Space, container, image, pin, shader, stack, svg};
 use iced::{ContentFit, Element};
+use std::path::Path;
 use std::sync::LazyLock;
 
 pub const HEIGHT: f32 = 158.0;
@@ -133,4 +134,36 @@ pub fn view<'a, Message: Clone + 'a>(m: &MusicView, p: &Palette, screen: (u32, u
         line.map(|line| pin(line).x(SIDE).y(113.0)),
     ]
     .into()
+}
+
+/// The picture in this file. The bytes say what kind it is: a cover the shell
+/// fetched has no ending, and other programs give theirs a wrong one or none.
+/// `None` when it is no picture.
+pub fn picture(path: &Path) -> Option<image::Handle> {
+    Some(image::Handle::from_path(path))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_cover_is_known_by_its_bytes() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shown = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            picture(&path).is_some_and(|handle| iced::advanced::graphics::image::load(&handle).is_ok())
+        };
+        let one = ::image::RgbImage::from_pixel(8, 8, ::image::Rgb([200, 40, 90]));
+        for format in [::image::ImageFormat::Jpeg, ::image::ImageFormat::Png, ::image::ImageFormat::WebP] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            one.write_to(&mut bytes, format).unwrap();
+            assert!(shown("00ff", bytes.get_ref()), "{format:?} as the shell keeps a fetched one");
+            assert!(shown("cover.png", bytes.get_ref()), "{format:?} with the wrong ending");
+        }
+        assert!(!shown("words.jpg", b"not a picture") && picture(&dir.join("gone.jpg")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }
