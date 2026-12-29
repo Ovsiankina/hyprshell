@@ -1,18 +1,20 @@
 //! The wallpaper: plain ground with one swirl column in the middle, the date
-//! in its notch, a ghost clock and the dot field. Or the swirl over the whole
-//! screen. Or a picture, over all of it or in the column where the paint was;
+//! in its notch, a ghost clock and the dot field. Or the same parts in other
+//! places ([`scene`]), or the swirl over the whole screen. Or a picture, over all of it or in the column where the paint was;
 //! it comes in slats over what was there. It takes no input.
 
 use crate::living;
+use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::slats::{Picture, Slats, Window};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::dots;
-use hyprshell_core::theme::{size, text as type_};
+use hyprshell_core::sheets::{Sheets, place, scale};
+use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::WallView;
-use hyprshell_core::wall::{Base, Fit, LATE_MS, Pic};
+use hyprshell_core::wall::{Arrival, Base, Fit, LATE_MS, Pic};
 use iced::alignment::Horizontal;
 use iced::widget::text::LineHeight;
 use iced::widget::{column, container, pin, shader, stack, svg, text};
@@ -87,6 +89,14 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     };
     let coming = || v.coming.iter().enumerate().filter_map(|(i, c)| picture(i + 1, &c.pic, c.fit, c.ms));
 
+    if let Some(sheets) = v.base.sheets() {
+        let own = Scene { sheets, palette: p, size: (w, h), slot: 0, time: &v.time, date: Some([&v.day, &v.date]), away: a };
+        let field = living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32 * scale(w));
+        // In `screen` mode it is the paint of every other surface.
+        let paint = |slot, eye, seed| Swirl { phase: v.phase + if screen { SEED } else { seed }, ..swirl(slot, 0.0, [w, h], eye, [[0.0; 2]; 4], [0.0; 4]) };
+        return coming().fold(stack![scene(&own, field, paint)], |all, one| all.push(one)).into();
+    }
+
     if !v.base.has_column() {
         let full = (v.base == Base::Swirl).then(|| {
             let full = swirl(2, 0.0, [w, h], [0.5, 0.5], [[0.0; 2]; 4], [a.full * h, 0.0, 0.0, 0.0]);
@@ -98,14 +108,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     let big = [size::CORNER_X, size::CORNER_Y];
     let none = [0.0; 2];
     let window = |slot, radii, inset| swirl(slot, x, [COLUMN, h], [0.62, 0.58], radii, inset);
-    let line = |words: &str| {
-        text(words.to_string())
-            .font(Font::with_name(type_::LETTERING))
-            .size(type_::TITLE.0)
-            .line_height(LineHeight::Absolute(LINE.into()))
-            .color(ink(p.ink))
-    };
-    let date = container(column![line(&v.day), line(&v.date)].align_x(Horizontal::Right))
+    let date = container(date([&v.day, &v.date], p.ink, 1.0))
         .width(inner)
         .height(NOTCH)
         .align_x(Horizontal::Right)
@@ -118,24 +121,103 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures) -> Element<'a, M
     });
     let pillar = stack![slab(p.plate, COLUMN, h), upper, pin(date).x(PAD).y(above), lower];
 
-    // Ghosts: `plate` on `ground`, decoration only.
-    let ghost = |(handle, w, h): (svg::Handle, f32, f32)| {
-        let color = ink(p.plate);
-        svg(handle).width(w).height(h).style(move |_, _| svg::Style { color: Some(color) })
-    };
     let slate = stack![
         ground,
         pin(living::view(v.dots.clone(), p.plate, dots::FIELD_PITCH as f32)).x(x + COLUMN + FIELD.0).y(FIELD.1),
-        pin(ghost(clock(&v.time))).x(x - GHOST.0).y(GHOST.1),
+        pin(ghost(clock(&v.time), p.plate, 1.0)).x(x - GHOST.0).y(GHOST.1),
         pin(pillar).x(x).y(-a.column * h),
         under,
     ];
     coming().fold(slate, |all, one| all.push(one)).width(Length::Fill).height(Length::Fill).into()
 }
 
-type Dots = (svg::Handle, f32, f32);
+/// One of [`Sheets`] on a screen of this size, or in small on a slat of the
+/// wallpaper menu.
+pub struct Scene<'s> {
+    pub sheets: Sheets,
+    pub palette: &'s Palette,
+    pub size: (f32, f32),
+    /// The first of three slots, for the plates and for the paint.
+    pub slot: u32,
+    pub time: &'s str,
+    pub date: Option<[&'s str; 2]>,
+    pub away: Arrival<f32>,
+}
 
-fn drawn(rows: &[impl AsRef<str>], pitch: f64) -> Dots {
+/// `paint` gives the paint for a slot, an eye in parts of the screen and a seed.
+pub fn scene<'a, Message: 'a>(s: &Scene, field: Element<'a, Message>, paint: impl Fn(u32, [f32; 2], f32) -> Swirl) -> Element<'a, Message> {
+    let (p, d, (w, h)) = (s.palette, s.sheets.design(), s.size);
+    let k = scale(w);
+    let radii = |round: [bool; 4]| round.map(|r| if r { [size::CORNER_X * k, size::CORNER_Y * k] } else { [0.0; 2] });
+    let mut all = stack![
+        slab(p.ground, w, h),
+        pin(field).x(d.dots[0] * k).y(d.dots[1] * k),
+        pin(ghost(clock(s.time), p.plate, k)).x(d.clock[0] * k).y(d.clock[1] * k),
+    ];
+    for (part, slot) in d.sheets.iter().zip(s.slot..) {
+        let [x, y, w, h] = place(part.at, s.size);
+        let [dx, dy] = part.from.slide(s.away.column, w, h);
+        let plate = Plate { slot, color: p.plate, radii: radii(part.round), inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
+        all = all.push(pin(shader(plate).width(w).height(h)).x(x + dx).y(y + dy));
+    }
+    if let Some(inner) = d.inner {
+        let [x, y, w, h] = place(inner, s.size);
+        all = all.push(pin(hollow(w, h, size::CORNER_X * k, size::CORNER_Y * k, p.plate).opacity(1.0 - s.away.inner)).x(x).y(y));
+    }
+    for (part, slot) in d.paint.iter().zip(s.slot..) {
+        let [x, y, w, h] = place(part.at, s.size);
+        let window = Swirl { radii: radii(part.round), inset: part.from.cover(s.away.bottom, w, h), ..paint(slot, d.eye, d.seed) };
+        all = all.push(pin(shader(window).width(w).height(h)).x(x).y(y));
+    }
+    let words = s.date.map(|lines| {
+        let color = Rgba { a: p.ink.a * (1.0 - s.away.date), ..p.ink };
+        let [right, middle] = d.date.map(|v| v * k);
+        // 1px up: Slate Grid sits lower here than in the browser.
+        pin(container(date(lines, color, k)).width(right).align_x(Horizontal::Right)).y(middle - (LINE + 1.0) * k)
+    });
+    all.push(words).into()
+}
+
+/// Weekday over day and month.
+fn date<'a, Message: 'a>(lines: [&str; 2], color: Rgba, scale: f32) -> Element<'a, Message> {
+    let line = |words: &str| {
+        text(words.to_string())
+            .font(Font::with_name(type_::LETTERING))
+            .size(type_::TITLE.0 * scale)
+            .line_height(LineHeight::Absolute((LINE * scale).into()))
+            .color(ink(color))
+    };
+    let [day, date] = lines;
+    column![line(day), line(date)].align_x(Horizontal::Right).into()
+}
+
+/// A box in this color, but for an ellipse around its bottom left corner.
+fn hollow<'a>(w: f32, h: f32, rx: f32, ry: f32, color: Rgba) -> svg::Svg<'a> {
+    shape(&format!("M0 0H{w}V{h}H{rx}A{rx} {ry} 0 0 0 0 {}Z", h - ry), w, h, color)
+}
+
+/// What rounds the corners of the box it lies over: all outside of them.
+pub fn frame<'a>(w: f32, h: f32, r: f32, color: Rgba) -> svg::Svg<'a> {
+    let (x, y) = (w - r, h - r);
+    shape(&format!("M0 0V{h}H{w}V0ZM{r} 0H{x}A{r} {r} 0 0 1 {w} {r}V{y}A{r} {r} 0 0 1 {x} {h}H{r}A{r} {r} 0 0 1 0 {y}V{r}A{r} {r} 0 0 1 {r} 0Z"), w, h, color)
+}
+
+/// An SVG path in one color.
+fn shape<'a>(path: &str, w: f32, h: f32, color: Rgba) -> svg::Svg<'a> {
+    let picture = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}"><path d="{path}"/></svg>"#);
+    let color = ink(color);
+    svg(svg::Handle::from_memory(picture.into_bytes())).width(w).height(h).style(move |_, _| svg::Style { color: Some(color) })
+}
+
+pub type Dots = (svg::Handle, f32, f32);
+
+/// Ghosts: `plate` on `ground`, decoration only.
+pub fn ghost<'a>((handle, w, h): Dots, color: Rgba, scale: f32) -> svg::Svg<'a> {
+    let color = ink(color);
+    svg(handle).width(w * scale).height(h * scale).style(move |_, _| svg::Style { color: Some(color) })
+}
+
+pub fn drawn(rows: &[impl AsRef<str>], pitch: f64) -> Dots {
     let (svg, w, h) = dots::svg(rows, pitch);
     (svg::Handle::from_memory(svg.into_bytes()), w, h)
 }

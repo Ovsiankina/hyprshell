@@ -29,7 +29,7 @@ mode = "panel"         # panel: each panel has its own eye | screen: one eye per
 fps = 24               # 1 to 240; screen mode uses half
 
 [wallpaper]             # hyprshellctl wallpaper opens a menu that writes all of this but the folder
-show = "slate"         # slate | swirl | an image file: png, jpg, webp, bmp, svg, and avif with magick
+show = "slate"         # slate | shelf | rails | pair | corner | swirl | an image file: png, jpg, webp, bmp, svg, and avif with magick
 folder = "~/Pictures/Wallpapers"  # the pictures of the menu and of hyprshellctl wallpaper random; not those in the folders inside it
 fit = "screen"         # screen: the picture fills the screen; column: it takes the place of the paint in the slate column
 change = "never"       # never | hour | day | login: when another picture comes by itself, while a picture is the wallpaper

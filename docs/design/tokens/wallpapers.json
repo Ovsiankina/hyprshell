@@ -1,0 +1,166 @@
+{
+ "screen": [1920,1080],
+ "clock_pitch": 9,
+ "dots_pitch": 40,
+ "wallpapers": {
+  "slate": {
+   "about": "one sheet from ceiling to floor in the middle, the date in its notch",
+   "scales_with_screen": false,
+   "sheets": [
+    { "x": 800, "y": 0, "w": 320, "h": 1080, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "top" }
+   ],
+   "paint": [
+    { "x": 812, "y": 0, "w": 296, "h": 164.67, "round": { "top_left": false, "top_right": false, "bottom_right": true, "bottom_left": true }, "from": "top" },
+    { "x": 812, "y": 256.67, "w": 296, "h": 823.33, "round": { "top_left": true, "top_right": true, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "date": {
+    "right": 1108,
+    "middle": 210.67
+   },
+   "clock": [500,60],
+   "dots": {
+    "at": [1130,300],
+    "rows": [
+     "....\\.o.o\\..o",
+     ".....oo/..o.o",
+     "....o/o/.....",
+     "o.\\./...o....",
+     "...o.o.......",
+     ".\\..o........",
+     "..o.........."
+    ]
+   },
+   "eye": [0.62,0.58],
+   "eye_of": "sheet",
+   "seed": 31
+  },
+  "shelf": {
+   "about": "the slate lying down",
+   "scales_with_screen": true,
+   "sheets": [
+    { "x": 0, "y": 588, "w": 1920, "h": 284, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "left" }
+   ],
+   "paint": [
+    { "x": 0, "y": 600, "w": 268, "h": 260, "round": { "top_left": false, "top_right": true, "bottom_right": true, "bottom_left": false }, "from": "left" },
+    { "x": 600, "y": 600, "w": 1320, "h": 260, "round": { "top_left": true, "top_right": false, "bottom_right": false, "bottom_left": true }, "from": "right" }
+   ],
+   "date": {
+    "right": 576,
+    "middle": 730
+   },
+   "clock": [1612,516],
+   "dots": {
+    "at": [640,196],
+    "rows": [
+     "o..o.....\\..o",
+     "...../o....\\..o",
+     "o.\\.o..o.o..o",
+     "...oo.../....\\..o",
+     ".o...../o..\\...o",
+     "..........o..o"
+    ]
+   },
+   "eye": [0.6,0.7],
+   "eye_of": "screen",
+   "seed": 52
+  },
+  "rails": {
+   "about": "a wide slate between two rails",
+   "scales_with_screen": true,
+   "sheets": [
+    { "x": 1200, "y": 0, "w": 520, "h": 1080, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "top" },
+    { "x": 1180, "y": 38, "w": 21, "h": 1042, "round": { "top_left": true, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "bottom" },
+    { "x": 1719, "y": 0, "w": 21, "h": 850, "round": { "top_left": false, "top_right": false, "bottom_right": true, "bottom_left": false }, "from": "top" }
+   ],
+   "paint": [
+    { "x": 1200, "y": 0, "w": 520, "h": 120, "round": { "top_left": false, "top_right": false, "bottom_right": true, "bottom_left": true }, "from": "top" },
+    { "x": 1200, "y": 212, "w": 520, "h": 868, "round": { "top_left": true, "top_right": true, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "date": {
+    "right": 1716,
+    "middle": 166
+   },
+   "clock": [858,60],
+   "dots": {
+    "at": [590,420],
+    "rows": [
+     "o../o.o./....",
+     "o.o..\\oo.....",
+     ".....\\o\\o....",
+     "....o...\\./.o",
+     ".......o.o...",
+     "........o../.",
+     "..........o.."
+    ]
+   },
+   "eye": [0.74,0.5],
+   "eye_of": "screen",
+   "seed": 31
+  },
+  "pair": {
+   "about": "one hangs, one stands",
+   "scales_with_screen": true,
+   "sheets": [
+    { "x": 640, "y": 0, "w": 320, "h": 716, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": true }, "from": "top" },
+    { "x": 960, "y": 340, "w": 320, "h": 740, "round": { "top_left": false, "top_right": true, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "paint": [
+    { "x": 652, "y": 0, "w": 296, "h": 612, "round": { "top_left": false, "top_right": false, "bottom_right": true, "bottom_left": true }, "from": "top" },
+    { "x": 972, "y": 352, "w": 296, "h": 728, "round": { "top_left": true, "top_right": true, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "date": {
+    "right": 936,
+    "middle": 664
+   },
+   "clock": [972,268],
+   "dots": {
+    "at": [1330,440],
+    "rows": [
+     "....\\.o.o\\..o",
+     ".....oo/..o.o",
+     "....o/o/.....",
+     "o.\\./...o....",
+     "...o.o.......",
+     ".\\..o........",
+     "..o.........."
+    ]
+   },
+   "eye": [0.5,0.45],
+   "eye_of": "screen",
+   "seed": 77
+  },
+  "corner": {
+   "about": "the frame of a menu, screen size",
+   "scales_with_screen": true,
+   "sheets": [
+    { "x": 180, "y": 0, "w": 1740, "h": 152, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": true }, "from": "top" },
+    { "x": 1540, "y": 150, "w": 380, "h": 930, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "paint": [
+    { "x": 192, "y": 0, "w": 1728, "h": 140, "round": { "top_left": false, "top_right": false, "bottom_right": false, "bottom_left": true }, "from": "top" },
+    { "x": 1552, "y": 244, "w": 368, "h": 836, "round": { "top_left": true, "top_right": false, "bottom_right": false, "bottom_left": false }, "from": "bottom" }
+   ],
+   "date": {
+    "right": 1896,
+    "middle": 192
+   },
+   "clock": [192,176],
+   "dots": {
+    "at": [900,420],
+    "rows": [
+     "....\\.o.o\\..o",
+     ".....oo/..o.o",
+     "....o/o/.....",
+     "o.\\./...o....",
+     "...o.o.......",
+     ".\\..o........",
+     "..o.........."
+    ]
+   },
+   "eye": [0.64,0.36],
+   "eye_of": "screen",
+   "seed": 63,
+   "inner_corner": { "x": 1510, "y": 151, "w": 31, "h": 20 }
+  }
+ }
+}

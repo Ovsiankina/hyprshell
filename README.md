@@ -15,7 +15,7 @@ The Hyprcustom widget and shell system
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel, and the shell's keys: the lines of `[game] binds` that end in `-- [hyprshell]` |
 | `quit` | opens or closes the quit menu: lock, sleep, hibernate, log out, restart, firmware, shut down; what this machine cannot do is left out |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
-| `wallpaper` | opens or closes the wallpaper menu: slate, swirl, the pictures of `[wallpaper] folder`. `wallpaper FILE` shows a picture, `wallpaper random` one out of the folder |
+| `wallpaper` | opens or closes the wallpaper menu: slate, shelf, rails, pair, corner, swirl, the pictures of `[wallpaper] folder`. `wallpaper FILE` shows a picture, `wallpaper random` one out of the folder |
 | `snip draw`, `snip pin`, `snip scroll` | draw on the picture before it is saved; keep it floating over the windows; take a page that is longer than the screen. In a plain `snip` the keys d, p and s do the same with the lit box |
 | `record gif` | a video that ends up as a GIF (needs ffmpeg) |
 | `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip ask`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, to Claude in the ask panel, or to Google Lens |

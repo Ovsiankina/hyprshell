@@ -4,7 +4,7 @@ Choose what is behind everything: the slate column, the full swirl, or a picture
 
 `HyprSlate.wallpaperMenu(el, { root, used, onUse(mode, picture), onClose })` returns `{ ready(), random(), used(), pick(name), colors(on), inks() }`.
 
-- **Slats:** every wallpaper is a 55px slat, the one you are on stands open at 568 by 320. The first two are live and move: `slate` and `swirl`. The one in use has a dot at its foot.
+- **Slats:** every wallpaper is a 55px slat, the one you are on stands open at 568 by 320. The first six are live and move: `slate`, `shelf`, `rails`, `pair`, `corner` and `swirl`. The four in the middle are the whole wallpaper in small: the open slat shows all of it, a narrow one what matters in it. The one in use has a dot at its foot.
 - **Keys:** arrows, tab or the wheel move, letters search, enter uses it, esc closes. `ctrl r` takes a random one. Slats change place with no animation, so holding an arrow key flies through the folder.
 - **Under the slats:** its name, size and folder, then five buttons.
   - `fit`: `screen` fills the screen. `column` keeps the slate composition and puts the picture where the paint was.

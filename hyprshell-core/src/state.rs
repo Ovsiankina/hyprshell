@@ -5,6 +5,7 @@ use crate::agenda::{Agenda, Month};
 use crate::apps::{self, App};
 use crate::ask::{self, Ask, Reply};
 use crate::living::Field;
+use crate::sheets::Sheets;
 use crate::layout::Layout;
 use crate::mark::{Mark, Which};
 use crate::run::{self, Run};
@@ -166,8 +167,9 @@ pub struct State {
     pub typing: bool,
     /// The wallpaper of every output. See [`crate::wall`].
     pub(crate) scenes: BTreeMap<String, Scene>,
-    /// The dot fields that have moved, by output.
-    pub(crate) fields: BTreeMap<String, Field>,
+    /// The dot fields that have moved, by output and by wallpaper: `None` is
+    /// the one beside the column.
+    pub(crate) fields: BTreeMap<(String, Option<Sheets>), Field>,
     /// The pictures the shell has decoded, and those it could not.
     pub(crate) ready: BTreeMap<Pic, Ready>,
     pub(crate) unread: BTreeSet<Pic>,
@@ -604,7 +606,7 @@ impl State {
 
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
-        self.fields.remove(name);
+        self.fields.retain(|(n, _), _| n != name);
         self.shades.forget(name);
         self.bar_under.retain(|(n, _)| n != name);
         self.close_pops(|output| output == name);

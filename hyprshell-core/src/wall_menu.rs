@@ -14,6 +14,7 @@ use crate::color::Rgba;
 use crate::inks::Inks;
 use crate::motion::{EASE, FAST, OUT, Pace, SHUT, SLOW, Tween};
 use crate::side::Side;
+use crate::sheets::Sheets;
 use crate::state::{Keys, State};
 use crate::theme::Palette;
 use crate::config::SwirlMode;
@@ -140,6 +141,8 @@ pub struct WallMenuView {
     /// False once it was told to close.
     pub open: bool,
     pub text: String,
+    /// `11:39`, for the ghost clocks of the slats.
+    pub time: String,
     pub parts: Parts<f32>,
     pub slats: Vec<SlatView>,
     pub name: String,
@@ -322,9 +325,11 @@ impl State {
         self.wall_menu.as_ref().is_some_and(|m| m.open)
     }
 
-    /// The two that move, what is in use from elsewhere, and the folder.
+    /// Those that move, what is in use from elsewhere, and the folder.
     fn all_walls(&self) -> Vec<Show> {
-        let mut all = vec![Show::Slate, Show::Swirl];
+        let mut all = vec![Show::Slate];
+        all.extend(Sheets::ALL.map(Show::Sheets));
+        all.push(Show::Swirl);
         for show in self.config.wallpaper.all() {
             let known = show.path().is_none_or(|path| self.found_walls().contains(&path));
             if !known && !all.iter().any(|s| s.same(show)) {
@@ -488,11 +493,12 @@ impl State {
             Err(wrong) => Some(format!("{} {wrong}", wall.folder)),
         });
         let line = |show: &Show| {
-            if let (Show::Slate | Show::Swirl, Some(empty)) = (show, &empty) {
+            if let (None, Some(empty)) = (show.path(), &empty) {
                 return empty.clone();
             }
             let line = match show {
                 Show::Slate => "the date, the dots and the paint. moves".to_string(),
+                Show::Sheets(sheets) => format!("{}. moves", sheets.design().about),
                 Show::Swirl => "paint from edge to edge. moves".to_string(),
                 Show::File(file) => {
                     let path = show.path().unwrap_or_default();
@@ -515,6 +521,7 @@ impl State {
             width,
             open: menu.open,
             text: menu.text.clone(),
+            time: format!("{:02}:{:02}", self.time.hour, self.time.minute),
             parts: menu.at(self.now),
             slats: slats.collect(),
             name: selected.map_or_else(|| "no picture by that name".into(), Show::name),
@@ -595,7 +602,7 @@ mod tests {
         // Fifteen of them, as the reference measures them.
         let at: Vec<_> = places(15, 3, 1416.0).iter().map(|(x, w)| ((x * 10.0).round() / 10.0, (w * 10.0).round() / 10.0)).collect();
         assert_eq!(at[..5], [(0.0, 54.6), (60.6, 54.6), (121.1, 54.6), (181.7, 568.0), (755.7, 54.6)]);
-        assert!(v.slats[2].open && v.slats[2].used && !v.usable);
+        assert!(v.slats[6].open && v.slats[6].used && !v.usable);
         assert_eq!(places(3, 0, 1416.0), [(0.0, 568.0), (574.0, 200.0), (780.0, 200.0)], "few are at most 200 wide");
     }
 
@@ -608,7 +615,7 @@ mod tests {
         hands(&mut s, &[Hand::Step(-1)]);
         assert_eq!((view(&s).name.as_str(), view(&s).slats[15].open), ("noon", true));
         hands(&mut s, &[Hand::Scroll(1.0), Hand::Step(1), Hand::Step(1)]);
-        assert_eq!(view(&s).name, "swirl");
+        assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("shelf", "the slate lying down. moves"));
         s.walls_found(Ok((0..300).map(|i| format!("/w/{i}.png").into()).collect()));
         hands(&mut s, &[Hand::End]);
         let v = view(&s);
@@ -620,7 +627,7 @@ mod tests {
     #[test]
     fn letters_look_for_a_name_and_the_selected_one_stays_while_it_fits() {
         let mut s = open("");
-        hands(&mut s, &[Hand::Step(4), typed("e")]);
+        hands(&mut s, &[Hand::Step(8), typed("e")]);
         assert_eq!(view(&s).name, "red dunes");
         hands(&mut s, &[typed("nci")]);
         assert_eq!((view(&s).name.as_str(), view(&s).slats.len()), ("night city", 1));
@@ -643,7 +650,7 @@ mod tests {
         assert_eq!(view(&s).line, "the date, the dots and the paint. moves. in use", "nobody has looked yet");
         s.walls_found(Ok(Vec::new()));
         assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("slate", "no picture in ~/none"));
-        hands(&mut s, &[Hand::Step(1)]);
+        hands(&mut s, &[Hand::Step(5)]);
         assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("swirl", "no picture in ~/none"));
         hands(&mut s, &[typed("sea")]);
         assert_eq!((view(&s).name.as_str(), view(&s).line.as_str()), ("no picture by that name", "no picture in ~/none"));
@@ -656,13 +663,13 @@ mod tests {
     #[test]
     fn enter_uses_it_and_closes_and_with_shift_stays() {
         let mut s = open("");
-        hands(&mut s, &[Hand::Step(2)]);
+        hands(&mut s, &[Hand::Step(6)]);
         assert!(view(&s).usable);
         hands(&mut s, &[Hand::Keep]);
         assert_eq!(s.config.wallpaper.show, Show::File("/w/night-city.png".into()));
         assert!(s.wall_menu_open() && s.look_news());
         let v = view(&s);
-        assert!(v.slats[2].used && !v.usable && v.line.ends_with(". in use"));
+        assert!(v.slats[6].used && !v.usable && v.line.ends_with(". in use"));
         hands(&mut s, &[Hand::Step(-1), Hand::Use]);
         assert_eq!((&s.config.wallpaper.show, s.wall_menu_open()), (&Show::Swirl, false));
         hands(&mut s, &[Hand::Step(1), Hand::Use]);
@@ -675,9 +682,9 @@ mod tests {
         hands(&mut s, &[Hand::Press, Hand::Point(600.0)]);
         assert_eq!(view(&s).slats.iter().position(|s| s.over), Some(1));
         hands(&mut s, &[Hand::Press]);
-        assert_eq!((view(&s).name.as_str(), &s.config.wallpaper.show), ("swirl", &Show::Slate));
+        assert_eq!((view(&s).name.as_str(), &s.config.wallpaper.show), ("shelf", &Show::Slate));
         hands(&mut s, &[Hand::Press]);
-        assert_eq!((&s.config.wallpaper.show, s.wall_menu_open()), (&Show::Swirl, false));
+        assert_eq!((&s.config.wallpaper.show, s.wall_menu_open()), (&Show::Sheets(Sheets::Shelf), false));
     }
 
     #[test]
@@ -699,7 +706,7 @@ mod tests {
     #[test]
     fn this_screen_alone_or_all_of_them() {
         let mut s = open("");
-        hands(&mut s, &[Hand::Button(Button::On), Hand::Step(1), Hand::Keep]);
+        hands(&mut s, &[Hand::Button(Button::On), Hand::Step(5), Hand::Keep]);
         assert_eq!((s.wall("DP-2"), s.wall("DP-3")), (&Show::Swirl, &Show::Slate));
         s.close_wall_menu();
         s.open_wall_menu("DP-2");
@@ -716,7 +723,7 @@ mod tests {
     fn small_pictures_are_made_two_at_a_time_the_nearest_first() {
         let mut s = open("");
         s.walls_found(Ok((0..300).map(|i| format!("/w/{i}.png").into()).collect()));
-        hands(&mut s, &[Hand::Step(102)]);
+        hands(&mut s, &[Hand::Step(106)]);
         let (a, b) = (s.next_small().unwrap(), s.next_small().unwrap());
         assert_eq!((a.to_str(), s.next_small()), (Some("/w/100.png"), None));
         assert!(["/w/99.png", "/w/101.png"].contains(&b.to_str().unwrap()));
@@ -741,7 +748,7 @@ mod tests {
     #[test]
     fn a_file_that_cannot_be_read_says_so_and_cannot_be_used() {
         let mut s = open("");
-        hands(&mut s, &[Hand::Step(2)]);
+        hands(&mut s, &[Hand::Step(6)]);
         let path = s.next_small().unwrap();
         s.small_came(path, Err("no".into()));
         let v = view(&s);
@@ -764,7 +771,7 @@ mod tests {
     fn a_picture_from_elsewhere_stands_before_the_folder() {
         let s = open("show = \"/else/My_dog.jpg\"\n");
         let v = view(&s);
-        assert_eq!((v.name.as_str(), v.line.as_str(), v.slats[2].open), ("my dog", "/else. in use", true));
+        assert_eq!((v.name.as_str(), v.line.as_str(), v.slats[6].open), ("my dog", "/else. in use", true));
     }
 
     #[test]

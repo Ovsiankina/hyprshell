@@ -2,7 +2,7 @@
 
 The complete shell at 1920 × 1080. Click the preview once, then drive it with the keys under it.
 
-- **`HyprSlate.wallpaper(el, { root, x, width, mode })`** has three modes. `slate` is the central menu's composition: one swirl column with the date in its notch, a ghost clock, the dot field. `swirl` fills the screen. `picture` shows one of yours, see WallpaperMenu.
+- **`HyprSlate.wallpaper(el, { root, x, width, mode })`** has three modes; `shelf`, `rails`, `pair` and `corner` came later, see `wallpapers.md`. `slate` is the central menu's composition: one swirl column with the date in its notch, a ghost clock, the dot field. `swirl` fills the screen. `picture` shows one of yours, see WallpaperMenu.
 - **`HyprSlate.show(el, open, { swap })`** opens and closes every surface. Either can cut the other short: the new motion starts from what is on screen, it never finishes the old one first. `swap: true` on both exchanges two panels in the same place, as control and color do.
 - Side panels and run lie over the windows. Only the bar and the on-screen keyboard reserve space.
 - **Slow motion** in the preview stretches every animation six times, for checking the choreography.

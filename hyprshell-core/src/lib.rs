@@ -50,6 +50,7 @@ pub mod session;
 pub mod net;
 pub mod notify;
 pub mod shapes;
+pub mod sheets;
 pub mod side;
 pub mod snip;
 pub mod song;

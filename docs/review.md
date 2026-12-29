@@ -1147,7 +1147,7 @@ comes in as slats of 64px and then costs nothing. `its colors` gives the shell t
 picture's inks.
 
 **First.** The folder in the config is `~/Pictures/Wallpapers`, and you have no such
-folder: the menu then shows slate and swirl only. Name yours in `[wallpaper]
+folder: the menu then shows only the six that are no pictures. Name yours in `[wallpaper]
 folder`. If your config has `kind` or `picture` under `[wallpaper]`, take them out:
 they are `show` now, and a file with an unknown key is refused.
 
@@ -1190,6 +1190,27 @@ rotated output, avif, a picture that changes at midnight or at a real login.
 
 **Risks.** While Quickshell runs, its wallpaper covers this one. The small pictures in
 `~/.cache/hyprshell/thumbnails` are never swept, up to 200 kB each.
+
+### shelf, rails, pair and corner
+
+Your four new wallpapers are right after slate in the menu, and are words for `[wallpaper]
+show` and `[wallpaper.on]`.
+
+**Try it:** `hyprshellctl wallpaper`, right arrow, shift+enter on each, by day and at night.
+
+**Only you can see:**
+
+- `shelf` on the ultrawide. The design grows with the width, so at 3440 x 1440 the band
+  starts at 1053 and runs past the bottom of the screen: its lower sheet edge and lower round
+  corners are not there. `[wallpaper.on]` can give that screen another one
+- The arrival on your monitors, at their own rate
+
+**Decided:**
+
+- A picture with `fit = "column"` still goes into slate's column. The prototype puts it into
+  the windows of the last wallpaper; the design's text does not say. Cost: `wall.rs` in both crates
+- The edges lie on whole pixels, so on a 2560 screen a part is up to half a pixel off. Why:
+  soft edges otherwise. Cost: one `round`
 
 ## Notifications, the color menu and other programs
 

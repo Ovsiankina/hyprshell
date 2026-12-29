@@ -10,13 +10,15 @@ use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::run::{BAR_H, BAR_W, Bar, JOIN, held, hit, join, notches, plate};
 use crate::swirl::Swirl;
+use crate::wall::{self, Dots, Scene};
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::Kind;
 use hyprshell_core::dots;
 use hyprshell_core::notify::fit;
+use hyprshell_core::sheets::{Sheets, scale};
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{size, text as type_};
-use hyprshell_core::wall::Show;
+use hyprshell_core::wall::{Arrival, Show};
 use hyprshell_core::wall_menu::{Button as Does, Hand, PAD, SLAT, SlatView, WallMenuView};
 use iced::widget::{Space, container, image, mouse_area, pin, shader, stack, svg};
 use iced::{ContentFit, Element, Length, Rectangle, Size};
@@ -51,6 +53,10 @@ const NOTCH: f32 = 28.0;
 const UPPER: f32 = (TALL - NOTCH) / 6.0;
 const FIELD: (f32, f32) = (52.0, 90.0);
 const FIELD_PITCH: f64 = 12.0;
+/// The first slot of the plates and of the paint of [`sheets`], and how many
+/// each of them has.
+const SHEETS: u32 = 40;
+const SLOTS: u32 = 3;
 
 /// The small pictures, by their file.
 pub type Small = HashMap<PathBuf, image::Handle>;
@@ -142,6 +148,7 @@ fn slats<'a>(v: &WallMenuView, small: &Small) -> Element<'a, Hand> {
     for s in &v.slats {
         let slat = match (&s.show, s.ready.as_ref().and_then(|path| small.get(path))) {
             (Show::Slate, _) => Some(slate(v, s)),
+            (Show::Sheets(kind), _) => Some(sheets(v, s, *kind)),
             (Show::Swirl, _) => Some(shader(paint(v, s, 2, 44.0, 24.0, [[size::CELL; 2]; 4])).width(s.w).height(TALL).into()),
             (_, Some(picture)) => {
                 // Its middle, as wide as the slat.
@@ -208,10 +215,32 @@ fn slate<'a>(v: &WallMenuView, s: &SlatView) -> Element<'a, Hand> {
     .into()
 }
 
-static FIELD_SVG: LazyLock<(svg::Handle, f32, f32)> = LazyLock::new(|| {
-    let (svg, w, h) = dots::svg(&dots::FIELD, FIELD_PITCH);
-    (svg::Handle::from_memory(svg.into_bytes()), w, h)
-});
+static FIELD_SVG: LazyLock<Dots> = LazyLock::new(|| wall::drawn(&dots::FIELD, FIELD_PITCH));
+
+/// The fields of [`Sheets::ALL`], at the pitch of the screen.
+static FIELDS: LazyLock<[Dots; 4]> = LazyLock::new(|| Sheets::ALL.map(|kind| wall::drawn(kind.design().rows, dots::FIELD_PITCH)));
+
+/// One of the sheets on a slat: all of it when the slat is open, else what
+/// matters in it.
+fn sheets<'a>(v: &WallMenuView, s: &SlatView, kind: Sheets) -> Element<'a, Hand> {
+    let p = &v.palette;
+    let (w, k) = (SLAT.0 as f32, scale(SLAT.0 as f32));
+    let slot = SHEETS + SLOTS * kind as u32;
+    let x = (s.w / 2.0 - if s.open { w / 2.0 } else { kind.design().slat * k }).round();
+    let small = Scene { sheets: kind, palette: p, size: (w, TALL), slot, time: &v.time, date: None, away: Arrival::default() };
+    let field = wall::ghost(FIELDS[kind as usize].clone(), p.plate, k);
+    let paint = |slot, eye: [f32; 2], seed| {
+        let paint = paint(v, s, slot, seed, 60.0, [[0.0; 2]; 4]);
+        match v.swirl {
+            SwirlMode::Screen => paint,
+            _ => Swirl { eye: [PAD + s.x + x + eye[0] * w, BAR_H + PAD + eye[1] * TALL], ..paint },
+        }
+    };
+    // The clip is square.
+    let edge = wall::frame(s.w, TALL, size::CELL, p.plate);
+    // A stack does not clip its first child.
+    stack![Space::new().width(s.w).height(TALL), pin(wall::scene(&small, field.into(), paint)).x(x), edge].clip(true).into()
+}
 
 /// Paint whose eye is the middle of a slat.
 fn paint(v: &WallMenuView, s: &SlatView, slot: u32, seed: f32, units: f32, radii: [[f32; 2]; 4]) -> Swirl {

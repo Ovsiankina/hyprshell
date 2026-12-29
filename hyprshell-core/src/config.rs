@@ -1789,8 +1789,8 @@ mod tests {
     #[test]
     fn the_wallpaper_is_checked_and_written() {
         let problems = |text: &str| Config::parse(text).unwrap_err().to_string();
-        assert!(problems("[wallpaper]\nshow = \"a.png\"\n").contains("slate, swirl or a file"));
-        assert!(problems("[wallpaper.on]\nDP-2 = \"a.png\"\n").contains("slate, swirl or a file"));
+        assert!(problems("[wallpaper]\nshow = \"a.png\"\n").contains("slate, shelf, rails, pair, corner, swirl or a file"));
+        assert!(problems("[wallpaper.on]\nDP-2 = \"a.png\"\n").contains("slate, shelf, rails, pair, corner, swirl or a file"));
         assert!(problems("[wallpaper]\nfolder = \"\"\n").contains("wallpaper.folder"));
         assert!(problems("[wallpaper]\nchange = \"minute\"\n").contains("change"));
         assert!(problems("[colors]\napply = \"sh -c 'x\"\n").contains("colors.apply"));

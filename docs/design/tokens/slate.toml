@@ -50,7 +50,7 @@ starts = "with a game"  # with a game | by hand
 does = ["paint", "effects", "quiet", "performance"]   # also "bar"
 
 [wallpaper]
-show = "slate"          # slate | swirl | a file
+show = "slate"          # slate | shelf | rails | pair | corner | swirl | a file
 folder = "~/pictures/walls"
 fit = "screen"          # screen | column
 change = "never"        # never | hour | day | login

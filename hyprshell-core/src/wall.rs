@@ -1,6 +1,6 @@
 //! The wallpaper: what each output shows, and how the next one arrives. The
-//! choice is in the config, `slate`, `swirl` or an image file, for every output
-//! or for one by its name.
+//! choice is in the config, `slate`, one of [`Sheets`], `swirl` or an image file,
+//! for every output or for one by its name.
 //!
 //! A picture is wanted ([`Want`]), decoded by the shell off the loop, and only
 //! then does it arrive ([`State::picture_ready`]), in slats over whatever is
@@ -9,12 +9,13 @@
 //! the pictures nothing shows any more; the shell then frees them.
 
 use crate::color::Rgba;
-use crate::config::{Colors, home};
+use crate::config::{Colors, SwirlMode, home};
 use crate::hypr::Layer;
 use crate::inks::Inks;
 use crate::dots::FIELD;
 use crate::living::{self, DESIGN, Drawn, Field};
-use crate::motion::{Pace, SLOW, Tween};
+use crate::motion::{EASE, Pace, SLOW, Tween};
+use crate::sheets::Sheets;
 use crate::state::State;
 use chrono::{DateTime, DurationRound, Local, TimeDelta};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,8 @@ pub enum Show {
     /// dot field, on plain ground.
     #[default]
     Slate,
+    /// The parts of slate in other places.
+    Sheets(Sheets),
     /// The swirl fills the screen.
     Swirl,
     /// An image file, written with `/` or `~/` at its start.
@@ -42,11 +45,14 @@ impl TryFrom<String> for Show {
     type Error = String;
 
     fn try_from(text: String) -> Result<Self, String> {
+        if let Some(sheets) = Sheets::ALL.into_iter().find(|s| s.key() == text) {
+            return Ok(Show::Sheets(sheets));
+        }
         match text.as_str() {
             "slate" => Ok(Show::Slate),
             "swirl" => Ok(Show::Swirl),
             path if path.starts_with('/') || path.starts_with("~/") => Ok(Show::File(text)),
-            _ => Err(format!("a wallpaper is slate, swirl or a file that starts with / or ~/, got {text:?}")),
+            _ => Err(format!("a wallpaper is slate, shelf, rails, pair, corner, swirl or a file that starts with / or ~/, got {text:?}")),
         }
     }
 }
@@ -61,6 +67,7 @@ impl fmt::Display for Show {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Show::Slate => "slate",
+            Show::Sheets(sheets) => sheets.key(),
             Show::Swirl => "swirl",
             Show::File(path) => path,
         })
@@ -179,6 +186,7 @@ pub enum Base {
     #[default]
     Bare,
     Slate,
+    Sheets(Sheets),
     Swirl,
     Picture(Pic, Fit),
 }
@@ -186,10 +194,22 @@ pub enum Base {
 impl Base {
     /// The paint is in sight.
     pub fn paints(&self) -> bool {
-        matches!(self, Base::Slate | Base::Swirl)
+        matches!(self, Base::Slate | Base::Sheets(_) | Base::Swirl)
     }
 
-    /// The column with the date, the dots and the ghost clock.
+    /// The date, the dots and the ghost clock are there.
+    pub fn has_date(&self) -> bool {
+        self.has_column() || self.sheets().is_some()
+    }
+
+    pub fn sheets(&self) -> Option<Sheets> {
+        match self {
+            Base::Sheets(sheets) => Some(*sheets),
+            _ => None,
+        }
+    }
+
+    /// The column of slate, with the date in its notch.
     pub fn has_column(&self) -> bool {
         matches!(self, Base::Slate | Base::Picture(_, Fit::Column))
     }
@@ -306,16 +326,17 @@ impl State {
         let pace = self.config.motion.pace();
         for (name, scene) in &self.scenes {
             let base = scene.at(self.now, pace).0;
-            if self.monitors.get(name).is_some_and(|m| !m.fullscreen) && base.has_column() {
-                self.fields.entry(name.clone()).or_insert_with(|| Field::new(&FIELD, living::seed())).step(seconds);
+            if self.monitors.get(name).is_some_and(|m| !m.fullscreen) && base.has_date() {
+                let rows = base.sheets().map_or(&FIELD[..], |s| s.design().rows);
+                self.fields.entry((name.clone(), base.sheets())).or_insert_with(|| Field::new(rows, living::seed())).step(seconds);
             }
         }
     }
 
-    pub(crate) fn dots(&self, output: &str) -> Arc<Drawn> {
-        match self.fields.get(output).filter(|_| self.config.dots_live()) {
+    pub(crate) fn dots(&self, output: &str, base: &Base) -> Arc<Drawn> {
+        match self.fields.get(&(output.into(), base.sheets())).filter(|_| self.config.dots_live()) {
             Some(field) => field.drawn(),
-            None => DESIGN.clone(),
+            None => base.sheets().map_or_else(|| DESIGN.clone(), Sheets::still),
         }
     }
 
@@ -332,6 +353,7 @@ impl State {
     fn look(&self, output: &str) -> Base {
         match self.wall(output) {
             Show::Slate => Base::Slate,
+            Show::Sheets(sheets) => Base::Sheets(*sheets),
             Show::Swirl => Base::Swirl,
             Show::File(path) => Some(self.pic(home(path))).filter(|pic| !self.unread.contains(pic)).map_or(Base::Slate, |pic| Base::Picture(pic, self.config.wallpaper.fit)),
         }
@@ -341,6 +363,7 @@ impl State {
     /// what none of them shows or waits for.
     pub(crate) fn hang(&mut self) {
         let (now, pace) = (self.now, self.config.motion.pace());
+        let still = self.swirl_mode() == SwirlMode::Still;
         let (visible, monitors) = (self.visible, &self.monitors);
         self.scenes.retain(|name, _| visible && monitors.contains_key(name));
         let names: Vec<_> = self.monitors.keys().filter(|_| visible).cloned().collect();
@@ -361,7 +384,11 @@ impl State {
                     arrived = Some(pic.clone());
                 }
             }
+            let at_once = still && look.sheets().is_some();
             scene.go(look, now, pace);
+            if at_once {
+                scene.arrival = Arrival::still();
+            }
         }
         let looks: Vec<_> = self.monitors.keys().map(|name| self.look(name)).collect();
         let scenes = &self.scenes;
@@ -571,42 +598,49 @@ impl State {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 pub struct Arrival<T> {
-    /// The column, falling from above.
+    /// The column, falling from above, and every other sheet.
     pub column: T,
     /// Its swirl above the date, opening downward.
     pub top: T,
-    /// Its swirl below the date, opening upward.
+    /// Its swirl below the date, opening upward, and all paint of [`Sheets`].
     pub bottom: T,
     /// The swirl that fills the screen, opening upward.
     pub full: T,
+    /// The inner corner and the date of [`Sheets`], fading in.
+    pub inner: T,
+    pub date: T,
 }
 
 impl Arrival<Tween> {
     /// Every part home.
     pub const fn still() -> Self {
         let home = Tween::still(0.0);
-        Arrival { column: home, top: home, bottom: home, full: home }
+        Arrival { column: home, top: home, bottom: home, full: home, inner: home, date: home }
     }
 
     /// Every part away, on its way home.
     pub fn playing(now: Duration, pace: Pace) -> Self {
         let d = |ms| pace.decor(ms);
-        let mut a = Arrival { column: Tween::still(1.0), top: Tween::still(1.0), bottom: Tween::still(1.0), full: Tween::still(1.0) };
+        let away = Tween::still(1.0);
+        let mut a = Arrival { column: away, top: away, bottom: away, full: away, inner: away, date: away };
         a.column.retarget(0.0, now, 0, d(480), SLOW);
         a.top.retarget(0.0, now, d(400), d(520), SLOW);
         a.bottom.retarget(0.0, now, d(400), d(700), SLOW);
         a.full.retarget(0.0, now, 0, d(800), SLOW);
+        a.inner.retarget(0.0, now, d(440), d(120), EASE);
+        a.date.retarget(0.0, now, d(460), d(320), EASE);
         a
     }
 
     pub fn running(&self, now: Duration) -> bool {
-        [self.column, self.top, self.bottom, self.full].iter().any(|t| t.running(now))
+        [self.column, self.top, self.bottom, self.full, self.inner, self.date].iter().any(|t| t.running(now))
     }
 
     pub fn at(&self, now: Duration) -> Arrival<f32> {
-        Arrival { column: self.column.value(now), top: self.top.value(now), bottom: self.bottom.value(now), full: self.full.value(now) }
+        let at = |t: Tween| t.value(now);
+        Arrival { column: at(self.column), top: at(self.top), bottom: at(self.bottom), full: at(self.full), inner: at(self.inner), date: at(self.date) }
     }
 }
 
@@ -676,7 +710,7 @@ mod tests {
 
     #[test]
     fn a_wallpaper_is_named_as_in_the_config() {
-        for (text, name) in [("slate", "slate"), ("swirl", "swirl"), ("~/w/Night_city-2.JPG", "night city 2"), ("/w/.png", ".png")] {
+        for (text, name) in [("slate", "slate"), ("shelf", "shelf"), ("swirl", "swirl"), ("~/w/Night_city-2.JPG", "night city 2"), ("/w/.png", ".png")] {
             let show = Show::try_from(text.to_string()).unwrap();
             assert_eq!((show.to_string().as_str(), show.name().as_str()), (text, name));
         }
@@ -772,6 +806,46 @@ mod tests {
         assert_eq!(files(&wall(&s, "DP-2")), ["/x/a.png", "/x/a.png"]);
         after(&mut s, 800);
         assert!(!wall(&s, "DP-2").base.has_column());
+    }
+
+    #[test]
+    fn the_sheets_arrive_have_their_own_dots_and_are_there_at_once_without_motion() {
+        let show = |s: &mut State, sheets| s.choose(Show::Sheets(sheets), None);
+        let mut s = state("[wallpaper]\nshow = \"rails\"\n[wallpaper.on]\nDP-3 = \"slate\"\n");
+        assert_eq!((files(&wall(&s, "DP-2")), files(&wall(&s, "DP-3"))), (vec!["Sheets(Rails)".into()], vec!["Slate".into()]));
+        after(&mut s, 200);
+        show(&mut s, Sheets::Shelf);
+        let w = wall(&s, "DP-2");
+        assert_eq!((w.arrival.column, w.arrival.bottom, w.arrival.date, w.date.as_str()), (1.0, 1.0, 1.0, "28 december"), "the old one is gone at once");
+        assert_eq!(w.dots, Sheets::Shelf.still());
+        after(&mut s, 1200);
+        assert!(!s.view_model().motion && s.view_model().tick && s.view_model().paint.is_some());
+        // Its dots move, and wait where they are while another one is there.
+        for i in 1..200 {
+            s.paint_tick(Duration::from_millis(i * 100));
+        }
+        let dots = wall(&s, "DP-2").dots;
+        assert_ne!(dots, Sheets::Shelf.still());
+        show(&mut s, Sheets::Corner);
+        assert_eq!(wall(&s, "DP-2").dots, Sheets::Corner.still());
+        show(&mut s, Sheets::Shelf);
+        assert_eq!(wall(&s, "DP-2").dots, dots);
+        // Nothing to paint under a fullscreen window.
+        s.config.bar.swirl = false;
+        s.set_fullscreen_monitors(&["DP-2".into(), "DP-3".into()]);
+        assert_eq!((s.view_model().paint, wall(&s, "DP-2").phase), (None, 0.0));
+        s.set_fullscreen_monitors(&[]);
+        // No motion of decoration: in place, and the paint stands still.
+        s.config.motion.decor_ms = 0;
+        show(&mut s, Sheets::Pair);
+        let w = wall(&s, "DP-2");
+        assert_eq!((w.arrival, w.phase, w.dots), (Arrival::default(), 0.0, Sheets::Pair.still()));
+        assert_eq!((s.view_model().motion, s.view_model().paint), (false, None));
+        // The same with a still paint.
+        s.config = Config::parse("[swirl]\nmode = \"still\"\n").unwrap();
+        show(&mut s, Sheets::Corner);
+        assert_eq!(wall(&s, "DP-2").arrival, Arrival::default());
+        assert_eq!((s.view_model().motion, s.view_model().paint), (false, None));
     }
 
     #[test]
@@ -912,6 +986,8 @@ mod tests {
         assert!(mid.top < 1.0 && mid.top > 0.0);
         // The lower window is the last part: 400 + 700 ms.
         assert!(a.running(ms(1099)) && !a.running(ms(1100)));
+        // The date of the sheets fades in from 460 to 780 ms.
+        assert_eq!((a.at(ms(460)).date, a.at(ms(560)).inner, a.at(ms(780)).date), (1.0, 0.0, 0.0));
         let off = Arrival::playing(ms(0), Pace { controls: 1.0, decor: 0.0 });
         assert!(!off.running(ms(0)) && off.at(ms(0)).bottom == 0.0);
     }

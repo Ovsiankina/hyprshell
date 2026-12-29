@@ -345,8 +345,8 @@ pub struct WallView {
     /// Logical size of the output, and its pixels once they are known.
     pub output: (u32, u32),
     pub pixels: Option<(u32, u32)>,
-    /// `monday` and `28 december`, the two lines in the column's notch.
-    /// Empty without a column, as the time.
+    /// `monday` and `28 december`, the two lines of the date. Empty where
+    /// there is none, as the time.
     pub day: String,
     pub date: String,
     /// `11:39`, for the ghost clock.
@@ -952,23 +952,25 @@ impl ViewModel {
             let Some(monitor) = state.monitors.get(name) else { continue };
             let (base, coming) = scene.at(now, state.config.motion.pace());
             // Nothing of this is on a picture: its view does not change with it.
-            let word = |text: String| if base.has_column() { text.to_lowercase() } else { String::new() };
-            wall_paints |= (base.paints() || base.has_column() && state.dots_move()) && !monitor.fullscreen;
-            wall_ticks |= base.has_column();
+            let word = |text: String| if base.has_date() { text.to_lowercase() } else { String::new() };
+            // Without decoration in motion the paint of the sheets stands still.
+            let paints = base.paints() && (base.sheets().is_none() || state.config.motion.decor_ms > 0);
+            wall_paints |= (paints || base.has_date() && state.dots_move()) && !monitor.fullscreen;
+            wall_ticks |= base.has_date();
             walls.insert(
                 name.clone(),
                 WallView {
                     palette: palette.clone(),
                     swirl: state.swirl_mode(),
                     // Nobody sees a covered wallpaper: its paint stands still.
-                    phase: if monitor.fullscreen || !base.paints() { 0.0 } else { phase },
+                    phase: if monitor.fullscreen || !paints { 0.0 } else { phase },
                     output: monitor.size,
                     pixels: state.pixels(name),
                     day: word(state.date.format("%A").to_string()),
                     date: word(state.date.format("%-d %B").to_string()),
                     time: word(time.clone()),
                     arrival: scene.arrival(now),
-                    dots: state.dots(name),
+                    dots: state.dots(name, &base),
                     base,
                     coming,
                 },
