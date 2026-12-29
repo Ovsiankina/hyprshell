@@ -34,6 +34,8 @@ const WHEN_LOW: f32 = 3.0;
 /// The app's name ends before the time, and the time before the cross.
 const APP_MAX: f32 = 160.0;
 const COUNT_LOW: f32 = 4.0;
+/// The chip with it.
+const COUNT: f32 = 16.0;
 /// What a title on ink and an action have around them.
 const PILL: f32 = 12.0;
 const ACTION_PAD: f32 = 4.0;
@@ -150,7 +152,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
 
     page = put(page, LEFT, card::PAD_TOP, &|a| {
         let when = words(c.when.clone(), type_::DOTS, type_::QUIET_SM, faded(p.ink, a));
-        let count = (c.count > 1).then(|| container(count(&p.faded(a), c.slot as u32 * SLOTS + 4, c.count)).padding([COUNT_LOW, 0.0]));
+        let count = (c.count > 1).then(|| container(count(&p.faded(a), c.slot as u32 * SLOTS + 4, c.count, COUNT)).padding([COUNT_LOW, 0.0]));
         let app = (!c.app.is_empty()).then(|| {
             // The count takes its room from a long name.
             let taken = known_width(&c.when, type_::DOTS, type_::QUIET_SM.0) + 2.0 * size::SPACE_3 + if c.count > 1 { count_width(c.count) + size::SPACE_3 } else { 0.0 };

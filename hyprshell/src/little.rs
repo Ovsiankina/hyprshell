@@ -111,7 +111,7 @@ pub fn view<'a, Message: Clone + 'a>(
     }
     if let Some(small) = v.small {
         let small = words(small.into(), type_::TEXT, type_::SMALL, ink(p.ink_2));
-        body.push(Face::new(container(small).padding(Padding { top: 6.0, right: TEXT, bottom: 4.0, left: TEXT })).drop(next()).into());
+        body.push(Face::new(container(small).padding(Padding { top: 8.0, right: TEXT, bottom: 2.0, left: TEXT })).drop(next()).into());
     }
     let fixed = PAD.top + HEADER + FOOTER + PAD.bottom + if v.scan.is_some() { SCAN.1 + SCAN_BELOW } else { 0.0 };
     let body = scrollable(Column::with_children(body)).direction(Direction::Vertical(Scrollbar::hidden())).width(WIDTH);

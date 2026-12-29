@@ -234,11 +234,11 @@ pub fn count_width(n: usize) -> f32 {
     (known_width(&n.to_string(), type_::TEXT, COUNT_TEXT.0) + 2.0 * COUNT_PAD).ceil().max(COUNT)
 }
 
-/// How many notes of one app there are.
-pub fn count<'a, Message: Clone + 'a>(p: &Palette, slot: u32, n: usize) -> Element<'a, Message> {
+/// How many notes of one app there are, in a chip of that height.
+pub fn count<'a, Message: Clone + 'a>(p: &Palette, slot: u32, n: usize, height: f32) -> Element<'a, Message> {
     let bold = Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT };
     let number = words(n.to_string(), type_::TEXT, COUNT_TEXT, ink(p.on_swirl_2)).font(bold);
-    let number = container(number).center_x(count_width(n)).center_y(COUNT);
+    let number = container(number).center_x(count_width(n)).center_y(height);
     Face::new(number).plate(Plate { radii: [[COUNT_CORNER; 2]; 4], ..chip(slot, p.swirl[1]) }).into()
 }
 
@@ -251,7 +251,7 @@ fn from<'a, Message: Clone + 'a>(p: &Palette, slot: u32, g: &GroupView, when: El
     // Slate Grid has no `…`.
     let app = fit(&g.app, INNER - CROSS - TEXT - taken, 1, "...", |s| known_width(s, type_::LETTERING, type_::HEAD.0)).pop();
     let app = app.map(|app| words(app, type_::LETTERING, type_::HEAD, ink(p.ink)));
-    let chips = many.then(|| count(p, slot + 4, g.notes.len()));
+    let chips = many.then(|| count(p, slot + 4, g.notes.len(), COUNT));
     let fold = many.then(|| {
         let turn = if g.open { std::f32::consts::PI } else { 0.0 };
         let arrow = icon(include_bytes!("../assets/icons/down.svg"), FOLD_ICON, ink(p.accent)).rotation(Radians(turn));
