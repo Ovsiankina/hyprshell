@@ -10,7 +10,7 @@ use crate::run::{self, Run};
 use crate::color_menu::ColorMenu;
 use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
-use crate::config::{self, Config};
+use crate::config::{self, Config, Does};
 use crate::control::Audio;
 use crate::controls::Controls;
 use crate::edges::{Peek, Place};
@@ -110,6 +110,7 @@ pub struct State {
     pub notes_output: Option<String>,
     /// What the control menu shows of the machine.
     pub controls: Controls,
+    pub game_mode: crate::game_mode::GameMode,
     /// What a volume or light key did last, for as long as a popup would say
     /// it. See [`crate::osd`].
     pub osd: Option<Osd>,
@@ -290,6 +291,7 @@ impl State {
             notes,
             notes_output: None,
             controls: Controls::default(),
+            game_mode: Default::default(),
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
@@ -584,7 +586,7 @@ impl State {
             Side::Right => drop(self.snip.take_if(|s| s.is_picking())),
         }
         let pace = self.config.motion.pace();
-        let rows = side.rows(self.notes.history().len());
+        let rows = side.rows(self.notes.cards());
         match self.sides.get_mut(&side) {
             Some(panel) if panel.output == output && !panel.gone(self.now) => panel.open(self.now, pace),
             _ => {
@@ -613,7 +615,7 @@ impl State {
     /// From the control menu to the color menu in the same frame, or back.
     pub fn swap_colors(&mut self) {
         let pace = self.config.motion.pace();
-        let notes = self.notes.history().len();
+        let notes = self.notes.cards();
         let Some(panel) = self.sides.get_mut(&Side::Right).filter(|p| p.open) else { return };
         if panel.color_shown() {
             panel.swap(&Side::Right.rows(notes), self.now, pace);
@@ -927,6 +929,11 @@ impl State {
                     self.weather_next = self.now;
                 }
                 self.set_wall(config.wallpaper.clone());
+                for (part, new) in [(Does::Paint, config.swirl.mode != self.config.swirl.mode), (Does::Bar, config.bar.autohide != self.config.bar.autohide)] {
+                    if new {
+                        self.game_mode.let_go(part);
+                    }
+                }
                 self.config = config;
                 self.config_error = None;
                 self.agenda.pomodoro.tune(&self.config.pomodoro);

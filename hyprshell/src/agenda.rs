@@ -3,6 +3,7 @@
 
 use crate::face::Face;
 use crate::lettering::{self, CROSS_SIZE, OUTLINE, chip, faded, field, icon, ink, known_width, outlined, words};
+use crate::link::{self, link};
 use crate::plate::Plate;
 use hyprshell_core::agenda::{Day, DayKind, Hand, MonthView, Page, Tab, Task, WEEKDAYS};
 use hyprshell_core::notify::fit;
@@ -32,7 +33,6 @@ const DAY_TEXT: (f32, f32) = (17.0, 24.0);
 /// A day of another month.
 const OUT: f32 = 0.62;
 const TASK: f32 = 34.0;
-const LINK: (f32, f32) = (30.0, 14.0);
 const LINK_GAP: f32 = 10.0;
 const FACE: (f32, f32) = (60.0, 84.0);
 /// Where the value of a row starts.
@@ -142,7 +142,7 @@ fn todo<'a, Message: Clone + 'a>(
     let head = row![new, Space::new().width(Length::Fill), add].height(HEAD).padding(Padding::ZERO.left(TEXT)).align_y(Vertical::Center);
     let rows = tasks.iter().enumerate().map(|(i, t)| {
         let slot = TASK_SLOT + 3 * i as u32;
-        let room = WIDTH - CROSS - 2.0 * TEXT - LINK.0 - LINK_GAP;
+        let room = WIDTH - CROSS - 2.0 * TEXT - link::SIZE.width - LINK_GAP;
         let text = fit(&t.text, room, 1, "…", |s| known_width(s, type_::TEXT, type_::BODY.0)).pop().unwrap_or_default();
         let wide = known_width(&text, type_::TEXT, type_::BODY.0);
         let color = if t.done { p.ink_2 } else { p.ink };
@@ -152,12 +152,7 @@ fn todo<'a, Message: Clone + 'a>(
             pin(Face::new(line).plate(Plate { radii: [[0.0; 2]; 4], ..chip(slot + 2, p.ink_2) })).y(13.0)
         });
         let text = stack![words(text, type_::TEXT, type_::BODY, ink(color)), through];
-        let (link, link_color): (&'static [u8], _) = match t.done {
-            true => (include_bytes!("../assets/icons/linked.svg"), p.accent),
-            false => (include_bytes!("../assets/icons/unlinked.svg"), p.slit),
-        };
-        let link = icon(link, LINK.0, ink(link_color)).height(LINK.1);
-        let task = row![link, text].spacing(LINK_GAP).padding([0.0, TEXT]).width(Length::Fill).height(TASK).align_y(Vertical::Center);
+        let task = row![link(p, t.done), text].spacing(LINK_GAP).padding([0.0, TEXT]).width(Length::Fill).height(TASK).align_y(Vertical::Center);
         let task = Face::new(task).hover(chip(slot, p.plate_hi)).on_press(Some(on(Hand::Tick(i))));
         let cross = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);
         let cross = Face::new(cross).hover(chip(slot + 1, p.plate_hi)).on_press(Some(on(Hand::Remove(i))));

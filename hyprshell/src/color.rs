@@ -5,7 +5,7 @@
 
 use crate::control::hung;
 use crate::face::Face;
-use crate::lettering::{chip, faded_rgba, field, icon, ink, outlined, words};
+use crate::lettering::{chip, faded_rgba, field, ink, outlined, words};
 use crate::options::{self, dots};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -123,14 +123,7 @@ pub fn plates<'a, Message: Clone + 'a>(
     let dots = dots.push(Face::new(note).drop(drop(1, 5)));
     let dots_h = if swirl { WHEEL } else { WHEEL - INKS - options::ROW };
 
-    let (link, link_color): (&'static [u8], _) = match v.night {
-        true => (include_bytes!("../assets/icons/linked.svg"), p.accent),
-        false => (include_bytes!("../assets/icons/unlinked.svg"), p.slit),
-    };
-    let night = row![icon(link, 30.0, ink(link_color)).height(14.0), value(if v.night { "on" } else { "off" })]
-        .spacing(8.0)
-        .align_y(Vertical::Center);
-    let night = option("night mode", p, None, night.into()).hover(chip(SLOT + 18, p.plate_hi)).on_press(Some(on(Hand::Night)));
+    let night = option("night mode", p, None, options::switch(p, v.night)).hover(chip(SLOT + 18, p.plate_hi)).on_press(Some(on(Hand::Night)));
     // A name from the file can be as long as the user likes.
     let name = fit(&v.preset, (sheet::TEXT, type_::OPTION), VALUE);
     let preset = option("preset", p, None, value(&name).into()).hover(chip(SLOT + 19, p.plate_hi)).on_press(Some(on(Hand::NextPreset)));

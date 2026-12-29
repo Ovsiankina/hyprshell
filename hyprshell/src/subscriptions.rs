@@ -12,7 +12,8 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::battery::BatteryReader;
 use hyprshell_core::bluetooth::BluetoothReader;
 use hyprshell_core::config::Config;
-use hyprshell_core::control::{self, AudioReader, light};
+use hyprshell_core::control::{self, AudioReader, PowerReader, light};
+use hyprshell_core::game_mode::GameReader;
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
 use hyprshell_core::media::{MediaReader, cover};
@@ -366,6 +367,33 @@ pub fn battery(file: PathBuf) -> Subscription<Message> {
             Ok((reader, stop))
         };
         reader("battery", connect, Message::Battery)
+    })
+}
+
+/// How many games run, as GameMode's daemon counts them.
+pub fn games() -> Subscription<Message> {
+    if !GameReader::allowed() {
+        return Subscription::none();
+    }
+    Subscription::run(|| {
+        let connect = || {
+            let reader = GameReader::connect().map_err(|e| e.to_string())?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("games", connect, Message::Games)
+    })
+}
+
+/// The power profile, whoever turns it.
+pub fn power() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let reader = PowerReader::connect().map_err(|e| e.to_string())?;
+            let stop = reader.stop();
+            Ok((reader, stop))
+        };
+        reader("power", connect, |power| Message::PowerRead(power.flatten()))
     })
 }
 

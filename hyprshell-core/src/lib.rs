@@ -19,6 +19,7 @@ pub mod ctl;
 pub mod cut;
 pub mod edges;
 pub mod game;
+pub mod game_mode;
 pub mod grain;
 pub mod hypr;
 pub mod jotter;

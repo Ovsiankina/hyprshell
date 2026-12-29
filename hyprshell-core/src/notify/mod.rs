@@ -46,7 +46,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 
 pub use card::{CardParts, CardText, fit};
-pub use model::{DOTS, DRAG_OUT, Group, HISTORY, Limits, Notes, Popup};
+pub use model::{DOTS, DRAG_OUT, Group, Limits, Notes, Popup};
 pub use server::{Event, Events, NotifyError, Server, next_id};
 
 /// The key of the action a click on the note itself stands for.

@@ -5,7 +5,8 @@
 use crate::agenda;
 use crate::buttons::{self, Button, Under, buttons};
 use crate::face::Face;
-use crate::lettering::{self, CROSS_SIZE, chip, icon, ink, words};
+use crate::icons;
+use crate::lettering::{self, CROSS_SIZE, chip, icon, ink, known_width, words};
 use crate::mark;
 use crate::options::slider;
 use crate::plate::Plate;
@@ -15,13 +16,15 @@ use hyprshell_core::color_menu;
 use hyprshell_core::controls::{Slider, Tile, TileView};
 use hyprshell_core::little::Hand;
 use hyprshell_core::mark::{MARGIN, MarkView};
+use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{ControlView, NoteView, SideView};
+use hyprshell_core::view::{ControlView, GroupView, NoteView, SideView};
 use iced::alignment::Vertical;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Space, column, container, pin, responsive, row, scrollable, text};
-use iced::{Element, Font, Length, Padding};
+use iced::font::{Family, Weight};
+use iced::{Element, Font, Length, Padding, Radians, Shrink};
 
 /// What a hand did.
 #[derive(Clone, PartialEq, Debug)]
@@ -34,6 +37,10 @@ pub enum Touch {
     /// The arrow of a button, or a right click on it.
     Menu(Tile),
     Note(u32, Click),
+    /// The arrow of an app with several notifications.
+    Fold(String),
+    /// The cross of one that is folded: all of its notifications.
+    DismissApp(String),
     /// Clear all.
     Clear,
     /// On the open little menu.
@@ -55,7 +62,7 @@ const INNER: f32 = 320.0;
 const TEXT: f32 = 12.0;
 const GAP: f32 = size::SPACE_3;
 const SLIDERS: f32 = 112.0;
-const BUTTONS: f32 = 218.0;
+const BUTTONS: f32 = 322.0;
 /// The line above the list, and what the quiet words make of it.
 const HEAD: f32 = 52.0;
 const HEAD_QUIET: f32 = 60.0;
@@ -65,12 +72,21 @@ const CROSS: f32 = 30.0;
 /// Lines of a note.
 const TITLE: (f32, f32) = (type_::OPTION.0, 24.0);
 const NOTE_PAD: f32 = 7.0;
+/// How many an app has, and the arrow for the others.
+const COUNT: f32 = 18.0;
+const COUNT_PAD: f32 = 5.0;
+const COUNT_TEXT: (f32, f32) = (13.0, 13.0);
+const COUNT_CORNER: f32 = 3.0;
+const FOLD: f32 = 24.0;
+const FOLD_ICON: f32 = 16.0;
 /// Slots of the plates on this surface; the frame of the panel has 10.
 const BUTTON_SLOT: u32 = 20;
-const SLIDER_SLOT: u32 = 60;
-const CLEAR_SLOT: u32 = 70;
-const NOTE_SLOT: u32 = 100;
-const NOTE_SLOTS: u32 = 4;
+const SLIDER_SLOT: u32 = 80;
+const CLEAR_SLOT: u32 = 90;
+/// Behind those of the little menus and the color menu: there can be a
+/// thousand notifications.
+const NOTE_SLOT: u32 = 30_000;
+const NOTE_SLOTS: u32 = 6;
 
 /// The plates top to bottom, as `Side::rows` counts them: how far down each
 /// one is in a body of this height, and what it is. The list is `strayed`
@@ -107,11 +123,21 @@ pub fn plates<'a, Message: Clone + 'a>(
     let tiles = iced::widget::Column::with_children(lines).spacing(buttons::GAP);
     let tiles = Face::new(container(tiles).padding(pad).width(width).height(BUTTONS)).plate(plate(1));
 
-    let (head, head_h) = head(p, c.notes.len(), width, drop(2, 0), on_touch);
+    let (head, head_h) = head(p, c.count, width, drop(2, 0), on_touch);
     let list_top = top + SLIDERS + GAP + BUTTONS + head_h;
     let agenda_top = body - top - AGENDA;
     let list_h = (agenda_top - GAP - list_top).max(0.0);
-    let notes = c.notes.iter().enumerate().map(|(i, n)| note(p, i, n, drop(3, i), on_touch));
+    let mut card = 0;
+    let notes = c.notes.iter().flat_map(|g| {
+        let shown = if g.open { &g.notes[..] } else { &g.notes[..1] };
+        shown.iter().enumerate().map(move |(i, n)| (g, i, n))
+    });
+    let notes: Vec<_> = notes
+        .map(|(g, i, n)| {
+            card += 1;
+            note(p, card - 1, (g, i), n, drop(3, card - 1), on_touch)
+        })
+        .collect();
     // The list takes what it needs, the mark stands in what is left.
     let list = (!c.notes.is_empty()).then(|| {
         let notes = scrollable(container(iced::widget::Column::with_children(notes)).padding(Padding { top: 0.0, bottom: 0.0, ..pad }))
@@ -159,8 +185,12 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::Awake => Some(include_bytes!("../assets/icons/cup.svg")),
         Tile::Quiet => Some(include_bytes!("../assets/icons/quiet.svg")),
         Tile::Mic => Some(include_bytes!("../assets/icons/mic.svg")),
-        // The last three wait for their design, see `Tile::ROWS`.
-        Tile::Colors | Tile::Swirl | Tile::Wallpaper | Tile::PowerProfile | Tile::GameMode | Tile::Flashbang => None,
+        Tile::PowerProfile => Some(icons::BOLT),
+        Tile::GameMode => Some(icons::PAD),
+        Tile::Flashbang => Some(icons::GLARE),
+        Tile::Bar => Some(icons::DOCK),
+        Tile::Keyboard => Some(icons::KEYS),
+        Tile::Colors | Tile::Wallpaper => None,
     };
     Button {
         icon,
@@ -197,8 +227,40 @@ fn head<'a, Message: Clone + 'a>(
     (container(line).padding(pad).width(width).height(HEAD).into(), HEAD)
 }
 
-/// One notification: a row of the plate, cut from the one above by a slit.
-fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32, on_touch: fn(Touch) -> Message) -> Element<'a, Message> {
+/// Whose it is, how many of them there are and since when, for the first card
+/// of an app.
+fn from<'a, Message: Clone + 'a>(p: &Palette, slot: u32, g: &GroupView, when: Element<'a, Message>, when_w: f32, on_touch: fn(Touch) -> Message) -> Element<'a, Message> {
+    let many = g.notes.len() > 1;
+    let count = g.notes.len().to_string();
+    let count_w = (known_width(&count, type_::TEXT, COUNT_TEXT.0) + 2.0 * COUNT_PAD).ceil().max(COUNT);
+    let taken = when_w + GAP + if many { count_w + FOLD + 2.0 * GAP } else { 0.0 };
+    // Slate Grid has no `…`.
+    let app = fit(&g.app, INNER - CROSS - TEXT - taken, 1, "...", |s| known_width(s, type_::LETTERING, type_::HEAD.0)).pop();
+    let app = app.map(|app| words(app, type_::LETTERING, type_::HEAD, ink(p.ink)));
+    let bold = Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT };
+    let chips = many.then(|| {
+        let count = container(words(count, type_::TEXT, COUNT_TEXT, ink(p.on_swirl_2)).font(bold)).center_x(count_w).center_y(COUNT);
+        Face::new(count).plate(Plate { radii: [[COUNT_CORNER; 2]; 4], ..chip(slot + 4, p.swirl[1]) })
+    });
+    let fold = many.then(|| {
+        let turn = if g.open { std::f32::consts::PI } else { 0.0 };
+        let arrow = icon(include_bytes!("../assets/icons/down.svg"), FOLD_ICON, ink(p.accent)).rotation(Radians(turn));
+        Face::new(container(arrow).center(FOLD)).hover(chip(slot + 5, p.plate_hi)).on_press(Some(on_touch(Touch::Fold(g.key.clone()))))
+    });
+    row![app, chips, when, fold].spacing(GAP).align_y(Vertical::Center).height(type_::HEAD.1).width(Shrink).into()
+}
+
+/// One notification: a row of the plate. The first one of an app says whose it
+/// is and is cut from what is above by a slit. `i` counts the rows of the
+/// list, `of` those of the app.
+fn note<'a, Message: Clone + 'a>(
+    p: &Palette,
+    i: usize,
+    (g, of): (&GroupView, usize),
+    n: &NoteView,
+    drop: f32,
+    on_touch: fn(Touch) -> Message,
+) -> Element<'a, Message> {
     let slot = NOTE_SLOT + i as u32 * NOTE_SLOTS;
     let click = |what| Some(on_touch(Touch::Note(n.id, what)));
     let wrapped = |words: &str, (size, height): (f32, f32), color| {
@@ -209,8 +271,11 @@ fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32,
             .wrapping(Wrapping::WordOrGlyph)
             .color(ink(color))
     };
-    let when = container(words(n.when.clone(), type_::TEXT, type_::SMALL, ink(p.ink_2))).padding(Padding::ZERO.top(1.0));
-    let from = row![words(n.app.clone(), type_::LETTERING, type_::HEAD, ink(p.ink)), when].spacing(if n.app.is_empty() { 0.0 } else { GAP });
+    let when = words(n.when.clone(), type_::TEXT, type_::SMALL, ink(p.ink_2));
+    let from = match of {
+        0 => from(p, slot, g, when.into(), known_width(&n.when, type_::TEXT, type_::SMALL.0), on_touch),
+        _ => when.into(),
+    };
     let title = container(wrapped(&n.title, TITLE, if n.urgent { p.on_swirl_3 } else { p.ink })).padding([0.0, TEXT]);
     let title = Face::new(title);
     let title = match (n.urgent, n.opens) {
@@ -226,11 +291,14 @@ fn note<'a, Message: Clone + 'a>(p: &Palette, i: usize, n: &NoteView, drop: f32,
         container(face).padding(Padding::ZERO.left(TEXT)).max_width(INNER - CROSS).clip(true)
     });
     let cross = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);
-    let cross = Face::new(cross).hover(chip(slot + 2, p.plate_hi)).on_press(click(Click::Dismiss));
+    let cross = Face::new(cross).hover(chip(slot + 2, p.plate_hi)).on_press(match g.open || g.notes.len() == 1 {
+        true => click(Click::Dismiss),
+        false => Some(on_touch(Touch::DismissApp(g.key.clone()))),
+    });
     let lines = column![container(from).padding(Padding::ZERO.left(TEXT)), title, body, action].width(Length::Fill);
-    let row = Face::new(row![lines, cross].padding([NOTE_PAD, 0.0])).drop(drop);
+    let row = Face::new(row![lines, cross].padding(Padding { top: if of == 0 { NOTE_PAD } else { 0.0 }, bottom: NOTE_PAD, ..Padding::ZERO })).drop(drop);
     // A plate, not a filled container: that one would lie under the plate.
-    let slit = (i > 0).then(|| {
+    let slit = (i > 0 && of == 0).then(|| {
         let line = Space::new().width(INNER).height(size::SPACE_1);
         Face::new(line).plate(Plate { radii: [[0.0; 2]; 4], ..chip(slot + 3, p.ground) })
     });

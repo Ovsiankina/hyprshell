@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 
-use super::{CardText, HISTORY, Note};
+use super::{CardText, Note};
 use crate::config::{state_dir, write_atomic};
 
 /// The server counts its ids up from 1 and takes a `replaces_id` only from
@@ -66,7 +66,7 @@ pub fn load(path: &Path) -> Vec<Note> {
             card: CardText::default(),
         })
     };
-    (FIRST_ID..).zip(kept).filter_map(note).take(HISTORY).collect()
+    (FIRST_ID..).zip(kept).filter_map(note).collect()
 }
 
 /// Replaces the file in one step. The folder is for the user alone: anything
@@ -128,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn a_broken_file_is_an_empty_list_and_a_long_one_is_cut() {
+    fn a_broken_file_is_an_empty_list() {
         let dir = folder("broken");
         std::fs::create_dir_all(&dir).unwrap();
         let file = dir.join("notifications.json");
@@ -136,8 +136,6 @@ mod tests {
             std::fs::write(&file, broken).unwrap();
             assert!(load(&file).is_empty(), "{broken}");
         }
-        save(&file, &vec![note("n"); HISTORY + 5]).unwrap();
-        assert_eq!(load(&file).len(), HISTORY);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

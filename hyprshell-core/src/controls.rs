@@ -5,14 +5,17 @@
 
 
 use crate::bluetooth::Bluetooth;
-use crate::config::{Mode, SwirlMode};
-use crate::control::{Audio, Light, Night, Node, Power, Write, night::KELVIN};
-use crate::hypr::Modes;
+use crate::config::{Does, Flash, Mode};
+use crate::control::power::PERFORMANCE;
+use crate::control::{Audio, Drain, Light, Night, Node, Power, Write, night::KELVIN};
+use crate::ctl::Command;
+use crate::game_mode::Turn;
 use crate::little::Little;
 use crate::net::Net;
 use crate::side::Side;
 use crate::state::State;
 use crate::sysbus::Call;
+use crate::vitals::sysfs::Battery;
 use crate::wall::Wallpaper;
 use std::collections::BTreeSet;
 use std::time::Duration;
@@ -56,11 +59,13 @@ pub enum Slider {
     Gamma,
     /// In the little menu of night light.
     Warmth,
+    /// Of the shade, in the little menu of anti-flash.
+    Strength,
 }
 
 impl Slider {
-    /// The three on the panel itself.
-    pub const ALL: [Slider; 3] = [Slider::Light, Slider::Volume, Slider::Gamma];
+    /// The three on the panel itself. The last two are about the screen.
+    pub const ALL: [Slider; 3] = [Slider::Volume, Slider::Light, Slider::Gamma];
 
     pub const fn name(self) -> &'static str {
         match self {
@@ -68,6 +73,7 @@ impl Slider {
             Slider::Volume => "volume",
             Slider::Gamma => "gamma",
             Slider::Warmth => "warmth",
+            Slider::Strength => "strength",
         }
     }
 }
@@ -82,8 +88,9 @@ pub enum Tile {
     Awake,
     Quiet,
     Mic,
+    Bar,
+    Keyboard,
     Colors,
-    Swirl,
     Wallpaper,
     PowerProfile,
     GameMode,
@@ -91,13 +98,13 @@ pub enum Tile {
 }
 
 impl Tile {
-    /// The last three of [`Tile`] are ready and wait for their design: put
-    /// here, they show, work, and are read when the menu opens.
-    pub const ROWS: [&[Tile]; 4] = [
+    pub const ROWS: [&[Tile]; 6] = [
         &[Tile::Internet, Tile::Bluetooth],
         &[Tile::Audio, Tile::NightLight],
-        &[Tile::NightMode, Tile::Awake, Tile::Quiet],
-        &[Tile::Mic, Tile::Colors, Tile::Swirl, Tile::Wallpaper],
+        &[Tile::PowerProfile, Tile::NightMode],
+        &[Tile::GameMode, Tile::Flashbang],
+        &[Tile::Quiet, Tile::Awake, Tile::Mic, Tile::Bar],
+        &[Tile::Keyboard, Tile::Colors, Tile::Wallpaper],
     ];
 
     pub const fn name(self) -> &'static str {
@@ -111,16 +118,13 @@ impl Tile {
             Tile::Quiet => "quiet",
             Tile::Mic => "mic",
             Tile::Colors => "colors",
-            Tile::Swirl => "swirl",
+            Tile::Bar => "bar",
+            Tile::Keyboard => "keyboard",
             Tile::Wallpaper => "wallpaper",
             Tile::PowerProfile => "power",
             Tile::GameMode => "game mode",
             Tile::Flashbang => "anti-flash",
         }
-    }
-
-    pub fn placed(self) -> bool {
-        Tile::ROWS.iter().any(|row| row.contains(&self))
     }
 
     /// The program with everything its little menu leaves out.
@@ -135,7 +139,10 @@ impl Tile {
 
     /// It has an arrow that opens its little menu.
     pub const fn has_menu(self) -> bool {
-        matches!(self, Tile::Internet | Tile::Bluetooth | Tile::Audio | Tile::NightLight)
+        matches!(
+            self,
+            Tile::Internet | Tile::Bluetooth | Tile::Audio | Tile::NightLight | Tile::PowerProfile | Tile::GameMode | Tile::Flashbang
+        )
     }
 }
 
@@ -166,13 +173,18 @@ pub enum Order {
     StartNight,
     HoldAwake,
     LetSleep,
-    /// Turn to the next power profile, see [`Power::turn`].
-    NextProfile,
-    /// Make Hyprland follow [`Controls::modes`].
-    Modes,
+    /// See [`Power::turned`].
+    Profile(Turn),
+    /// Do what [`State::follow_game_mode`] says.
+    GameMode,
+    /// Make Hyprland follow [`crate::game_mode::GameMode::effects_off`].
+    Effects,
+    /// As if `hyprshellctl` had said it.
+    Do(Command),
     /// Start a program and let go of it.
     Start(Vec<String>),
-    /// Write the look of the config, see [`crate::config::write_look`].
+    /// Write what changed in the config, see [`crate::config::write_look`],
+    /// and let game mode follow it.
     Save,
     /// Open the little menu of this button.
     Menu(Tile),
@@ -235,8 +247,8 @@ pub struct Controls {
     pub bluetooth: Option<Bluetooth>,
     pub awake: bool,
     pub power: Known<Power>,
-    /// What is set in Hyprland, or is about to be.
-    pub modes: Modes,
+    pub drain: Drain,
+    pub battery: Option<Battery>,
     /// The slider the hand was last on: the arrow keys move it.
     pub focus: Option<Slider>,
     pub(crate) touched: Option<(Slider, Duration)>,
@@ -326,6 +338,8 @@ impl Controls {
                     Line::At { at, steps: (high - low) / KELVIN_STEP, text: format!("{kelvin} K"), muted: false }
                 }
             },
+            // Not the machine's: see `strength`.
+            Slider::Strength => Line::Loading,
         }
     }
 
@@ -367,8 +381,14 @@ impl Controls {
                 night.on = true;
                 Some(Write::Warmth(night.kelvin))
             }
+            Slider::Strength => None,
         }
     }
+}
+
+/// The slider of anti-flash's little menu.
+pub(crate) fn strength(flash: &Flash) -> Line {
+    Line::At { at: flash.strength, steps: 20, text: format!("{:.0}%", flash.strength * 100.0), muted: false }
 }
 
 impl State {
@@ -380,13 +400,24 @@ impl State {
     /// The hand moved a slider to this place on its line.
     pub fn slide(&mut self, slider: Slider, to: f32) -> Order {
         let Some(output) = self.control_output() else { return Order::Nothing };
+        if slider == Slider::Strength {
+            let to = (to.clamp(0.0, 1.0) * 20.0).round() / 20.0;
+            self.controls.focus = Some(slider);
+            // Whoever moves it wants to see it.
+            let new = Flash { on: true, strength: to, ..self.config.flash };
+            return match std::mem::replace(&mut self.config.flash, new) == new {
+                true => Order::Nothing,
+                false => Order::Save,
+            };
+        }
         self.controls.slide(slider, to, &output, self.now).map_or(Order::Nothing, Order::Write)
     }
 
     /// One step up or down, from the wheel or an arrow key.
     pub fn step_slider(&mut self, slider: Slider, by: f32) -> Order {
         let Some(output) = self.control_output() else { return Order::Nothing };
-        match self.controls.line(slider, &output) {
+        let line = if slider == Slider::Strength { strength(&self.config.flash) } else { self.controls.line(slider, &output) };
+        match line {
             Line::At { at, steps, .. } => self.slide(slider, at + by / steps as f32),
             _ => Order::Nothing,
         }
@@ -423,16 +454,28 @@ impl State {
                 Order::LetSleep
             }
             Tile::Awake => Order::HoldAwake,
-            Tile::PowerProfile => c.power.here().map_or(Order::Nothing, |_| Order::NextProfile),
+            Tile::PowerProfile => match c.power.here() {
+                None => Order::Nothing,
+                Some(_) => {
+                    self.game_mode.let_go(Does::Performance);
+                    Order::Profile(Turn::Next)
+                }
+            },
             Tile::GameMode => {
-                c.modes.game = !c.modes.game;
-                Order::Modes
+                self.game_mode.on = !self.game_mode.on;
+                Order::GameMode
             }
             Tile::Flashbang => {
-                c.modes.flash = !c.modes.flash;
-                Order::Modes
+                self.config.flash.on = !self.config.flash.on;
+                Order::Save
+            }
+            Tile::Bar => {
+                self.config.bar.autohide = !self.bar_hides();
+                self.game_mode.let_go(Does::Bar);
+                Order::Save
             }
             Tile::Quiet => {
+                self.game_mode.let_go(Does::Quiet);
                 self.notes.set_quiet(!self.notes.quiet());
                 Order::Nothing
             }
@@ -443,18 +486,8 @@ impl State {
                 };
                 Order::Save
             }
-            Tile::Swirl => {
-                self.config.swirl.mode = match self.config.swirl.mode {
-                    SwirlMode::Panel => SwirlMode::Screen,
-                    SwirlMode::Screen => SwirlMode::Still,
-                    SwirlMode::Still => SwirlMode::Panel,
-                };
-                Order::Save
-            }
-            Tile::Wallpaper => {
-                self.switch_wallpaper();
-                Order::Save
-            }
+            Tile::Keyboard => Order::Do(Command::Keyboard),
+            Tile::Wallpaper => Order::Do(Command::Wallpaper),
             Tile::Colors => {
                 if !self.color_open() {
                     self.swap_colors();
@@ -462,6 +495,11 @@ impl State {
                 Order::Nothing
             }
         }
+    }
+
+    /// What this machine cannot do has no button.
+    pub(crate) fn has_tile(&self, tile: Tile) -> bool {
+        tile != Tile::PowerProfile || self.controls.power.here().is_some()
     }
 
     /// What a button shows.
@@ -491,22 +529,15 @@ impl State {
             Tile::NightMode => (self.config.colors.mode == Mode::Night, None),
             Tile::Awake => (c.awake, None),
             Tile::PowerProfile => match &c.power {
-                Known::Waiting => (false, Some(String::new())),
-                Known::Missing => (false, Some("none".into())),
-                Known::Here(power) => (!power.balanced(), Some(power.profile.replace('-', " "))),
+                Known::Here(power) => (power.profile == PERFORMANCE, Some(Power::word(&power.profile))),
+                _ => (false, Some(String::new())),
             },
-            Tile::GameMode => (c.modes.game, None),
-            Tile::Flashbang => (c.modes.flash, None),
+            Tile::GameMode => (self.game_mode.on, None),
+            Tile::Flashbang => (self.config.flash.on, None),
+            Tile::Bar => (false, Some(if self.bar_hides() { "hides" } else { "stays" }.into())),
+            Tile::Keyboard => (false, None),
             Tile::Quiet => (self.notes.quiet(), None),
             Tile::Colors => (false, None),
-            Tile::Swirl => {
-                let mode = match self.config.swirl.mode {
-                    SwirlMode::Panel => "per panel",
-                    SwirlMode::Screen => "per screen",
-                    SwirlMode::Still => "still",
-                };
-                (false, Some(mode.into()))
-            }
             Tile::Wallpaper => {
                 let picture = match self.wall_kind() {
                     Wallpaper::Slate => "slate",
@@ -702,17 +733,20 @@ mod tests {
         let mut s = state();
         assert_eq!(s.press_tile(Tile::NightMode), Order::Save);
         assert_eq!((s.config.colors.mode, line(&s, Tile::NightMode).0), (Mode::Night, true));
-        for mode in ["per screen", "still", "per panel"] {
-            assert_eq!(s.press_tile(Tile::Swirl), Order::Save);
-            assert_eq!(line(&s, Tile::Swirl), (false, Some(mode.into())));
+        for (hides, says) in [(true, "hides"), (false, "stays")] {
+            assert_eq!(s.press_tile(Tile::Bar), Order::Save);
+            assert_eq!((s.config.bar.autohide, line(&s, Tile::Bar)), (hides, (false, Some(says.into()))));
         }
+        assert!(line(&s, Tile::Flashbang).0, "on without a config");
+        assert_eq!(s.press_tile(Tile::Flashbang), Order::Save);
+        assert_eq!((s.config.flash.on, line(&s, Tile::Flashbang)), (false, (false, None)));
+        assert_eq!(s.press_tile(Tile::Keyboard), Order::Do(Command::Keyboard));
         assert_eq!(s.press_tile(Tile::Quiet), Order::Nothing);
         assert!(s.notes.quiet() && line(&s, Tile::Quiet).0);
-        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Save);
+        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Do(Command::Wallpaper));
+        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("slate".into())));
+        s.switch_wallpaper();
         assert_eq!(line(&s, Tile::Wallpaper), (false, Some("swirl".into())));
-        s.config.wallpaper.picture = "/x.png".into();
-        assert_eq!(s.press_tile(Tile::Wallpaper), Order::Save);
-        assert_eq!(line(&s, Tile::Wallpaper), (false, Some("picture".into())));
         // Awake is on once logind has said so, and off at once.
         assert_eq!(s.press_tile(Tile::Awake), Order::HoldAwake);
         assert!(!line(&s, Tile::Awake).0);
@@ -722,23 +756,30 @@ mod tests {
     }
 
     #[test]
-    fn the_buttons_that_wait_for_their_design_work() {
+    fn power_goes_round_and_is_there_only_where_it_can_be_set() {
         use crate::control::power::tests::power;
         let mut s = state();
-        assert!(![Tile::PowerProfile, Tile::GameMode, Tile::Flashbang].iter().any(|t| t.placed()));
-        assert_eq!((s.press_tile(Tile::PowerProfile), line(&s, Tile::PowerProfile).1), (Order::Nothing, Some(String::new())));
-        s.controls.power = Known::Missing;
-        assert_eq!((s.press_tile(Tile::PowerProfile), line(&s, Tile::PowerProfile)), (Order::Nothing, (false, Some("none".into()))));
-        s.controls.power = Known::Here(power("balanced"));
-        assert_eq!(line(&s, Tile::PowerProfile), (false, Some("balanced".into())));
-        assert_eq!(s.press_tile(Tile::PowerProfile), Order::NextProfile);
-        s.controls.power = Known::Here(power("power-saver"));
-        assert_eq!(line(&s, Tile::PowerProfile), (true, Some("power saver".into())));
-        assert_eq!(s.press_tile(Tile::GameMode), Order::Modes);
-        assert_eq!(s.press_tile(Tile::Flashbang), Order::Modes);
-        assert_eq!(s.controls.modes, Modes { game: true, flash: true });
-        s.press_tile(Tile::GameMode);
-        assert_eq!((line(&s, Tile::GameMode), line(&s, Tile::Flashbang)), ((false, None), (true, None)));
+        for missing in [Known::Waiting, Known::Missing] {
+            s.controls.power = missing;
+            assert_eq!((s.has_tile(Tile::PowerProfile), s.press_tile(Tile::PowerProfile)), (false, Order::Nothing));
+        }
+        for (profile, on, says) in [("power-saver", false, "saver"), ("balanced", false, "balanced"), ("performance", true, "performance")] {
+            s.controls.power = Known::Here(power(profile));
+            assert_eq!(line(&s, Tile::PowerProfile), (on, Some(says.into())));
+        }
+        assert!(s.has_tile(Tile::PowerProfile));
+        assert_eq!(s.press_tile(Tile::PowerProfile), Order::Profile(Turn::Next));
+    }
+
+    #[test]
+    fn dragging_the_strength_turns_anti_flash_on() {
+        let mut s = state();
+        s.config.flash.on = false;
+        assert_eq!(s.slide(Slider::Strength, 0.76), Order::Save);
+        assert_eq!(s.config.flash, Flash { on: true, strength: 0.75, always: false });
+        assert_eq!(s.slide(Slider::Strength, 0.74), Order::Nothing, "the same step");
+        assert_eq!(s.step_slider(Slider::Strength, -1.0), Order::Save);
+        assert!((s.config.flash.strength - 0.7).abs() < 1e-4);
     }
 
     #[test]
