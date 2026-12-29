@@ -754,7 +754,7 @@ impl AskView {
         };
         Self {
             field: a.field.clone(),
-            send: if a.busy() { Some("stop") } else { a.can_send().then_some("send") },
+            send: if a.stops() { Some("stop") } else { a.can_send().then_some("send") },
             title: a.title().map(Into::into),
             thread: a.thread().iter().map(exchange).collect(),
             model: a.model_label(settings),

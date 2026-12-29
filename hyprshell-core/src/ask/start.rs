@@ -38,6 +38,11 @@ impl Stop {
         self.held().stopped
     }
 
+    /// The program that runs.
+    pub(super) fn pid(&self) -> Option<i32> {
+        self.held().child.as_ref().map(|child| child.id() as i32)
+    }
+
     fn hold(&self, mut child: Child) {
         let mut held = self.held();
         if held.stopped {

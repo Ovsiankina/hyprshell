@@ -3,7 +3,7 @@
 //! a time. [`Over`] is its way in and out.
 
 use super::chats::Group;
-use super::{Ask, EFFORTS, Entry, Installed, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
+use super::{Approve, Ask, EFFORTS, Entry, Installed, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
 use crate::config::Config;
 use crate::motion::{FAST, OUT, Pace, Tween};
 use std::time::Duration;
@@ -145,6 +145,7 @@ enum Act {
     Effort(&'static str),
     Go(List),
     Switch(Tool),
+    Approve,
 }
 
 struct Model {
@@ -203,9 +204,8 @@ impl Ask {
 
     /// For the button beside it.
     pub fn tools_label(&self, s: &Settings) -> String {
-        // An assistant that only talks has none, whatever is switched on.
         match s.tools.len() {
-            _ if s.backend != Who::Ollama || self.away(s) => "no tools".into(),
+            _ if s.backend == Who::Ollama && self.away(s) => "no tools".into(),
             0 => "no tools".into(),
             1 => "1 tool".into(),
             n => format!("{n} tools"),
@@ -264,13 +264,14 @@ impl Ask {
                     let on = s.tools.contains(&tool);
                     let state = match on {
                         // The switch is kept, and nothing is behind it yet.
-                        _ if !tool.built() => "not yet",
-                        true if tool.asks() => "asks first",
+                        _ if !tool.built(s.backend) => "not yet",
+                        true if s.approve == Approve::Ask && tool.asks(s.backend) => "asks first",
                         _ => "",
                     };
                     (RowView::Switch { label: tool.label(), state, on }, Act::Switch(tool))
                 };
-                Tool::ALL.into_iter().map(switch).collect()
+                let ask = RowView::Switch { label: "ask before each", state: "", on: s.approve == Approve::Ask };
+                Tool::ALL.into_iter().map(switch).chain([(RowView::Rule, Act::None), (ask, Act::Approve)]).collect()
             }
         }
     }
@@ -345,6 +346,10 @@ impl Ask {
                 let on: Vec<Tool> = Tool::ALL.into_iter().filter(|t| s.tools.contains(t) != (*t == tool)).collect();
                 keep(vec![("ask.tools", listed(&on))])
             }
+            Act::Approve => {
+                let other = if s.approve == Approve::Ask { "auto" } else { "ask" };
+                keep(vec![("ask.approve", other.into())])
+            }
         }
     }
 
@@ -359,7 +364,7 @@ impl Ask {
             Hand::Type(text) => self.field = text,
             Hand::Pick(which) => return self.put(QUESTIONS.get(which)?, notes, config),
             Hand::Put(question) => return self.put(&question, notes, config),
-            Hand::Send if self.busy() => self.stop(),
+            Hand::Send if self.stops() => self.stop(),
             Hand::Send => return self.send(notes, config),
             Hand::New => {
                 self.menu = None;
@@ -415,7 +420,7 @@ impl Ask {
                 let e = self.thread.iter().find(|e| e.id == id)?;
                 let md::Block::Code { lang, code } = e.blocks().get(block)?.clone() else { return None };
                 if md::runs(&lang) {
-                    self.run_block(id, &lang, &code);
+                    return self.run_block(id, &lang, &code, config);
                 }
             }
             Hand::Again => return self.again(notes, config),
@@ -551,8 +556,17 @@ mod tests {
             " see the screen [off] not yet",
             " change shell settings [on] asks first",
             " run commands [on] asks first",
+            "---",
+            " ask before each [on] ",
         ];
         assert_eq!(rows(&ask, &c), all);
+        let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(6), &[], &c) else { panic!() };
+        assert_eq!(set, [("ask.approve", "auto".into())]);
+        let auto = with(|s| (s.backend, s.approve) = (Who::Claude, Approve::Auto));
+        let all = [">search the web [on] ", " read my files [on] ", " see the screen [off] not yet", " change shell settings [on] ", " run commands [on] ", "---", " ask before each [off] "];
+        assert_eq!(rows(&ask, &auto), all);
+        // What claude reads leaves the machine.
+        assert_eq!(rows(&ask, &with(|s| s.backend = Who::Claude))[1], " read my files [on] asks first");
         assert_eq!(ask.tools_label(&c.ask), "4 tools");
         let Some(Job::Keep { set, .. }) = ask.hand(Hand::Row(4), &[], &c) else { panic!() };
         assert_eq!(set, [("ask.tools", r#"["web", "files", "settings"]"#.into())]);
@@ -564,7 +578,7 @@ mod tests {
         assert_eq!(Config::parse(&text).unwrap().ask.tools, [Tool::Run]);
         assert_eq!(ask.tools_label(&with(|s| s.tools = vec![Tool::Run]).ask), "1 tool");
         assert_eq!(ask.tools_label(&with(|s| s.tools.clear()).ask), "no tools");
-        assert_eq!(ask.tools_label(&with(|s| s.backend = Who::Claude).ask), "no tools");
+        assert_eq!(ask.tools_label(&with(|s| s.backend = Who::Claude).ask), "4 tools");
         assert_eq!(ask.tools_label(&with(|s| s.url = "http://10.0.0.2:11434".into()).ask), "no tools");
         ask.hand(Hand::Close, &[], &c);
         assert_eq!(ask.menu, None);

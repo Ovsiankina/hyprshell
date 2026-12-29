@@ -196,6 +196,7 @@ fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Messa
         Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
         Icon::Folder => icons::FOLDER,
         Icon::Keys => icons::KEYS,
+        Icon::Look => icons::LOOK,
     };
     let cut = |words: &str, room: f32| {
         let words: String = words.chars().take(80).collect();

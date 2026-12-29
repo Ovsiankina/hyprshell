@@ -722,7 +722,7 @@ struct App {
     notes_kept: u64,
     notes_keeping: bool,
     /// What runs for the ask panel, by its exchange.
-    answers: BTreeMap<usize, hyprshell_core::ask::Stop>,
+    answers: Vec<(usize, hyprshell_core::ask::Stop)>,
     /// The same three for the conversation, by [`hyprshell_core::ask::Ask::changes`].
     chat_read: bool,
     chat_kept: u64,
@@ -834,7 +834,7 @@ impl App {
             notes_asked: false,
             notes_kept: 0,
             notes_keeping: false,
-            answers: BTreeMap::new(),
+            answers: Vec::new(),
             chat_read: false,
             chat_kept: 0,
             chat_keeping: false,
@@ -2646,7 +2646,7 @@ impl App {
     /// this task belongs to the shell.
     fn answer(&mut self, job: Option<hyprshell_core::ask::Job>) -> Task<Message> {
         use iced::futures::{SinkExt, channel::mpsc, executor::block_on};
-        self.answers.retain(|id, stop| {
+        self.answers.retain(|(id, stop)| {
             let waits = self.state.ask.pending(*id);
             if !waits {
                 stop.now();
@@ -2655,11 +2655,11 @@ impl App {
         });
         let Some(job) = job else { return Task::none() };
         let stop = hyprshell_core::ask::Stop::default();
-        self.answers.insert(job.id(), stop.clone());
+        self.answers.push((job.id(), stop.clone()));
         let (mut tx, rx) = mpsc::channel(16);
         let (config, path) = (self.state.config.clone(), self.config_path.clone());
         std::thread::spawn(move || {
-            hyprshell_core::ask::work(job, &config, &path, &stop, |reply| {
+            hyprshell_core::ask::work(job, &config, &path, &stop, move |reply| {
                 let _ = block_on(tx.send(reply));
             });
         });
