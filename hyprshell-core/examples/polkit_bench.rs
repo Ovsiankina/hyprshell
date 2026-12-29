@@ -2,8 +2,11 @@
 //! its card without ever asking the real one. It keeps one agent, as polkit
 //! does for a session, and asks it what it reads on its standard input:
 //!
-//! - `begin COOKIE [MESSAGE]`: `BeginAuthentication` for root and for the
-//!   user who runs this; the answer is printed when it comes.
+//! - `begin COOKIE [MESSAGE]`: `BeginAuthentication`; the answer is printed
+//!   when it comes.
+//! - `as UID...`, `pid PID`, `action ID`: who may prove the next ones (root
+//!   and the user who runs this until then), which process asks (this one),
+//!   and what for.
 //! - `cancel COOKIE`: `CancelAuthentication`.
 //! - `free`: forget the agent, as a polkit that was started anew.
 //!
@@ -78,25 +81,29 @@ fn main() {
         .and_then(|b| b.build())
         .expect("the name on that bus");
     println!("polkit's stand-in is on {address}");
+    let me = std::fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(0);
+    let (mut users, mut pid, mut action) = (vec![0, me], std::process::id().to_string(), "org.example.try".to_string());
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let mut words = line.splitn(3, ' ');
         let (verb, cookie, message) = (words.next().unwrap_or_default(), words.next().unwrap_or_default().to_string(), words.next());
         match verb {
+            "as" => users = line.split(' ').skip(1).filter_map(|uid| uid.parse().ok()).collect(),
+            "pid" => pid = cookie,
+            "action" => action = cookie,
             "begin" => {
                 let message = message.unwrap_or("Authentication is needed to try the card.").to_string();
-                let (conn, agent) = (conn.clone(), agent.clone());
+                let (conn, agent, users, pid, action) = (conn.clone(), agent.clone(), users.clone(), pid.clone(), action.clone());
                 // polkit waits for as long as the user takes.
                 std::thread::spawn(move || {
-                    let uid = |uid: u32| ("unix-user", HashMap::from([("uid", Value::from(uid))]));
-                    let me = std::fs::metadata("/proc/self").map(|m| std::os::unix::fs::MetadataExt::uid(&m)).unwrap_or(0);
-                    let details = HashMap::from([("polkit.subject-pid", std::process::id().to_string())]);
-                    let args = ("org.example.try", message, "dialog-password", details, cookie.as_str(), vec![uid(0), uid(me)]);
+                    let uid = |uid: &u32| ("unix-user", HashMap::from([("uid", Value::from(*uid))]));
+                    let details = HashMap::from([("polkit.subject-pid", pid)]);
+                    let args = (action, message, "dialog-password", details, cookie.as_str(), users.iter().map(uid).collect::<Vec<_>>());
                     println!("begin {cookie} -> {}", call(&conn, &agent, "BeginAuthentication", &args));
                 });
             }
             "cancel" => println!("cancel {cookie} -> {}", call(&conn, &agent, "CancelAuthentication", &(cookie.as_str(),))),
             "free" => *agent.lock().unwrap() = None,
-            _ => println!("begin COOKIE [MESSAGE] | cancel COOKIE | free"),
+            _ => println!("begin COOKIE [MESSAGE] | as UID... | pid PID | action ID | cancel COOKIE | free"),
         }
     }
 }

@@ -44,6 +44,7 @@ pub mod quit;
 pub mod session;
 pub mod net;
 pub mod notify;
+pub mod shapes;
 pub mod side;
 pub mod snip;
 pub mod song;

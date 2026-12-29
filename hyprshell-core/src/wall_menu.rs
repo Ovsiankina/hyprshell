@@ -289,7 +289,7 @@ impl WallMenu {
 impl State {
     /// Open it on a monitor, or turn a leaving one around.
     pub fn open_wall_menu(&mut self, output: &str) {
-        if !self.visible || !self.monitors.contains_key(output) {
+        if !self.may_open(output) {
             return;
         }
         self.close_pops(|_| true);

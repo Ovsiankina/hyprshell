@@ -682,7 +682,8 @@ pub fn polkit(attempt: u32) -> Subscription<Message> {
                         Err(e) => return tracing::warn!("no polkit agent: {e}; `hyprshellctl reload` tries again"),
                     };
                     for event in events {
-                        if send(Message::Polkit(event)).is_err() {
+                        let focused = matches!(event, polkit::Event::Begin(_)).then(hypr::ask_focused_monitor).flatten();
+                        if send(Message::Polkit(event, focused)).is_err() {
                             return;
                         }
                     }
