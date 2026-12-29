@@ -69,15 +69,18 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
         cover = clamp((RADIUS * scale - length(f)) * px + 0.5, 0.0, 1.0);
     }
     // A neck starts at this dot or at the one before it. A dot with a neck
-    // has the bar's color, so one color does for both.
+    // has the bar's color, so one color does for both. The prototype paints
+    // necks and dots over each other, which makes their shared edge a
+    // little bolder: what is left open is multiplied, as there.
+    var open = 1.0 - cover;
     let before = select(dot_at(c.x - 1, c.y), d, f.x >= 0.0);
     if ((before & 0x10000u) != 0u) {
-        cover = max(cover, neck(fract(f.x + 1.0), f.y, px));
+        open *= 1.0 - neck(fract(f.x + 1.0), f.y, px);
     }
     let above = select(dot_at(c.x, c.y - 1), d, f.y >= 0.0);
     if ((above & 0x20000u) != 0u) {
-        cover = max(cover, neck(fract(f.y + 1.0), f.x, px));
+        open *= 1.0 - neck(fract(f.y + 1.0), f.x, px);
     }
     let color = select(mix(u.mid, u.end, (t - 0.4) / 0.6), mix(u.bar, u.mid, t / 0.4), t < 0.4);
-    return color * cover;
+    return color * (1.0 - open);
 }
