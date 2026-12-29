@@ -1,6 +1,6 @@
 //! Surfaces that only feel the pointer: the strip along the bottom edge that
-//! brings the bar back, the corners that open the side panels, and the rest of
-//! the screen beside what is pinned above the bar. Nothing is drawn on them.
+//! brings the bar back, and the rest of the screen beside what is pinned above
+//! the bar. Nothing is drawn on them.
 
 use crate::hit::Hit;
 use crate::options::NOTCH;
@@ -19,18 +19,8 @@ pub fn notches(delta: ScrollDelta) -> f32 {
     }
 }
 
-pub fn view<'a, Message: Clone + 'a>(
-    enter: Message,
-    exit: Option<Message>,
-    wheel: Option<impl Fn(f32) -> Message + 'a>,
-) -> Element<'a, Message> {
-    let mut area = mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_enter(enter);
-    if let Some(exit) = exit {
-        area = area.on_exit(exit);
-    }
-    if let Some(wheel) = wheel {
-        area = area.on_scroll(move |delta| wheel(notches(delta)));
-    }
+pub fn view<'a, Message: Clone + 'a>(enter: Message, exit: Message) -> Element<'a, Message> {
+    let area = mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_enter(enter).on_exit(exit);
     stack![area, Hit].into()
 }
 

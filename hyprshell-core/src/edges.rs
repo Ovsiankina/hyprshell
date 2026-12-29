@@ -1,11 +1,11 @@
 //! What the edges of the screen do: the bar that hides by itself and comes
 //! back when the pointer touches the bottom edge (`[bar] autohide`), and the
-//! corners that open the side panels (`[corners]`). A held Super brings the
-//! bars back too (`hyprshellctl peek on`, `peek off`). Both are off by default.
-//!
-//! The strips and corners that feel the pointer are surfaces with nothing
-//! drawn on them.
+//! corners that open the side panels while the pointer is held there
+//! (`[corners]`). A held Super brings the bars back too (`hyprshellctl peek on`,
+//! `peek off`).
 
+use crate::config::Opens;
+use crate::motion::{Ease, OUT, Tween};
 use crate::side::Side;
 use crate::state::{BarMotion, State};
 use std::time::Duration;
@@ -33,6 +33,44 @@ const HELD: Duration = Duration::from_millis(240);
 const LINGERS: Duration = Duration::from_millis(350);
 /// A corner that has just appeared under a pointer at rest was not pointed at.
 const REST: Duration = Duration::from_millis(400);
+const WELLS: Ease = Ease(0.2, 0.6, 0.4, 1.0);
+
+/// The corner the pointer is held in, or was: there is one pointer.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Corner {
+    pub side: Side,
+    pub output: String,
+    pub opens: Opens,
+    /// How far the paint has come, 1 when it is full.
+    fill: Tween,
+    /// Then the corner fires. `None` once the pointer has left.
+    fires: Option<Duration>,
+}
+
+impl Corner {
+    pub fn fill(&self, now: Duration) -> f32 {
+        self.fill.value(now)
+    }
+
+    pub fn held(&self) -> bool {
+        self.fires.is_some()
+    }
+
+    pub(crate) fn running(&self, now: Duration) -> bool {
+        self.fill.running(now)
+    }
+
+    pub(crate) fn fires(&self) -> Option<Duration> {
+        self.fires
+    }
+
+    /// The paint is pulled back from where it is.
+    fn let_go(&mut self, now: Duration, ms: u64) {
+        if self.fires.take().is_some() {
+            self.fill.retarget(0.0, now, 0, ms, OUT);
+        }
+    }
+}
 
 impl State {
     /// The pointer came to the bar or to the edge below it, or left.
@@ -123,24 +161,90 @@ impl State {
         self.monitors.iter().filter(move |(_, m)| on && !m.fullscreen).map(|(name, _)| name)
     }
 
-    /// The monitors whose corners feel the pointer.
-    pub(crate) fn corners(&self) -> impl Iterator<Item = &String> {
-        let on = self.visible && self.config.corners.enabled;
-        self.monitors.iter().filter(move |(_, m)| on && !m.fullscreen).map(|(name, _)| name)
+    /// The corners that feel the pointer: the outer ones of the whole desktop,
+    /// because past an inner one the pointer goes on to the next monitor.
+    pub(crate) fn corners(&self) -> impl Iterator<Item = (&String, Side)> {
+        let on = self.visible;
+        let of = |side| if side == Side::Left { self.config.corners.top_left } else { self.config.corners.top_right };
+        let places = self.monitors.iter().filter(move |(_, m)| on && !m.fullscreen).flat_map(|(name, _)| [(name, Side::Left), (name, Side::Right)]);
+        places.filter(move |(name, side)| of(*side) != Opens::Nothing && self.outer(name, *side))
     }
 
-    /// The pointer reached a corner of a monitor: its panel opens there, or
-    /// closes. `true` when it is to be opened. `since` is when the corners
-    /// last appeared.
-    pub fn corner(&mut self, side: Side, output: &str, since: Duration) -> bool {
-        if self.now < since + REST {
-            return false;
+    /// No monitor lies beside this top corner or above it.
+    fn outer(&self, name: &str, side: Side) -> bool {
+        let places = || self.hypr_monitors.iter().filter_map(|m| Some((m, self.monitors.get(&m.name)?.size)));
+        let Some((m, (w, _))) = places().find(|(m, _)| m.name == name) else { return false };
+        let (x, beside) = if side == Side::Left { (m.x, m.x - 1) } else { (m.x + w as i32 - 1, m.x + w as i32) };
+        let covered = |px: i32, py: i32| places().any(|(o, (w, h))| (o.x..o.x + w as i32).contains(&px) && (o.y..o.y + h as i32).contains(&py));
+        !covered(beside, m.y) && !covered(x, m.y - 1)
+    }
+
+    /// What this corner would open now. Nothing while its panel is there, nor
+    /// under what takes the whole screen.
+    fn corner_opens(&self, name: &str, side: Side) -> Option<Side> {
+        let opens = if side == Side::Left { self.config.corners.top_left } else { self.config.corners.top_right };
+        let panel = match opens {
+            Opens::Ask => Side::Left,
+            Opens::Control => Side::Right,
+            Opens::Nothing => return None,
+        };
+        let there = self.sides.get(&panel).is_some_and(|p| p.open && p.output == name);
+        let busy = self.game.as_ref().is_some_and(|g| g.open) || self.snip.as_ref().is_some_and(|s| s.is_picking()) || self.polkit.view().is_some();
+        (!there && !busy && self.corners().any(|c| c == (&name.to_string(), side))).then_some(panel)
+    }
+
+    /// The pointer came into a corner, or left it.
+    pub fn corner_pointer(&mut self, side: Side, output: &str, inside: bool) {
+        let (now, back) = (self.now, self.config.motion.pace().control(90));
+        let same = self.corner.as_ref().is_some_and(|c| c.side == side && c.output == output);
+        if !inside {
+            if let Some(corner) = self.corner.as_mut().filter(|_| same) {
+                corner.let_go(now, back);
+            }
+            return;
         }
-        let open = self.sides.get(&side).is_some_and(|p| p.open && p.output == output);
-        if open {
-            self.close_side(side);
+        let rested = self.corners_free.get(&(output.to_string(), side)).is_some_and(|since| now >= *since + REST);
+        if !rested || self.corner_opens(output, side).is_none() {
+            return;
         }
-        !open
+        let opens = if side == Side::Left { self.config.corners.top_left } else { self.config.corners.top_right };
+        // The fill is the time that is left, so `controls_ms` is not in it.
+        let hold = self.config.corners.hold_ms.into();
+        let mut fill = self.corner.take().filter(|_| same).map_or(Tween::still(0.0), |c| c.fill);
+        fill.retarget(1.0, now, 0, hold, WELLS);
+        self.corner = Some(Corner { side, output: output.into(), opens, fill, fires: Some(now + Duration::from_millis(hold)) });
+    }
+
+    /// A click there does not wait.
+    pub fn corner_press(&mut self) {
+        if let Some(fires) = self.corner.as_mut().and_then(|c| c.fires.as_mut()) {
+            *fires = self.now;
+        }
+    }
+
+    /// The corner that is full: the panel it opens, and where. Asked with every
+    /// message.
+    pub fn corner_fired(&mut self) -> Option<(Side, String)> {
+        let (now, back) = (self.now, self.config.motion.pace().control(90));
+        let corner = self.corner.as_mut().filter(|c| c.fires.is_some_and(|at| now >= at))?;
+        corner.let_go(now, back);
+        let (side, output) = (corner.side, corner.output.clone());
+        Some((self.corner_opens(&output, side)?, output))
+    }
+
+    /// Since when each corner would open something, and the paint of one that
+    /// no longer does goes. Called before every view-model.
+    pub fn settle_corners(&mut self) {
+        let free: Vec<_> = self.corners().filter(|(name, side)| self.corner_opens(name, *side).is_some()).map(|(name, side)| (name.clone(), side)).collect();
+        self.corners_free.retain(|key, _| free.contains(key));
+        for key in free {
+            self.corners_free.entry(key).or_insert(self.now);
+        }
+        let (now, back) = (self.now, self.config.motion.pace().control(90));
+        if let Some(corner) = self.corner.as_mut().filter(|c| !self.corners_free.contains_key(&(c.output.clone(), c.side))) {
+            corner.let_go(now, back);
+        }
+        self.corner.take_if(|c| !c.held() && !c.running(now));
     }
 }
 
@@ -273,12 +377,11 @@ mod tests {
 
     #[test]
     fn hidden_and_fullscreen_have_no_edge_and_no_corner() {
-        let mut s = state();
-        s.config.corners.enabled = true;
+        let mut s = desk();
         s.set_fullscreen_monitors(&["DP-2".to_string()]);
         s.bar_pointer("DP-2", Place::Edge, true);
         let v = vm(&mut s, 1000);
-        assert_eq!((v.edges.len(), v.corners.len(), v.bars.len()), (1, 1, 0));
+        assert_eq!((v.edges.len(), v.corners.clone(), v.bars.len()), (1, vec![("DP-3".to_string(), Side::Right)], 0));
         s.toggle();
         let v = vm(&mut s, 1000);
         assert_eq!((v.edges.len(), v.corners.len()), (0, 0));
@@ -299,16 +402,95 @@ mod tests {
         assert!(back.edges.is_empty() && back.bars["DP-2"].rise == 1.0);
     }
 
-    #[test]
-    fn a_corner_opens_and_closes_its_panel_on_its_monitor() {
+    /// Two monitors side by side, DP-2 on the left, long after the start.
+    fn desk() -> State {
         let mut s = state();
-        s.now = ms(10_000);
-        assert!(!s.corner(Side::Left, "DP-2", ms(9_900)), "it appeared under the pointer");
-        assert!(s.corner(Side::Left, "DP-2", ms(5_000)));
+        let at = |name: &str, x, y| crate::hypr::Monitor { name: name.into(), x, y, ..Default::default() };
+        s.hypr_monitors = vec![at("DP-2", 0, 0), at("DP-3", 2560, 0)];
+        look(&mut s, 0);
+        look(&mut s, 10_000);
+        s
+    }
+
+    fn look(s: &mut State, later: u64) -> ViewModel {
+        s.now += ms(later);
+        s.settle_corners();
+        s.view_model()
+    }
+
+    #[test]
+    fn only_the_outer_corners_of_the_desktop_feel_the_pointer() {
+        let mut s = desk();
+        let names = |s: &State| s.corners().map(|(name, side)| (name.clone(), side)).collect::<Vec<_>>();
+        assert_eq!(names(&s), [("DP-2".to_string(), Side::Left), ("DP-3".to_string(), Side::Right)]);
+        // One above the other: the upper one has both.
+        (s.hypr_monitors[1].x, s.hypr_monitors[1].y) = (0, 1440);
+        assert_eq!(names(&s), [("DP-2".to_string(), Side::Left), ("DP-2".to_string(), Side::Right), ("DP-3".to_string(), Side::Right)]);
+        s.config.corners.top_left = Opens::Nothing;
+        assert_eq!(names(&s).len(), 2);
+        s.hypr_monitors.clear();
+        assert_eq!(names(&s), [], "not before Hyprland has said where they are");
+    }
+
+    #[test]
+    fn holding_the_pointer_there_opens_the_panel_and_a_pass_does_not() {
+        let mut s = desk();
+        s.corner_pointer(Side::Left, "DP-2", true);
+        let v = look(&mut s, 0);
+        assert_eq!((v.wake, v.motion), (Some(s.now + ms(220)), true));
+        assert_eq!(v.corner.as_ref().map(|c| (c.fill, c.held, c.name)), Some((0.0, true, "ask")));
+        let half = look(&mut s, 110).corner.unwrap().fill;
+        assert!(half > 0.5 && s.corner_fired().is_none());
+        // It leaves early: the paint goes back from where it is.
+        s.corner_pointer(Side::Left, "DP-2", false);
+        let c = look(&mut s, 0).corner.unwrap();
+        assert_eq!((c.fill, c.held), (half, false));
+        let rest = look(&mut s, 90);
+        assert_eq!((rest.corner, rest.motion), (None, false));
+        assert_eq!(s.corner_fired(), None);
+        s.corner_pointer(Side::Left, "DP-2", true);
+        look(&mut s, 220);
+        assert_eq!(s.corner_fired(), Some((Side::Left, "DP-2".into())));
+        assert_eq!(s.corner_fired(), None, "once");
+    }
+
+    #[test]
+    fn a_click_fires_at_once() {
+        let mut s = desk();
+        s.corner_press();
+        assert_eq!(s.corner_fired(), None);
+        s.corner_pointer(Side::Right, "DP-3", true);
+        s.corner_press();
+        assert_eq!(s.corner_fired(), Some((Side::Right, "DP-3".into())));
+    }
+
+    #[test]
+    fn a_corner_whose_panel_is_there_does_nothing_and_not_right_after_it() {
+        let mut s = desk();
         s.open_side(Side::Left, "DP-2");
-        assert!(s.corner(Side::Left, "DP-3", ms(5_000)), "it comes over to this monitor");
-        assert!(s.side_open(Side::Left));
-        assert!(!s.corner(Side::Left, "DP-2", ms(5_000)));
-        assert!(!s.side_open(Side::Left));
+        look(&mut s, 1000);
+        s.corner_pointer(Side::Left, "DP-2", true);
+        assert_eq!(look(&mut s, 0).corner, None);
+        s.close_side(Side::Left);
+        look(&mut s, 0);
+        s.corner_pointer(Side::Left, "DP-2", true);
+        assert_eq!(look(&mut s, 100).corner, None, "the pointer was at rest there");
+        look(&mut s, 400);
+        s.corner_pointer(Side::Left, "DP-2", true);
+        assert!(look(&mut s, 50).corner.is_some());
+        // The panel comes by its key meanwhile.
+        s.open_side(Side::Left, "DP-2");
+        assert_eq!(look(&mut s, 0).corner.map(|c| c.held), Some(false));
+        assert_eq!(look(&mut s, 90).corner, None);
+        assert_eq!(s.corner_fired(), None);
+    }
+
+    #[test]
+    fn a_corner_can_open_the_other_panel() {
+        let mut s = desk();
+        s.config.corners.top_left = Opens::Control;
+        s.corner_pointer(Side::Left, "DP-2", true);
+        assert_eq!(look(&mut s, 220).corner.map(|c| c.name), Some("control"));
+        assert_eq!(s.corner_fired(), Some((Side::Right, "DP-2".into())));
     }
 }

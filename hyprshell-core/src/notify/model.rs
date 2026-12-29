@@ -4,13 +4,15 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use super::{Note, Reason, Signal, card};
+use super::{DEFAULT_ACTION, Note, Reason, Signal, card};
 use crate::config::Config;
 use crate::motion::{FAST, Pace, Tween};
 use crate::theme::motion::NOTIFICATION_LIFE;
 
 /// The row of dots under a note that has a life, when it is full.
 pub const DOTS: u32 = 42;
+/// So many more cards an urgent note may bring: it does not wait.
+pub const EXTRA: usize = 2;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Limits {
     /// At most this many cards on screen, those that are leaving included.
@@ -237,7 +239,8 @@ impl Notes {
         let back = self.limits.pace.control(110);
         let Some(drag) = self.drag.as_mut().filter(|d| d.held) else { return Vec::new() };
         drag.held = false;
-        if drag.at.value(now).abs() > DRAG_OUT {
+        let firm = self.history.iter().any(|n| n.id == drag.id && n.firm());
+        if drag.at.value(now).abs() > DRAG_OUT && !firm {
             let id = drag.id;
             return self.dismiss(id, now);
         }
@@ -301,7 +304,7 @@ impl Notes {
     /// A new note, or a new text for one with the same id.
     pub fn arrive(&mut self, note: Note, now: Duration) -> Vec<Signal> {
         let (id, life) = (note.id, self.limits.life);
-        let shows = !self.menu_open && (!self.quiet || note.urgent);
+        let shows = note.alarm.is_some() || !self.menu_open && (!self.quiet || note.urgent);
         self.history.retain(|n| n.id != id);
         self.history.insert(0, note.clone());
         self.changed();
@@ -331,13 +334,24 @@ impl Notes {
         signals
     }
 
+    /// Another text for a countdown: one line, and nothing new.
+    pub fn reword(&mut self, id: u32, body: String) {
+        let popup = self.popups.iter_mut().filter(|p| p.leaving.is_none()).map(|p| &mut p.note);
+        for note in self.history.iter_mut().chain(popup).filter(|n| n.id == id && n.body != body) {
+            (note.card.body, note.body) = (vec![body.clone()], body.clone());
+        }
+    }
+
     /// The sender closed its own note: `CloseNotification`.
     pub fn withdraw(&mut self, id: u32, now: Duration) -> Vec<Signal> {
         self.end(id, Reason::Withdrawn, now)
     }
 
-    /// The cross, on a card or in the list.
+    /// The cross, on a card or in the list. A firm one has none.
     pub fn dismiss(&mut self, id: u32, now: Duration) -> Vec<Signal> {
+        if self.history.iter().any(|n| n.id == id && n.firm()) {
+            return Vec::new();
+        }
         self.end(id, Reason::Dismissed, now)
     }
 
@@ -345,6 +359,10 @@ impl Notes {
     /// note is dealt with then, unless its sender asked to keep it.
     pub fn act(&mut self, id: u32, key: &str, now: Duration) -> Vec<Signal> {
         let Some(note) = self.history.iter().find(|n| n.id == id) else { return Vec::new() };
+        // The title of an alarm is no button.
+        if note.alarm.is_some() && key == DEFAULT_ACTION {
+            return Vec::new();
+        }
         let resident = note.resident;
         let mut signals = Vec::new();
         if note.actions.iter().any(|a| a.key == key) {
@@ -362,10 +380,11 @@ impl Notes {
         signals
     }
 
-    /// Clear all.
+    /// Clear all, except what the battery says.
     pub fn clear(&mut self, now: Duration) -> Vec<Signal> {
         self.drop_popups(now);
-        let signals = self.history.drain(..).map(|n| Signal::Closed { id: n.id, reason: Reason::Dismissed }).collect();
+        let gone = self.history.extract_if(.., |n| n.alarm.is_none());
+        let signals = gone.map(|n| Signal::Closed { id: n.id, reason: Reason::Dismissed }).collect();
         self.changed();
         signals
     }
@@ -384,7 +403,7 @@ impl Notes {
 
     fn drop_popups(&mut self, now: Duration) {
         self.waiting.clear();
-        self.popups.iter_mut().for_each(|p| p.leave(now));
+        self.popups.iter_mut().filter(|p| p.note.alarm.is_none()).for_each(|p| p.leave(now));
         self.advance(now);
     }
 
@@ -437,8 +456,8 @@ impl Notes {
             let gone = self.popups.remove(at);
             self.move_up(at, gone.note.card_height() + card::GAP, now);
         }
-        while self.popups.len() < self.limits.max
-            && let Some(id) = self.waiting.pop_front()
+        while let Some(at) = self.waiting.iter().position(|id| self.history.iter().find(|n| n.id == *id).is_none_or(|n| self.has_room(n)))
+            && let Some(id) = self.waiting.remove(at)
         {
             if let Some(note) = self.history.iter().find(|n| n.id == id).cloned() {
                 let life = Life::of(&note, self.limits.life, Some(now));
@@ -455,6 +474,12 @@ impl Notes {
         self.follow_pointer(now);
     }
 
+    /// An urgent note does not wait, but a flood of them stays on the screen;
+    /// an alarm never waits.
+    fn has_room(&self, note: &Note) -> bool {
+        note.alarm.is_some() || self.popups.len() < self.limits.max + if note.urgent { EXTRA } else { 0 }
+    }
+
     /// When [`Notes::advance`] next has something to do: a dot goes, a card
     /// has left. `None` means nothing will change by itself.
     pub fn next_deadline(&self, now: Duration) -> Option<Duration> {
@@ -469,7 +494,7 @@ impl Notes {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::notify::{Action, CardText, DEFAULT_ACTION};
+    use crate::notify::{Action, Alarm, CardText};
 
     fn ms(v: u64) -> Duration {
         Duration::from_millis(v)
@@ -488,6 +513,7 @@ mod tests {
             transient: false,
             timeout: None,
             icon: None,
+            alarm: None,
             card: CardText::default(),
         }
     }
@@ -636,7 +662,7 @@ mod tests {
         assert!(n.quiet());
         n.arrive(note(6), ms(0));
         // What is on screen lives out its time, what waits does not come.
-        assert_eq!(up(&n), [1, 2, 3]);
+        assert_eq!(up(&n), [1, 2, 3, 5]);
         n.advance(ms(6000));
         n.advance(ms(6380));
         assert_eq!(up(&n), [5]);
@@ -752,6 +778,34 @@ mod tests {
         assert!(!n.any_urgent());
         n.arrive(urgent(2), ms(0));
         assert!(n.any_urgent());
+    }
+
+    #[test]
+    fn urgent_ones_do_not_wait_but_do_not_leave_the_screen_either() {
+        let mut n = filled(4);
+        for id in 5..=8 {
+            n.arrive(urgent(id), ms(0));
+        }
+        assert_eq!(up(&n), [1, 2, 3, 5, 6]);
+        n.arrive(Note { alarm: Some(Alarm::Counts), ..urgent(9) }, ms(0));
+        assert_eq!(up(&n), [1, 2, 3, 5, 6, 9]);
+    }
+
+    #[test]
+    fn an_alarm_stands_over_the_control_menu_and_after_a_clear() {
+        let mut n = filled(1);
+        n.arrive(Note { alarm: Some(Alarm::Counts), ..urgent(9) }, ms(0));
+        n.set_menu_open(true, ms(0));
+        n.set_quiet(true);
+        n.clear(ms(0));
+        assert_eq!((up(&n), list(&n)), (vec![9], vec![9]));
+        assert_eq!(n.act(9, DEFAULT_ACTION, ms(0)), []);
+        n.reword(9, "in 5 s".into());
+        assert_eq!((n.popups().last().unwrap().note.card.body.as_slice(), n.history()[0].body.as_str()), (["in 5 s".to_string()].as_slice(), "in 5 s"));
+        assert_eq!(n.dismiss(9, ms(0)), [closed(9, Reason::Dismissed)]);
+        n.arrive(Note { alarm: Some(Alarm::Firm), ..urgent(9) }, ms(0));
+        assert_eq!(n.dismiss(9, ms(0)), []);
+        assert_eq!(up(&n), [9]);
     }
 
     /// Where each card is, whether it is leaving or not.

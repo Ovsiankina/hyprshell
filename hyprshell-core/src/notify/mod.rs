@@ -46,7 +46,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 
 pub use card::{CardParts, CardText, fit};
-pub use model::{DOTS, DRAG_OUT, Group, Limits, Notes, Popup};
+pub use model::{DOTS, DRAG_OUT, EXTRA, Group, Limits, Notes, Popup};
 pub use server::{Event, Events, NotifyError, Server, next_id};
 
 /// The key of the action a click on the note itself stands for.
@@ -72,8 +72,27 @@ pub struct Note {
     /// All that is kept of a note's pictures. Nothing was opened or checked:
     /// a view that draws a path must take regular files only.
     pub icon: Option<Icon>,
+    /// A warning of the battery: nothing holds it back.
+    pub alarm: Option<Alarm>,
     /// What of the texts fits on a card.
     pub card: CardText,
+}
+
+/// The battery's cards. They come through quiet, game mode and the control
+/// menu, and wait behind nobody.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Alarm {
+    Low,
+    /// Its title is on red and a heartbeat stands under it.
+    Counts,
+    /// The same, and nobody can close it.
+    Firm,
+}
+
+impl Alarm {
+    pub fn counts(self) -> bool {
+        self != Alarm::Low
+    }
 }
 
 impl Note {
@@ -81,6 +100,15 @@ impl Note {
     /// on the note itself.
     pub fn button(&self) -> Option<&Action> {
         self.actions.iter().find(|a| a.key != DEFAULT_ACTION)
+    }
+
+    /// The one beside it. Only an alarm has two.
+    pub fn second(&self) -> Option<&Action> {
+        self.actions.get(1).filter(|_| self.alarm.is_some())
+    }
+
+    fn firm(&self) -> bool {
+        self.alarm == Some(Alarm::Firm)
     }
 
     /// Its text for the clipboard, or its title when it has no text.

@@ -244,13 +244,15 @@ pub struct AudioReader {
     runner: Box<dyn Runner>,
     events: BufReader<Box<dyn Read + Send>>,
     child: Option<Arc<Mutex<Child>>>,
+    /// Whether the apps count too: they come and go all day.
+    apps: bool,
     last: Option<Audio>,
     started: bool,
     subscribed: bool,
 }
 
 impl AudioReader {
-    pub fn connect(runner: Box<dyn Runner>) -> std::io::Result<Self> {
+    pub fn connect(runner: Box<dyn Runner>, apps: bool) -> std::io::Result<Self> {
         let mut child = Command::new("pactl")
             .args(["-f", "json", "subscribe"])
             .stdin(Stdio::null())
@@ -259,6 +261,7 @@ impl AudioReader {
             .spawn()?;
         let events = child.stdout.take().expect("stdout is piped");
         let mut reader = Self::over(runner, Box::new(events));
+        reader.apps = apps;
         reader.child = Some(Arc::new(Mutex::new(child)));
         Ok(reader)
     }
@@ -275,7 +278,7 @@ impl AudioReader {
     }
 
     pub(super) fn over(runner: Box<dyn Runner>, events: Box<dyn Read + Send>) -> Self {
-        Self { runner, events: BufReader::new(events), child: None, last: None, started: false, subscribed: false }
+        Self { runner, events: BufReader::new(events), child: None, apps: true, last: None, started: false, subscribed: false }
     }
 }
 
@@ -289,13 +292,13 @@ impl Drop for AudioReader {
 }
 
 /// Clients come and go with every `pactl` this module runs.
-fn matters(event: &str) -> bool {
+fn matters(event: &str, apps: bool) -> bool {
     #[derive(Deserialize)]
     struct Event {
         on: String,
     }
     serde_json::from_str::<Event>(event)
-        .is_ok_and(|e| ["sink", "source", "sink-input", "source-output", "server"].contains(&e.on.as_str()))
+        .is_ok_and(|e| ["sink", "source", "server"].contains(&e.on.as_str()) || apps && ["sink-input", "source-output"].contains(&e.on.as_str()))
 }
 
 impl Iterator for AudioReader {
@@ -312,7 +315,7 @@ impl Iterator for AudioReader {
                     if self.events.read_line(&mut event).unwrap_or(0) == 0 {
                         return None;
                     }
-                    look |= matters(&event);
+                    look |= matters(&event, self.apps);
                     // The first event is this subscription itself: look again,
                     // for what changed between the first read and now.
                     look |= !std::mem::replace(&mut self.subscribed, true);

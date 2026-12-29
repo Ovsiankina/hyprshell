@@ -6,6 +6,7 @@
 
 use crate::bluetooth::Bluetooth;
 use crate::config::{Does, Flash, Mode};
+use crate::osd::{Value, What};
 use crate::control::power::PERFORMANCE;
 use crate::control::{Audio, Drain, Light, Night, Node, Power, Write, night::KELVIN};
 use crate::ctl::Command;
@@ -463,6 +464,7 @@ impl State {
             },
             Tile::GameMode => {
                 self.game_mode.on = !self.game_mode.on;
+                self.say_here(What::GameMode, Value::On(self.game_mode.on));
                 Order::GameMode
             }
             Tile::Flashbang => {

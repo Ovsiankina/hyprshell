@@ -10,6 +10,7 @@ use crate::config::{Does, Starts, SwirlMode};
 use crate::control::Power;
 use crate::control::power::{PERFORMANCE, SAVER};
 use crate::controls::Order;
+use crate::osd::{Value, What};
 use crate::state::State;
 use crate::sysbus::{BusError, Follower, Stop, builder};
 use crate::vitals::sysfs::Battery;
@@ -74,6 +75,11 @@ impl GameMode {
         }
     }
 
+    /// The saver took over, or is asked to.
+    pub fn saves(&self) -> bool {
+        self.saver
+    }
+
     /// Whether Hyprland's effects are to be off.
     pub fn effects_off(&self) -> bool {
         self.taken.contains_key(&Does::Effects)
@@ -97,6 +103,28 @@ impl State {
         let playing = count > 0;
         if std::mem::replace(&mut self.game_mode.playing, playing) != playing && self.config.game.mode.starts == Starts::WithAGame {
             self.game_mode.on = playing;
+            self.say_here(What::GameMode, Value::On(playing));
+        }
+    }
+
+    /// The shell is about to turn the profile. What it does without being
+    /// asked is not said when it comes back.
+    pub fn profile_turns(&mut self, turn: &Turn) {
+        match turn {
+            Turn::Take(holder) => self.profile_hushed = Some(holder.profile().into()),
+            Turn::Back(_, before) => self.profile_hushed = Some(before.clone()),
+            Turn::Next | Turn::To(_) => self.profile_hushed = None,
+        }
+    }
+
+    /// The profile is this now, whoever changed it.
+    pub fn power_came(&mut self, power: Option<Power>) {
+        let (was, is) = (self.controls.power.here().map(|p| p.profile.clone()), power.as_ref().map(|p| p.profile.clone()));
+        self.controls.power = power.into();
+        let (Some(was), Some(is)) = (was, is) else { return };
+        if was != is && self.profile_hushed.as_ref() != Some(&is) {
+            self.profile_hushed = None;
+            self.say_here(What::Power, Value::Words(Power::word(&is)));
         }
     }
 
@@ -170,8 +198,10 @@ impl State {
     /// The battery says how it is. What it draws belongs to the profile that
     /// is on.
     pub fn set_battery(&mut self, battery: Battery) -> Vec<Order> {
-        if let (Some(power), Some(watts), Some("discharging")) = (self.controls.power.here(), battery.watts, battery.status.as_deref()) {
-            self.controls.drain.learn(&power.profile, watts);
+        if let (Some(watts), Some("discharging")) = (battery.watts, battery.status.as_deref()) {
+            // Without a daemon there is one profile, and it has no name.
+            let profile = self.controls.power.here().map_or(String::new(), |p| p.profile.clone());
+            self.controls.drain.learn(&profile, watts);
         }
         self.controls.battery = Some(battery);
         self.follow_battery().into_iter().collect()

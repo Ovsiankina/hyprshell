@@ -552,6 +552,7 @@ pub(crate) fn own_note(app: &str, id: u32, title: String, body: String, now: Sys
         transient: false,
         timeout: None,
         icon: None,
+        alarm: None,
         card: CardText::default(),
     }
 }

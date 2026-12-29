@@ -63,6 +63,7 @@ pub fn load(path: &Path) -> Vec<Note> {
             transient: false,
             timeout: None,
             icon: None,
+            alarm: None,
             card: CardText::default(),
         })
     };
@@ -110,6 +111,7 @@ mod tests {
             transient: false,
             timeout: None,
             icon: Some(Icon::Path("/tmp/a.png".into())),
+            alarm: None,
             card: CardText::default(),
         }
     }

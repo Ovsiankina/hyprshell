@@ -25,6 +25,7 @@ pub struct Config {
     pub wallpaper: Wall,
     pub motion: Motion,
     pub bar: Bar,
+    pub levels: Levels,
     pub corners: Corners,
     pub battery: crate::battery::Warn,
     pub game: Game,
@@ -313,6 +314,8 @@ pub struct Bar {
     /// The programs with a place in the bar, by their name. The others are
     /// behind the arrow. The pin of the list writes it.
     pub tray: Vec<String>,
+    /// How many points a volume or light key and a notch of the wheel move.
+    pub step: u32,
 }
 
 impl Default for Bar {
@@ -324,25 +327,50 @@ impl Default for Bar {
             updates_minutes: 60,
             autohide: false,
             tray: Vec::new(),
+            step: 5,
         }
     }
 }
 
-/// The pointer in a corner of the screen: the left one opens and closes ask,
-/// the right one the control menu.
+/// The level the bar bulges to say.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Levels {
+    /// How long it stays after the last change.
+    pub life_ms: u32,
+}
+
+impl Default for Levels {
+    fn default() -> Self {
+        Self { life_ms: 1200 }
+    }
+}
+
+/// What a corner of the screen opens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Opens {
+    Ask,
+    Control,
+    #[serde(rename = "")]
+    Nothing,
+}
+
+/// The two top corners of the desktop: the pointer held there opens a panel.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Corners {
-    pub enabled: bool,
-    /// The bottom corners and not the top ones.
-    pub bottom: bool,
+    pub top_left: Opens,
+    pub top_right: Opens,
+    /// How long the pointer is held there.
+    pub hold_ms: u32,
     /// The wheel in the left one is light, in the right one volume.
     pub scroll: bool,
 }
 
 impl Default for Corners {
     fn default() -> Self {
-        Self { enabled: false, bottom: false, scroll: true }
+        Self { top_left: Opens::Ask, top_right: Opens::Control, hold_ms: 220, scroll: true }
     }
 }
 
@@ -669,11 +697,24 @@ impl Config {
         if b.updates_minutes == 0 {
             p.push("bar.updates_minutes must be at least 1".to_string());
         }
+        if !(1..=50).contains(&b.step) {
+            p.push(format!("bar.step must be between 1 and 50, got {}", b.step));
+        }
+        if !(200..=60_000).contains(&self.levels.life_ms) {
+            p.push(format!("levels.life_ms must be between 200 and 60000, got {}", self.levels.life_ms));
+        }
+        // Below that a pass through the corner would open it.
+        if !(50..=5000).contains(&self.corners.hold_ms) {
+            p.push(format!("corners.hold_ms must be between 50 and 5000, got {}", self.corners.hold_ms));
+        }
         let w = &self.battery;
-        for (name, percent) in [("low", w.low), ("critical", w.critical), ("suspend", w.suspend), ("full", w.full), ("saver_below", w.saver_below)] {
+        for (name, percent) in [("low", w.low), ("empty", w.empty), ("full", w.full), ("saver_below", w.saver_below)] {
             if percent > 100 {
                 p.push(format!("battery.{name} must be at most 100, got {percent}"));
             }
+        }
+        if !(10..=600).contains(&w.wait_s) {
+            p.push(format!("battery.wait_s must be between 10 and 600, got {}", w.wait_s));
         }
         let n = &self.notifications;
         if !(500..=600_000).contains(&n.life_ms) {
@@ -1306,9 +1347,18 @@ mod tests {
     #[test]
     fn the_battery_is_in_percent_and_0_is_never() {
         assert!(Config::parse("[battery]\nlow = 0\nfull = 100").is_ok());
-        let e = Config::parse("[battery]\nlow = 101\nfull = 200").unwrap_err().to_string();
-        assert!(e.contains("battery.low") && e.contains("battery.full"), "{e}");
-        assert!(Config::parse("[bar]\nautohide = true\n[corners]\nenabled = true\nbottom = true\nscroll = false").is_ok());
+        let e = Config::parse("[battery]\nlow = 101\nfull = 200\nwait_s = 5").unwrap_err().to_string();
+        assert!(["battery.low", "battery.full", "battery.wait_s"].iter().all(|key| e.contains(key)), "{e}");
+    }
+
+    #[test]
+    fn the_levels_and_the_corners_are_bounded_and_a_corner_can_be_off() {
+        let c = Config::parse("[bar]\nstep = 2\n[levels]\nlife_ms = 3000\n[corners]\ntop_left = \"\"\ntop_right = \"ask\"\nhold_ms = 400\nscroll = false").unwrap();
+        assert_eq!((c.bar.step, c.levels.life_ms), (2, 3000));
+        assert_eq!(c.corners, Corners { top_left: Opens::Nothing, top_right: Opens::Ask, hold_ms: 400, scroll: false });
+        let e = Config::parse("[bar]\nstep = 0\n[levels]\nlife_ms = 0\n[corners]\nhold_ms = 0").unwrap_err().to_string();
+        assert!(["bar.step", "levels.life_ms", "corners.hold_ms"].iter().all(|key| e.contains(key)), "{e}");
+        assert!(Config::parse("[corners]\ntop_left = \"quit\"").is_err());
     }
 
     #[test]

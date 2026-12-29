@@ -64,7 +64,7 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
             let (tx, mut rx) = mpsc::channel::<()>(8);
             let target = |path: &Path| std::fs::canonicalize(path).ok();
             let mut to = target(&path);
-            let mut watcher = match watch_config(&path, to.as_deref(), tx.clone()) {
+            let mut watcher = match watch_file(&path, to.as_deref(), tx.clone()) {
                 Ok(w) => w,
                 Err(e) => return tracing::error!("cannot watch {}: {e}; live reload is off", path.display()),
             };
@@ -77,7 +77,7 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
                 // read, so that no change falls in between.
                 let now = target(&path);
                 if now != to {
-                    match watch_config(&path, now.as_deref(), tx.clone()) {
+                    match watch_file(&path, now.as_deref(), tx.clone()) {
                         Ok(w) => (watcher, to) = (w, now),
                         Err(e) => tracing::warn!("cannot watch {}: {e}", path.display()),
                     }
@@ -95,7 +95,7 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
 /// Tells `tx` of every change of the file, and of the file it links to: a
 /// stowed config is a link, and its folder sees nothing of an edit. Watches the
 /// folders, so that a save that puts a new file under the same name is seen.
-fn watch_config(path: &Path, target: Option<&Path>, mut tx: mpsc::Sender<()>) -> notify::Result<notify::RecommendedWatcher> {
+pub fn watch_file(path: &Path, target: Option<&Path>, mut tx: mpsc::Sender<()>) -> notify::Result<notify::RecommendedWatcher> {
     let files: Vec<PathBuf> = std::iter::once(path).chain(target).map(Path::to_path_buf).collect();
     let dirs: Vec<PathBuf> = files.iter().filter_map(|f| f.parent()).map(Path::to_path_buf).collect();
     let mut watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| match res {
@@ -235,8 +235,7 @@ pub fn hyprland_events() -> Subscription<Message> {
             // Nothing reacts to these. They stay on the reader's thread:
             // crossing into the loop would rebuild every widget tree.
             let used = |event: &std::io::Result<hypr::Event>| {
-                (hyprshell_core::layout::shown() || !matches!(event, Ok(hypr::Event::ActiveLayout)))
-                    && !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_) | hypr::Event::FocusedMonitor { .. }))
+                !matches!(event, Ok(hypr::Event::Other { .. } | hypr::Event::ActiveWindowAddress(_)))
             };
             Ok((missed.chain(events.filter(used)), stop))
         };
@@ -391,7 +390,7 @@ pub fn package_lock() -> Subscription<Message> {
             let lock = session::pacman_lock();
             let Some(dir) = lock.parent().filter(|dir| dir.is_dir()).map(Path::to_path_buf) else { return };
             let (tx, mut rx) = mpsc::channel(1);
-            let _watcher = match watch_config(&lock, None, tx) {
+            let _watcher = match watch_file(&lock, None, tx) {
                 Ok(watcher) => watcher,
                 Err(e) => return tracing::warn!("cannot watch {}: {e}", dir.display()),
             };
@@ -529,10 +528,12 @@ where
     })
 }
 
-pub fn audio() -> Subscription<Message> {
-    Subscription::run(|| {
-        let connect = || {
-            let reader = AudioReader::connect(Box::new(control::runner())).map_err(|e| format!("pactl: {e}"))?;
+/// The sound server, with the volumes of the apps where something shows them.
+pub fn audio(apps: bool) -> Subscription<Message> {
+    Subscription::run_with(("audio", apps), |(_, apps)| {
+        let apps = *apps;
+        let connect = move || {
+            let reader = AudioReader::connect(Box::new(control::runner()), apps).map_err(|e| format!("pactl: {e}"))?;
             let stop = reader.stop();
             Ok((reader, stop))
         };
@@ -829,7 +830,7 @@ mod tests {
         std::fs::write(&real, "").unwrap();
         std::os::unix::fs::symlink("../dots/hyprshell.toml", &link).unwrap();
         let (tx, mut rx) = mpsc::channel(8);
-        let _watcher = watch_config(&link, std::fs::canonicalize(&link).ok().as_deref(), tx).unwrap();
+        let _watcher = watch_file(&link, std::fs::canonicalize(&link).ok().as_deref(), tx).unwrap();
         let mut seen = || {
             std::thread::sleep(Duration::from_millis(100));
             std::iter::from_fn(|| rx.try_recv().ok()).count() > 0

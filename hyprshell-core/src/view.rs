@@ -8,15 +8,16 @@ use crate::media::{self, MusicView};
 use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
-use crate::config::{Starts, SwirlMode};
+use crate::config::{Opens, Starts, SwirlMode};
 use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
-use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
+use crate::edges::Corner;
+use crate::notify::{Action, Alarm, CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
 use crate::polkit::PolkitView;
-use crate::osd::Osd;
+use crate::osd::{Osd, Value, What};
 use crate::quit::Parts;
 use crate::readout::{Cell, Fact, Readout, Shows};
 use crate::snip::Sight;
@@ -28,7 +29,6 @@ use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
 use crate::weather;
-use crate::layout::{self, Layout};
 use crate::wall::{self, Arrival, Wallpaper};
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
@@ -62,8 +62,10 @@ pub struct ViewModel {
     pub readout: Option<ReadoutView>,
     /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
-    /// The mixer is on screen: listen to the sound server.
+    /// The mixer is on screen: the apps' volumes count too.
     pub audio: bool,
+    /// A volume that anyone changes is said: listen to the sound server.
+    pub hears: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
     /// Snip and record, by monitor name.
@@ -98,14 +100,13 @@ pub struct ViewModel {
     /// The monitors whose bottom edge brings the bar back, and those whose
     /// corners open the panels.
     pub edges: BTreeSet<String>,
-    pub corners: BTreeSet<String>,
-    pub bottom_corners: bool,
+    pub corners: Vec<(String, Side)>,
+    /// The corner the pointer is held in, while its paint shows.
+    pub corner: Option<CornerView>,
     /// The bars lie over the windows and keep no room for themselves.
     pub over: bool,
-    /// The keyboard's layout. `None` until something can show it.
-    pub layout: Option<Layout>,
-    /// What a key did last. `None` until something can show it.
-    pub osd: Option<Osd>,
+    /// What the bar bulges to say.
+    pub osd: Option<LevelView>,
     /// Something shows the tray's icons: host them. See [`hosts_tray`].
     pub tray: bool,
     /// The name, the list or the menu over its cells, on one monitor.
@@ -477,7 +478,12 @@ pub struct ToastView {
     pub body: Vec<String>,
     /// The one action a card has room for, with the label cut to fit.
     pub action: Option<Action>,
+    /// The one beside it, on a warning of the battery.
+    pub second: Option<Action>,
     pub urgent: bool,
+    /// How the battery warns, and the heartbeat of the one that counts.
+    pub alarm: Option<Alarm>,
+    pub trace: Option<Trace>,
     /// How many dots of its time are left. `None` for one that stays.
     pub dots: Option<u32>,
     pub parts: CardParts,
@@ -485,6 +491,56 @@ pub struct ToastView {
     pub pulled: f32,
     /// False once it is leaving: it takes no more input.
     pub open: bool,
+}
+
+/// The level over the middle of the bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct LevelView {
+    pub output: String,
+    pub palette: Palette,
+    pub what: What,
+    pub value: Value,
+    /// 1 behind the bar, 0 there.
+    pub away: f32,
+    /// False once it sinks: it takes no more input.
+    pub open: bool,
+    /// How far above the edge of the screen the bar's own edge is: it is cut
+    /// there. 0 without a bar.
+    pub base: f32,
+}
+
+impl LevelView {
+    fn of(state: &State, osd: &Osd, palette: &Palette) -> Option<Self> {
+        let monitor = state.monitors.get(&osd.output).filter(|_| state.visible)?;
+        let bar = state.bar_on(&osd.output).filter(|_| !monitor.fullscreen);
+        Some(Self {
+            output: osd.output.clone(),
+            palette: palette.clone(),
+            what: osd.what,
+            value: osd.value.clone(),
+            away: osd.away(state.now),
+            open: osd.open(),
+            base: bar.map_or(0.0, |(_, bar)| crate::theme::size::BAR_HEIGHT * (1.0 - bar.rise.value(state.now))),
+        })
+    }
+}
+
+/// The paint that wells out of a corner while the pointer is held there.
+#[derive(Clone, PartialEq, Debug)]
+pub struct CornerView {
+    pub output: String,
+    pub side: Side,
+    pub palette: Palette,
+    pub swirl: SwirlMode,
+    pub phase: f32,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    /// 0 to 1.
+    pub fill: f32,
+    /// The name stands beside it.
+    pub held: bool,
+    /// What it opens.
+    pub name: &'static str,
 }
 
 /// Run: the search bar and what hangs under it, each part where it is right
@@ -922,7 +978,10 @@ impl ViewModel {
                         title: note.card.title.clone(),
                         body: note.card.body.clone(),
                         action: note.button().map(|a| Action { key: a.key.clone(), label: note.card.action.clone() }),
+                        second: note.second().map(|a| Action { key: a.key.clone(), label: note.card.second.clone() }),
                         urgent: note.urgent,
+                        alarm: note.alarm,
+                        trace: state.watch.count.as_ref().filter(|_| note.alarm.is_some_and(Alarm::counts)).map(|c| c.trace.clone()),
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
                         pulled: state.notes.pulled(note.id, now),
@@ -1023,11 +1082,26 @@ impl ViewModel {
         let menu = tray_pop.as_ref().is_some_and(TrayPopView::pinned);
         let held = menu || readout.as_ref().is_some_and(|r| r.pinned);
         let away = state.monitors.keys().filter(|_| held).cloned().collect();
+        let corner = state.corner.as_ref().and_then(|c| {
+            Some(CornerView {
+                output: c.output.clone(),
+                side: c.side,
+                palette: palette.clone(),
+                swirl: state.swirl_mode(),
+                phase,
+                size: state.monitors.get(&c.output)?.size,
+                fill: c.fill(now),
+                held: c.held(),
+                name: if c.opens == Opens::Ask { "ask" } else { "control" },
+            })
+        });
+        let osd = state.osd.as_ref().and_then(|osd| LevelView::of(state, osd, &palette));
         let wake = [state.notes.next_deadline(now), state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
             || run.is_some()
             || toasts.is_some()
+            || corner.is_some()
             || quit.is_some()
             || menu
             || readout.as_ref().is_some_and(|r| matches!(&r.shows, Shown::Music(m) if m.moves))
@@ -1051,10 +1125,13 @@ impl ViewModel {
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
             || toasts.is_some() && state.notes.popups().iter().any(|p| p.moving(now, pace))
-            || state.notes.returning(now);
+            || state.notes.returning(now)
+            || state.osd.as_ref().is_some_and(|o| o.running(now))
+            || state.corner.as_ref().is_some_and(|c| c.running(now));
         let seen = state.bar_seen();
         let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
-        let trace = seen && state.vitals.iter().any(|r| r.value.is_some());
+        let beats = toasts.as_ref().is_some_and(|t| t.cards.iter().any(|c| c.trace.is_some()));
+        let trace = beats || seen && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).min();
         let (machine, audio) = (state.game_shows(Tool::System) || readout.as_ref().is_some_and(|r| matches!(r.shows, Shown::Vital(_))), state.game_shows(Tool::Mixer));
@@ -1078,15 +1155,16 @@ impl ViewModel {
         let osk = state.osk.as_ref().map(|k| k.view());
         let cover = state.cover_wanted();
         let wake = wake.into_iter().chain(state.media_next()).chain(state.readout.as_ref().and_then(Readout::leaves)).min();
-        let osd = state.osd.clone().filter(|_| crate::osd::shown(state));
         let wake = wake.into_iter().chain(state.peek_next()).min();
         // Once more when the threads that wrote a value can go.
         let writes = state.writes().then_some(state.press_until);
-        let wake = wake.into_iter().chain(osd.as_ref().map(|o| o.until)).chain(writes).min();
+        let wake = wake.into_iter().chain(state.osd.as_ref().and_then(Osd::sinks))
+            .chain(state.corner.as_ref().and_then(Corner::fires))
+            .chain(state.watch.count.as_ref().map(|c| now + c.next(state.unix)))
+            .chain(writes).min();
         let edges = state.edges().cloned().collect();
-        let corners = state.corners().cloned().collect();
-        let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, tray_pop, away, cover, polkit, auth, osk, answered: state.answered }
+        let corners = state.corners().map(|(name, side)| (name.clone(), side)).collect();
+        Self { hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, tray_pop, away, cover, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -2503,6 +2581,7 @@ mod tests {
             transient: false,
             timeout: None,
             icon: None,
+            alarm: None,
             card: crate::notify::CardText::default(),
         }
     }

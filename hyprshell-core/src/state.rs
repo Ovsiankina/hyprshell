@@ -12,7 +12,7 @@ use crate::side::{COLOR_ROWS, Panel, Side};
 use crate::clock::ClockTime;
 use crate::config::{self, Config, Does};
 use crate::control::Audio;
-use crate::controls::Controls;
+use crate::controls::{Controls, Known};
 use crate::edges::{Peek, Place};
 use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
@@ -29,7 +29,7 @@ use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
-use crate::vitals::{Reading, Vital};
+use crate::vitals::{Gauge, Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
@@ -114,8 +114,7 @@ pub struct State {
     /// What the control menu shows of the machine.
     pub controls: Controls,
     pub game_mode: crate::game_mode::GameMode,
-    /// What a volume or light key did last, for as long as a popup would say
-    /// it. See [`crate::osd`].
+    /// What the bar bulges to say, while it does. See [`crate::osd`].
     pub osd: Option<Osd>,
     /// The presses that wait for what they change to be read.
     pub(crate) presses: Vec<(Press, String)>,
@@ -123,6 +122,14 @@ pub struct State {
     /// Over which half the wheel turned last, and what it has turned towards
     /// the next notch.
     pub(crate) wheeled: (Part, f32),
+    /// The corner the pointer is held in.
+    pub(crate) corner: Option<crate::edges::Corner>,
+    /// Since when each corner would open its panel.
+    pub(crate) corners_free: BTreeMap<(String, Side), Duration>,
+    /// What the battery said last, and the countdown when it is empty.
+    pub(crate) watch: crate::battery::Watch,
+    /// The profile the shell turned to by itself: that is not said.
+    pub(crate) profile_hushed: Option<String>,
     /// Super is down: when that shows the bars.
     pub(crate) peek_at: Option<Duration>,
     /// An answer came while the ask panel was closed, and it was not opened
@@ -306,6 +313,10 @@ impl State {
             osd: None,
             presses: Vec::new(),
             press_until: Duration::ZERO,
+            corner: None,
+            profile_hushed: None,
+            corners_free: BTreeMap::new(),
+            watch: Default::default(),
             wheeled: (Part::Centre, 0.0),
             peek_at: None,
             answered: false,
@@ -347,7 +358,7 @@ impl State {
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
         self.controls.catch_up();
-        self.osd.take_if(|o| now >= o.until);
+        self.settle_level();
         self.settle_readout();
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
             mark.advance(now);
@@ -895,6 +906,9 @@ impl State {
 
     /// One column of every heartbeat that has a value.
     pub fn trace_step(&mut self) {
+        if let (Some(count), Some(battery)) = (&mut self.watch.count, &self.controls.battery) {
+            count.trace.step(Gauge::Battery, battery.percent);
+        }
         for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
             if let Some(value) = reading.value {
                 trace.step(reading.vital.gauge(), value);
@@ -983,6 +997,8 @@ impl State {
             self.bar.leave(now);
             // Their surfaces go without a word about the pointer.
             self.bar_under.clear();
+            // Nothing listens any more: what changes meanwhile is not said.
+            (self.osd, self.layout, self.controls.audio) = (None, None, Known::Waiting);
         }
         // Whatever held the keyboard lets go and does not come back by itself.
         self.osk = None;

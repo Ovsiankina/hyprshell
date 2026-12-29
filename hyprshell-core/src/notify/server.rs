@@ -103,6 +103,7 @@ impl Call<'_> {
             transient: matches!(self.hints.get("transient"), Some(Value::Bool(true)) | Some(Value::U8(1..)) | Some(Value::I32(1..))),
             timeout: u64::try_from(self.timeout).ok().map(Duration::from_millis),
             icon: self.hint_str("image-path").and_then(clean::icon).or_else(|| clean::icon(self.icon)),
+            alarm: None,
             card: CardText::default(),
         }
     }
