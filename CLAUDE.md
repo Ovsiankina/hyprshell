@@ -49,7 +49,8 @@ The analog clock was removed on 2026-12-28, with `[clock]`, `animation` and the
 - **Config path override:** `$HYPRSHELL_CONFIG` wins over
   `$XDG_CONFIG_HOME/hyprshell/hyprshell.toml`. Needed because this repo is
   `dotfiles/dots/.config/hyprshell`, not yet stowed to `~/.config/hyprshell`.
-  A missing file means built-in defaults, never a failure.
+  At start a missing file means built-in defaults, never a failure. One that
+  vanishes while the shell runs leaves the config that runs.
 - **Bad config keeps the last good one.** A parse or validation error is logged
   (all problems at once, with line/column) and the running config stays.
   Unknown keys are errors, not silently ignored.
@@ -827,7 +828,9 @@ David's own monitors.
   the keyboard back only when the surface that had it is gone.
 - **Hyprland gives the keyboard to the window when snip goes, also when run or
   another menu lies between.** `App::regrab` asks again for that menu, once
-  snip's surfaces are closed; asking before that did nothing.
+  snip's surfaces are closed; asking before that did nothing. The same holds for
+  every surface that had the keyboard or the pointer, so all of them are in
+  `App::letting_go`.
 - **At 1.25 a shader's viewport and a snapped quad round differently.** The
   paint goes one pixel under the lines, or a dark line shows between them.
 - **3 s of a region at 1.25** gave 376 x 376 for 2.999 s from a box of
@@ -1668,8 +1671,9 @@ tried.
 - **`/clear` ends the process,** with its whole group: 1 before, 0 after 0.3 s.
   `kill -9` on the shell ends it too (`setpriv --pdeathsig KILL`). Closing the
   panel does not. An Ollama is hung up on at its next piece, not before.
-- **Tools only for an Ollama on loopback:** the config and the output of
-  commands would cross the network otherwise. Reading the config is answered at
+- **Tools only for an Ollama on loopback, and there only for a model that runs on
+  this machine:** the config and the output of commands would cross the network
+  otherwise. Reading the config is answered at
   once, four times per question at most. A change is tried against the config's
   rules before it is shown. A command with invisible characters is refused.
 - **Nothing is done without `/approve`,** in a dry run not even then.
@@ -1913,7 +1917,7 @@ In a `Sheet` (the game menu): `page.swirls.push((rect, swirl.cut(kind, end)))`. 
 the wallpaper is drawn whole, as `shader(swirl)`. **The new colors** are
 `Palette::well`, `on_well` and `on_well_2`; **the code style** is
 `theme::text::CODE` and `lettering::code(words, color)`; **the new icons** are
-constants in `hyprshell/src/icons.rs` (`icons::PLAY`, `icons::SHIELD`, ...), drawn
+constants in `hyprshell/src/icons.rs` (`icons::PAUSE`, `icons::LOCK`, ...), drawn
 with `lettering::icon`. **The twenty password shapes** are in
 `docs/design/assets/shapes`; the lock uses its own copy, `hyprshell/assets/shapes`,
 embedded in `hyprshell/src/lock/look.rs`.
@@ -2806,6 +2810,50 @@ private buses. The lock was the stand-in build. Not run on David's own monitors.
   `HYPRSHELL_FAKES`: it then records the nested compositor for real.
 - **`polkit_bench`'s `free`** takes the agent's place away: a `begin` after it says
   `no agent`.
+
+## The second final review: what was fixed, what was left (2026-12-29)
+
+26 findings; 1 to 11, 15 to 18, 22 and 23 are fixed, 25 and 26 were dead code and are
+deleted. Each fix has a test that failed first, but for 10 and 15, which are in
+`main.rs`: those were seen on the bench, and so were 2, 6, 11 and 22.
+
+- **An Ollama on this machine is no proof that the model is:** a cloud model is in the
+  same list, with `remote_host` or a name that ends in `cloud`. `ollama::Installed::away`
+  decides, from a list read just before the question. Such a model gets no tool and
+  nothing a tool gave another one, what it calls is ignored, and it is never the default.
+- **A yes counts one second after what waits last came, went or moved** (`READ_FIRST`),
+  clicked or typed. Bench: a click 250 ms after the question did nothing, a double
+  click on `run` answered the first proposal and left `rm -rf` standing. An answer that
+  streams below still scrolls the thread without starting the second anew.
+- **`Ask::propose` makes every proposal,** the `run` of a block of code too. It refuses
+  characters nobody can see and letters written from the right. A permit shows every
+  word of what starts, `bash -c` included.
+- **An answer nests 16 deep at most** (`md::DEEP`): 100 000 `>` overflowed the stack.
+- **A look that is not in the file is not given to other programs,** nor anything while
+  the config is rejected. Bench, with files of its own: kitty's stayed as they were when
+  the config went away for two seconds, and after `/dark` on a broken config.
+- **`config::edit` parses what it is about to write:** the shell cannot write a file it
+  would reject.
+- **Two things take the keyboard from a menu that came back.** The one that leaves has to
+  let go before the other asks (`KeyboardInteractivityChange` to none goes first), and
+  500 ms later, when it is unmapped, Hyprland gives the keyboard to the window although
+  the menu still wants it (`App::regrab`). Bench: what was typed into run after quit and
+  after game stood in run and not in the window; in 60 orders of the five menus, at gaps
+  of 50, 150 and 300 ms, Esc closed the one that came back; and when nothing came back
+  the window had the keys.
+- **While the permission card asks nothing else holds the keyboard,** a pinned readout
+  included, and what was typed for a request that was withdrawn does not go into the
+  next one: keys are dropped until a pause of a second or one enter.
+- **NVML is started once and never shut down:** each start left a file open. Bench: 175
+  open files before and after 30 pairs of `toggle`. A machine whose library comes later
+  needs a restart of the shell.
+- **`Logind::ask` has 500 ms for all of it,** a bus that says nothing included. Without an
+  answer the quit menu shows every entry and no warning of a blocker.
+- **The weather and the battery look at the wall clock and at the charge,** not only at
+  the timer and the plug: a machine that slept asks for the weather at once, and a
+  charge that is back ends the countdown.
+
+Left as they are, all minor: `docs/review.md`, "The second final review".
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

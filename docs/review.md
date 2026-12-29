@@ -114,6 +114,45 @@ The other rulings are in the section of each surface, with what each costs if wr
 | anti-flash | a program's first bright window is bright for 50 ms | `grim` and OBS have the shade in their pictures |
 | lock | the field is on the monitor that had the focus | locking before sleep is hypridle's; two monitors in motion |
 
+### The second final review
+
+26 findings, 19 fixed; `CLAUDE.md` has the list under the same title. What you would
+have met: a model of Ollama's cloud read your config and could propose commands,
+the second click of a double click approved the next command, letters typed into run
+landed in the window after run, quit, run, and a config file that was away for a moment
+put the shell's colors into programs you had switched off.
+
+**Try:** open run, then quit, then run again at once, and type for a second or two. In ask, a proposal
+takes no yes in its first second.
+
+**Known and small, not fixed:**
+
+- Turning kitty's colors off deletes `kitty.conf` when it is a link to an empty file,
+  and leaves the include line in the file behind it. Yours is a link, but not empty.
+- Undo is not whole to the byte: Windows line ends become plain ones in `qt6ct.conf`, a
+  missing last newline is added, an empty `[Appearance]` stays. No setting is lost.
+- The safety copy of a program's file is written in place. A shell that dies in that
+  moment leaves half a copy, and undo then fails for that program.
+- With `[bar] autohide = true` the bar stays away while the wallpaper menu is open. It
+  comes for every other menu.
+- After a restart an urgent `focus is over` card stays until you dismiss it, also when
+  the break runs.
+- With `[notifications] keep` as small as the number of cards on screen, other urgent
+  cards can push out the one that counts down on an empty battery, and nothing hibernates.
+- Two `hyprshellctl toggle` in the same instant can leave the plain ground where the
+  picture was, until another one is chosen. 20 ms apart it did not happen.
+
+**Decided, with the cost if wrong:**
+
+- One second before a yes counts. Cost: a press that seems dead when you are quick; one
+  number, `READ_FIRST`.
+- A command with Hebrew or Arabic letters cannot be approved at all. Cost: you type it
+  yourself.
+- With only cloud models installed nobody answers until you choose one. Cost: one choice
+  in the list of models.
+- After 500 ms without logind the quit menu shows every entry. Cost: hibernate may be
+  offered where there is no swap, and then says no.
+
 ### It happened
 
 While the notifications were built, four test notifications (`discord`: `hello` and

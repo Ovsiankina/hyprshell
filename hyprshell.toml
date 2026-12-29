@@ -87,7 +87,7 @@ keep = 200             # how many the control menu lists, also after a restart, 
 [ask]
 backend = "ollama"     # ollama | claude; with claude, questions go to Anthropic through your own Claude account
 url = "http://127.0.0.1:11434"  # the Ollama that answers
-model = ""             # Ollama's; empty: the first one installed
+model = ""             # Ollama's; empty: the first one that runs on this machine
 claude_model = ""      # fable, opus, sonnet, haiku or a full name; empty: the claude program's own choice
 claude_effort = "medium"  # low | medium | high: how long claude thinks; empty: as the program likes
 tools = ["web", "files", "settings", "run"]  # web | files | screen | settings | run: what an Ollama on this machine may do; settings and run ask before each use, web and screen do nothing yet
