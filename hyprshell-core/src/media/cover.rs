@@ -1,7 +1,7 @@
 //! The picture of what is playing. Most players hand over a file; some name
 //! an address on the web, theirs to choose, and that is fetched with `curl`
 //! as Quickshell does. [`fetch`] is only called for a cover something shows:
-//! see [`crate::view::MediaView::wanted`].
+//! see [`crate::view::ViewModel::cover`].
 
 use crate::control::Runner;
 use std::hash::{DefaultHasher, Hash, Hasher};

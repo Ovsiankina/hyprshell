@@ -180,7 +180,7 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::Internet => Some(include_bytes!("../assets/icons/wired.svg")),
         Tile::Bluetooth => Some(include_bytes!("../assets/icons/bluetooth.svg")),
         Tile::Audio => Some(include_bytes!("../assets/icons/speaker.svg")),
-        Tile::NightLight => Some(include_bytes!("../assets/icons/moon.svg")),
+        Tile::NightLight => Some(crate::icons::MOON),
         Tile::NightMode => Some(include_bytes!("../assets/icons/contrast.svg")),
         Tile::Awake => Some(include_bytes!("../assets/icons/cup.svg")),
         Tile::Quiet => Some(include_bytes!("../assets/icons/quiet.svg")),

@@ -464,7 +464,6 @@ Nothing of this is drawn yet.
 | | What | Design |
 |---|---|---|
 | [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
-| [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
 | [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
@@ -475,7 +474,6 @@ Nothing of this is drawn yet.
 | [o](#o-kept-conversations) | ask: kept conversations | `specs/ask.md` |
 | [p](#p-markdown-in-answers) | ask: markdown in answers | `specs/ask.md` |
 | [q](#q-buttons-on-a-message) | ask: buttons on a message | `specs/ask.md` |
-| [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
 | [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
@@ -535,52 +533,6 @@ for the wheel on the bar and in the corners.
 - **Ready:** `Osd`, `What`, `STAYS` and the switch `shown()` in
   `hyprshell-core/src/osd.rs`; `ViewModel::osd`. The switch also sets the timer
   that ends it. Missing: the role in `hyprshell/src/main.rs` and the widget.
-
-## b. Media popup
-
-- **Design:** `specs/bar-popups.md`: a readout above the cell, for one player.
-- **Differs, or is not said:**
-  - it opens under the pointer and a click pins it. Super+D is not mentioned: does
-    it keep a key?
-  - one player, the last that started to play. The core has all of them, so a paused
-    second one could not be reached. Is that meant?
-  - album, player's name and bringing its window to the front have no place;
-  - without a cover a piece of paint, always the same for the same title.
-
-Super+D, or a left click on what is playing in the bar. Neither does anything in
-hyprshell yet. The middle button (play or pause) and the right one (next) work.
-
-- **Shows:** a list of players, usually 0 to 3, without a limit, in a fixed
-  order. For each: its name (`Mozilla Firefox`); the title, or none (often 60 to
-  100 characters, no limit, any script); the artist, or none (several joined with
-  commas, can be long); the album, or none; playing, paused or stopped; whether it
-  is the one the bar and the keys act on; position and length (`1:23`, `1:02:03`),
-  where a player may not know the position and a stream has no length; the part
-  played, 0 to 1 in steps of a second, or none; a cover, or none (square as a
-  rule, wide for a video); and what it can do right now: play or pause, next,
-  previous, seek, come to the front.
-- **Lets you:** those five things for each player. Quickshell has three buttons
-  and a slider, or a plain bar when the player cannot seek. Bringing its window
-  to the front has no button there.
-- **States:** no player (Quickshell: `No active player`, and a hint that the
-  player must support MPRIS); one; several; playing, paused, stopped; no title;
-  no cover, a cover still on its way, a cover that failed (these three look the
-  same to the widget); a stream (position only, no slider); cannot seek (no
-  handle); next or previous not possible now; the track changes, or a player
-  leaves, while it is open.
-- **Limits:** the cell in the bar moves with the length of the title, so "above
-  the cell" needs its measured place. Quickshell colors each card from its cover,
-  puts the blurred cover behind it and draws sound waves: there is no blur here,
-  colors from a cover need code of ours, and no reader for the waves (`cava`) is
-  built. PNG, JPEG, WebP and BMP covers can be read; only a PNG was tried. The
-  back button of a mouse arrives as a left click, so it would open the popup too.
-- **Lives:** `overlay`, at the bottom edge above the cell; no keyboard, or one on
-  demand for Esc. Quickshell's is at the top, left of the middle.
-- **Nearest part:** a notification card, with a slider row of the control menu.
-- **Ready:** `MediaView`, `PlayerView` and the switch `shown()` in
-  `hyprshell-core/src/media/view.rs`; `ViewModel::media`;
-  `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
-  start with the switch.
 
 ## c. The password card (polkit)
 
@@ -885,29 +837,6 @@ The assistant is told to write plain text today.
 - **Lives:** in ask's thread. **Nearest part:** a notification's action word.
 - **Ready:** the orders are not built. `Exchange` in
   `hyprshell-core/src/ask/mod.rs`; `controls::Order::Copy` can copy.
-
-## r. Weather popup
-
-- **Design:** `specs/bar-popups.md`: now, 24 hours as dots, six facts, four days.
-- **Differs, or is not said:**
-  - the core has the present only: no hours, no chance of rain, no other days;
-  - the place is a latitude and a longitude, so another service than wttr.in; asked
-    once an hour; the last answer kept on the disk and shown with its time.
-- **Shows:** the place's name as the server writes it; degrees; feels like; uv
-  index; humidity in %; wind with a direction of up to 3 letters and km/h; rain in
-  mm; how far one sees in km; pressure in hPa; sunrise and sunset (`08:14`, or
-  words such as `no sunrise`); a code for the kind of weather; when it was asked.
-  Metric only.
-- **Lets you:** nothing; the pointer on the bar's weather cell opens it. The right
-  button on the cell asks again, today already.
-- **States:** not there without a place in the config, before the first answer,
-  and after one that failed. Asked again every 30 minutes.
-- **Limits:** a surface of its own. No icons for the kinds of weather exist: the
-  bar has one cloud.
-- **Lives:** `top`, above the cell. **Nearest part:** the readout.
-- **Ready:** `More`, `ask_more()`, the switch `more_shown()` in
-  `hyprshell-core/src/weather.rs`; `ViewModel::weather`. Missing: the pointer on
-  the cell, the surface.
 
 ## s. Muted speaker and microphone on the bar
 

@@ -135,10 +135,11 @@ In the control menu, once it was clicked: page up and page down turn the month
 
 On the bar: the wheel over its left side is the light of that monitor, over its
 right side the volume. A click on the updates opens `yay -Syu` in kitty, the
-right button `sudo pacman -Syu`. A click on the clock, the weather or the swirl
-beside them opens the control menu; nothing on the bar opens run or ask. Over the
+right button `sudo pacman -Syu`. A click on the clock or the swirl
+beside it opens the control menu; nothing on the bar opens run or ask. Over the
 workspaces the wheel turns to the next one. The right button on the weather asks
-for it again.
+for it again. The pointer on what is playing, on the weather or on a vital opens
+its readout, a left click pins it, and Esc or a click elsewhere closes it.
 
 On the tray: left is what the program does, right its menu, middle its second
 action, the wheel goes to the program. The arrow lists every program, and the pin
@@ -236,8 +237,8 @@ when Quickshell goes.
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
 | volume and brightness popup | **Built, waiting for its design.** The keys and the wheel work (section 2); what a popup would say is known (`hyprshell-core/src/osd.rs`), and nothing shows it. While nothing does, keep Quickshell's `OnScreenDisplay {}`: it shows changes of the volume, not those `hyprshellctl light` makes |
 | system tray | works, in the bar: icons in one ink, names, menus, the list behind the arrow, pins. Your one pinned name is not carried over: pin it once |
-| weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
-| weather on the desktop, and its popup | **The popup's data is built, waiting for its design** (`weather::More`): it is not asked for until something shows it. On the desktop: **NO REPLACEMENT** |
+| weather in the bar | `[weather] at` in the config, a latitude and a longitude; off while both are 0 |
+| weather on the desktop, and its popup | the popup is the readout above the bar's weather cell. On the desktop: **NO REPLACEMENT** |
 | clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
 | media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
@@ -262,7 +263,7 @@ when Quickshell goes.
 | captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
 | bar: keyboard layout | no cell, by design: a popup is to say it when it changes, and that waits (`layout.rs`). Yours has one layout |
-| bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
+| bar: hover popups | those of the vitals, the player and the weather work. The clock's: **waiting for its design** |
 | bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
 | the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |

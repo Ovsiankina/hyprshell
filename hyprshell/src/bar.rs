@@ -15,7 +15,7 @@ use hyprshell_core::osd::Part;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::tray::{Button, Hand};
 use hyprshell_core::view::{BarView, TrayView, VitalView};
-use hyprshell_core::readout::Touch;
+use hyprshell_core::readout::{Cell, Touch};
 use hyprshell_core::vitals::trace::Trace;
 use hyprshell_core::vitals::{Level, Vital};
 use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
@@ -47,6 +47,7 @@ const DOT_BOX: f32 = 24.0;
 const DOT: f32 = 20.0;
 /// What is playing gets this much room at most.
 const MEDIA_MAX: f32 = 200.0;
+const MEDIA_TEXT: f32 = MEDIA_MAX - 2.0 * PAD - ICON - GAP;
 const ICON: f32 = 16.0;
 /// Between the app's name and the rest of its title: a wide and a thin space.
 const TITLE_GAP: f32 = 6.3;
@@ -60,14 +61,14 @@ const COUNT: (f32, f32) = (5.0, 18.0);
 const NOTE: &[u8] = include_bytes!("../assets/icons/note.svg");
 const BELL: &[u8] = include_bytes!("../assets/icons/bell.svg");
 const BELL_QUIET: &[u8] = include_bytes!("../assets/icons/quiet.svg");
-const CLOUD: &[u8] = include_bytes!("../assets/icons/cloud.svg");
 const WIRED: &[u8] = include_bytes!("../assets/icons/wired.svg");
 const BLUETOOTH: &[u8] = include_bytes!("../assets/icons/bluetooth.svg");
 
 pub fn view<'a, Message: Clone + 'a>(
     v: &BarView,
     on_workspace: fn(u32) -> Message,
-    on_vital: impl Fn(Vital, Touch) -> Message,
+    // The pointer on a cell with a readout.
+    on_cell: impl Fn(Cell, Touch) -> Message,
     on_media: impl Fn(Do) -> Message,
     on_stop: Message,
     on_status: Message,
@@ -99,23 +100,24 @@ pub fn view<'a, Message: Clone + 'a>(
     .max_width(title_room(v))
     .clip(true);
 
-    // As in Quickshell. The left button waits for the popup; the back button,
-    // for the track before, reaches iced as a left one (`iced_exwlshell`).
-    // Paused it is quieter, and stays.
+    // Its readout opens under the pointer, and the left button pins that.
+    let opens = |cell: Cell, content: Element<'a, Message>| {
+        let on = |touch| on_cell(cell, touch);
+        mouse_area(lifts(p, v.open == Some(cell), content, on(Touch::Press))).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave))
+    };
+    // As in Quickshell; its back button, for the track before, reaches iced as
+    // a left one (`iced_exwlshell`). Paused the cell is quieter, and stays.
     let (note, on_media_cell) = if v.playing { (NOTE, p.ink) } else { (icons::PAUSE, p.ink_2) };
     let media = v.media.clone().map(|playing| {
-        let shown = cell(
-            p.ground,
-            row![
-                icon(note, on_media_cell),
-                container(line(playing, plain, type_::BAR, on_media_cell).wrapping(Wrapping::None))
-                    .max_width(MEDIA_MAX - 2.0 * PAD - ICON - GAP)
-                    .clip(true),
-            ]
-            .spacing(GAP)
-            .align_y(Vertical::Center),
-        );
-        stack![mouse_area(shown).on_middle_press(on_media(Do::PlayPause)).on_right_press(on_media(Do::Next)), Hit]
+        let shown = row![
+            icon(note, on_media_cell),
+            container(line(playing, plain, type_::BAR, on_media_cell).wrapping(Wrapping::None))
+                .max_width(MEDIA_TEXT)
+                .clip(true),
+        ]
+        .spacing(GAP)
+        .align_y(Vertical::Center);
+        opens(Cell::Music, shown.into()).on_middle_press(on_media(Do::PlayPause)).on_right_press(on_media(Do::Next))
     });
 
     let clock = cell(
@@ -145,7 +147,7 @@ pub fn view<'a, Message: Clone + 'a>(
         let shown = row![count(u.pacman, icons::PACMAN), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, icons::ARCH)]
             .spacing(GAP)
             .align_y(Vertical::Center);
-        mouse_area(lifts(p, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
+        mouse_area(lifts(p, false, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
     });
     let count = v.notes.map(|(n, urgent)| {
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
@@ -160,16 +162,16 @@ pub fn view<'a, Message: Clone + 'a>(
             ..Default::default()
         })
     });
-    let weather = v.weather.clone().map(|degrees| {
-        let shown = row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center);
-        mouse_area(lifts(p, shown, on_status.clone())).on_right_press(on_weather)
+    let weather = v.weather.clone().map(|(sky, degrees)| {
+        let shown = row![icon(crate::weather::icon(sky), p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center);
+        opens(Cell::Weather, shown.into()).on_right_press(on_weather)
     });
     // What is off or not connected is as faint as the rule between two counts.
     let off = Rgba { a: 0.5, ..p.ink_2 };
     let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
     let bell = row![icon(if v.quiet { BELL_QUIET } else { BELL }, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
-    let status = lifts(p, bell, on_status.clone());
+    let status = lifts(p, false, bell, on_status.clone());
     // A click that no cell took is one elsewhere.
     let elsewhere = on_tray(Hand::Close);
     let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
@@ -181,7 +183,7 @@ pub fn view<'a, Message: Clone + 'a>(
         cells.then_some(title),
         window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right)),
         media.filter(|_| cells),
-        (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
+        (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, v.open, &on_cell)),
     ]
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.left(EDGE));
@@ -246,12 +248,27 @@ fn vital_width(vital: &VitalView) -> f32 {
     }
 }
 
-/// Where a cell of the vitals starts, from the left edge of the output: they
-/// end where the workspaces' side begins.
-pub fn vital_left(v: &BarView, index: usize) -> f32 {
-    let from = v.vitals.iter().skip(index);
-    let row: f32 = from.map(|vital| vital_width(vital) + VITAL_GAP).sum();
-    (v.output.0 as f32 - centre_width(v)) / 2.0 - size::SPACE_2 - row + VITAL_GAP
+/// Where the readout above a cell begins, from the left edge of the output:
+/// where its cell does, or in the middle over the temperature. The cells on the
+/// left end where the workspaces' side begins, those on the right begin there.
+pub fn readout_left(v: &BarView, cell: Cell) -> f32 {
+    let plain = |words: &str| width_in(words, Font::with_name(type_::TEXT), type_::BAR.0);
+    let side = (v.output.0 as f32 - centre_width(v)) / 2.0 - size::SPACE_2;
+    let vitals = |from: usize| v.vitals.iter().skip(from).map(|vital| vital_width(vital) + VITAL_GAP).sum::<f32>() - VITAL_GAP;
+    let with_icon = |words: f32| 2.0 * PAD + ICON + GAP + words;
+    match cell {
+        Cell::Vital(vital) => side - vitals(v.vitals.iter().position(|cell| cell.vital == vital).unwrap_or(0)),
+        Cell::Music => {
+            let row = if v.vitals.is_empty() { 0.0 } else { vitals(0) + size::SPACE_2 };
+            side - row - with_icon(plain(v.media.as_deref().unwrap_or_default()).min(MEDIA_TEXT))
+        }
+        Cell::Weather => {
+            let recording = v.recording.as_ref().map_or(0.0, |time| with_icon(width_in(time, bold(), type_::BAR.0)) + size::SPACE_2);
+            let clock = 2.0 * PAD + width_in(&v.time, Font::with_name(type_::LETTERING), type_::MENU_XS.0) + GAP + plain(&v.date) + size::SPACE_2;
+            let cell = with_icon(plain(v.weather.as_ref().map_or("", |(_, text)| text)));
+            v.output.0 as f32 - side + recording + clock + (cell - crate::readout::WIDE) / 2.0
+        }
+    }
 }
 
 /// The middle of one of the tray's cells, or of the whole tray, from the left
@@ -290,10 +307,10 @@ fn cell<'a, Message: 'a>(fill: Rgba, content: impl Into<Element<'a, Message>>) -
     container(inner).center_y(Length::Fill).into()
 }
 
-/// A cell to press, which lifts under the pointer.
-fn lifts<'a, Message: Clone + 'a>(p: &Palette, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
+/// A cell to press, which lifts under the pointer and while its readout is open.
+fn lifts<'a, Message: Clone + 'a>(p: &Palette, open: bool, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
     let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
-    let cell = container(lift(p.ground, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill);
+    let cell = container(lift(if open { p.plate_hi } else { p.ground }, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill);
     stack![cell, Hit].into()
 }
 
@@ -346,12 +363,13 @@ fn tray<'a, Message: Clone + 'a>(p: &Palette, v: &TrayView, on: impl Fn(Hand) ->
 }
 
 /// One row of equal cells cut by gaps, with cell corners only at its ends.
-fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], on_touch: impl Fn(Vital, Touch) -> Message) -> Element<'a, Message> {
+fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Option<Cell>, on_cell: &impl Fn(Cell, Touch) -> Message) -> Element<'a, Message> {
     let last = cells.len().saturating_sub(1);
     let row = cells.iter().enumerate().map(|(i, vital)| {
+        let on_touch = |touch| on_cell(Cell::Vital(vital.vital), touch);
         // The level changes the whole cell; the number stays readable in each.
         let (fill, on, unlit) = match vital.level {
-            Level::Normal => (if vital.open { p.plate_hi } else { p.ground }, p.ink, p.slit),
+            Level::Normal => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, p.ink, p.slit),
             Level::Heavy => (p.swirl[2], p.on_swirl_3, Rgba { a: 0.18, ..p.on_swirl_3 }),
             Level::Critical => (p.red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
         };
@@ -376,9 +394,8 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], on_touch: i
         };
         let over = if vital.level == Level::Normal { p.plate_hi } else { fill };
         let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
-        let shape = lift(fill, over, radius, content, on_touch(vital.vital, Touch::Press)).padding([0.0, PAD]);
-        let on = |touch| on_touch(vital.vital, touch);
-        let area = mouse_area(shape).on_enter(on(Touch::Enter)).on_exit(on(Touch::Leave));
+        let shape = lift(fill, over, radius, content, on_touch(Touch::Press)).padding([0.0, PAD]);
+        let area = mouse_area(shape).on_enter(on_touch(Touch::Enter)).on_exit(on_touch(Touch::Leave));
         container(stack![area, Hit]).height(size::CELL_HEIGHT).into()
     });
     let row = iced::widget::Row::with_children(row).spacing(VITAL_GAP);

@@ -417,7 +417,7 @@ inside the nested compositor without moving David's pointer.
 - **Media** is a blocking MPRIS reader on its own thread (zbus 5, blocking
   API). **Updates** run `checkupdates` and `yay -Qua` every
   `bar.updates_minutes`, never at start, so the cell is absent until then.
-- **The weather cell is off** until `[weather] place` names a place; see
+- **The weather cell is off** until `[weather] at` names a place; see
   "The bar's readout, status and weather".
 - **With `swirl = still`** the bar on H1 submitted 161 frames in 10 s: 15 per
   second for the traces and one per second when a number changes. The whole
@@ -1028,9 +1028,8 @@ No battery here: `bat` was only tested with written `uevent` files.
   computed from the bar's own (`bar::vital_left`), so the row of vitals must
   keep ending where the workspaces begin.
 - **A click pins it; the same cell, another cell, a workspace, a side panel
-  or hiding takes it away.** Not Esc, which the spec asks for: the bar has no
-  keyboard, and an exclusive one would take the keys from the window for as
-  long as the readout is pinned.
+  or hiding takes it away.** Esc and a click elsewhere do too since the music and
+  weather readouts, see their section.
 - **No motion.** The prototype's CSS slides it up in 110 ms, but `motion.json`
   has no entry for it and controls are not animated unless David asks.
 - **Its numbers are the system panel's:** `vm.machine` is on for both, so there
@@ -1047,13 +1046,8 @@ No battery here: `bat` was only tested with written `uevent` files.
 - **The two icons:** `ink` when connected or on, half of `ink-2` when not, no
   bluetooth icon without an adapter. Wifi has no icon of its own in the design:
   the wired one means any way out. Bluetooth off was not seen on a screen.
-- **The weather** (`weather.rs` in the core): `<url>/<place>?format=%25t`, `%25`
-  being a `%`. Plain http, which is how wttr.in's own manual asks, so minreq
-  needs no TLS and the place can be read on its way. Redirects are not
-  followed. `State::weather_due` sets the next time when it asks, not when it is
-  answered: a failure, hiding or a fullscreen window never makes it ask sooner,
-  and a machine that starts without a network has no cell for half an hour.
-  **wttr.in itself was never asked,** only a stand-in on loopback.
+- **The weather** comes from another service now: see "The bar's music and
+  weather readouts".
 - **A count of one digit is 18 wide,** as in the design; it was 17.
 
 ## The final review: what was fixed, what was left (2026-12-28)
@@ -1409,8 +1403,8 @@ bench with a fixture of 32 binds and with the 217 of David's own file.
 
 ## Media without its popup: facts verified (2026-12-28)
 
-Every player, not only the one the bar shows. The popup waits for David's
-design. Tested against a stand-in player on a private session bus, in a test
+Every player, not only the one the bar shows. The popup is the music readout,
+see its section. Tested against a stand-in player on a private session bus, in a test
 and on the bench; no player on David's own bus was ever told anything, and no
 real player was on the private one.
 
@@ -1444,8 +1438,8 @@ real player was on the private one.
   paused players the right one was told, and the thread count stayed at 43.
 - **A dry run tells a player only on a bus outside `/run/`,** never on the
   user's own (`control::dry::session_allowed`).
-- **`media::view::shown` is false,** so `vm.media` is `None`: no wake for a
-  position, no cover fetched. With it on (a build that was not committed): one
+- **With the readout closed** there is no wake for a position and no cover is
+  fetched. With the view on (measured before the readout was drawn): one
   view per second with the position counting, a cover from a loopback server
   fetched once and in the view 7 ms later, and nothing more once the shell was
   hidden. `PlayerView::part` moves in whole seconds: with fractions every
@@ -1717,7 +1711,7 @@ real volume, monitor, gamma or battery was ever told anything.
 - **The popup** is `State::osd`; `osd::shown` is false, so `vm.osd` is `None`
   and no timer runs for it. The same switch for `layout::shown` (the event is
   dropped in the reader thread, `j/devices` is not asked) and
-  `weather::more_shown` (`?format=j1` is not asked for).
+  the weather's longer report, which is drawn now.
 - **`edges.rs`** has the bar that hides and the corners; `edge.rs` in the shell
   is the surface that only feels the pointer: a `mouse_area` around nothing,
   with a `Hit`. **A hidden bar is unmapped.** The strip that brings it back
@@ -2279,6 +2273,35 @@ entry was ever carried out, not `lock` either:** each ended in a line of the log
   crosshair (`well`), beyond sliders and cuts. All four cards were looked at
   day and night. Their places differ from the reference where the content does
   (24 threads, five disks, no app playing).
+
+## The bar's music and weather readouts: facts verified (2026-12-29)
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, beside
+`bar-music-*.png` and `bar-weather-*.png`, against a stand-in player on a private
+session bus and a stand-in for Open-Meteo on loopback. Not run on David's own
+monitors, and Open-Meteo itself was never asked.
+
+- **One readout is open at a time** (`State::readout`). `Cell` says above which
+  cell, `Shows` what is in it. The next readout is another variant of both, a
+  place in `bar::readout_left` and a size in `readout::place`.
+- **The place is taken when it opens** (`Readout::x`): a longer title moves the
+  cell, not the buttons under the pointer.
+- **Music and weather wait 180 ms** for the pointer to cross. A hand on the line,
+  the wheel included, holds the readout for a second.
+- **A pinned one takes the keyboard** (exclusive), and `Role::Away` takes the
+  clicks beside it. That surface is mapped after the readout and lies over it, so
+  it leaves a hole there (`edge::away`).
+- **Positions:** everything in both readouts is within 1px of the reference. The
+  title is 3px narrower: Gemunu Libre's own spacing. `pause` is 22px, not
+  `menu-sm`, and its line is 2 shorter because Slate Grid sits a pixel low.
+- **A drag of 400 ms over the line gave 21 `SetPosition`.** The core sends one at a time.
+- **The weather:** `/v1/forecast` once an hour through `curl`, the place rounded to
+  two decimals. The answer is kept in the state folder and shown with its time
+  for a day. A dry run asks only a server on loopback.
+- **Not seen on a screen:** a pin, Esc and the click elsewhere, the readout going
+  after 180 ms, a cover picture, several players, a title that is cut, a failed
+  request, the answer read from the disk, scale 1.25, and the cost. The core's
+  tests hold the rules of opening, pinning and leaving.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

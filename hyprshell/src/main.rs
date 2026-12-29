@@ -20,8 +20,10 @@ mod options;
 mod plate;
 mod quads;
 mod quit;
+mod music;
 mod readout;
 mod wall;
+mod weather;
 mod tray;
 mod bar;
 mod game;
@@ -71,8 +73,9 @@ use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
-use hyprshell_core::readout::Touch;
-use hyprshell_core::vitals::{Vital, trace};
+use hyprshell_core::readout::{Cell, Hand as ReadoutHand, Touch};
+use hyprshell_core::vitals::trace;
+use hyprshell_core::weather::{self as outside, Report};
 use iced::{Color, Element, Subscription, Task, window};
 use iced_exwlshell::redraw::Scope;
 use iced_exwlshell::reexport::{
@@ -166,10 +169,12 @@ pub enum Message {
     /// The notes, when the control menu opened.
     Jotter(Option<String>),
     Vitals(Vec<hyprshell_core::vitals::Reading>),
-    /// The pointer on a cell of the vitals, on this monitor's bar.
-    Vital(String, Vital, Touch),
-    /// The temperature outside, for the place that was asked about.
-    Weather(config::Weather, Option<String>, Option<hyprshell_core::weather::More>),
+    /// The pointer on a cell with a readout, on this monitor's bar.
+    Cell(String, Cell, Touch),
+    /// The pointer on the readout.
+    Readout(ReadoutHand),
+    /// The weather, for the place that was asked about.
+    Weather(config::Weather, Option<Report>),
     /// The right button on the weather.
     WeatherAgain,
     /// The wheel over the workspaces, in notches upwards.
@@ -404,13 +409,13 @@ enum Role {
     /// which comes up over it.
     Edge,
     Bar,
-    /// Everything beside a menu of the tray: a click there closes it. It is
-    /// there before the menu, which lies over it.
+    /// Everything beside a menu of the tray or a pinned readout: a click there
+    /// closes it.
     Away,
     /// What hangs over the tray. With the keyboard, or only a name.
     Tray(bool),
     /// Above one cell of the bar. Another cell is another surface.
-    Readout(Vital),
+    Readout(Cell),
     Wall,
     Quit,
     Game,
@@ -470,16 +475,9 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     });
     let readout = vm.readout.iter().filter_map(|r| {
         // Above the bar without a margin: see the side panels.
-        let bar = vm.bars.get(&r.output)?;
-        let right = bar.output.0 as f32 - readout::WIDTH - 2.0 * readout::RIM;
-        let left = (bar::vital_left(bar, r.index) - readout::RIM).min(right).max(0.0).round() as i32;
-        let place = Place {
-            size: LayerSize::px((readout::WIDTH + 2.0 * readout::RIM) as u32, readout::height(r)),
-            anchor: Anchor::Bottom | Anchor::Left,
-            margin: Margin { left, ..lift },
-            zone: 0,
-        };
-        Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
+        let ((width, height), left) = readout::place(r, vm.bars.get(&r.output)?.output.0);
+        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom | Anchor::Left, margin: Margin { left, ..lift }, zone: 0 };
+        Some(((r.output.clone(), Role::Readout(r.cell)), place))
     });
     let tray = vm.tray_pop.iter().filter_map(|t| {
         let ((width, height), left) = tray::place(t, vm.bars.get(&t.output)?);
@@ -542,9 +540,17 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Toasts => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
         Role::Tray(_) => a.tray_pop == b.tray_pop,
-        Role::Edge | Role::Away | Role::Corner(..) => true,
+        Role::Away => hole(a, name) == hole(b, name),
+        Role::Edge | Role::Corner(..) => true,
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
     }
+}
+
+/// Where the pinned readout of this monitor is: see [`edge::away`].
+fn hole(vm: &ViewModel, name: &str) -> Option<(f32, f32, f32)> {
+    let r = vm.readout.as_ref().filter(|r| r.output == name)?;
+    let ((width, height), left) = readout::place(r, vm.bars.get(name)?.output.0);
+    Some((left as f32, width as f32, height as f32))
 }
 
 /// How a surface that takes input wants the keyboard. A leaving one lets go
@@ -562,6 +568,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
         Role::Quit => vm.quit.as_ref()?.open,
         Role::Game => vm.game.as_ref()?.open,
         Role::Tray(pinned) => *pinned,
+        Role::Readout(_) => vm.readout.as_ref()?.pinned,
         _ => return None,
     };
     Some(if open { keyboard(*role) } else { KeyboardInteractivity::None })
@@ -667,6 +674,11 @@ impl App {
         state.kept = kept.clone();
         state.load_agenda(Agenda::load(&hyprshell_core::agenda::path()));
         let agenda = state.agenda.clone();
+        // The hour of the last answer goes on over a restart.
+        state.set_clock(std::time::SystemTime::now());
+        if let Some(report) = outside::path().and_then(|path| outside::load(&path, &state.config.weather)) {
+            state.weather_was(report);
+        }
         let vm = state.view_model();
         let epoch = state.epoch;
         let told = Told::of(&Look::of(&state.config));
@@ -759,11 +771,10 @@ impl App {
         // Looked at with every message too: a bar may have come in sight.
         if let Some(asked) = self.state.weather_due() {
             let ask = blocking(move || {
-                let answer = hyprshell_core::weather::ask(&asked);
-                let more = hyprshell_core::weather::more_shown().then(|| hyprshell_core::weather::ask_more(&asked)).flatten();
-                (asked, answer, more)
+                let answer = outside::ask(&hyprshell_core::control::runner(), &asked, outside::path().as_deref());
+                (asked, answer)
             });
-            return Task::batch([ask.map(|(asked, answer, more)| Message::Weather(asked, answer, more)), self.update(message)]);
+            return Task::batch([ask.map(|(asked, answer)| Message::Weather(asked, answer)), self.update(message)]);
         }
         match message {
             // An update is a new mode or scale: the size may have changed.
@@ -993,12 +1004,24 @@ impl App {
                 self.state.set_vitals(readings);
                 self.reconcile()
             }
-            Message::Vital(output, vital, touch) => {
-                self.state.touch_vital(&output, vital, touch);
+            Message::Cell(output, cell, touch) => {
+                let x = self.vm.bars.get(&output).map_or(0.0, |bar| bar::readout_left(bar, cell));
+                self.state.touch_cell(&output, cell, touch, x);
                 self.reconcile()
             }
-            Message::Weather(asked, answer, more) => {
-                self.state.weather_came(&asked, answer, more);
+            Message::Readout(hand) => {
+                let told = self.state.readout_hand(hand).map(|(player, what)| {
+                    let told = self.tell_player(Some(&player), what);
+                    match what {
+                        // The next place of a hand that slides waits for it.
+                        media::Do::Seek(_) => told.map(|()| Message::Readout(ReadoutHand::Told)),
+                        _ => told.discard(),
+                    }
+                });
+                Task::batch([self.reconcile(), told.unwrap_or_else(Task::none)])
+            }
+            Message::Weather(asked, answer) => {
+                self.state.weather_came(&asked, answer);
                 self.reconcile()
             }
             Message::Trace => {
@@ -1010,25 +1033,7 @@ impl App {
                 self.reconcile()
             }
             Message::Ctl(Command::Media(what)) => self.update(Message::MediaDo(None, what)),
-            Message::MediaDo(key, what) => {
-                let known = self.state.media.find(key.as_deref()).cloned();
-                // Hidden, the shell does not follow the players: look again.
-                let live = self.state.visible;
-                blocking(move || {
-                    let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
-                    match player {
-                        Ok(Some(player)) => {
-                            tracing::info!("media: {what:?} for {}", player.player);
-                            if let Err(e) = media::order::tell(&player, what) {
-                                tracing::warn!("media: {}: {e}", player.player);
-                            }
-                        }
-                        Ok(None) => tracing::info!("media: no player for {what:?}"),
-                        Err(e) => tracing::warn!("media: {e}"),
-                    }
-                })
-                .discard()
-            }
+            Message::MediaDo(key, what) => self.tell_player(key.as_deref(), what).discard(),
             Message::Cover(url, file) => {
                 self.state.covers.insert(url, file);
                 self.reconcile()
@@ -1742,6 +1747,7 @@ impl App {
                         let hand = Message::TrayHand(output.clone(), TrayHand::Back);
                         return self.update(hand);
                     }
+                    Some((_, Role::Readout(_))) => self.state.close_pops(|_| true),
                     _ => {}
                 }
                 self.reconcile()
@@ -2480,6 +2486,26 @@ impl App {
         self.reconcile()
     }
 
+    /// An order for the player with this bus name, or for the one the bar shows.
+    fn tell_player(&self, key: Option<&str>, what: media::Do) -> Task<()> {
+        let known = self.state.media.find(key).cloned();
+        // Hidden, the shell does not follow the players: look again.
+        let live = self.state.visible;
+        blocking(move || {
+            let player = if live { Ok(known) } else { media::order::find(known.as_ref().map(|m| m.key.as_str())) };
+            match player {
+                Ok(Some(player)) => {
+                    tracing::info!("media: {what:?} for {}", player.player);
+                    if let Err(e) = media::order::tell(&player, what) {
+                        tracing::warn!("media: {}: {e}", player.player);
+                    }
+                }
+                Ok(None) => tracing::info!("media: no player for {what:?}"),
+                Err(e) => tracing::warn!("media: {e}"),
+            }
+        })
+    }
+
     /// Hyprland gives the keyboard to the window below when a surface that had
     /// it goes, also when a menu that lies between still wants it. That one
     /// asks again.
@@ -2565,14 +2591,14 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
-                                // The tray's sheets lie where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
+                                Role::Edge | Role::Bar => Layer::Top,
+                                // What hangs over the bar lies where the control menu may be, and over it.
+                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
                             margin: Some(place.margin),
-                            keyboard_interactivity: keyboard(key.1),
+                            keyboard_interactivity: holds(&new, key).unwrap_or(keyboard(key.1)),
                             output_option: OutputOption::GlobalName(global),
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop. The bar
@@ -2659,7 +2685,7 @@ impl App {
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
-                let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
+                let on_cell = |cell, touch| Message::Cell(name.clone(), cell, touch);
                 let on_media = |what| Message::MediaDo(None, what);
                 let on_wheel = {
                     let name = name.clone();
@@ -2673,7 +2699,7 @@ impl App {
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, Message::Workspace, on_cell, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2685,8 +2711,11 @@ impl App {
                 let wheel = self.state.config.corners.scroll.then_some(move |up| Message::Wheel(name.clone(), left, up));
                 Some(edge::view(enter, None, wheel))
             }
-            Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
-            Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close))),
+            Role::Readout(_) => {
+                let v = self.vm.readout.as_ref();
+                v.zip(self.vm.bars.get(name)).map(|(v, bar)| readout::view(v, bar.output, Message::Readout))
+            }
+            Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close), hole(&self.vm, name))),
             Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
                 let output = name.as_str();
                 tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
@@ -2780,7 +2809,7 @@ impl App {
                 true => subscriptions::polkit(self.polkit_attempt),
                 false => Subscription::none(),
             },
-            Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
+            Subscription::batch(self.vm.cover.iter().cloned().map(subscriptions::cover)),
             match self.vm.power {
                 true => subscriptions::power(),
                 false => Subscription::none(),
@@ -2851,7 +2880,7 @@ const MOTION_FRAME: Duration = Duration::from_micros(8333);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Readout(_) => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
     }

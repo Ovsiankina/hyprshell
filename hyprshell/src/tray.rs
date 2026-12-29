@@ -201,7 +201,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, bar: &BarView, on: impl Fn
 const PREV: &[u8] = include_bytes!("../assets/icons/prev.svg");
 const NEXT: &[u8] = include_bytes!("../assets/icons/next.svg");
 
-fn cut(text: &str, face: &'static str, size: f32, room: f32, mark: &str) -> String {
+pub fn cut(text: &str, face: &'static str, size: f32, room: f32, mark: &str) -> String {
     fit(text, room, 1, mark, |s| known_width(s, face, size)).pop().unwrap_or_default()
 }
 

@@ -90,8 +90,9 @@ cycles = 4             # rounds of focus and break, 1 to 12; the last break is t
 sound = false          # play the alarm at the end of each part (needs ffplay)
 
 [weather]
-place = ""             # naming one shows its temperature in the bar and sends the place to url, unencrypted, every 30 minutes; empty: no cell, no request
-url = "http://wttr.in" # asked for /<place>?format=%t; http only
+place = "home"         # what the readout calls it; never sent
+at = [0.0, 0.0]        # latitude and longitude of the place; both 0: no cell, no request
+url = "https://api.open-meteo.com"  # gets the place, rounded to a kilometre, once an hour while a bar is in sight; or a server of your own that speaks /v1/forecast
 
 [snip]
 boxes = ["windows", "panels", "content"]  # what gets a box of its own; content is what is found inside the other two

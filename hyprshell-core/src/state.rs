@@ -24,10 +24,9 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
-use crate::readout::{Readout, Touch};
+use crate::readout::{Readout, Shows};
 use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
-use crate::system::Sample;
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Reading, Vital};
@@ -172,16 +171,15 @@ pub struct State {
     pub polkit: Polkit,
     /// The on-screen keyboard, while it is open: see [`crate::osk`].
     pub osk: Option<Osk>,
-    /// The readout above a vital, while one is open.
+    /// The readout above a cell of the bar, while one is open.
     pub readout: Option<Readout>,
-    /// The temperature outside. `None` without a place or an answer.
-    pub weather: Option<String>,
-    /// The rest of the answer. Only asked for when something shows it.
-    pub weather_more: Option<weather::More>,
+    /// The last answer about the weather. `None` without a place or one that
+    /// is not too old.
+    pub weather: Option<Arc<weather::Report>>,
     /// The layout of the keyboard. Only asked for when something shows it.
     pub layout: Option<Layout>,
     /// When to ask for it again, in shell time.
-    weather_next: Duration,
+    pub(crate) weather_next: Duration,
     /// Pending updates, as of the last count. Unknown before the first one.
     pub updates: Updates,
     /// The last sample of the vitals, one per cell. Empty before the first.
@@ -240,8 +238,9 @@ pub enum Keys {
     Quit,
     Game,
     Control,
-    /// The tray's list, or the menu of one of its programs.
-    Tray,
+    /// What was pinned above the bar: a readout, the tray's list, or the menu
+    /// of one of its programs.
+    Pop,
 }
 
 /// A mark comes once its panel stands.
@@ -331,7 +330,6 @@ impl State {
             osk: None,
             readout: None,
             weather: None,
-            weather_more: None,
             layout: None,
             weather_next: Duration::ZERO,
             updates: Updates::default(),
@@ -347,6 +345,7 @@ impl State {
         self.controls.menu.take_if(|m| m.gone(now));
         self.controls.catch_up();
         self.osd.take_if(|o| now >= o.until);
+        self.settle_readout();
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
             mark.advance(now);
         }
@@ -374,8 +373,9 @@ impl State {
         if who != Keys::Game {
             self.close_game();
         }
-        if who != Keys::Tray {
+        if who != Keys::Pop {
             self.tray_pop.take_if(|p| p.pinned());
+            self.readout.take_if(|r| r.pinned);
         }
         // The control menu stays, but nobody types in it: as after esc, what
         // was not entered is not taken.
@@ -858,64 +858,9 @@ impl State {
             .collect();
     }
 
-    /// The pointer on a cell of the vitals. One readout is open at a time.
-    pub fn touch_vital(&mut self, output: &str, vital: Vital, touch: Touch) {
-        let same = |r: &Readout| r.output == output && r.vital == vital;
-        let open = self.readout.as_ref().filter(|r| same(r));
-        match (touch, open) {
-            (Touch::Enter, Some(_)) | (Touch::Leave, None) => return,
-            (Touch::Leave, Some(r)) if r.pinned => return,
-            (Touch::Leave, Some(_)) => return self.readout = None,
-            (Touch::Press, Some(r)) if r.pinned => return self.readout = None,
-            _ => {}
-        }
-        let Some(reading) = self.vitals.iter().find(|r| r.vital == vital).filter(|_| self.visible) else { return };
-        self.tray_pop = None;
-        let was = self.readout.take();
-        let kept = was.as_ref().filter(|r| same(r)).cloned();
-        self.readout = Some(Readout {
-            pinned: touch == Touch::Press,
-            sample: was.and_then(|r| r.sample),
-            ..kept.unwrap_or_else(|| Readout::new(output, reading))
-        });
-    }
-
-    /// The machine as the system panel reads it, for the open readout.
-    pub fn set_sample(&mut self, sample: &Arc<Sample>) {
-        if let Some(readout) = &mut self.readout {
-            readout.sample = Some(sample.clone());
-        }
-    }
-
     /// Somebody can see a bar.
     pub fn bar_seen(&self) -> bool {
         self.visible && self.monitors.iter().any(|(name, m)| !m.fullscreen && self.bar_on(name).is_some())
-    }
-
-    /// When the weather is to be asked for, if ever.
-    pub fn weather_at(&self) -> Option<Duration> {
-        (self.bar_seen() && !self.config.weather.place.trim().is_empty()).then_some(self.weather_next)
-    }
-
-    /// Ask for it again now.
-    pub fn weather_again(&mut self) {
-        self.weather_next = self.now;
-    }
-
-    /// It is time to ask. The next time is set here and not by the answer, so
-    /// no failure and no hiding makes the shell ask more often.
-    pub fn weather_due(&mut self) -> Option<config::Weather> {
-        self.weather_at().filter(|at| *at <= self.now)?;
-        self.weather_next = self.now + weather::EVERY;
-        Some(self.config.weather.clone())
-    }
-
-    /// The answer to a question, unless the config asks another one by now.
-    pub fn weather_came(&mut self, asked: &config::Weather, answer: Option<String>, more: Option<weather::More>) {
-        if *asked == self.config.weather {
-            self.weather = answer;
-            self.weather_more = more;
-        }
     }
 
     /// One column of every heartbeat that has a value.
@@ -923,8 +868,10 @@ impl State {
         for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
             if let Some(value) = reading.value {
                 trace.step(reading.vital.gauge(), value);
-                if let Some(readout) = self.readout.as_mut().filter(|r| r.vital == reading.vital) {
-                    readout.trace.step(reading.vital.gauge(), value);
+                if let Some(Shows::Vital(pulse)) = self.readout.as_mut().map(|r| &mut r.shows)
+                    && pulse.vital == reading.vital
+                {
+                    pulse.trace.step(reading.vital.gauge(), value);
                 }
             }
         }
@@ -940,9 +887,8 @@ impl State {
                     self.traces.clear();
                 }
                 self.notes.limits = Limits::of(&config);
-                if config.weather != self.config.weather {
+                if !config.weather.asks_the_same(&self.config.weather) {
                     self.weather = None;
-                    self.weather_more = None;
                     self.weather_next = self.now;
                 }
                 self.set_wall(config.wallpaper.clone());
@@ -956,6 +902,7 @@ impl State {
                 self.agenda.pomodoro.tune(&self.config.pomodoro);
                 self.sync_colors();
                 self.with_game(|_, _| ());
+                self.settle_readout();
             }
             Err(e) => self.config_error = Some(e),
         }

@@ -60,6 +60,8 @@ fn reads(argv: &[&str]) -> bool {
         ["pactl", "-f", "json", "list" | "info"] => true,
         ["ddcutil", "detect" | "getvcp", ..] => true,
         ["brightnessctl", "--list", ..] | ["qalc", ..] => true,
+        // A cover or the weather, from a stand-in.
+        ["curl", .., url] => ["http://127.0.0.1:", "http://localhost:"].iter().any(|own| url.starts_with(own)),
         ["hyprctl", "hyprsunset", what @ ..] => {
             matches!(what, ["gamma"] | ["gamma", "max"] | ["temperature"] | ["identity", "get"])
         }
@@ -97,6 +99,7 @@ mod tests {
             &["pactl", "-f", "json", "list"][..],
             &["ddcutil", "getvcp", "10", "--brief", "--bus", "9"],
             &["hyprctl", "hyprsunset", "gamma", "max"],
+            &["curl", "--url", "http://127.0.0.1:8000/x"],
         ] {
             assert!(reads(argv), "{argv:?}");
         }
@@ -107,6 +110,8 @@ mod tests {
             &["hyprctl", "hyprsunset", "gamma", "80"],
             &["hyprctl", "hyprsunset", "identity"],
             &["hyprctl", "dispatch", "exit"],
+            &["curl", "--url", "https://api.open-meteo.com/v1/forecast?latitude=1"],
+            &["curl", "--url", "http://127.0.0.1.example.com/"],
         ] {
             assert!(!reads(argv), "{argv:?}");
         }

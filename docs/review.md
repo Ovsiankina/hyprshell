@@ -113,8 +113,9 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ## Open decisions for David
 
-- **Weather:** off until `[weather] place` is set. It then sends the place to
-  wttr.in over plain http every 30 minutes. wttr.in itself was never asked.
+- **Weather:** off until `[weather] at` has a latitude and a longitude. It then
+  sends them, rounded to two decimals, to Open-Meteo over https once an hour.
+  Open-Meteo itself was never asked.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
   built. For most of the rest your design of 2026-12-29 is there and not yet
@@ -151,15 +152,14 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 
 ### The bar's readout, status cell and weather
 
-- **Esc does not close a pinned readout,** against the spec: the bar has no
-  keyboard, and taking it would take the keys from the focused window. A click
-  on the cell, on another cell or on a workspace unpins it.
+- **Esc closes a pinned readout** since 2026-12-29: see "The bar's music and
+  weather".
 - **The readout does not animate:** `motion.json` has no entry for it; the
   prototype slides it in over 110 ms.
 - **"Threads busy"** counts threads at 50% load or more. The design does not say.
 - **Icons:** full ink when connected or on, faint when not. The wired icon
   stands for any connection: the design has no wifi icon.
-- **A failed weather request waits the full 30 minutes.**
+- **A failed weather request waits the full hour.**
 - Not seen: a battery readout (no battery here), bluetooth off, a pinned
   readout under a fullscreen window.
 
@@ -1234,3 +1234,27 @@ Written by the agent that built each surface, unedited.
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries
 - After a monitor is removed, Hyprland may focus another one than the pointer is on, and a menu opens there
+
+## The bar's music and weather
+
+**Look at these on your desktop.** The bench saw the two readouts by day and by
+night, the three buttons, the drag and the wheel. It did not see the rest:
+
+1. Pin a readout with a left click, then press Esc. Pin it again and click on
+   the desktop. Both must close it, and the keys must reach the window again.
+2. Play something with a cover, a jpeg if you can. Without one a piece of paint
+   stands there.
+3. Start two players. The player's name turns into a button that shows the next.
+4. Set `[weather] at` and wait for the temperature. Open-Meteo was never asked.
+
+**Rulings**
+
+- A pinned readout takes the keyboard, or Esc could not reach it. So a pin does
+  not last while you type in another window. Cost if wrong: one line in `holds()`.
+- The design draws one player. With several, the name is the way to the others,
+  and nothing more is drawn.
+- The spec names no weather service. Open-Meteo has the hours, the chance of rain
+  and the four days the design shows, and wants no key.
+- `place` is only the label in the readout. `url` is a key the design lacks.
+- Snow has no icon in the design: the rain icon stands there, the word is `snow`.
+- The readouts do not move: `motion.json` has no entry for them.

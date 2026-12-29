@@ -94,7 +94,7 @@ impl State {
                 self.tray_asked = None;
                 self.close_pops(|_| true);
                 if !close {
-                    self.take_keyboard(Keys::Tray);
+                    self.take_keyboard(Keys::Pop);
                     self.tray_pop = Some(open);
                 }
                 None
@@ -125,7 +125,7 @@ impl State {
         let menu = self.tray.menu.as_ref().map(|m| m.item.clone());
         if let Some((output, key)) = self.tray_asked.take_if(|(_, key)| menu.as_ref() == Some(key)) {
             self.close_pops(|_| true);
-            self.take_keyboard(Keys::Tray);
+            self.take_keyboard(Keys::Pop);
             self.tray_pop = Some(Pop { output, at: At::Menu(key) });
         }
         let items = &self.tray.items;

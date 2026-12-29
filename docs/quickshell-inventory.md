@@ -14,7 +14,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: clicks and wheel (panels, light, volume, workspaces, overview, upgrade) | works | `bar.rs`; not the back button (special workspace, previous track): iced gets it as a left click |
 | bar: popup of cpu, gpu, temperature, battery (watts, time left, health) | works | the readout, `readout.rs` |
 | bar: popup of the clock (date, uptime, five tasks) | core | `clock::ClockCard` |
-| bar: weather, ask again; its popup | works; core | `weather.rs`, `weather::More` |
+| bar: weather, ask again; its popup | works | `weather.rs` in both crates |
 | bar: sign of an answer | core | `ViewModel::answered` |
 | bar: muted speaker and mic | no | the values are in `State::controls` while `pactl` is listened to; a sign needs a place and that listener |
 | bar: network and bluetooth | works | connected or not; strength is in `net.rs`, not drawn |
@@ -49,7 +49,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
 | wallpaper: pictures, random; picker | works; core | `picker.rs` |
 | wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
-| desktop: clock to drag, weather | no | the design has its own clock; `weather::More` has the data |
+| desktop: clock to drag, weather | no | the design has its own clock; `weather::Report` has the data |
 | lock screen | in work | `lock/`, designed by David |
 | session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
 | popup of volume and light | core | `osd.rs`; the keys work |

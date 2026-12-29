@@ -499,15 +499,27 @@ impl Default for Swirl {
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Weather {
-    /// Empty: no cell, and nobody is asked.
+    /// What the readout calls it. Never sent.
     pub place: String,
-    /// A server that answers `/<place>?format=%t` with a temperature.
+    /// Latitude and longitude. Both 0: no cell, and nobody is asked.
+    pub at: [f64; 2],
+    /// A server that answers `/v1/forecast` as Open-Meteo does.
     pub url: String,
+}
+
+impl Weather {
+    pub fn on(&self) -> bool {
+        self.at != [0.0; 2]
+    }
+
+    pub fn asks_the_same(&self, other: &Weather) -> bool {
+        self.at == other.at && self.url == other.url
+    }
 }
 
 impl Default for Weather {
     fn default() -> Self {
-        Self { place: String::new(), url: "http://wttr.in".into() }
+        Self { place: "home".into(), at: [0.0; 2], url: "https://api.open-meteo.com".into() }
     }
 }
 
@@ -657,8 +669,12 @@ impl Config {
             p.push(format!("game.mode.does lists {} twice", twice.key()));
         }
         p.extend(self.ask.problems());
-        if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
-            p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
+        let w = &self.weather;
+        if w.url.strip_prefix("https://").or(w.url.strip_prefix("http://")).is_none_or(str::is_empty) {
+            p.push(format!("weather.url must be an http:// or https:// address, got {}", w.url));
+        }
+        if !(-90.0..=90.0).contains(&w.at[0]) || !(-180.0..=180.0).contains(&w.at[1]) {
+            p.push(format!("weather.at must be a latitude between -90 and 90 and a longitude between -180 and 180, got {:?}", w.at));
         }
         let r = &self.pomodoro;
         for (name, minutes) in [("focus", r.focus_minutes), ("break", r.break_minutes), ("long_break", r.long_break_minutes)] {
@@ -1227,14 +1243,21 @@ mod tests {
     }
 
     #[test]
-    fn the_weather_is_off_until_a_place_is_named() {
+    fn the_weather_is_off_until_it_says_where() {
         let c = Config::default().weather;
-        assert_eq!((c.place.as_str(), c.url.as_str()), ("", "http://wttr.in"));
-        let c = Config::parse("[weather]\nplace = \"bern\"\nurl = \"http://127.0.0.1:8000\"\n").unwrap().weather;
-        assert_eq!((c.place.as_str(), c.url.as_str()), ("bern", "http://127.0.0.1:8000"));
-        for bad in ["https://wttr.in", "wttr.in", "http://", ""] {
-            let Err(ParseError::Invalid(p)) = Config::parse(&format!("[weather]\nurl = \"{bad}\"")) else { panic!("{bad}") };
-            assert_eq!(p, [format!("weather.url must be an http:// address, got {bad}")]);
+        assert_eq!((c.place.as_str(), c.url.as_str(), c.on()), ("home", "https://api.open-meteo.com", false));
+        assert!(!Config::parse("[weather]\nplace = \"bern\"").unwrap().weather.on(), "a name is not a place");
+        let c = Config::parse("[weather]\nat = [0.0, -12.5]\nurl = \"http://127.0.0.1:8000\"\n").unwrap().weather;
+        assert_eq!((c.at, c.url.as_str(), c.on()), ([0.0, -12.5], "http://127.0.0.1:8000", true));
+        let problem = |text: &str| match Config::parse(&format!("[weather]\n{text}")) {
+            Err(ParseError::Invalid(p)) => p.join("\n"),
+            other => panic!("{text}: {other:?}"),
+        };
+        for bad in ["ftp://x", "wttr.in", "http://", "https://", ""] {
+            assert_eq!(problem(&format!("url = \"{bad}\"")), format!("weather.url must be an http:// or https:// address, got {bad}"));
+        }
+        for bad in ["[91.0, 0.0]", "[0.0, -180.5]", "[nan, 0.0]"] {
+            assert!(problem(&format!("at = {bad}")).starts_with("weather.at must be a latitude"));
         }
     }
 
