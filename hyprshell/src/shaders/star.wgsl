@@ -1,15 +1,14 @@
-// The mark of the focus: a polygon with a thin line inside its edge, taken
-// apart by a Bayer dither from its tips to its middle. One quad, premultiplied
+// The mark of the focus: a polygon, taken apart by a Bayer dither from its tips
+// to its middle. One quad, premultiplied
 // output, no texture. Same conventions as living.wgsl.
 
 struct Uniforms {
     // The surface in physical pixels of the render target.
     rect: vec4<f32>,
-    // Both premultiplied.
+    // Premultiplied.
     fill: vec4<f32>,
-    line: vec4<f32>,
-    // Number of corners, width of the line and size of a dither cell in
-    // physical px, how much is gone: 0 is whole, 1 is nothing.
+    // Number of corners, size of a dither cell in physical px, how much is
+    // gone: 0 is whole, 1 is nothing. Then unused.
     info: vec4<f32>,
     // x, y around the middle, 1 = half the surface.
     corners: array<vec4<f32>, 10>,
@@ -62,14 +61,13 @@ fn bayer(c: vec2<u32>) -> f32 {
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let at = in.position.xy - u.rect.xy;
     let half = 0.5 * u.rect.z;
-    let cell = floor(at / u.info.z);
+    let cell = floor(at / u.info.y);
     // The whole cell goes at once, the tips first.
-    let out = min(length((cell + 0.5) * u.info.z - half) / half, 1.0);
+    let out = min(length((cell + 0.5) * u.info.y - half) / half, 1.0);
     let stays = 0.6 * (bayer(vec2<u32>(cell)) + 0.5) / 16.0 + 0.4 * (1.0 - out);
-    if (stays <= u.info.w) {
+    if (stays <= u.info.z) {
         return vec4<f32>(0.0);
     }
     let d = edge(at - half, half);
-    let ink = mix(u.fill, u.line, clamp(0.5 + d + u.info.y, 0.0, 1.0));
-    return ink * clamp(0.5 - d, 0.0, 1.0);
+    return u.fill * clamp(0.5 - d, 0.0, 1.0);
 }

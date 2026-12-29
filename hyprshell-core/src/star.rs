@@ -8,12 +8,10 @@ use std::hash::{BuildHasher, RandomState};
 use std::time::Duration;
 
 /// From tip to tip, in logical pixels.
-pub const SIZE: u32 = 96;
+pub const SIZE: u32 = 64;
 /// How many branches, and whether it stands on its head: half a branch further.
 const SHAPES: [(u8, bool); 6] = [(3, false), (3, true), (4, false), (4, true), (5, false), (5, true)];
 
-/// The line around it is white in both modes, as David wants it.
-const LINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);
 /// It is whole at once, to be seen, and then the dither takes it.
 const HOLD: Duration = Duration::from_millis(50);
 const GO: Duration = Duration::from_millis(80);
@@ -51,7 +49,6 @@ pub struct StarView {
     /// How much of it the dither has taken: 0 is whole, 1 is nothing.
     pub gone: f32,
     pub fill: Rgba,
-    pub line: Rgba,
 }
 
 impl State {
@@ -94,7 +91,7 @@ impl State {
         let since = self.now.checked_sub(f.from)?;
         let gone = since.saturating_sub(HOLD.mul_f32(pace)).div_duration_f32(GO.mul_f32(pace));
         let (branches, turned) = SHAPES[self.star.shape];
-        (gone < 1.0).then(|| StarView { output: f.output.clone(), at: f.at, branches, turned, gone, fill, line: LINE })
+        (gone < 1.0).then(|| StarView { output: f.output.clone(), at: f.at, branches, turned, gone, fill })
     }
 
     /// When it comes, if it waits.
@@ -142,10 +139,9 @@ mod tests {
         assert!(s.star_focus(Some("0x1".into())));
         put(&mut s, 0);
         let v = view(&s).unwrap();
-        assert_eq!((v.output.as_str(), v.at, v.gone), ("DP-2", (7 + 500 - 48, 7 + 300 - 48), 0.0));
+        assert_eq!((v.output.as_str(), v.at, v.gone), ("DP-2", (7 + 500 - 32, 7 + 300 - 32), 0.0));
         let ink = Rgba::new(0.1, 0.2, 0.3, 1.0);
-        let inked = s.star_view(ink).unwrap();
-        assert_eq!((inked.fill, inked.line), (ink, LINE));
+        assert_eq!(s.star_view(ink).unwrap().fill, ink);
         assert!(s.view_model().motion);
         s.advance(ms(9050));
         assert_eq!(view(&s).unwrap().gone, 0.0, "whole");

@@ -7,8 +7,7 @@ use iced::widget::shader::{self, Viewport};
 use iced::{Element, Length, Rectangle, mouse, wgpu};
 use std::f32::consts::PI;
 
-/// The white line, and a cell of the dither, in logical pixels.
-const LINE: f32 = 1.0;
+/// A cell of the dither, in logical pixels.
 const CELL: f32 = 2.0;
 /// Half the width of a branch at its foot: 1 is its length.
 const THIN: f32 = 0.07;
@@ -37,7 +36,6 @@ impl<Message> shader::Program<Message> for Needles {
 pub(crate) struct Uniforms {
     rect: [f32; 4],
     fill: [f32; 4],
-    line: [f32; 4],
     info: [f32; 4],
     corners: [[f32; 4]; MAX_CORNERS],
 }
@@ -71,8 +69,7 @@ impl shader::Primitive for Needles {
         let uniforms = Uniforms {
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],
             fill: v.fill.premultiplied(),
-            line: v.line.premultiplied(),
-            info: [2.0 * f32::from(v.branches), LINE * s, (CELL * s).round().max(1.0), v.gone],
+            info: [2.0 * f32::from(v.branches), (CELL * s).round().max(1.0), v.gone, 0.0],
             corners,
         };
         queue.write_buffer(&p.slot.0, 0, bytemuck::bytes_of(&uniforms));
