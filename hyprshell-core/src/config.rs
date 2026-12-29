@@ -1590,7 +1590,7 @@ mod tests {
         use crate::vitals::Vital;
         let c = Config::parse("").unwrap();
         assert_eq!(c.bar.vitals, vec![Vital::Cpu, Vital::Gpu, Vital::Bat]);
-        assert_eq!((c.bar.workspaces, c.bar.updates_minutes, c.bar.swirl), (8, 60, true));
+        assert_eq!((c.bar.workspaces, c.bar.updates_minutes, c.bar.swirl), (9, 60, true));
         let c = Config::parse("[bar]\nvitals = [\"temp\"]\nworkspaces = 5\nupdates_minutes = 15\n").unwrap();
         assert_eq!((c.bar.vitals, c.bar.workspaces, c.bar.updates_minutes), (vec![Vital::Temp], 5, 15));
         assert!(Config::parse("[bar]\nvitals = [\"fan\"]\n").is_err());

@@ -650,7 +650,7 @@ mod tests {
             let next = answer(&mut ask, id, if round == 1 { "i look." } else { "" }, vec![call(READ, json!({}))]);
             let told = roles(&next);
             let (Role::Tool, text) = told.last().unwrap() else { panic!() };
-            assert!(text.contains("workspaces = 8"), "{text}");
+            assert!(text.contains("workspaces = 9"), "{text}");
             let Some(Job::Assistant(request)) = next else { panic!() };
             assert_eq!(!request.tools.is_empty(), round < 4);
         }

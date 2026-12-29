@@ -4,7 +4,7 @@ The bottom bar is a 32px strip of the sheet with small square cells that never m
 
 `HyprSlate.bar(el, { vitals, show, root, title, path, player, weather, layouts, tray, pacman, aur, notes, active, occupied, count, onWorkspace, onStatus, onLevel, onLayout, onActivate, onShown, held })` returns `{ title(app, path), count(n, urgent), pick(workspace), quiet(on), layout(), autohide(on), rec(time), surge() }`.
 
-- **Order:** focused window, what is playing, vitals; workspaces in the exact centre of the screen; recording, timer, clock, weather; updates, tray and status at the far right.
+- **Order:** focused window, what is playing, vitals; workspaces, 1 to 9 in groups of three, in the exact centre of the screen; recording, timer, clock, weather; updates, tray and status at the far right.
 - **Every cell is the same shape:** `cell-height` tall, `cell` radius, `ground` on `plate`, `bar` text. Never a taller cell, never an elliptical corner here.
 - The focused window has no cell. Its app's name is lettering in ink, the rest plain text, and it truncates first. With nothing focused it reads `desktop`.
 - **Sheet and swirl are decoration.** The windows sit flush with the bottom edge and round off at the top, like the strip in the options menu upside down. They fill whatever space the cells leave, and nothing is written on them.

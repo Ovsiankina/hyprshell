@@ -19,7 +19,7 @@ use hyprshell_core::view::{BarView, TrayView, VitalView};
 use hyprshell_core::readout::{Cell, Touch};
 use hyprshell_core::vitals::trace::{CELL, Trace};
 use hyprshell_core::vitals::{Level, Vital};
-use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
+use hyprshell_core::workspaces::{GROUP, WorkspaceDot, WorkspaceState};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, Widget};
@@ -49,6 +49,8 @@ const PLAIN: f32 = 70.0;
 /// One numbered dot of the workspaces: its box and the dot inside.
 const DOT_BOX: f32 = 24.0;
 const DOT: f32 = 20.0;
+/// Between two groups of them.
+const DOT_GAP: f32 = size::SPACE_3;
 /// What is playing gets this much room at most.
 const MEDIA_MAX: f32 = 200.0;
 const MEDIA_TEXT: f32 = MEDIA_MAX - 2.0 * PAD - ICON - GAP;
@@ -306,7 +308,16 @@ impl<'a, Message: 'a> From<Gone<'a, Message>> for Element<'a, Message> {
 }
 
 fn centre_width(v: &BarView) -> f32 {
-    2.0 * 4.0 + DOT_BOX * v.workspaces.len().max(1) as f32
+    2.0 * 4.0 + dots_width(v.workspaces.len().max(1))
+}
+
+/// Where the box of a dot begins in the row of them.
+fn dot_left(i: usize) -> f32 {
+    i as f32 * DOT_BOX + (i / GROUP as usize) as f32 * DOT_GAP
+}
+
+fn dots_width(count: usize) -> f32 {
+    count.checked_sub(1).map_or(0.0, |last| dot_left(last) + DOT_BOX)
 }
 
 /// How wide a cell of the vitals is.
@@ -506,7 +517,7 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
     let inset = (DOT_BOX - DOT) / 2.0;
     let mut shapes: Vec<Shape> = Vec::new();
     for (i, dot) in dots.iter().enumerate() {
-        let x = i as f32 * DOT_BOX;
+        let x = dot_left(i);
         if dot.joins_next {
             // A neck between the two dots, waisted to 3px in the middle.
             let (w, h) = (14.0_f32, 10.0_f32);
@@ -524,10 +535,10 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
             WorkspaceState::Occupied => p.slit,
             WorkspaceState::Active => p.accent_fill,
         };
-        let rect = Rectangle { x: i as f32 * DOT_BOX + inset, y: inset, width: DOT, height: DOT };
+        let rect = Rectangle { x: dot_left(i) + inset, y: inset, width: DOT, height: DOT };
         shapes.push((rect, DOT / 2.0, ink(fill)));
     }
-    let numbers = dots.iter().map(|dot| {
+    let numbered = |dot: &WorkspaceDot| {
         let color = match dot.state {
             WorkspaceState::Empty => p.ink_2,
             WorkspaceState::Occupied => p.ink,
@@ -552,13 +563,13 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
                 _ => button::Style { background: None, ..Default::default() },
             })
             .into()
-    });
+    };
+    let groups = dots.chunks(GROUP as usize).map(|group| iced::widget::Row::with_children(group.iter().map(numbered)).into());
     let ground = ink(p.ground);
-    let width = DOT_BOX * dots.len() as f32;
     container(
         container(stack![
-            Quads { size: Size::new(width, DOT_BOX), shapes },
-            iced::widget::Row::with_children(numbers),
+            Quads { size: Size::new(dots_width(dots.len()), DOT_BOX), shapes },
+            iced::widget::Row::with_children(groups).spacing(DOT_GAP),
             Hit,
         ])
         .padding(Padding::ZERO.left(4.0).right(4.0))
@@ -646,6 +657,26 @@ mod tests {
         let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
         let sides = node.children()[1].children();
         [&sides[0], &sides[2]].iter().flat_map(|side| side.children()[0].children()).map(|part| part.bounds()).collect()
+    }
+
+    #[test]
+    fn the_buttons_of_the_workspaces_lie_on_their_dots() {
+        crate::lettering::load_fonts();
+        let mut s = State::new(Config::parse("[bar]\nautohide = false\n").unwrap(), ClockTime::hms(10, 9, 0), chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+        s.monitor_added("DP-2", (1920, 1080));
+        for count in [1, 3, 4, 9, 10] {
+            s.config.bar.workspaces = count;
+            s.set_hypr(vec![hyprshell_core::hypr::Monitor { name: "DP-2".into(), ..Default::default() }], Vec::new(), &[]);
+            let v = &s.view_model().bars["DP-2"];
+            let renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))).unwrap();
+            let mut cell = workspaces(&v.palette, &v.workspaces, |_| ());
+            let mut tree = Tree::new(&cell);
+            let node = cell.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, Size::new(1920.0, size::BAR_HEIGHT)));
+            assert_eq!(node.size().width, centre_width(v), "{count} dots");
+            let groups = &node.children()[0].children()[0].children()[1];
+            let lefts: Vec<f32> = groups.children().iter().flat_map(|g| g.children().iter().map(|b| g.bounds().x + b.bounds().x)).collect();
+            assert_eq!(lefts, (0..count as usize).map(dot_left).collect::<Vec<_>>());
+        }
     }
 
     #[test]

@@ -6,7 +6,10 @@ use crate::hypr::{ConfigProvider, Monitor, Workspace};
 use std::collections::BTreeMap;
 
 /// How many dots the cell has when the config does not say.
-pub const DEFAULT_COUNT: u32 = 8;
+pub const DEFAULT_COUNT: u32 = 9;
+
+/// The dots stand in groups of this many, about what one monitor uses.
+pub const GROUP: u32 = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum WorkspaceState {
@@ -25,7 +28,7 @@ pub struct WorkspaceDot {
     pub number: u32,
     pub state: WorkspaceState,
     /// This workspace and the next both have windows, so the two dots are
-    /// drawn as one shape.
+    /// drawn as one shape. Never across two groups.
     pub joins_next: bool,
 }
 
@@ -46,7 +49,7 @@ pub fn dots(workspaces: &[Workspace], monitors: &[Monitor], count: u32) -> BTree
                     } else {
                         WorkspaceState::Empty
                     },
-                    joins_next: n < count && has_windows(n) && has_windows(n + 1),
+                    joins_next: n < count && n % GROUP != 0 && has_windows(n) && has_windows(n + 1),
                 })
                 .collect();
             (m.name.clone(), row)
@@ -107,9 +110,9 @@ mod tests {
         .unwrap();
         let rows = dots(&workspaces, &monitors, DEFAULT_COUNT);
         assert_eq!(rows.keys().collect::<Vec<_>>(), ["DP-2", "DP-3"]);
-        assert_eq!(states(&rows["DP-2"]), [Active, Occupied, Empty, Empty, Empty, Empty, Empty, Empty]);
-        assert_eq!(states(&rows["DP-3"]), [Occupied, Active, Empty, Empty, Empty, Empty, Empty, Empty]);
-        assert_eq!(rows["DP-2"].iter().map(|d| d.number).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(states(&rows["DP-2"]), [Active, Occupied, Empty, Empty, Empty, Empty, Empty, Empty, Empty]);
+        assert_eq!(states(&rows["DP-3"]), [Occupied, Active, Empty, Empty, Empty, Empty, Empty, Empty, Empty]);
+        assert_eq!(rows["DP-2"].iter().map(|d| d.number).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6, 7, 8, 9]);
     }
 
     #[test]
@@ -118,6 +121,8 @@ mod tests {
         let rows = dots(&workspaces, &[monitor("DP-2", 1)], 8);
         // The active one joins like any other that has windows.
         assert_eq!(joins(&rows["DP-2"]), [1, 2]);
+        let all: Vec<Workspace> = (1..=9).map(|n| workspace(n, 1)).collect();
+        assert_eq!(joins(&dots(&all, &[monitor("DP-2", 1)], 9)["DP-2"]), [1, 2, 4, 5, 7, 8], "not over the gap between two groups");
     }
 
     #[test]

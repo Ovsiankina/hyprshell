@@ -2216,7 +2216,7 @@ mod tests {
         s.focused = crate::FocusedWindow::new("kitty", "~/code");
         let vm = s.view_model();
         let states = |name: &str| vm.bars[name].workspaces.iter().map(|d| d.state).collect::<Vec<_>>();
-        assert_eq!(states("DP-2"), vec![Active, Occupied, Empty, Occupied, Empty, Empty, Empty, Empty]);
+        assert_eq!(states("DP-2"), vec![Active, Occupied, Empty, Occupied, Empty, Empty, Empty, Empty, Empty]);
         assert_eq!(states("DP-3")[1], Active);
         assert!(vm.bars["DP-2"].workspaces[0].joins_next);
         assert_eq!(vm.bars["DP-3"].window.app, "kitty", "the focused window is on every bar");

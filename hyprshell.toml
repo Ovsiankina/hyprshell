@@ -43,7 +43,7 @@ decor_ms = 950         # swirl, frame, title; 5700 is the prototype's slow motio
 [bar]
 vitals = ["cpu", "gpu", "bat"]  # cpu | gpu | temp | bat, in this order; without a battery bat shows temp
 swirl = true           # false leaves plain sheet between the cells
-workspaces = 8         # numbered dots in the workspaces cell, 1 to 10
+workspaces = 9         # numbered dots in the workspaces cell, in groups of three, 1 to 10
 updates_minutes = 60   # how often pending updates are counted, from ten seconds after the start on; an upgrade that has ended counts at once
 autohide = true        # the bar is there only while the pointer is at the bottom edge, Super is held or a menu is open, over the windows; false: always
 tray = []              # the programs with a place in the bar, by name, such as "nextcloud"; the others are behind the arrow, whose list writes this
