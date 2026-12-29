@@ -122,7 +122,8 @@ pub struct ViewModel {
     pub tray: bool,
     /// The name, the list or the menu over its cells, on one monitor.
     pub tray_pop: Option<TrayPopView>,
-    /// The monitors where a click anywhere else closes that, or a readout.
+    /// The monitors where a click anywhere else closes that, a readout, ask,
+    /// the control menu or the quit menu.
     pub away: BTreeSet<String>,
     /// The address of a cover to fetch, for the open readout or the lock.
     pub cover: Option<String>,
@@ -1100,7 +1101,7 @@ impl ViewModel {
         });
         let readout = state.readout_view(&palette);
         let menu = tray_pop.as_ref().is_some_and(TrayPopView::pinned);
-        let held = menu || readout.as_ref().is_some_and(|r| r.pinned);
+        let held = menu || readout.as_ref().is_some_and(|r| r.pinned) || sides.values().any(|v| v.open) || quit.as_ref().is_some_and(|q| q.open);
         let away = state.monitors.keys().filter(|_| held).cloned().collect();
         let corner = state.corner.as_ref().and_then(|c| {
             Some(CornerView {
@@ -1687,6 +1688,19 @@ mod tests {
         s.tick(ClockTime::hms(10, 10, 0));
         assert_ne!(before, s.view_model().bars);
         assert!(s.view_model().tick, "the bar needs the minute");
+    }
+
+    #[test]
+    fn a_click_beside_ask_control_or_quit_closes_it() {
+        for open in [|s: &mut State| s.open_side(Side::Left, "DP-3"), |s: &mut State| s.open_side(Side::Right, "DP-3"), |s: &mut State| s.open_quit("DP-3")] {
+            let mut s = state();
+            assert!(s.view_model().away.is_empty());
+            open(&mut s);
+            assert_eq!(s.view_model().away.len(), 2, "on every monitor");
+            s.tray_hand("DP-2", crate::tray::Hand::Close);
+            let vm = s.view_model();
+            assert!(vm.away.is_empty() && vm.sides.values().all(|v| !v.open) && vm.quit.is_none_or(|q| !q.open));
+        }
     }
 
     #[test]

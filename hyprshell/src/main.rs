@@ -476,8 +476,8 @@ enum Role {
     /// which comes up over it.
     Edge,
     Bar,
-    /// Everything beside a menu of the tray or a pinned readout: a click there
-    /// closes it.
+    /// Everything beside a menu of the tray, a pinned readout, ask, the control
+    /// menu or the quit menu: a click there closes it.
     Away,
     /// What hangs over the tray. With the keyboard, or only a name.
     Tray(bool),
@@ -583,7 +583,9 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         Some(((t.output.clone(), Role::Tray(t.pinned())), place))
     });
     let away = vm.away.iter().map(|name| {
-        ((name.clone(), Role::Away), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: lift, zone: 0 })
+        // Down to the strip that brings a hidden bar back.
+        let bottom = if vm.over && !vm.bars.contains_key(name) { edge::STRIP as i32 } else { lift.bottom };
+        ((name.clone(), Role::Away), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin { bottom, ..lift }, zone: 0 })
     });
     let walls = vm.walls.keys().map(|name| {
         let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
@@ -2115,7 +2117,9 @@ impl App {
                     // What hangs over the bar stays over the keys.
                     Role::Away => {
                         let hangs = |role: &Role| matches!(role, Role::Tray(_) | Role::Readout(_));
-                        self.raise_osk(output).chain(self.raise(output, hangs, Layer::Overlay))
+                        // What was there before and still takes the pointer.
+                        let stays = |role: &Role| matches!(role, Role::Side(_) | Role::Quit | Role::Toasts(_) | Role::Snipped | Role::Corner(_));
+                        self.raise(output, stays, Layer::Overlay).chain(self.raise_osk(output)).chain(self.raise(output, hangs, Layer::Overlay))
                     }
                     _ => Task::none(),
                 }

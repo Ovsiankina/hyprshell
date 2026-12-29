@@ -836,6 +836,15 @@ impl State {
         self.hush_notes();
     }
 
+    /// A click beside everything that is open: see `ViewModel::away`.
+    pub fn click_away(&mut self) {
+        self.tray_asked = None;
+        self.close_pops(|_| true);
+        self.close_side(Side::Left);
+        self.close_side(Side::Right);
+        self.close_quit();
+    }
+
     pub fn side_open(&self, side: Side) -> bool {
         self.sides.get(&side).is_some_and(|p| p.open)
     }

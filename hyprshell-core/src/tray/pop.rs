@@ -51,6 +51,7 @@ pub enum Hand {
     Row(i32),
     /// One level up; out of the first one it closes.
     Back,
+    /// A press beside everything.
     Close,
 }
 
@@ -111,9 +112,13 @@ impl State {
             }
             Hand::Row(id) => Some(Order::Click(id)),
             Hand::Back if self.tray.menu.as_ref().is_some_and(|m| !m.path.is_empty()) => Some(Order::Back),
-            Hand::Back | Hand::Close => {
+            Hand::Back => {
                 self.tray_asked = None;
                 self.close_pops(|_| true);
+                None
+            }
+            Hand::Close => {
+                self.click_away();
                 None
             }
         }

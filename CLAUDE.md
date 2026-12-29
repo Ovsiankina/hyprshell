@@ -2958,6 +2958,18 @@ deleted. Each fix has a test that failed first, but for 10 and 15, which are in
 
 Left as they are, all minor: `docs/review.md`, "The second final review".
 
+## A click beside a menu closes it: facts verified (2026-12-29)
+
+Clicked with `wlpointer` on the bench, on both outputs.
+
+- **`Role::Away` is there for ask, control and quit too** (`ViewModel::away`), on every
+  output. A press on it, or on the bar where no cell is, is `tray::Hand::Close`, which is
+  `State::click_away`. That press does not reach the window below, and neither does the
+  wheel while one of them is open.
+- **What was mapped before it is raised over it** when it opens: a panel that turned
+  around while it left, the cards, the corners, the border of a recording.
+- **Run, the wallpaper menu and the game menu** still close by their key only.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is
