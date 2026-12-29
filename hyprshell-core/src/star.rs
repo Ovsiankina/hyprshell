@@ -1,13 +1,16 @@
-//! The star that flashes in the middle of a window that gets the focus.
+//! The star that flashes in the top right corner of a window that gets the focus.
 
 use crate::color::Rgba;
 use crate::hypr;
 use crate::motion::SHUT;
 use crate::state::State;
+use crate::theme::size;
 use std::time::Duration;
 
 /// From tip to tip, in logical pixels.
-pub const SIZE: u32 = 180;
+pub const SIZE: u32 = 90;
+/// From the edges of the window to its tips.
+const INSET: i32 = size::SPACE_3 as i32;
 const ALPHA: f32 = 0.5;
 /// It stands whole for this long, then it shrinks.
 const HOLD: Duration = Duration::from_millis(70);
@@ -28,15 +31,15 @@ pub struct Star {
 #[derive(Clone, PartialEq, Debug)]
 struct Flash {
     output: String,
-    /// Its middle, from the corner of the monitor.
-    middle: (i32, i32),
+    /// The corner of its surface on the monitor.
+    at: (i32, i32),
     from: Duration,
 }
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct StarView {
     pub output: String,
-    /// The corner of its surface on the monitor.
+    /// See [`Flash::at`].
     pub at: (i32, i32),
     /// 1 is whole.
     pub size: f32,
@@ -64,8 +67,8 @@ impl State {
     pub fn star_at(&mut self, window: Option<&hypr::Client>, monitors: &[hypr::Monitor]) {
         self.star.flash = window.filter(|w| self.stars() && w.fullscreen & 2 == 0).and_then(|w| {
             let m = monitors.iter().find(|m| m.id == w.monitor)?;
-            let middle = (w.at.0 + w.size.0 / 2 - m.x, w.at.1 + w.size.1 / 2 - m.y);
-            Some(Flash { output: m.name.clone(), middle, from: self.now.max(self.star.lands) })
+            let at = (w.at.0 + w.size.0 - INSET - SIZE as i32 - m.x, w.at.1 + INSET - m.y);
+            Some(Flash { output: m.name.clone(), at, from: self.now.max(self.star.lands) })
         });
     }
 
@@ -77,10 +80,9 @@ impl State {
         let f = self.star.flash.as_ref().filter(|f| self.stars() && self.monitors.contains_key(&f.output))?;
         let pace = self.config.motion.pace().decor;
         let gone = self.now.checked_sub(f.from)?.saturating_sub(HOLD.mul_f32(pace)).div_duration_f32(SHRINK.mul_f32(pace));
-        let half = SIZE as i32 / 2;
         (gone < 1.0).then(|| StarView {
             output: f.output.clone(),
-            at: (f.middle.0 - half, f.middle.1 - half),
+            at: f.at,
             size: 1.0 - SHUT.at(gone),
             color: Rgba { a: ALPHA, ..color },
         })
@@ -126,12 +128,12 @@ mod tests {
     }
 
     #[test]
-    fn it_flashes_in_the_middle_and_goes() {
+    fn it_flashes_in_the_top_right_corner_and_goes() {
         let mut s = state();
         assert!(s.star_focus(Some("0x1".into())));
         put(&mut s, 0);
         let v = view(&s).unwrap();
-        assert_eq!((v.output.as_str(), v.at, v.size, v.color.a), ("DP-2", (507 - 90, 307 - 90), 1.0, 0.5));
+        assert_eq!((v.output.as_str(), v.at, v.size, v.color.a), ("DP-2", (1007 - 12 - 90, 7 + 12), 1.0, 0.5));
         assert!(s.view_model().motion);
         s.advance(ms(9145));
         assert!((0.1..0.9).contains(&view(&s).unwrap().size));

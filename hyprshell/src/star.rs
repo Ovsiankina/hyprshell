@@ -7,7 +7,7 @@ use iced::widget::{container, svg};
 use iced::{Element, Length};
 use std::sync::LazyLock;
 
-/// Needles: 5 px wide halfway, and a body of 10.
+/// Needles, drawn at twice their size: 2 px wide halfway, and a body of 5.
 static STAR: LazyLock<svg::Handle> = LazyLock::new(|| {
     let path = "M90 0Q92 78 95 85Q102 88 180 90Q102 92 95 95Q92 102 90 180Q88 102 85 95Q78 92 0 90Q78 88 85 85Q88 78 90 0Z";
     svg::Handle::from_memory(format!("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 180 180\"><path d=\"{path}\"/></svg>").into_bytes())
