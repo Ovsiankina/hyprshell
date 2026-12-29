@@ -19,6 +19,7 @@ pub use view::{Deck, MusicView, PlayerView};
 use crate::sysbus::{Stop, builder, hang_up};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use zbus::Address;
 use zbus::blocking::{Connection, MessageIterator};
@@ -353,7 +354,7 @@ impl Players {
         self.players.remove(bus_name);
     }
 
-    /// Among equals it wins.
+    /// Among equals it wins, until another one changes.
     fn prefer(&mut self, bus_name: &str) {
         if let Some(player) = self.players.get_mut(bus_name) {
             self.changes += 1;
@@ -446,6 +447,25 @@ impl Signal {
     }
 }
 
+/// Which player the bar shows, beside Hyprland's sockets. The lock is a
+/// process of its own, and of two players that both play, or both rest, it
+/// cannot see which one changed last.
+fn note() -> Option<PathBuf> {
+    Some(crate::hypr::instance_dir().ok()?.join(".hyprshell.player"))
+}
+
+pub fn remember(player: &str) {
+    let Some(path) = note() else { return };
+    if let Err(e) = std::fs::write(&path, player) {
+        tracing::warn!("{}: {e}", path.display());
+    }
+}
+
+/// The one that was remembered last in this session of Hyprland.
+pub fn remembered() -> Option<String> {
+    std::fs::read_to_string(note()?).ok()
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("session d-bus: {0}")]
 pub struct MediaError(#[from] zbus::Error);
@@ -466,6 +486,14 @@ impl MediaReader {
     pub fn connect() -> Result<Self, MediaError> {
         let (builder, socket) = builder(Address::session()?)?;
         Ok(Self { socket, ..Self::over(builder.method_timeout(TIMEOUT).max_queued(QUEUE).build()?)? })
+    }
+
+    /// Begins with the player the bar shows: see [`remember`].
+    pub fn preferring(mut self, last: Option<&str>) -> Self {
+        if let Some(last) = last {
+            self.players.prefer(last);
+        }
+        self
     }
 
     /// Dropping it ends the reader, also one that blocks.
@@ -798,6 +826,20 @@ mod tests {
         p.remove(B);
         p.remove(A);
         assert_eq!(p.take_change(), Some(Playing::default()));
+    }
+
+    #[test]
+    fn of_two_equals_the_one_that_was_shown_before_wins_until_the_other_changes() {
+        let mut p = Players::default();
+        p.apply(A, change(Playback::Paused, "a"));
+        p.apply(B, change(Playback::Paused, "b"));
+        let title = |p: &Players| p.playing().current().unwrap().title.clone().unwrap();
+        assert_eq!(title(&p), "b");
+        p.prefer(A);
+        p.prefer("org.mpris.MediaPlayer2.gone");
+        assert_eq!(title(&p), "a");
+        p.apply(B, change(Playback::Playing, "b"));
+        assert_eq!(title(&p), "b");
     }
 
     #[test]

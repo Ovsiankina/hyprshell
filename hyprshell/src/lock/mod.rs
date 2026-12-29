@@ -35,10 +35,10 @@ mod stand_in;
 use crate::freeze::Frozen;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
-use hyprshell_core::lock::readings::{Vitals, readings};
+use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
 use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict, place};
 use hyprshell_core::media::{self, Cover, Do, Media, MediaReader, PlayerView};
-use hyprshell_core::system::{self, Machine};
+use hyprshell_core::system;
 use hyprshell_core::view::{PAINT_PERIOD, PAINT_SPEED};
 use hyprshell_core::vitals::trace::STEP_MS;
 use hyprshell_core::little::Secret;
@@ -65,8 +65,8 @@ const BENCH: &str = "HYPRSHELL_LOCK_BENCH";
 /// (`no_anim`) holds.
 const NAMESPACE: &str = "hyprshell";
 /// The stills are not waited for longer: a lock that comes late is worse
-/// than one without a picture under its dots.
-const STILLS: Duration = Duration::from_millis(400);
+/// than one without a picture. An output without one gets plain ground.
+const STILLS: Duration = Duration::from_millis(50);
 /// The exit's surfaces get this long to show up before the session is
 /// unlocked without them.
 const HAND_OVER: Duration = Duration::from_millis(150);
@@ -134,26 +134,26 @@ fn only_one() -> Option<Option<std::fs::File>> {
 }
 
 /// Every output as it is now, in memory and nowhere else. Whatever is not
-/// there in time is left out: its dots then grow over nothing.
-fn stills() -> BTreeMap<String, Arc<Frozen>> {
+/// there in time is left out: its ground is then flat from the start.
+fn stills(monitors: &[hypr::Monitor]) -> BTreeMap<String, Arc<Frozen>> {
     use std::io::Read;
     use std::process::{Command, Stdio};
     let (tx, rx) = std::sync::mpsc::channel();
     let mut grims = Vec::new();
-    for monitor in hypr::monitors().unwrap_or_default() {
+    let until = Instant::now() + STILLS;
+    for name in monitors.iter().filter(|m| !m.disabled).map(|m| m.name.clone()) {
         // grim only looks, so it runs in a dry run too.
-        let grim = Command::new("grim").args(["-o", &monitor.name, "-t", "ppm", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let grim = Command::new("grim").args(["-o", &name, "-t", "ppm", "-"]).stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         let Ok(mut grim) = grim else { continue };
         let (Some(mut out), tx) = (grim.stdout.take(), tx.clone()) else { continue };
         grims.push(grim);
         std::thread::spawn(move || {
             let mut bytes = Vec::new();
             let _ = out.read_to_end(&mut bytes);
-            let _ = tx.send((monitor.name, snip::Frame::ppm(&bytes)));
+            let _ = tx.send((name, snip::Frame::ppm(&bytes)));
         });
     }
     drop(tx);
-    let until = Instant::now() + STILLS;
     let mut stills = BTreeMap::new();
     while let Ok((name, frame)) = rx.recv_timeout(until.saturating_duration_since(Instant::now())) {
         match frame {
@@ -215,8 +215,12 @@ pub fn run(preview: bool) -> iced_exwlshell::Result {
         default(info);
         std::process::abort();
     }));
-    let stills = stills();
-    tracing::info!("lock: {} stills, asking the compositor", stills.len());
+    crate::grain::set_pace(config.motion.pace().controls);
+    let monitors = hypr::monitors().unwrap_or_default();
+    let main = monitors.iter().find(|m| m.focused).map(|m| m.name.clone());
+    let started = Instant::now();
+    let stills = stills(&monitors);
+    tracing::info!("lock: {} stills in {} ms, asking the compositor", stills.len(), started.elapsed().as_millis());
 
     // Nothing typed here may ever reach the clipboard, and nothing is pasted.
     iced_exwlshell::disable_clipboard();
@@ -224,7 +228,7 @@ pub fn run(preview: bool) -> iced_exwlshell::Result {
     let boot = move || {
         // Held until the process ends.
         let _ = &instance;
-        App::boot(config.clone(), config_path.clone(), auth.clone(), stills.clone(), shell_events.clone(), preview)
+        App::boot(config.clone(), config_path.clone(), auth.clone(), main.clone(), stills.clone(), shell_events.clone(), preview)
     };
     iced_exwlshell::daemon(boot, NAMESPACE, App::update, App::view)
         .style(|_, theme: &iced::Theme| iced::theme::Style { background_color: Color::TRANSPARENT, text_color: theme.palette().text })
@@ -271,11 +275,13 @@ pub enum Message {
     /// The config file has the look.
     Saved,
     /// What the machine says now.
-    Vitals(Box<Machine>),
+    Vitals(Vec<core::readings::Reading>),
     /// The heartbeats go one step on.
     Beat,
     /// What plays.
     Media(media::Playing),
+    /// The picture of this cover, or none that can be shown.
+    Cover(Cover, Option<iced::widget::image::Handle>),
     /// One of the player's three controls.
     Player(Do),
     /// The knob of the player's line: to this part of the track, or by so
@@ -356,8 +362,11 @@ struct App {
     /// Connected outputs: wl_registry global name -> output name.
     outputs: BTreeMap<u32, String>,
     surfaces: BTreeMap<window::Id, Surface>,
-    /// Until the ground is flat.
-    stills: BTreeMap<String, Arc<Frozen>>,
+    /// The output that had the focus: the one with the field.
+    main: Option<String>,
+    /// The outputs whose ground comes as dots, and what they grow over until
+    /// it is flat.
+    stills: BTreeMap<String, Option<Arc<Frozen>>>,
     exit: Exit,
     shown: Option<Shown>,
     /// When the clock shows another minute, on the app's own time.
@@ -388,13 +397,14 @@ impl App {
         config: Config,
         config_path: PathBuf,
         auth: Arc<dyn Authenticator>,
+        main: Option<String>,
         stills: BTreeMap<String, Arc<Frozen>>,
         shell_events: ShellReceiver,
         preview: bool,
     ) -> (Self, Task<Message>) {
         let epoch = Instant::now();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ u64::from(std::process::id());
-        let mut lock = Lock::new(Duration::ZERO, config.motion.pace(), seed);
+        let mut lock = Lock::new(Duration::ZERO, config.motion.pace(), seed).with_shapes(config.lock.shapes.names());
         if preview {
             lock.locked();
         }
@@ -408,7 +418,8 @@ impl App {
             epoch,
             outputs: BTreeMap::new(),
             surfaces: BTreeMap::new(),
-            stills,
+            main,
+            stills: stills.into_iter().map(|(name, still)| (name, Some(still))).collect(),
             exit: Exit::No,
             shown: None,
             minute: Duration::ZERO,
@@ -454,8 +465,8 @@ impl App {
                 self.widths().remove(&id);
                 Task::none()
             }
-            Message::Vitals(machine) => {
-                self.vitals.set(readings(&machine));
+            Message::Vitals(now) => {
+                self.vitals.set(now);
                 Task::none()
             }
             Message::Beat => {
@@ -465,12 +476,23 @@ impl App {
             Message::Media(playing) => {
                 // As in the bar: a player with a title, or none.
                 let current = playing.current().filter(|m| m.title.as_deref().is_some_and(|t| !t.trim().is_empty())).cloned();
-                let was = self.media.take();
-                self.media = current.map(|m| {
-                    let same = was.filter(|(old, _)| old.cover == m.cover).map(|(_, picture)| picture);
-                    let picture = same.unwrap_or_else(|| cover(&m));
-                    (m, picture)
-                });
+                let same = self.media.take().filter(|(old, _)| current.as_ref().is_some_and(|m| m.cover == old.cover));
+                let new = if same.is_none() { current.as_ref().and_then(|m| m.cover.clone()) } else { None };
+                self.media = current.map(|m| (m, same.and_then(|(_, picture)| picture)));
+                new.map_or_else(Task::none, |cover| {
+                    blocking(move || {
+                        let picture = picture(&cover);
+                        (cover, picture)
+                    })
+                    .map(|(cover, picture)| Message::Cover(cover, picture))
+                })
+            }
+            Message::Cover(cover, picture) => {
+                if let Some((m, shown)) = &mut self.media
+                    && m.cover.as_ref() == Some(&cover)
+                {
+                    *shown = picture;
+                }
                 Task::none()
             }
             Message::Player(what) => match (&self.media, what) {
@@ -712,7 +734,7 @@ impl App {
         let view = self.lock.view(now);
         if !matches!(view.sheet, core::Sheet::Dots { .. }) || view.leaving {
             // The stills have done their part: they are freed here.
-            self.stills.clear();
+            self.stills.values_mut().for_each(|still| *still = None);
         }
         let local = chrono::Local::now();
         let shown = Shown {
@@ -741,9 +763,13 @@ impl App {
         if !surface.exit && !self.preview && matches!(self.exit, Exit::Playing | Exit::Gone) {
             return iced::widget::Space::new().into();
         }
-        let still = surface.output.as_ref().and_then(|name| self.stills.get(name));
+        let here = surface.output.as_deref();
+        let still = here.and_then(|name| self.stills.get(name));
+        // Until it is known which output this is, nothing of the ground shows.
+        let dots = here.is_none() || still.is_some();
+        let field = core::has_field(self.main.as_deref(), self.outputs.values().map(String::as_str), here);
         iced::widget::responsive(move |size| {
-            let cols = place::place(size.width, size.height, shown.vitals.readings().len(), shown.player.is_some()).cols;
+            let cols = place::place(size.width, size.height, shown.vitals.readings().len(), shown.player.is_some(), field).cols;
             self.widths().insert(id, cols);
             look::view(
                 look::Scene {
@@ -754,7 +780,9 @@ impl App {
                     time: &shown.time,
                     uptime: &shown.uptime,
                     mode: shown.mode,
-                    still,
+                    still: still.and_then(Option::as_ref),
+                    dots,
+                    field,
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
                 },
@@ -770,9 +798,9 @@ impl App {
         let watched = !self.surfaces.is_empty() && self.exit == Exit::No && !self.asleep;
         let beats = watched && self.config.motion.decor_ms > 0 && !self.vitals.readings().is_empty();
         Subscription::batch([
-            if watched { Subscription::run(vitals) } else { Subscription::none() },
+            if watched && !self.config.lock.info.is_empty() { Subscription::run_with(self.config.lock.info.clone(), vitals) } else { Subscription::none() },
             if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
-            if self.exit == Exit::No { Subscription::run(playing) } else { Subscription::none() },
+            if self.exit == Exit::No && self.config.lock.media { Subscription::run(playing) } else { Subscription::none() },
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
@@ -824,19 +852,23 @@ fn stroke(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> 
 }
 
 /// The readings, once a second, off the loop: files and NVML block.
-fn vitals() -> impl iced::futures::Stream<Item = Message> {
+fn vitals(info: &Vec<Info>) -> impl iced::futures::Stream<Item = Message> + use<> {
+    let info = info.clone();
     iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
         let Ok(mut sampler) = tokio::task::spawn_blocking(system::Sampler::new).await else { return };
         // A load needs two samples: the second one comes early.
         let mut wait = Duration::from_millis(200);
+        // The processes are read only for the line below a temperature.
+        let mut busy = true;
         loop {
             let sample = tokio::task::spawn_blocking(move || {
-                let machine = sampler.vitals();
-                (sampler, machine)
+                let sample = sampler.vitals(busy);
+                (sampler, sample)
             });
-            let Ok((back, machine)) = sample.await else { return };
+            let Ok((back, (machine, busiest))) = sample.await else { return };
             sampler = back;
-            if iced::futures::SinkExt::send(&mut out, Message::Vitals(Box::new(machine))).await.is_err() {
+            busy = shown_on(&machine, &info).contains(&Info::Temp);
+            if iced::futures::SinkExt::send(&mut out, Message::Vitals(readings(&machine, &info, busiest))).await.is_err() {
                 return;
             }
             tokio::time::sleep(std::mem::replace(&mut wait, Duration::from_secs(1))).await;
@@ -858,7 +890,7 @@ fn playing() -> impl iced::futures::Stream<Item = Message> {
         let reader = std::thread::Builder::new().name("mpris".into()).spawn(move || {
             let mut send = move |item| iced::futures::executor::block_on(iced::futures::SinkExt::send(&mut tx, item)).is_ok();
             let reader = match MediaReader::connect() {
-                Ok(reader) => reader,
+                Ok(reader) => reader.preferring(media::remembered().as_deref()),
                 Err(e) => return tracing::warn!("lock: no players: {e}"),
             };
             if !send(Item::Stop(reader.stop())) {
@@ -889,16 +921,16 @@ fn playing() -> impl iced::futures::Stream<Item = Message> {
 }
 
 /// The picture of what plays: a file the player names, or one the shell
-/// fetched before. The lock itself asks nothing of the web.
-fn cover(m: &Media) -> Option<iced::widget::image::Handle> {
-    let path = match m.cover.as_ref()? {
+/// fetched before. The lock itself asks nothing of the web. The bytes say
+/// what kind it is: a fetched cover has no ending. Blocking.
+fn picture(cover: &Cover) -> Option<iced::widget::image::Handle> {
+    let path = match cover {
         Cover::File(path) => path.clone(),
         Cover::Remote(url) => media::cover::fetched(url, &media::cover::folder()?)?,
     };
-    // shortcut: the file's first bytes are read on the loop; move it off when
-    // a cover on a slow disk is seen to hold a frame up.
-    image::image_dimensions(&path).ok()?;
-    Some(iced::widget::image::Handle::from_path(path))
+    let bytes = std::fs::read(path).ok()?;
+    image::ImageReader::new(std::io::Cursor::new(&bytes)).with_guessed_format().ok()?.into_dimensions().ok()?;
+    Some(iced::widget::image::Handle::from_bytes(bytes))
 }
 
 /// One order to the player, off the loop. In a dry run a player on the
@@ -964,6 +996,26 @@ mod tests {
     fn a_message_is_never_printed_with_what_was_typed() {
         let typed = press(letter("q"), Some("hunter2"), Modifiers::empty()).unwrap();
         assert_eq!(format!("{typed:?}"), "lock::Message");
+    }
+
+    #[test]
+    fn a_cover_is_known_by_its_bytes() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-lock-cover-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let shown = |name: &str, bytes: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, bytes).unwrap();
+            picture(&Cover::File(path)).is_some()
+        };
+        let one = image::RgbImage::from_pixel(8, 8, image::Rgb([200, 40, 90]));
+        for format in [image::ImageFormat::Jpeg, image::ImageFormat::Png, image::ImageFormat::WebP] {
+            let mut bytes = std::io::Cursor::new(Vec::new());
+            one.write_to(&mut bytes, format).unwrap();
+            // As the shell keeps a fetched one, and with the wrong ending.
+            assert!(shown("00ff", bytes.get_ref()) && shown("cover.png", bytes.get_ref()), "{format:?}");
+        }
+        assert!(!shown("words.jpg", b"not a picture") && picture(&Cover::File(dir.join("gone.jpg"))).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

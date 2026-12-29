@@ -103,7 +103,7 @@ fn thirteen_fit_then_the_row_shifts() {
     let mut l = lock();
     typed(&mut l, "1234567890123", ms(0));
     let v = l.view(ms(1000));
-    let fit = place::place(1920.0, 1080.0, 4, true).fit;
+    let fit = place::place(1920.0, 1080.0, 4, true, true).fit;
     assert_eq!((place::shift(v.shapes.len(), fit), place::caret(v.shapes.len(), fit), v.caret), (0.0, 13.0 * 48.0 + 1.0, true));
     assert_eq!(v.shapes[12].x, 12.0 * 48.0);
     typed(&mut l, "45", ms(1000));
@@ -341,13 +341,16 @@ fn every_part_arrives_when_the_design_says() {
     assert_eq!(at(380).plates, [1.0; 3]);
     assert_eq!(at(520).plates[0], 0.0);
     assert!(at(520).plates[1] > 0.0 && at(540).plates[1] == 0.0 && at(559).plates[2] > 0.0 && at(560).plates[2] == 0.0);
-    // Date, clock and four readings: 90 each, 16 apart, from 440.
-    assert_eq!((at(440).top, at(610).top), ([1.0; 6], [0.0; 6]));
-    assert!(at(456).top[0] < 1.0 && at(456).top[1] == 1.0 && at(529).top[0] > 0.0 && at(530).top[0] == 0.0);
-    assert_eq!((at(520).top[5], at(609).top[5] > 0.0), (1.0, true));
-    // What is on the plates: the ninth unit and on, so from 300 + 8 * 16.
-    assert_eq!((at(428).content, at(582).content), ([1.0; 5], [0.0; 5]));
-    assert!(at(429).content[0] < 1.0 && at(443).content[1] == 1.0);
+    // Date, clock and four readings: 90 each, as `motion.json` measured them.
+    assert_eq!((at(440).top, at(599).top), ([1.0; 6], [0.0; 6]));
+    assert!(at(454).top[0] < 1.0 && at(454).top[1] == 1.0 && at(529).top[0] > 0.0 && at(530).top[0] == 0.0);
+    assert_eq!((at(509).top[5], at(598).top[5] > 0.0), (1.0, true));
+    // What is on the plates.
+    assert_eq!((at(411).content, at(556).content), ([1.0; 5], [0.0; 5]));
+    assert!(at(412).content[0] < 1.0 && at(425).content[1] == 1.0);
+    // The title fades in while the column falls: from 260 for 320.
+    assert_eq!((at(260).title, at(580).title), (1.0, 0.0));
+    assert!(at(420).title > 0.0 && at(420).title < 1.0);
     // The dot field fades in from 560 for 420, evenly.
     assert_eq!((at(560).field, at(980).field), (1.0, 0.0));
     assert!((at(770).field - 0.5).abs() < 1e-3);
@@ -365,7 +368,7 @@ fn every_part_arrives_when_the_design_says() {
 
 fn numbers(v: &LockView) -> Vec<f32> {
     let p = v.parts;
-    [p.column, p.field, p.swirl_top, p.swirl_bottom, p.part, p.fade].into_iter().chain(p.plates).chain(p.top).chain(p.content).collect()
+    [p.column, p.title, p.field, p.swirl_top, p.swirl_bottom, p.part, p.fade, p.ground].into_iter().chain(p.plates).chain(p.top).chain(p.content).collect()
 }
 
 #[test]
@@ -382,7 +385,26 @@ fn an_unlock_that_comes_early_turns_everything_around_in_place() {
         // Dots that are not full yet stop growing.
         assert_eq!(after.sheet, before.sheet);
         assert_eq!(l.view(now + ms(100)).sheet, before.sheet);
+        // The ground leaves from its own place, wherever the column was: it
+        // is home until 200, and gone through the top at 500.
+        let ground = |t| l.view(now + ms(t)).parts.ground;
+        assert_eq!((ground(0), ground(200), ground(500)), (0.0, 0.0, 1.01), "cut at {cut}");
+        assert_eq!(l.view(now + ms(500)).parts.column, 1.01);
     }
+}
+
+#[test]
+fn only_the_shapes_the_config_names_are_drawn() {
+    let row = |set: &[&'static str]| {
+        let mut l = lock().with_shapes(set.to_vec());
+        typed(&mut l, &"a".repeat(60), ms(0));
+        names(&l.view(ms(0)))
+    };
+    // Three names: never the same one within two, and it ends.
+    let three = row(&["blob", "hex", "star"]);
+    assert_eq!(three.iter().collect::<std::collections::BTreeSet<_>>().len(), 3);
+    assert!(three.windows(3).all(|w| w[0] != w[1] && w[1] != w[2] && w[0] != w[2]), "{three:?}");
+    assert_eq!(row(&["pill"]), vec!["pill"; 60]);
 }
 
 #[test]
@@ -556,4 +578,15 @@ fn the_arrival_counts_from_the_first_frame_and_keeps_what_was_typed() {
     assert!(lock.is_locked());
     let late = lock.view(ms(150 + 320 + 420));
     assert_eq!(late.parts.column, 0.0);
+}
+
+#[test]
+fn one_output_has_the_field_and_never_none() {
+    let on = |main, outputs: &[&str]| outputs.iter().map(|o| has_field(main, outputs.iter().copied(), Some(o))).collect::<Vec<_>>();
+    assert_eq!(on(Some("DP-3"), &["DP-2", "DP-3"]), [false, true]);
+    // The one that had the focus is unplugged, or nobody knows which it was.
+    assert_eq!(on(Some("DP-3"), &["DP-2", "HDMI-A-1"]), [true, false]);
+    assert_eq!(on(None, &["DP-2", "DP-3"]), [true, false]);
+    // An output that is not known yet.
+    assert!(has_field(Some("DP-3"), ["DP-2"].into_iter(), None) && has_field(None, [].into_iter(), Some("DP-2")));
 }

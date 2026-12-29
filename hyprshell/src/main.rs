@@ -4,7 +4,9 @@
 //! diff -> only surfaces whose view changed are redrawn.
 
 mod agenda;
+mod answer;
 mod ask;
+mod ask_lists;
 mod buttons;
 mod color;
 mod edge;
@@ -44,7 +46,7 @@ use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
-use hyprshell_core::ask::Chat;
+use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList};
 use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Config, Does, Look};
 use hyprshell_core::game_mode::Turn;
@@ -232,6 +234,8 @@ pub enum Message {
     SideClose(Side),
     /// A hand on the ask panel.
     Ask(ask::Touch),
+    /// `copied` was said for long enough.
+    AskCopied,
     /// A piece of an answer, its end, or why there is none.
     AskReply(hyprshell_core::ask::Reply),
     /// The conversation of before the restart.
@@ -1029,6 +1033,10 @@ impl App {
                 self.reconcile()
             }
             Message::Media(media) => {
+                // The lock shows the same one, and has only this to know it by.
+                if let Some(player) = media.current().filter(|now| self.state.media.current().is_none_or(|was| was.key != now.key)) {
+                    media::remember(&player.key);
+                }
                 self.state.set_media(media);
                 self.reconcile()
             }
@@ -1223,6 +1231,9 @@ impl App {
                     let order = self.state.agenda_key(key);
                     return self.obey(order);
                 }
+                if let Some(key) = digit(&event).filter(|_| self.in_ask_list(id)) {
+                    return self.update(ask_hand(AskHand::Digit(key)));
+                }
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
@@ -1241,6 +1252,7 @@ impl App {
             Message::Arrow(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) => {
                 self.update(Message::Across(id, -by))
             }
+            Message::Arrow(id, by) if self.in_ask_list(id) => self.update(ask_hand(AskHand::Move(by))),
             Message::Arrow(id, by) => {
                 match (self.names.get(&id), self.state.open_quit_mut()) {
                     (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
@@ -1255,6 +1267,7 @@ impl App {
             // It moves no slider.
             Message::Tab(id, by) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Move(by))),
                 Some((_, Role::Side(Side::Left))) => {
                     self.state.ask.complete();
                     Task::batch([self.reconcile(), focus_ask(), iced::widget::operation::move_cursor_to_end(ask::FIELD)])
@@ -1281,7 +1294,10 @@ impl App {
             Message::Enter(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
-                Some((_, Role::Side(Side::Left))) => self.update(Message::Ask(ask::Touch::Send)),
+                Some((_, Role::Side(Side::Left))) => {
+                    let hand = if self.state.ask.menu.is_some() { AskHand::Enter } else { AskHand::Send };
+                    self.update(ask_hand(hand))
+                }
                 _ => Task::none(),
             },
             Message::Delete(id) => match self.names.get(&id) {
@@ -1454,19 +1470,34 @@ impl App {
                 };
                 Task::batch([self.reconcile(), then])
             }
-            Message::Ask(touch) => {
-                let job = match touch {
-                    ask::Touch::Type(text) => {
-                        self.state.ask.field = text;
-                        return self.reconcile();
-                    }
-                    ask::Touch::Pick(question) => self.state.ask(Some(question)),
-                    ask::Touch::Send => self.state.ask(None),
-                };
+            Message::Ask(ask::Touch::Link(url)) => {
+                if let Err(e) = apps::spawn(&["xdg-open".into(), url]) {
+                    tracing::warn!("a link of an answer: {e}");
+                }
+                focus_ask()
+            }
+            Message::Ask(ask::Touch::Copy(id, block)) => {
+                let Some(text) = self.state.ask.text(id, block) else { return Task::none() };
+                let _ = self.state.ask_hand(AskHand::Copied(Some((id, block))));
+                let said = Task::perform(tokio::time::sleep(COPIED), |()| Message::AskCopied);
+                Task::batch([self.reconcile(), iced::clipboard::write(text), focus_ask(), said])
+            }
+            Message::AskCopied => {
+                let _ = self.state.ask_hand(AskHand::Copied(None));
+                self.reconcile()
+            }
+            Message::Ask(ask::Touch::Hand(hand)) => {
+                // What stands in the thread, or comes to stand at its end.
+                let down = matches!(hand, AskHand::Pick(_) | AskHand::Send | AskHand::Again | AskHand::Chat(_) | AskHand::Enter | AskHand::Run(..));
+                let types = matches!(hand, AskHand::Type(_) | AskHand::Find(_));
+                let job = self.state.ask_hand(hand);
                 let answer = self.answer(job);
-                // Back to the end, wherever the thread was scrolled to.
-                let end = iced::widget::operation::scroll_to(ask::THREAD, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 0.0 });
-                Task::batch([self.reconcile(), focus_ask(), end, answer])
+                let end = match down {
+                    true => iced::widget::operation::snap_to(ask::THREAD, iced::widget::operation::RelativeOffset::END),
+                    false => Task::none(),
+                };
+                let focus = if types { Task::none() } else { self.focus_asked() };
+                Task::batch([self.reconcile(), focus, end, answer])
             }
             Message::AskReply(reply) => {
                 let job = self.state.ask_reply(reply);
@@ -1484,12 +1515,11 @@ impl App {
             }
             Message::Page(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => scroll_ask(id, by as f32 * ask::PAGE),
             Message::Fresh(id) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => {
-                let job = self.state.ask(Some("/clear"));
-                let answer = self.answer(job);
-                Task::batch([self.reconcile(), answer])
+                self.update(ask_hand(AskHand::New))
             }
             // A click beside the field takes its focus; it is for typing.
             Message::Pressed(id) => match self.names.get(&id) {
+                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Close)),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1737,6 +1767,7 @@ impl App {
                 self.telling = false;
                 self.tell_others()
             }
+            Message::Escape(id) if self.in_ask(id) && self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Close)),
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
@@ -1944,6 +1975,7 @@ impl App {
         let provider = self.state.provider;
         let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
         let chat = self.chat_read.then(|| self.state.ask.chat());
+        let asks = self.state.config.ask.clone();
         let run = move || {
             let failed = |title: &str, e: String| {
                 tracing::error!("{}: {title}: {e}", action.name());
@@ -1966,8 +1998,8 @@ impl App {
                 }
             }
             if action.ends() {
-                if let (Some(chat), Some(path)) = (chat, Chat::path()) {
-                    keep_chat(&path, &chat);
+                if let Some(chat) = chat {
+                    keep_chat(&chat, &asks);
                 }
                 if let (Some(notes), Some(path)) = (notes, history::path()) {
                     keep_notes(&path, &notes);
@@ -2314,6 +2346,25 @@ impl App {
         Task::run(rx, Message::AskReply)
     }
 
+    fn in_ask(&self, id: window::Id) -> bool {
+        matches!(self.names.get(&id), Some((_, Role::Side(Side::Left))))
+    }
+
+    /// The keys belong to the list of models or of tools.
+    fn in_ask_list(&self, id: window::Id) -> bool {
+        self.in_ask(id) && self.state.ask.menu.as_ref().is_some_and(|m| m.list != AskList::Chats)
+    }
+
+    /// Give the keyboard to what is typed in now; a list of models or tools
+    /// has no field, and takes it from the one below.
+    fn focus_asked(&self) -> Task<Message> {
+        iced::widget::operation::focus(match self.state.ask.menu.as_ref().map(|m| m.list) {
+            None => ask::FIELD,
+            Some(AskList::Chats) => ask_lists::FIND,
+            Some(_) => "nothing",
+        })
+    }
+
     fn in_colors(&self, id: window::Id) -> bool {
         matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) && self.state.color_open()
     }
@@ -2656,11 +2707,12 @@ impl App {
             self.notes_keeping = true;
             tasks.push(keep_notes_soon(self.state.notes.changes()));
         }
-        if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() && let Some(path) = Chat::path() {
+        if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() {
             self.chat_keeping = true;
             self.chat_kept = self.state.ask.changes();
             let chat = self.state.ask.chat();
-            tasks.push(blocking(move || keep_chat(&path, &chat)).map(|()| Message::ChatKept));
+            let asks = self.state.config.ask.clone();
+            tasks.push(blocking(move || keep_chat(&chat, &asks)).map(|()| Message::ChatKept));
         }
         // It went while a key or a button was still down.
         if self.vm.colors && !new.colors && self.state.colors_changed() {
@@ -2876,6 +2928,9 @@ impl App {
 // compositor's frame callback still limits what is presented.
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
 
+/// How long a button says `copied`.
+const COPIED: Duration = Duration::from_millis(1200);
+
 /// Hyprland's events say that something changed, not what it is now: ask.
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
@@ -2984,10 +3039,11 @@ fn keep_notes(path: &std::path::Path, notes: &[Note]) {
     }
 }
 
-/// Blocking.
-fn keep_chat(path: &std::path::Path, chat: &Chat) {
-    if let Err(e) = chat.save(path) {
-        tracing::error!("{}: {e}", path.display());
+/// What goes on after a restart, and its file among the chats. Blocking.
+fn keep_chat(chat: &Chat, settings: &hyprshell_core::ask::Settings) {
+    let after = Chat::path().map_or(Ok(()), |path| chat.save(&path));
+    if let Err(e) = after.and(chat.keep(settings)) {
+        tracing::error!("the conversation is not kept: {e}");
     }
 }
 
@@ -3188,14 +3244,24 @@ fn run_at(place: Option<char>) -> Task<Message> {
     )
 }
 
+fn ask_hand(hand: AskHand) -> Message {
+    Message::Ask(ask::Touch::Hand(hand))
+}
+
+/// A digit that was pressed alone.
+fn digit(event: &iced::Event) -> Option<usize> {
+    use iced::keyboard::{Event::KeyPressed, Key};
+    let iced::Event::Keyboard(KeyPressed { key: Key::Character(c), modifiers, repeat: false, .. }) = event else { return None };
+    c.parse().ok().filter(|_| modifiers.is_empty())
+}
+
 fn focus_ask() -> Task<Message> {
     iced::widget::operation::focus(ask::FIELD)
 }
 
 /// Down the thread by this much.
 fn scroll_ask(id: window::Id, by: f32) -> Task<Message> {
-    // Counted from the end, where the thread is held.
-    let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: -by };
+    let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: by };
     // The widgets are not drawn again by themselves.
     Task::batch([iced::widget::operation::scroll_by(ask::THREAD, by), Task::done(Message::Redraw(id))])
 }

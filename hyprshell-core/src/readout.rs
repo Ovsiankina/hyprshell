@@ -8,7 +8,7 @@
 
 use crate::media::{Deck, Do};
 use crate::state::{Keys, State};
-use crate::system::{Process, Sample, text};
+use crate::system::{self, Process, Sample, text};
 use crate::vitals::sysfs::Battery;
 use crate::vitals::trace::{READOUT, Trace};
 use crate::vitals::{Reading, Vital};
@@ -18,8 +18,6 @@ use std::time::Duration;
 const GB: f64 = 1_073_741_824.0;
 /// A thread is busy from this load on, in percent.
 const BUSY: f32 = 50.0;
-/// The name of a process is cut to this, so that its load fits beside it.
-const NAME: usize = 16;
 
 /// A cell of the bar that a readout rises above.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -270,10 +268,10 @@ fn busy(sample: &Sample) -> Option<String> {
 
 /// The process that takes the most of the whole cpu. Empty as above.
 fn busiest(processes: &[Process]) -> Option<String> {
-    let load = |p: &Process| p.cpu.unwrap_or(-1.0);
-    let top = processes.iter().max_by(|a, b| load(a).total_cmp(&load(b)))?;
-    let name: String = top.name.chars().take(NAME).collect();
-    Some(top.cpu.map_or(String::new(), |cpu| format!("{}, {cpu:.0}%", name.to_lowercase())))
+    match system::busiest(processes) {
+        Some((name, load)) => Some(format!("{name}, {load:.0}%")),
+        None => (!processes.is_empty()).then(String::new),
+    }
 }
 
 #[cfg(test)]

@@ -126,8 +126,10 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("hyprshellctl light down"), { l
 Turning `gamemode` off reloads Hyprland's config, as Quickshell
 does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
 
-In the ask panel: tab writes a `/command` out, page up and page down scroll by
-half a page, ctrl+shift+o starts over like `/clear`.
+In the ask panel: tab writes a `/command` out, up, down, page up and page down
+scroll, ctrl+shift+o is `new`. In the list of models or tools: up and down, enter,
+and 1 to 4 for a model. In `find a chat` enter opens the first one. Esc closes the
+list first, then the panel.
 
 In the control menu, once it was clicked: page up and page down turn the month
 (so does the wheel over it), with ctrl the tab; `n` writes a new task; space or
@@ -266,8 +268,8 @@ when Quickshell goes.
 | bar: hover popups | those of the vitals, the player and the weather work. The clock's: **waiting for its design** |
 | bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
-| the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |
-| the assistant's markdown, and buttons to copy, ask again, edit and delete | **NO REPLACEMENT.** They wait for their design |
+| the assistant's tools, model list, saved chats | work in the ask panel: `chats`, `new`, the two buttons under the field, and `run`, `always`, `no` under what it wants to do. The typed commands still work |
+| the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
@@ -340,3 +342,8 @@ that is already in the file, `pidof hyprlock || hyprlock`, and restart hypridle.
 If the lock's process ever dies while locked, the session **stays locked** and
 Hyprland says so on a dark screen. From a TTY (Ctrl+Alt+F3, log in):
 `hyprctl --instance 0 eval 'hl.clear_crashed_lockscreen()'`.
+
+With `hl.config({ misc = { allow_session_lock_restore = true } })` in your
+`hyprland.lua` a new lock may take over from one that died: `hyprshell lock` from
+that TTY (with the session's `WAYLAND_DISPLAY`), and the password opens it. The
+design asks for it; the shell does not set it.

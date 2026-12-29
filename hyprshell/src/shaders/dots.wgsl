@@ -7,7 +7,8 @@ struct Dots {
     ground: vec4<f32>,
     // The widget's corner and size in physical pixels of the render target.
     rect: vec4<f32>,
-    // Milliseconds of the design's 640 since the lock started; then unused.
+    // Milliseconds of the design's 640 since the lock started. On the way out:
+    // how much the left and the right edge closed in, how far it was lifted.
     time: vec4<f32>,
 };
 
@@ -37,7 +38,8 @@ fn dot_radius(a: f32) -> f32 {
 @fragment
 fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let size = u.rect.zw;
-    let pos = in.position.xy - u.rect.xy;
+    let pos = in.position.xy - u.rect.xy + vec2<f32>(0.0, u.time.w);
+    if (pos.x < u.time.y || pos.x > size.x - u.time.z || pos.y > size.y) { return vec4<f32>(0.0); }
     let pitch = size.y / 72.0;
     // Origin bottom left, 1 unit = 1 cell.
     let p = vec2<f32>(pos.x, size.y - pos.y) / pitch;

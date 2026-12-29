@@ -81,10 +81,7 @@ pub(super) fn send(address: Address, media: &Media, call: Call) -> Result<(), Me
 /// while the shell is hidden and follows nothing. `last` is the one it was
 /// when the shell last looked, and wins over an equal.
 pub fn find(last: Option<&str>) -> Result<Option<Media>, MediaError> {
-    let mut reader = MediaReader::connect()?;
-    if let Some(last) = last {
-        reader.players.prefer(last);
-    }
+    let reader = MediaReader::connect()?.preferring(last);
     Ok(reader.players.playing().current().cloned())
 }
 

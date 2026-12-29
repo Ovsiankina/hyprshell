@@ -44,8 +44,9 @@ pub struct Place {
     pub fit: usize,
 }
 
-/// `cells` readings are shown, and a player or none.
-pub fn place(w: f32, h: f32, cells: usize, player: bool) -> Place {
+/// `cells` readings are shown, a player or none, and the field with the day
+/// and night plate, or neither of the two: then the player hangs lowest.
+pub fn place(w: f32, h: f32, cells: usize, player: bool, field: bool) -> Place {
     let (lx, lw) = ((w * 0.09).round(), (w * 0.34).round());
     let right = lx + lw + RAIL;
     let pitch = (h * 0.026).min((w * 0.57 - 140.0) / 33.0).floor().max(1.0);
@@ -54,7 +55,7 @@ pub fn place(w: f32, h: f32, cells: usize, player: bool) -> Place {
     // The lowest plate ends 1.05 column offsets above the floor.
     let mode = (h - lx * 1.05).round() - MODE.1;
     let above = |y: f32, height: f32| y - GAP - height;
-    let player = player.then(|| above(mode, PLAYER.1));
+    let player = player.then(|| if field { above(mode, PLAYER.1) } else { mode + MODE.1 - PLAYER.1 });
     let password = above(player.unwrap_or(mode), PASSWORD.1);
     // A plate shows its round end: 20px stay free beside the widest.
     let shrink = (PASSWORD.0 + 20.0 - (w - right)).max(0.0);
@@ -83,7 +84,7 @@ mod tests {
     /// `docs/design/lock/source/geometry.txt`.
     #[test]
     fn at_1920_by_1080_every_part_is_where_the_design_measured_it() {
-        let p = place(1920.0, 1080.0, 4, true);
+        let p = place(1920.0, 1080.0, 4, true, true);
         assert_eq!((p.lx, p.lw, p.right), (173.0, 653.0, 846.0));
         assert!(near(p.top, 103.7));
         assert_eq!((p.pitch, p.cols), (28.0, 35));
@@ -93,7 +94,7 @@ mod tests {
 
     #[test]
     fn three_readings_share_the_width_of_four_and_no_player_lets_the_password_down() {
-        let p = place(1920.0, 1080.0, 3, false);
+        let p = place(1920.0, 1080.0, 3, false, true);
         // 3 * 48 * 6 + 2 * 24 = 912 = 4 * 35 * 6 + 3 * 24.
         assert_eq!(p.cols, 48);
         assert_eq!(p.player, None);
@@ -103,16 +104,24 @@ mod tests {
     #[test]
     fn the_monitors_on_the_desk() {
         for w in [2560.0, 3440.0] {
-            let p = place(w, 1440.0, 3, true);
+            let p = place(w, 1440.0, 3, true, true);
             assert_eq!((p.pitch, p.cols, p.shrink, p.fit), (37.0, 64, 0.0, 13), "{w}");
             assert_eq!(p.right, (w * 0.09).round() + (w * 0.34).round() + 20.0);
         }
     }
 
     #[test]
+    fn without_a_field_the_player_hangs_where_the_lowest_plate_ends() {
+        let (with, without) = (place(1920.0, 1080.0, 4, true, true), place(1920.0, 1080.0, 4, true, false));
+        assert_eq!(without.player.unwrap() + PLAYER.1, with.mode + MODE.1);
+        assert_eq!((without.top, without.right, without.cols), (with.top, with.right, with.cols));
+        assert_eq!(place(1920.0, 1080.0, 4, false, false).player, None);
+    }
+
+    #[test]
     fn a_narrow_output_gets_narrower_plates_and_fewer_shapes() {
         // 1920 x 1080 at a scale of 1.25.
-        let p = place(1536.0, 864.0, 3, true);
+        let p = place(1536.0, 864.0, 3, true, true);
         assert_eq!((p.right, p.shrink, p.fit), (680.0, 44.0, 12));
         assert_eq!((shift(12, p.fit), shift(14, p.fit), caret(14, p.fit)), (0.0, -96.0, 12.0 * 48.0 + 1.0));
         assert_eq!((caret(0, 13), caret(2, 13)), (0.0, 97.0));
