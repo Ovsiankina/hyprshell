@@ -100,7 +100,8 @@ impl State {
                 None
             }
             Hand::Pin(key) => {
-                let item = self.tray.items.iter().find(|i| i.key == key)?;
+                // One without a word cannot be named in the config.
+                let item = self.tray.items.iter().find(|i| i.key == key && !i.word().is_empty())?;
                 let pins = &mut self.config.bar.tray;
                 match pins.iter().any(|word| item.is_called(word)) {
                     true => pins.retain(|word| !item.is_called(word)),
@@ -263,6 +264,10 @@ mod tests {
         assert_eq!(s.tray_hand("DP-2", Hand::Pin("mail".into())), None);
         assert_eq!(s.config.bar.tray, ["CHAT", "mail"]);
         s.tray_hand("DP-2", Hand::Pin("chat".into()));
+        assert_eq!(s.config.bar.tray, ["mail"]);
+        // One that says nothing about itself has no word for the config.
+        s.set_tray(Tray { items: vec![Item { key: "dumb".into(), ..Item::default() }], menu: None });
+        s.tray_hand("DP-2", Hand::Pin("dumb".into()));
         assert_eq!(s.config.bar.tray, ["mail"]);
     }
 

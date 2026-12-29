@@ -58,7 +58,7 @@ const READER_RETRY: Duration = Duration::from_secs(3);
 const VITALS_EVERY: Duration = Duration::from_secs(1);
 const MACHINE_FIRST: Duration = Duration::from_millis(200);
 
-/// Re-read the config whenever its file changes.
+/// Says so whenever the config file changes.
 pub fn config_file(path: PathBuf) -> Subscription<Message> {
     Subscription::run_with(path, |path| {
         let path = path.clone();
@@ -84,8 +84,7 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
                         Err(e) => tracing::warn!("cannot watch {}: {e}", path.display()),
                     }
                 }
-                let result = load(&path);
-                if out.send(Message::ConfigLoaded(result)).await.is_err() {
+                if out.send(Message::ConfigChanged).await.is_err() {
                     break;
                 }
             }
@@ -215,7 +214,8 @@ fn picture(id: &str, (w, h): (u32, u32)) -> Option<Vec<u8>> {
     Some(small.into_rgba8().into_raw())
 }
 
-/// Load the file; a missing file is the default config, not an error.
+/// Load the file at start: a missing one is the default config, not an error.
+/// For later see [`Config::again`].
 pub fn load(path: &Path) -> Result<Config, String> {
     if !path.exists() {
         tracing::warn!("{} does not exist; using built-in defaults", path.display());

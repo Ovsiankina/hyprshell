@@ -716,6 +716,16 @@ impl Config {
         Self::parse(&text).map_err(|e| e.of(path))
     }
 
+    /// The file once more, for a shell that runs. One that has vanished is no
+    /// wish for the defaults, unless they are what runs: an editor or a new
+    /// link may be about to put it back.
+    pub fn again(path: &Path, running: &Config) -> Result<Self, ConfigError> {
+        match Self::load(path) {
+            Err(ConfigError::Io { source, .. }) if source.kind() == std::io::ErrorKind::NotFound && *running == Self::default() => Ok(Self::default()),
+            result => result,
+        }
+    }
+
     pub fn parse(text: &str) -> Result<Self, ParseError> {
         let config: Config = toml::from_str(text).map_err(ParseError::Toml)?;
         let problems = config.validate();
@@ -1015,6 +1025,7 @@ fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<()
     if new == text {
         return Ok(());
     }
+    Config::parse(&new).map_err(|e| e.of(path))?;
     write_atomic(path, &new).map_err(|source| ConfigError::Write { path: path.to_path_buf(), source })
 }
 
@@ -1720,6 +1731,30 @@ mod tests {
         assert_eq!(write("", &[]), "");
         std::fs::remove_file(&path).unwrap();
         assert!(Config::parse("[bar]\ntray = [\"a\", \" \"]\n").is_err());
+    }
+
+    #[test]
+    fn the_shell_writes_nothing_it_would_reject() {
+        let path = std::env::temp_dir().join(format!("hyprshell-unwritten-{}.toml", std::process::id()));
+        std::fs::write(&path, "[bar]\nworkspaces = 5\n").unwrap();
+        let look = Look { tray: vec![String::new()], ..Look::of(&Config::load(&path).unwrap()) };
+        let problem = write_look(&path, &look).map_err(|e| e.to_string());
+        let kept = std::fs::read_to_string(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        assert!(problem.is_err_and(|e| e.contains("bar.tray")));
+        assert_eq!(kept, "[bar]\nworkspaces = 5\n");
+    }
+
+    #[test]
+    fn a_file_that_vanishes_leaves_the_config_that_runs() {
+        let path = std::env::temp_dir().join(format!("hyprshell-gone-{}.toml", std::process::id()));
+        std::fs::write(&path, "[apps]\nfollow = []\n").unwrap();
+        let running = Config::again(&path, &Config::default()).unwrap();
+        assert!(running.apps.follow.is_empty());
+        std::fs::remove_file(&path).unwrap();
+        assert!(Config::again(&path, &running).is_err(), "in the defaults every program follows");
+        // There never was one: the defaults are what runs.
+        assert_eq!(Config::again(&path, &Config::default()).unwrap(), Config::default());
     }
 
     #[test]

@@ -170,7 +170,7 @@ fn main() -> iced_exwlshell::Result {
 pub enum Message {
     Shell(ShellEvent),
     WindowClosed(window::Id),
-    ConfigLoaded(Result<Config, String>),
+    ConfigChanged,
     Hypr(hypr::Event),
     HyprDisconnected,
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
@@ -408,7 +408,8 @@ pub enum Message {
     /// The agenda's file is written.
     AgendaKept,
     /// The config file has this look now, or could not be written.
-    Saved(Look),
+    /// The look that was written, and whether it is in the file now.
+    Saved(Look, bool),
     /// The time the view-model asked to be woken at.
     Wake,
     /// Esc on a surface that holds the keyboard.
@@ -884,11 +885,7 @@ impl App {
         .map(|(file, drain)| Message::BatteryFound(file, drain));
         // Known before the menu opens: without it there is no button.
         let power = blocking(Power::read).map(Message::PowerRead);
-        // Not with the defaults a broken file leaves.
-        let dress = match app.state.config_error {
-            None => app.dress_apps(app.state.config.apps.clone(), app.state.config.colors.clone()),
-            Some(_) => Task::none(),
-        };
+        let dress = app.dress_apps(app.state.config.apps.clone(), app.state.config.colors.clone());
         (app, Task::batch([hypr_start(), awake, power, battery, dress]))
     }
 
@@ -975,7 +972,8 @@ impl App {
                     false => Task::none(),
                 }
             }
-            Message::ConfigLoaded(mut result) => {
+            Message::ConfigChanged => {
+                let mut result = self.read_config();
                 // The file may still have the look before the last click.
                 if let (Ok(config), Some(look)) = (&mut result, &self.saving) {
                     look.clone().put(config);
@@ -985,11 +983,9 @@ impl App {
                     Err(e) => tracing::error!("{e}"),
                 }
                 // The file's colors, not those of a dot in the hand.
-                let dress = match &result {
-                    Ok(config) => self.dress_apps(config.apps.clone(), config.colors.clone()),
-                    Err(_) => Task::none(),
-                };
-                Task::batch([self.set_config(result), dress])
+                let wear = result.as_ref().ok().map(|config| (config.apps.clone(), config.colors.clone()));
+                let set = self.set_config(result);
+                Task::batch([set, wear.map_or_else(Task::none, |(apps, colors)| self.dress_apps(apps, colors))])
             }
             Message::Hypr(event) => match event {
                 hypr::Event::Workspace { .. } => {
@@ -1289,7 +1285,7 @@ impl App {
             }
             Message::Ctl(Command::Reload) => {
                 tracing::info!("hyprshellctl reload");
-                let result = subscriptions::load(&self.config_path);
+                let result = self.read_config();
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
@@ -2041,9 +2037,11 @@ impl App {
                 self.awake = lock;
                 self.reconcile()
             }
-            Message::Saved(look) => match self.saving.take() {
+            Message::Saved(look, kept) => match self.saving.take() {
                 // It was changed again while the file was written.
                 Some(newer) if newer != look => self.save(newer),
+                // What is not in the file is nobody else's either.
+                _ if !kept => Task::none(),
                 _ => {
                     self.news = Told::of(&look);
                     Task::batch([self.dress_apps(look.apps, look.colors), self.tell_others()])
@@ -2385,6 +2383,10 @@ impl App {
         Task::batch(light.into_iter().chain([night]).chain(notes))
     }
 
+    fn read_config(&self) -> Result<Config, String> {
+        Config::again(&self.config_path, &self.state.config).map_err(|e| e.to_string())
+    }
+
     fn set_config(&mut self, result: Result<Config, String>) -> Task<Message> {
         let before = self.state.config.control.awake;
         self.state.set_config(result);
@@ -2704,17 +2706,19 @@ impl App {
         self.saving = Some(look.clone());
         let path = self.config_path.clone();
         let write = move || {
-            if let Err(e) = config::write_look(&path, &look) {
-                tracing::error!("the look is not kept: {e}");
-            }
-            look
+            let kept = config::write_look(&path, &look).map_err(|e| tracing::error!("the look is not kept: {e}")).is_ok();
+            (look, kept)
         };
-        blocking(write).map(Message::Saved)
+        blocking(write).map(|(look, kept)| Message::Saved(look, kept))
     }
 
     /// The programs of `[apps]` get these colors: one writing at a time, and
-    /// the last colors always. Files that are right already are left alone.
+    /// the last colors always. Files that are right already are left alone. Not
+    /// while the config is rejected: what runs then is not what the user wrote.
     fn dress_apps(&mut self, apps: Apps, colors: Colors) -> Task<Message> {
+        if self.state.config_error.is_some() {
+            return Task::none();
+        }
         self.wear = Some((apps, colors));
         self.dress_next()
     }
