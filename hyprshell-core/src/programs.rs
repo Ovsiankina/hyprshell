@@ -262,12 +262,49 @@ fn qt(p: &Palette) -> String {
     format!("[ColorScheme]\nactive_colors={0}\ninactive_colors={0}\ndisabled_colors={1}\n", list(on), list(off))
 }
 
+/// The color sets of a KDE program: section, key, value.
+fn kde(p: &Palette) -> Vec<(&'static str, &'static str, String)> {
+    let term = Code::of(p, false).term;
+    let sets = [
+        ("Colors:Window", p.ground, p.plate),
+        ("Colors:View", p.plate_hi, p.plate),
+        ("Colors:Button", p.plate, p.plate_hi),
+        ("Colors:Header", p.plate, p.ground),
+        // KConfig's way to write a group in a group.
+        ("Colors:Header][Inactive", p.plate, p.ground),
+        ("Colors:Complementary", p.plate, p.ground),
+        ("Colors:Tooltip", p.plate, p.ground),
+        ("Colors:Selection", p.accent_fill, p.accent_fill),
+    ];
+    let set = |(section, bg, alternate): (&'static str, Rgba, Rgba)| {
+        let selected = bg == p.accent_fill;
+        let on = |c: Rgba| if selected { p.on_accent } else { c };
+        let reads = |i: usize| on(term[i].readable(&[bg, alternate], 4.5));
+        [
+            ("BackgroundNormal", bg),
+            ("BackgroundAlternate", alternate),
+            ("DecorationFocus", p.accent_fill),
+            ("DecorationHover", p.accent_fill),
+            ("ForegroundNormal", on(p.ink)),
+            ("ForegroundInactive", on(p.ink_2)),
+            ("ForegroundActive", on(p.accent)),
+            ("ForegroundLink", on(p.accent)),
+            ("ForegroundVisited", on(p.accent)),
+            ("ForegroundNegative", reads(1)),
+            ("ForegroundPositive", reads(2)),
+            ("ForegroundNeutral", reads(3)),
+        ]
+        .map(|(key, c)| (section, key, c.hex().to_lowercase()))
+    };
+    sets.into_iter().flat_map(set).collect()
+}
+
 /// What the shell changes in a file of the user's.
 enum Edit {
     /// A line at the end, where it wins over what is above it.
     Line(&'static str),
-    /// Keys of a section.
-    Ini(&'static str, [(&'static str, String); 2]),
+    /// Section, key and value.
+    Ini(Vec<(&'static str, &'static str, String)>),
     /// Keys of an object with comments.
     Json([(&'static str, String); 2]),
 }
@@ -277,7 +314,7 @@ impl Edit {
         match self {
             Self::Line(line) if text.lines().any(|l| l.trim() == *line) => Ok(text.into()),
             Self::Line(line) => Ok(format!("{text}{}{line}\n", if text.is_empty() || text.ends_with('\n') { "" } else { "\n" })),
-            Self::Ini(section, keys) => Ok(keys.iter().fold(text.to_string(), |text, (key, value)| ini_set(&text, section, key, Some(value)))),
+            Self::Ini(keys) => Ok(keys.iter().fold(text.to_string(), |text, (section, key, value)| ini_set(&text, section, key, Some(value)))),
             // The last one first: each goes to the top.
             Self::Json(keys) => keys.iter().rev().try_fold(text.to_string(), |text, (key, value)| json_set(&text, key, Some(value))),
         }
@@ -287,8 +324,8 @@ impl Edit {
     fn take(&self, text: &str, before: &str) -> Result<String, String> {
         match self {
             Self::Line(line) => Ok(text.split_inclusive('\n').filter(|l| l.trim() != *line).collect()),
-            Self::Ini(section, keys) => {
-                Ok(keys.iter().fold(text.to_string(), |text, (key, _)| ini_set(&text, section, key, ini_get(before, section, key))))
+            Self::Ini(keys) => {
+                Ok(keys.iter().fold(text.to_string(), |text, (section, key, _)| ini_set(&text, section, key, ini_get(before, section, key))))
             }
             Self::Json(keys) => keys.iter().try_fold(text.to_string(), |text, (key, _)| {
                 let old = json_find(before, key)?.value;
@@ -389,7 +426,7 @@ fn json_set(text: &str, key: &str, value: Option<&str>) -> Result<String, String
 
 /// One program's files.
 struct Place {
-    /// The folder that is there when the program is used; GTK's are made.
+    /// What is there when the program is used; GTK's folders are made.
     needs: Option<&'static str>,
     own: Option<(&'static str, String)>,
     theirs: String,
@@ -407,8 +444,12 @@ impl Program {
             Self::Qt => {
                 let scheme = "qt6ct/colors/hyprshell.conf";
                 let path = home.config.join(scheme).to_string_lossy().into_owned();
-                let keys = [("custom_palette", "true".to_string()), ("color_scheme_path", path)];
-                vec![Place { needs: Some("qt6ct"), own: Some((scheme, qt(p))), theirs: "qt6ct/qt6ct.conf".into(), edit: Edit::Ini("Appearance", keys) }]
+                let keys = vec![("Appearance", "custom_palette", "true".to_string()), ("Appearance", "color_scheme_path", path)];
+                vec![
+                    Place { needs: Some("qt6ct"), own: Some((scheme, qt(p))), theirs: "qt6ct/qt6ct.conf".into(), edit: Edit::Ini(keys) },
+                    // What is read with QT_QPA_PLATFORMTHEME=kde, and by KDE's programs.
+                    Place { needs: Some("kdeglobals"), own: None, theirs: "kdeglobals".into(), edit: Edit::Ini(kde(p)) },
+                ]
             }
             Self::Kitty => vec![Place {
                 needs: Some("kitty"),
@@ -484,7 +525,7 @@ impl Home {
 
     /// Whether anything was another one.
     fn give(&self, place: &Place) -> Result<bool, String> {
-        if place.needs.is_some_and(|folder| !self.config.join(folder).is_dir()) {
+        if place.needs.is_some_and(|path| !self.config.join(path).exists()) {
             return Ok(false);
         }
         let theirs = self.config.join(&place.theirs);
@@ -578,7 +619,14 @@ fn tell(program: Program, on: bool, night: bool, home: &Home, run: &dyn Runner) 
         // Every kitty reads its files again.
         Program::Kitty => run.run(&["pkill", "-USR1", "-x", "kitty"]).map(drop),
         Program::Gtk => prefer(on, night, home, run),
-        Program::Qt | Program::Vscode => Ok(()),
+        // KDE's programs read kdeglobals again: the toolbars at the first, the rest at the second, where 0 is the palette.
+        Program::Qt => [
+            &["/kdeglobals", "--signal", "org.kde.kconfig.notify.ConfigChanged", "@a{saay} {'Colors:Header': [b'BackgroundNormal']}"][..],
+            &["/KGlobalSettings", "--signal", "org.kde.KGlobalSettings.notifyChange", "0", "0"],
+        ]
+        .iter()
+        .try_for_each(|signal| run.run(&[&["gdbus", "emit", "--session", "--object-path"], *signal].concat()).map(drop)),
+        Program::Vscode => Ok(()),
     };
     if let Err(e) = said {
         tracing::debug!("{}: {e}", program.name());
@@ -699,6 +747,10 @@ mod tests {
     }
 
     const SETTINGS: &str = "// mine\n{\n  \"a\": [1, 2,], // one\n  \"editor.tokenColorCustomizations\": { \"strings\": \"#111111\" /* so */ },\n  \"b\": \"{\",\n}\n";
+    const TOLD: [&str; 2] = [
+        "gdbus emit --session --object-path /kdeglobals --signal org.kde.kconfig.notify.ConfigChanged @a{saay} {'Colors:Header': [b'BackgroundNormal']}",
+        "gdbus emit --session --object-path /KGlobalSettings --signal org.kde.KGlobalSettings.notifyChange 0 0",
+    ];
     const QT: &str = "[Appearance]\ncolor_scheme_path=/usr/share/x.conf\nstyle=Fusion\n\n[Fonts]\ncustom_palette=no\n";
 
     #[test]
@@ -727,6 +779,8 @@ mod tests {
         assert_eq!(run.since(), [
             "gsettings get org.gnome.desktop.interface color-scheme",
             "gsettings set org.gnome.desktop.interface color-scheme prefer-light",
+            TOLD[0],
+            TOLD[1],
             "pkill -USR1 -x kitty",
         ]);
 
@@ -743,7 +797,7 @@ mod tests {
         // A line of the user's own meanwhile stays.
         bench.put("kitty/kitty.conf", "font_size 12\nbackground #000000\ninclude hyprshell.conf\nfont_size 13\n");
         assert_eq!(follow(&home, &Apps { follow: vec![], ..all.clone() }, &day, &run), [""; 0]);
-        assert_eq!(run.since(), ["gsettings set org.gnome.desktop.interface color-scheme default", "pkill -USR1 -x kitty"]);
+        assert_eq!(run.since(), ["gsettings set org.gnome.desktop.interface color-scheme default", TOLD[0], TOLD[1], "pkill -USR1 -x kitty"]);
         let mut after = before.clone();
         after.iter_mut().find(|f| f.0.contains("kitty")).unwrap().1.push_str("font_size 13\n");
         after.iter_mut().find(|f| f.0.contains("gtk")).unwrap().1.push('\n');
@@ -768,6 +822,34 @@ mod tests {
         follow(&home, &Apps::default(), &Colors::default(), &run);
         follow(&home, &Apps { follow: vec![], ..Apps::default() }, &Colors::default(), &run);
         assert_eq!(bench.all(), []);
+    }
+
+    #[test]
+    fn kde_programs_get_the_colors_in_kdeglobals_and_open_ones_are_told() {
+        let kde = "[Colors:Header][Inactive]\nBackgroundNormal=#1d1d1e\n\n[Colors:Window]\nBackgroundNormal=#1d1d1e\nForegroundNormal=#c6c6c6\n\n[General]\nColorScheme=Mine\n\n[KDE]\nwidgetStyle=Darkly\n";
+        let bench = Bench::new("kde");
+        bench.put("kdeglobals", kde);
+        let (home, run) = (Home::bench(&bench.0), Said::default());
+        let only = Apps { follow: vec![Program::Qt], ..Apps::default() };
+        for colors in [Colors::default(), Colors { mode: Mode::Night, ..Colors::default() }] {
+            let p = Palette::of(&colors);
+            assert_eq!(follow(&home, &only, &colors, &run), [""; 0]);
+            let new = bench.get("kdeglobals").unwrap();
+            let says = |section, key| Rgba::parse_hex(ini_get(&new, section, key).unwrap()).unwrap().hex();
+            assert_eq!(says("Colors:Window", "BackgroundNormal"), p.ground.hex());
+            assert_eq!(says("Colors:Window", "ForegroundNormal"), p.ink.hex());
+            assert_eq!(says("Colors:View", "BackgroundNormal"), p.plate_hi.hex());
+            assert_eq!(says("Colors:Header][Inactive", "BackgroundNormal"), p.plate.hex());
+            assert_eq!(says("Colors:Selection", "BackgroundNormal"), p.accent_fill.hex());
+            assert!(new.contains("[KDE]\nwidgetStyle=Darkly\n"), "{new}");
+            assert_eq!(ini_get(&new, "General", "ColorScheme"), Some("Mine"));
+            assert_eq!(run.since(), TOLD);
+            assert_eq!((follow(&home, &only, &colors, &run), run.since()), (vec![], vec![]));
+        }
+        follow(&home, &Apps { follow: vec![], ..only }, &Colors::default(), &run);
+        let after = bench.get("kdeglobals").unwrap();
+        assert!(after.starts_with(kde), "{after}");
+        assert_eq!((ini_get(&after, "Colors:View", "BackgroundNormal"), run.since()), (None, TOLD.map(String::from).to_vec()));
     }
 
     #[test]

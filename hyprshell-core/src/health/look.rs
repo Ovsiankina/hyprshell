@@ -356,7 +356,7 @@ fn wallpaper(facts: &Facts, lines: &mut Lines) {
     }
     folder(lines, "config", Config::default_path().canonicalize().ok().and_then(|p| Some(p.parent()?.to_path_buf())).or_else(|| Config::default_path().parent().map(Path::to_path_buf)));
     let tell = first(&facts.config.colors.apply);
-    let mut optional = vec![("magick", "avif as wallpaper"), ("hyprpicker", "color from the screen"), ("gsettings", "light and dark for gtk programs"), ("pkill", "new colors in open kittys")];
+    let mut optional = vec![("magick", "avif as wallpaper"), ("hyprpicker", "color from the screen"), ("gsettings", "light and dark for gtk programs"), ("pkill", "new colors in open kittys"), ("gdbus", "new colors in open kde programs")];
     if !tell.is_empty() {
         optional.push((&tell, "colors.apply"));
     }

@@ -15,12 +15,14 @@ own colors again. `editors_dark` keeps kitty and VS Code on their dark ground by
 |---|---|---|---|
 | GTK 3 and 4 | `gtk-3.0/hyprshell.css`, `gtk-4.0/hyprshell.css` | `@import url("hyprshell.css");` at the end of `gtk.css`; `color-scheme` in `gsettings` | when a program opens |
 | Qt | `qt6ct/colors/hyprshell.conf` | `custom_palette`, `color_scheme_path` in `qt6ct.conf` | when a program opens |
+| Qt, KDE's way | none | the `Colors:` sections in `kdeglobals` | at once |
 | kitty | `kitty/hyprshell.conf` | `include hyprshell.conf` at the end of `kitty.conf` | at once |
 | VS Code | none | `workbench.colorCustomizations`, `editor.tokenColorCustomizations` in `settings.json` | at once |
 
 All of them are under `~/.config`. The first time, the shell copies your file to
-`~/.local/state/hyprshell/apps`. A program without its folder there gets nothing. Qt also
-needs `QT_QPA_PLATFORMTHEME=qt6ct` in the session.
+`~/.local/state/hyprshell/apps`. A program without its folder there gets nothing. Which of
+the two a Qt program reads is up to `QT_QPA_PLATFORMTHEME` in the session: `qt6ct`, or `kde`
+for `kdeglobals`. The switch `qt` is for both.
 
 ## A command of your own
 
