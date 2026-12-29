@@ -240,6 +240,10 @@ fn read(call: &Value, now: &toml::Table, offered: &[Tool]) -> Result<What, Strin
     Ok(what)
 }
 
+fn count(n: usize, what: &str) -> String {
+    format!("{n} {what}{}", if n == 1 { "" } else { "s" })
+}
+
 /// The start of a file, or the names in a folder: what the model is told,
 /// and the line for the thread.
 fn look(call: &Value) -> (String, Did) {
@@ -252,7 +256,7 @@ fn look(call: &Value) -> (String, Did) {
             names.sort();
             let all = names.len();
             names.truncate(NAMES);
-            return Ok((names.join("\n"), format!("{all} names")));
+            return Ok((names.join("\n"), count(all, "name")));
         }
         if !meta.is_file() {
             return Err(std::io::Error::other("it is neither a file nor a folder"));
@@ -261,7 +265,7 @@ fn look(call: &Value) -> (String, Did) {
         std::fs::File::open(&path)?.take(OUTPUT).read_to_end(&mut start)?;
         let text: String = String::from_utf8_lossy(&start).chars().filter(|c| !hides(*c)).collect();
         let cut = if meta.len() > OUTPUT { "\n(cut here)" } else { "" };
-        Ok((format!("{text}{cut}"), format!("{} lines", text.lines().count())))
+        Ok((format!("{text}{cut}"), count(text.lines().count(), "line")))
     });
     match found {
         Ok((text, came)) => (text, line(came)),

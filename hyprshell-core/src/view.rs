@@ -512,8 +512,10 @@ pub struct AskView {
     pub model: (String, &'static str),
     /// `4 tools`.
     pub tools: String,
-    /// The list that lies over the panel.
-    pub menu: Option<MenuView>,
+    /// The list that lies over the panel, and how far it is away: 0 there.
+    pub menu: Option<(MenuView, f32)>,
+    /// What says `copied`.
+    pub copied: Option<(usize, Option<usize>)>,
     /// The commands that fit what is typed, with what each does. Nothing
     /// draws them: the design has no place for them.
     pub commands: Vec<(&'static str, &'static str)>,
@@ -534,7 +536,8 @@ pub struct ExchangeView {
     pub error: Option<String>,
     /// What waits for a yes or a no, under what there is of the answer.
     pub permits: Vec<PermitView>,
-    /// `copy` and `again` stand under it: the last answer, once it has ended.
+    /// `copy` and `again` stand under it: the last answer, once it has ended
+    /// and wants nothing more.
     pub last: bool,
 }
 
@@ -557,20 +560,23 @@ impl AskView {
         let (a, settings) = (&state.ask, &state.config.ask);
         let last = a.thread().last().map(|e| e.id);
         let permit = |p: &ask::Proposal| PermitView { number: p.number, caption: p.what.caption(), shown: p.what.shown(), yes: p.what.yes(), always: p.what.may_always() };
+        let over = state.ask_over.as_ref();
+        let menu = a.menu_view(settings).or_else(|| over?.leaving(state.now).cloned());
         let exchange = |e: &ask::Exchange| {
+            let permits: Vec<PermitView> = a.proposals().iter().filter(|p| p.exchange == e.id).map(permit).collect();
             let ended = e.status != ask::Status::Pending;
             ExchangeView {
                 id: e.id,
                 question: e.question.clone(),
                 did: e.did.clone(),
-                loading: e.loading(),
+                loading: e.loading() && permits.is_empty(),
                 blocks: e.blocks().clone(),
                 error: match &e.status {
                     ask::Status::Failed(error) => Some(error.to_string()),
                     _ => None,
                 },
-                permits: a.proposals().iter().filter(|p| p.exchange == e.id).map(permit).collect(),
-                last: ended && last == Some(e.id) && !e.answer.is_empty(),
+                permits,
+                last: ended && last == Some(e.id) && !e.answer.is_empty() && !a.proposals().iter().any(|p| p.exchange == e.id && p.asked),
             }
         };
         Self {
@@ -580,7 +586,8 @@ impl AskView {
             thread: a.thread().iter().map(exchange).collect(),
             model: a.model_label(settings),
             tools: a.tools_label(settings),
-            menu: a.menu_view(settings),
+            menu: menu.map(|view| (view, over.map_or(0.0, |o| o.away.value(state.now)))),
+            copied: a.copied,
             commands: a.commands(),
         }
     }
@@ -917,6 +924,7 @@ impl ViewModel {
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
+            || state.ask_over.as_ref().is_some_and(|o| o.running(now))
             || (!walls.is_empty() && slate && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
@@ -1615,6 +1623,61 @@ mod tests {
         assert!(!thread[0].last && thread[1].last);
         s.open_side(Side::Right, "DP-2");
         assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Right)].ask, None);
+    }
+
+    #[test]
+    fn a_list_over_ask_slides_in_and_turns_around_and_goes_with_the_panel() {
+        use crate::ask::{Hand, List};
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        let ms = Duration::from_millis;
+        s.open_side(Side::Left, "DP-2");
+        s.advance(Duration::from_secs(9));
+        let at = |s: &State| s.view_model().sides[&key].ask.as_ref().unwrap().menu.as_ref().map(|(view, away)| (matches!(view, MenuView::Chats { .. }), *away));
+        let now = s.now;
+        assert!(!s.view_model().motion);
+        let _ = s.ask_hand(Hand::Open(List::Chats));
+        assert_eq!(at(&s), Some((true, 1.0)));
+        assert!(s.view_model().motion);
+        s.advance(now + ms(40));
+        let halfway = at(&s).unwrap().1;
+        assert!(halfway > 0.0 && halfway < 1.0);
+        // It leaves from where it is, and comes back from there too.
+        let _ = s.ask_hand(Hand::Close);
+        assert_eq!(at(&s), Some((true, halfway)));
+        s.advance(now + ms(80));
+        let leaving = at(&s).unwrap().1;
+        assert!(leaving > halfway);
+        let _ = s.ask_hand(Hand::Open(List::Chats));
+        assert_eq!(at(&s), Some((true, leaving)));
+        s.advance(now + ms(400));
+        assert_eq!(at(&s), Some((true, 0.0)));
+        assert!(!s.view_model().motion);
+        // Another list has its own way in.
+        let _ = s.ask_hand(Hand::Open(List::Tools));
+        assert_eq!(at(&s), Some((false, 1.0)));
+        s.advance(now + ms(800));
+        s.close_side(Side::Left);
+        assert_eq!(at(&s), Some((false, 0.0)));
+        s.advance(now + ms(1000));
+        assert_eq!(at(&s), None);
+        assert!(s.ask.menu.is_none());
+    }
+
+    #[test]
+    fn what_waits_for_a_yes_does_not_say_loading() {
+        use crate::ask::{Event, Job, Reply};
+        let mut s = state();
+        s.open_side(Side::Left, "DP-2");
+        let Some(Job::Assistant(request)) = s.ask(Some("clean up")) else { panic!() };
+        let call = serde_json::json!({ "function": { "name": "run_command", "arguments": { "arguments": ["ls", "-l"] } } });
+        for event in [Event::Piece("shall i?".into()), Event::Calls(vec![call]), Event::Done] {
+            assert!(s.ask_reply(Reply { id: request.id, event }).is_none());
+        }
+        let ask = s.view_model().sides[&("DP-2".to_string(), Side::Left)].ask.clone().unwrap();
+        assert_eq!((ask.thread[0].loading, ask.thread[0].permits.len(), ask.send), (false, 1, None));
+        assert!(!ask.thread[0].last, "it is not over");
+        assert_eq!((ask.thread[0].permits[0].shown.as_str(), ask.thread[0].permits[0].always), ("ls -l", true));
     }
 
     #[test]

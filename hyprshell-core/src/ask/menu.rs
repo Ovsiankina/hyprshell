@@ -1,11 +1,12 @@
 //! What a hand does on the ask panel ([`Hand`]), and the lists that lie over
 //! it: the kept chats, the models, how long claude thinks, the tools. One at
-//! a time. A list is there at once and gone at once: `motion.json` has no
-//! entry for them.
+//! a time. [`Over`] is its way in and out.
 
 use super::chats::Group;
 use super::{Ask, EFFORTS, Entry, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
 use crate::config::Config;
+use crate::motion::{FAST, OUT, Pace, Tween};
+use std::time::Duration;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum List {
@@ -43,7 +44,7 @@ pub enum Hand {
     Close,
     Find(String),
     /// Arrow keys in a list: down is 1.
-    Move(i32),
+    Move(isize),
     Enter,
     /// A key from 1 to 4 over the models.
     Digit(usize),
@@ -58,6 +59,9 @@ pub enum Hand {
     /// `run` on a block of an answer.
     Run(usize, usize),
     Again,
+    /// What was just copied, see [`Ask::text`]; `None` once that was said for
+    /// long enough.
+    Copied(Option<(usize, Option<usize>)>),
 }
 
 /// A row of a list of models or tools.
@@ -79,6 +83,8 @@ pub struct ChatRow {
     pub name: String,
     pub title: String,
     pub time: String,
+    /// It is on screen.
+    pub on: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -86,6 +92,49 @@ pub enum MenuView {
     Chats { find: String, groups: Vec<(&'static str, Vec<ChatRow>)> },
     /// Over the button of `list`, growing upwards.
     Drop { list: List, rows: Vec<RowView>, sel: usize },
+}
+
+/// Where a list is on its way: 1 away, 0 there. The chats slide out from
+/// behind the column as every little menu does, the others grow over their
+/// button (`hs-sub` and `hs-up` in the prototype's `slate.css`).
+#[derive(Clone, PartialEq, Debug)]
+pub struct Over {
+    pub away: Tween,
+    chats: bool,
+    /// As it was when it was closed, and when it is gone.
+    leaving: Option<(MenuView, Duration)>,
+}
+
+impl Over {
+    /// How far to the side `hs-out-x` goes: past the edge.
+    const PAST: f32 = 1.3;
+
+    /// Open, from wherever the last one is when it is of the same kind.
+    pub(crate) fn turn_in(last: Option<Over>, chats: bool, now: Duration, pace: Pace) -> Self {
+        let mut over = last.filter(|o| o.chats == chats && !o.gone(now)).unwrap_or(Over { away: Tween::still(1.0), chats, leaving: None });
+        over.leaving = None;
+        over.away.retarget(0.0, now, 0, pace.control(if chats { 130 } else { 90 }), FAST);
+        over
+    }
+
+    pub(crate) fn turn_out(&mut self, view: MenuView, now: Duration, pace: Pace) {
+        let (to, ms) = if self.chats { (Self::PAST, pace.control(100)) } else { (1.0, pace.control(60)) };
+        self.away.retarget(to, now, 0, ms, OUT);
+        self.leaving = Some((view, now + Duration::from_millis(ms)));
+    }
+
+    fn gone(&self, now: Duration) -> bool {
+        self.leaving.as_ref().is_some_and(|(_, at)| now >= *at)
+    }
+
+    pub fn running(&self, now: Duration) -> bool {
+        !self.gone(now) && (self.leaving.is_some() || self.away.running(now))
+    }
+
+    /// What still shows of a list that was closed.
+    pub(crate) fn leaving(&self, now: Duration) -> Option<&MenuView> {
+        self.leaving.as_ref().filter(|(_, at)| now < *at).map(|(view, _)| view)
+    }
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -118,6 +167,12 @@ pub(super) fn listed(tools: &[Tool]) -> String {
     format!("[{}]", names.join(", "))
 }
 
+/// As it is read: claude's short names say whose they are.
+fn shown(who: Who, name: &str) -> String {
+    let short = who == Who::Claude && (name == "fable" || CLAUDES.iter().any(|(known, _)| *known == name));
+    if short { format!("claude {name}") } else { bare(name).into() }
+}
+
 fn keep(set: Vec<(&'static str, String)>) -> Option<Job> {
     Some(Job::Keep { id: NOBODY, set, said: String::new() })
 }
@@ -137,7 +192,7 @@ impl Ask {
     /// For the button under the field: the model, and how long it thinks.
     pub fn model_label(&self, s: &Settings) -> (String, &'static str) {
         let effort = EFFORTS.iter().map(|(name, _)| *name).find(|name| s.backend == Who::Claude && *name == s.claude_effort);
-        (self.answers(s).map_or_else(|| s.backend.name().into(), |(_, name)| name), effort.unwrap_or_default())
+        (self.answers(s).map_or_else(|| s.backend.name().into(), |(who, name)| shown(who, &name)), effort.unwrap_or_default())
     }
 
     /// For the button beside it.
@@ -173,7 +228,7 @@ impl Ask {
         let now = self.answers(s);
         let model = |key: usize, m: Model| {
             let on = now.as_ref().is_some_and(|(who, name)| (*who, name.as_str()) == (m.who, bare(&m.name)));
-            (RowView::Pick { name: bare(&m.name).into(), word: m.word, key, on }, Act::Model(m.who, m.name))
+            (RowView::Pick { name: shown(m.who, &m.name), word: m.word, key, on }, Act::Model(m.who, m.name))
         };
         let (first, more) = self.shelves(s);
         match list {
@@ -209,6 +264,19 @@ impl Ask {
         }
     }
 
+    /// Which models there are. The light in an open list stays on its row,
+    /// or goes to the one that answers when that row is gone.
+    pub(super) fn catalog(&mut self, models: Vec<String>, claude: bool, s: &Settings) {
+        let at = |ask: &Self| ask.menu.as_ref().filter(|m| m.list != List::Chats).map(|m| (m.list, ask.rows(m.list, s), m.sel));
+        let before = at(self).map(|(list, mut rows, sel)| (list, (sel < rows.len()).then(|| rows.swap_remove(sel).1)));
+        (self.models, self.claude) = (models, claude);
+        let Some((list, act)) = before else { return };
+        match self.rows(list, s).iter().position(|(_, now)| act.as_ref() == Some(now)) {
+            Some(sel) => self.menu.iter_mut().for_each(|m| m.sel = sel),
+            None => self.open(list, s),
+        }
+    }
+
     fn open(&mut self, list: List, s: &Settings) {
         let rows = self.rows(list, s);
         let on = rows.iter().position(|(row, _)| matches!(row, RowView::Pick { on: true, .. }));
@@ -230,7 +298,7 @@ impl Ask {
         }
         let found = self.found(&menu.find);
         let group = |group: Group| {
-            let rows: Vec<ChatRow> = found.iter().filter(|e| e.group == group).map(|e| ChatRow { name: e.name.clone(), title: e.title.clone(), time: e.time.clone() }).collect();
+            let rows: Vec<ChatRow> = found.iter().filter(|e| e.group == group).map(|e| ChatRow { name: e.name.clone(), title: e.title.clone(), time: e.time.clone(), on: self.name.as_ref() == Some(&e.name) }).collect();
             (!rows.is_empty()).then_some((group.name(), rows))
         };
         Some(MenuView::Chats { find: menu.find.clone(), groups: [Group::Today, Group::Yesterday, Group::Older].into_iter().filter_map(group).collect() })
@@ -272,6 +340,10 @@ impl Ask {
     /// What a press or a key does. `notes` as for [`Ask::put`].
     pub fn hand(&mut self, hand: Hand, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         let s = &config.ask;
+        // A press beside a list closes it.
+        if matches!(hand, Hand::Type(_) | Hand::Pick(_) | Hand::Put(_) | Hand::Send | Hand::Permit(..) | Hand::Unfold(..) | Hand::Run(..) | Hand::Again) {
+            self.menu = None;
+        }
         match hand {
             Hand::Type(text) => self.field = text,
             Hand::Pick(which) => return self.put(QUESTIONS.get(which)?, notes, config),
@@ -298,8 +370,8 @@ impl Ask {
                 let rows = self.rows(list, s);
                 let stops: Vec<usize> = rows.iter().enumerate().filter(|(_, (_, act))| *act != Act::None).map(|(i, _)| i).collect();
                 let menu = self.menu.as_mut()?;
-                let at = stops.iter().position(|i| *i >= menu.sel).unwrap_or(0) as i32;
-                menu.sel = *stops.get((at + by).rem_euclid(stops.len().max(1) as i32) as usize)?;
+                let at = stops.iter().position(|i| *i >= menu.sel).unwrap_or(0) as isize;
+                menu.sel = *stops.get((at + by).rem_euclid(stops.len().max(1) as isize) as usize)?;
             }
             Hand::Enter => match self.menu.as_ref()? {
                 Menu { list: List::Chats, find, .. } => {
@@ -336,6 +408,7 @@ impl Ask {
                 }
             }
             Hand::Again => return self.again(notes, config),
+            Hand::Copied(what) => self.copied = what,
         }
         None
     }
@@ -352,9 +425,9 @@ mod tests {
         c
     }
 
-    fn catalog(ask: &mut Ask, models: &[&str], claude: bool) {
+    fn catalog(ask: &mut Ask, models: &[&str], claude: bool, c: &Config) {
         let event = Event::Catalog(models.iter().map(|m| m.to_string()).collect(), claude);
-        assert_eq!(ask.apply(Reply { id: NOBODY, event }, &Config::default()), None);
+        assert_eq!(ask.apply(Reply { id: NOBODY, event }, c), None);
     }
 
     fn rows(ask: &Ask, c: &Config) -> Vec<String> {
@@ -378,11 +451,11 @@ mod tests {
         let c = with(|s| (s.backend, s.claude_model) = (Who::Claude, "opus".into()));
         assert_eq!(ask.hand(Hand::Open(List::Models), &[], &c), Some(Job::Look));
         // Nobody has looked yet: only the one the config names.
-        assert_eq!(rows(&ask, &c), [">opus () x", "---", " effort: medium >"]);
-        catalog(&mut ask, &["llama3.2:latest", "qwen3:8b"], true);
-        let all = [">opus (for hard questions) x", " sonnet (for most things) 2", " haiku (quick) 3", " llama3.2 (on this pc) 4", "---", " effort: medium >", " more models:  >"];
+        assert_eq!(rows(&ask, &c), [">claude opus () x", "---", " effort: medium >"]);
+        catalog(&mut ask, &["llama3.2:latest", "qwen3:8b"], true, &c);
+        let all = [">claude opus (for hard questions) x", " claude sonnet (for most things) 2", " claude haiku (quick) 3", " llama3.2 (on this pc) 4", "---", " effort: medium >", " more models:  >"];
         assert_eq!(rows(&ask, &c), all);
-        assert_eq!(ask.model_label(&c.ask), ("opus".into(), "medium"));
+        assert_eq!(ask.model_label(&c.ask), ("claude opus".into(), "medium"));
         // The keys go round and pass over the rule.
         for at in [1, 2, 3, 5, 6, 0] {
             ask.hand(Hand::Move(1), &[], &c);
@@ -390,14 +463,14 @@ mod tests {
         }
         ask.hand(Hand::Move(-1), &[], &c);
         assert_eq!(ask.hand(Hand::Enter, &[], &c), None);
-        assert_eq!(rows(&ask, &c), [" < more models", ">fable () 0", " qwen3:8b (on this pc) 0"]);
+        assert_eq!(rows(&ask, &c), [" < more models", ">claude fable () 0", " qwen3:8b (on this pc) 0"]);
         let job = ask.hand(Hand::Row(2), &[], &c);
         assert_eq!(job, Some(Job::Keep { id: NOBODY, set: vec![("ask.backend", "ollama".into()), ("ask.model", "qwen3:8b".into())], said: String::new() }));
         assert_eq!(ask.menu, None);
         // One that is not on the first page comes first when it answers.
         let c = with(|s| s.model = "qwen3:8b".into());
         ask.hand(Hand::Open(List::Models), &[], &c);
-        assert_eq!(rows(&ask, &c), [">qwen3:8b (on this pc) x", " opus (for hard questions) 2", " sonnet (for most things) 3", " haiku (quick) 4", "---", " more models:  >"]);
+        assert_eq!(rows(&ask, &c), [">qwen3:8b (on this pc) x", " claude opus (for hard questions) 2", " claude sonnet (for most things) 3", " claude haiku (quick) 4", "---", " more models:  >"]);
         assert_eq!(ask.model_label(&c.ask), ("qwen3:8b".into(), ""));
         let Some(Job::Keep { set, .. }) = ask.hand(Hand::Digit(3), &[], &c) else { panic!() };
         assert_eq!(set, [("ask.backend", "claude".into()), ("ask.claude_model", "sonnet".into())]);
@@ -410,13 +483,31 @@ mod tests {
     }
 
     #[test]
+    fn the_light_stays_on_its_model_when_the_others_come() {
+        let (mut ask, c) = (Ask::default(), Config::default());
+        ask.hand(Hand::Open(List::Models), &[], &c);
+        // Nothing was there to stand on: it goes to the one that answers.
+        catalog(&mut ask, &["qwen3:8b", "gemma3"], true, &c);
+        assert_eq!(rows(&ask, &c)[3], ">qwen3:8b (on this pc) x");
+        // A hand moved it before they came again.
+        ask.hand(Hand::Move(-1), &[], &c);
+        catalog(&mut ask, &["qwen3:8b", "gemma3"], false, &c);
+        assert_eq!(rows(&ask, &c)[0], ">qwen3:8b (on this pc) x");
+        catalog(&mut ask, &["qwen3:8b", "gemma3"], true, &c);
+        assert_eq!(rows(&ask, &c)[3], ">qwen3:8b (on this pc) x");
+        ask.hand(Hand::Move(1), &[], &c);
+        catalog(&mut ask, &["qwen3:8b", "gemma3"], false, &c);
+        assert_eq!(rows(&ask, &c)[2], ">more models:  >");
+    }
+
+    #[test]
     fn without_claude_and_without_a_choice_the_first_of_ollama_answers() {
         let mut ask = Ask::default();
         let c = Config::default();
         assert_eq!(ask.model_label(&c.ask), ("ollama".into(), ""));
         ask.hand(Hand::Open(List::Models), &[], &c);
         assert!(rows(&ask, &c).is_empty());
-        catalog(&mut ask, &["llama3.2:latest", "qwen3:8b"], false);
+        catalog(&mut ask, &["llama3.2:latest", "qwen3:8b"], false, &c);
         assert_eq!(rows(&ask, &c), [">llama3.2 (on this pc) x", "---", " more models:  >"]);
         assert_eq!(ask.model_label(&c.ask), ("llama3.2".into(), ""));
     }
@@ -426,7 +517,7 @@ mod tests {
         let mut ask = Ask::default();
         let c = with(|s| s.backend = Who::Claude);
         assert_eq!(ask.model_label(&c.ask), ("claude".into(), "medium"));
-        catalog(&mut ask, &[], true);
+        catalog(&mut ask, &[], true, &c);
         ask.hand(Hand::Open(List::Models), &[], &c);
         assert_eq!(ask.hand(Hand::Row(4), &[], &c), None);
         assert_eq!(rows(&ask, &c), [" < effort", " low (quick answers) 0", ">medium () x", " high (thinks longer) 0"]);
@@ -494,6 +585,12 @@ mod tests {
         let id = ask.put("what?", &[], &c).unwrap().id();
         let mine = ask.chat().name.unwrap();
         assert_eq!(ask.hand(Hand::Chat(mine.clone()), &[], &c), None);
+        ask.entries.push(entry(&mine, "what", Group::Today, ""));
+        ask.hand(Hand::Open(List::Chats), &[], &c);
+        let Some(MenuView::Chats { groups, .. }) = ask.menu_view(&c.ask) else { panic!() };
+        let on: Vec<_> = groups.iter().flat_map(|(_, rows)| rows).filter(|r| r.on).map(|r| r.title.as_str()).collect();
+        assert_eq!(on, ["what"], "the one on screen is lit");
+        ask.entries.pop();
         assert_eq!(ask.hand(Hand::Forget("c".into()), &[], &c), Some(Job::Forget("c".into())));
         assert!(ask.pending(id) && ask.entries().len() == 2);
         assert_eq!(ask.hand(Hand::Forget(mine.clone()), &[], &c), Some(Job::Forget(mine)));
@@ -544,5 +641,33 @@ mod tests {
         assert_eq!(ask.proposals()[0].what.shown(), "sh -c ls");
         let number = ask.proposals()[0].number;
         assert!(matches!(ask.hand(Hand::Permit(number, Verdict::Yes), &[], &c), Some(Job::Do { tell: false, .. })));
+    }
+
+    #[test]
+    fn what_is_copied_is_said_for_a_while() {
+        let mut ask = Ask::default();
+        let c = Config::default();
+        let id = ask.put("how?", &[], &c).unwrap().id();
+        for event in [Event::Piece("so:\n\n```sh\nls -l\n```".into()), Event::Done] {
+            assert_eq!(ask.apply(Reply { id, event }, &c), None);
+        }
+        assert_eq!(ask.text(id, None).as_deref(), Some("so:\n\n```sh\nls -l\n```"));
+        assert_eq!(ask.text(id, Some(1)).as_deref(), Some("ls -l"));
+        assert_eq!((ask.text(id, Some(0)), ask.text(id, Some(9)), ask.text(id + 1, None)), (None, None, None));
+        ask.hand(Hand::Copied(Some((id, Some(1)))), &[], &c);
+        assert_eq!(ask.copied, Some((id, Some(1))));
+        ask.hand(Hand::Copied(None), &[], &c);
+        assert_eq!(ask.copied, None);
+    }
+
+    #[test]
+    fn a_press_elsewhere_closes_the_list() {
+        let c = Config::default();
+        for hand in [Hand::Type("a".into()), Hand::Pick(1), Hand::Again, Hand::Unfold(0, 0), Hand::Run(0, 0)] {
+            let mut ask = Ask::default();
+            ask.hand(Hand::Open(List::Tools), &[], &c);
+            ask.hand(hand.clone(), &[], &c);
+            assert_eq!(ask.menu, None, "{hand:?}");
+        }
     }
 }

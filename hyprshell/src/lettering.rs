@@ -28,7 +28,6 @@ pub fn words<'a>(words: String, font: &'static str, (size, height): (f32, f32), 
 
 /// One line of code: the system's monospace in the design's `code` style. It
 /// stands on `well`, in `on_well` or `on_well_2`.
-// Waits for the code blocks of ask.
 #[allow(dead_code)]
 pub fn code<'a>(words: String, color: Color) -> iced::widget::Text<'a> {
     iced::widget::text(words)

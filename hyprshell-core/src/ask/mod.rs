@@ -41,7 +41,7 @@ mod tools;
 
 pub use chats::{Chat, Entry, Group};
 pub use claude::Claude;
-pub use menu::{ChatRow, Hand, List, Menu, MenuView, RowView};
+pub use menu::{ChatRow, Hand, List, Menu, MenuView, Over, RowView};
 pub use ollama::{DEFAULT_URL, Ollama};
 pub use start::Stop;
 pub use tools::{Proposal, Verdict, What};
@@ -481,6 +481,9 @@ pub struct Ask {
     pub field: String,
     /// The list that lies over the panel.
     pub menu: Option<Menu>,
+    /// What was copied last: an answer, or one of its blocks of code. Its
+    /// button says so for a moment.
+    pub copied: Option<(usize, Option<usize>)>,
     thread: Vec<Exchange>,
     /// The id of the next exchange. None is ever used again, so that a late
     /// reply finds no other place.
@@ -607,6 +610,17 @@ impl Ask {
         self.proposals.clear();
         self.session = None;
         self.name = None;
+    }
+
+    /// What `copy` takes: the whole answer as it was written, or the code of
+    /// one of its blocks.
+    pub fn text(&self, id: usize, block: Option<usize>) -> Option<String> {
+        let e = self.thread.iter().find(|e| e.id == id)?;
+        match block.map(|at| e.blocks.get(at)) {
+            None => Some(e.answer.clone()),
+            Some(Some(md::Block::Code { code, .. })) => Some(code.clone()),
+            Some(_) => None,
+        }
     }
 
     /// The last question once more, in the place of its answer.
@@ -846,7 +860,7 @@ impl Ask {
         let id = reply.id;
         if id == NOBODY {
             match reply.event {
-                Event::Catalog(models, claude) => (self.models, self.claude) = (models, claude),
+                Event::Catalog(models, claude) => self.catalog(models, claude, &config.ask),
                 Event::Entries(entries) => self.entries = entries,
                 Event::Loaded(chat) => {
                     self.adopt(chat);
