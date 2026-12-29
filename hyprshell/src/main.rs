@@ -494,7 +494,8 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             size: LayerSize::fill_width(bar::HEIGHT),
             anchor: Anchor::Bottom | Anchor::Left | Anchor::Right,
             margin: Margin::default(),
-            zone: if vm.over { 0 } else { bar::HEIGHT as i32 },
+            // Out of reach of the on-screen keyboard's zone, which would lift it.
+            zone: if vm.over { -1 } else { bar::HEIGHT as i32 },
         };
         ((name.clone(), Role::Bar), place)
     });
@@ -2670,6 +2671,10 @@ impl App {
                 tasks.push(window::close(id));
                 if key.1 == Role::Snip {
                     self.unfrozen.insert(id);
+                }
+                // Another one takes its place, and never hears that the finger left.
+                if matches!(key.1, Role::Osk(_)) {
+                    tasks.push(Task::done(Message::Osk(OskHand::Up)));
                 }
             }
         }
