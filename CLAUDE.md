@@ -2343,6 +2343,8 @@ real session never locked.**
   `kill -9` with letters typed leaves it locked, and the right word typed at
   Hyprland's dark screen opens nothing. In 10731 lines of log at `trace` neither
   word appears, and no line names a key.
+- **Locked for real through hypridle:** on 2026-12-29 David ran `loginctl lock-session` in their
+  own session, the lock came up and their password opened it. A suspend was not tried.
 - **Lock before sleep is not the lock's:** hypridle holds the suspend
   (`inhibit_sleep = 3`), and the quit menu locks before it sends the machine to
   sleep. The lock listens to nothing of logind.
