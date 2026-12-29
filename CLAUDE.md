@@ -1943,6 +1943,100 @@ Never on his session. No finger ever touched a key: nothing draws one.
 - **A bench script that starts stand-ins with `&`** gives them an ignored SIGINT:
   the song's answer then comes ten seconds late.
 
+## The cuts of the paint: facts verified (2026-12-29)
+
+**A new window of paint gets its cut like this:** `shader(swirl.cut(Kind::Rake, End::Right))`,
+with `use hyprshell_core::cut::{End, Kind}`, the kind from the table in
+`docs/design/specs/swirl.md` and the end that is cut (`Right`, `Left`, `Up`, `Down`).
+In a `Sheet` (the game menu): `page.swirls.push((rect, swirl.cut(kind, end)))`. Only
+the wallpaper is drawn whole, as `shader(swirl)`. **The new colors** are
+`Palette::well`, `on_well` and `on_well_2`; **the code style** is
+`theme::text::CODE` and `lettering::code(words, color)`; **the new icons** are
+constants in `hyprshell/src/icons.rs` (`icons::PLAY`, `icons::SHIELD`, ...), drawn
+with `lettering::icon`. **The twenty password shapes** are in
+`docs/design/assets/shapes`; the lock uses its own copy, `hyprshell/assets/shapes`,
+embedded in `hyprshell/src/lock/look.rs`.
+
+Seen in the nested Hyprland on H1 (1920 x 1080), day and night, beside the new
+reference pictures, each end cropped and enlarged; on a second headless output
+at scale 1.25; in a 60 fps recording. Not run on David's own monitors.
+
+- **Files:** `hyprshell-core/src/cut.rs` has the shapes: `Cut::mask(width, height)`
+  gives at most seven pieces and the dot of `gap`, for a strip that ends at the
+  right, and says how the strip lies in the window. A piece lies between two
+  sides, and a side is where it is at the top, at one bend, and at the bottom:
+  that holds every shape of the seven. `sizes` is `g` and `s` of the spec.
+  `Mask::covers` is for tests. `hyprshell/src/swirl.rs` puts the pieces into
+  the uniforms (27 `vec4` now), `mask()` in `swirl.wgsl` draws them.
+- **The `Swirl` struct did not change.** `Swirl::cut` gives a `Paint`, which is
+  what is drawn (the primitive); a `Swirl` alone is a `Paint` without a cut. So
+  the lock's `look.rs`, which builds a `Swirl` field by field, compiles
+  untouched and gets its cuts with `.cut(..)` like every other window.
+- **The mask is in the pixels of the widget's bounds,** multiplied in `window()`
+  after the corners and the inset, so `panel` and `screen` mode share it and it
+  stands still while a window opens by its `inset`. In the recording of the
+  control menu, of 236 frames: what was plate in every frame is the cut, and no
+  pixel that changed between two frames lies in it.
+- **A strip that runs down** (`Up`, `Down`) has its top on the window's left side,
+  as the prototype turns it: the clipped corner of `two` at the bottom of a
+  column is the left one.
+- **Every window that existed is cut by the table,** and each end lies on its
+  reference to the pixel: the bar (`rake` right, `slash` left), ask (`rake`,
+  `ends`), control (`slash`, `two`), color (`arrow`, `tally`), run (`slash` on both
+  sides), the quit menu's column (`slash` down), the game menu's strip (`ends`) and
+  its tools (crosshair `slash`, recorder `two`, mixer `arrow`, system `tally`), the
+  cards (`[two, slash, ends, arrow, tally][id % 5]`, down). The first card is
+  `slash`, as in the prototype and its picture: its counter is raised before it
+  is read, and the server's first id is 1.
+- **Not cut:** the wallpaper, by the spec. The frame of snip: the prototype does
+  not cut it and the table does not list it. The lock: its agent adds them.
+- **`gap` has no window yet** (the keyboard gets it). It was seen in a gallery
+  only, with all seven kinds at 10 and 13 high, 110 long, to all four ends:
+  a build that was not committed, which also showed the code style and the 36
+  icons. No reference picture was beside that one.
+- **Short and thin:** the crosshair's header is 78 long and the recorder's 89:
+  both lie on the reference. A strip under 14 high exists nowhere in the shell
+  yet (the bar's popups get one); in the gallery it had gaps of 4 and pieces of 6.
+- **The color menu's paint grows over the control menu's on a plate of its own**
+  (`OVER_SLOT` in `side.rs`, plate slots 12 and 13): without it the first
+  paint showed through the gaps of the second until the swap was over. Seen six
+  times slower, both ways.
+- **`swirl-4` is the plate's color:** a cream band inside the paint is paint, not
+  a gap. It fooled me once in a crop.
+- **At 1.25** the cut is the same shape in `panel` and in `screen` mode, with soft
+  edges; seen on the control menu and the bar of a headless output.
+- **A WGSL error is a panic at the first frame, not at the build:** `from` is a
+  reserved word. `swirl::tests` now parses and validates every shader with
+  naga (`iced::wgpu::naga`) and holds the uniforms to the size the shader reads.
+- **`hyprshell/src/shaders/swirl.wgsl` still differs from the design's copy** in
+  `fs_ink`, and now by the mask too: the design's shader has no cut.
+- **`game.rs` imports the kind as `Cut`:** `snip::Kind` is there already.
+- **`well`, `on-well` and `on-well-2` are the same by day and by night,** and the
+  user's colors do not move them: a test holds each. `Palette::faded` fades
+  them. The inks of highlighted code are not tokens: the prototype makes them
+  from `accent-fill`, `swirl-2`, `swirl-3` and `on-well-2`, each corrected against
+  `well` to 5:1, which is `Rgba::readable(&[p.well], 5.0)` here. Not built: ask's.
+- **`code` is 15 on 22 in the system's monospace:** iced's `Font::MONOSPACE`,
+  which cosmic-text reads as `Noto Sans Mono`, and that is what
+  `fc-match monospace` says here. Where that font is missing cosmic-text falls
+  back by itself; not tried.
+- **The icons** are the 36 files of `docs/design/assets/icons` the shell did not
+  have, copied to `hyprshell/assets/icons`. All take one ink through the svg
+  color filter; `pacman` is filled, the others are strokes.
+- **Cost: a cut costs no frame.** `hyprshell::gpu` lines of the build before and
+  the build with cuts, bar and wallpaper on both outputs, then the control menu
+  open on H1:
+
+  | swirl | closed, 6 s, before | with cuts | control open, 10 s, before | with cuts |
+  |---|---|---|---|---|
+  | `panel` | 766 | 766 | 1748 | 1750 |
+  | `screen` | 480 | 480 | 1032 | 1038 |
+  | `still` | 190 | 188 | 316 | 308 |
+
+  CPU with the control menu open in `panel`, 20 s, twice each: 43 and 42 ms per
+  second before, 42 and 42 with cuts. The whole card stayed at 2 to 3% and 18.5 W
+  in all four runs.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

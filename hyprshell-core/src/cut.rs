@@ -363,6 +363,22 @@ mod tests {
         }
     }
 
+    // The bar's left window can shrink to nothing.
+    #[test]
+    fn a_window_of_no_size_still_has_numbers() {
+        for kind in KINDS {
+            for (w, h) in [(0.0, 26.0), (20.0, 26.0), (300.0, 0.0), (0.0, 0.0)] {
+                let m = right(kind, w, h);
+                let numbers = m.pieces.iter().flat_map(|p| p.from.into_iter().chain(p.to).chain([p.at])).chain(m.dot.into_iter().flatten());
+                assert!(numbers.clone().all(f32::is_finite), "{kind:?} {w} {h}");
+            }
+        }
+        // Too short for its two thin pieces: only the end is left. What lies
+        // before the window is cut by the window itself.
+        let m = right(Kind::Two, 20.0, 26.0);
+        assert!(!m.covers(1.0, 13.0) && m.covers(10.0, 20.0));
+    }
+
     #[test]
     fn pieces_lie_in_the_window_in_order_and_apart() {
         for kind in KINDS {
