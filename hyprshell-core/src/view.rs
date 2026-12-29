@@ -30,7 +30,7 @@ use std::sync::Arc;
 use crate::tray::{self, ink::Mask};
 use crate::updates::Updates;
 use crate::vitals::trace::Trace;
-use crate::vitals::{Level, Vital};
+use crate::vitals::{Level, Reading, Vital};
 use crate::weather;
 use crate::wall::{self, Arrival, Base, Coming};
 use crate::wall_menu::WallMenuView;
@@ -153,7 +153,7 @@ fn hosts_tray(state: &State) -> bool {
     state.visible
 }
 
-/// One heartbeat cell of the bar.
+/// One vital with its heartbeat: a cell of the bar, or a row in the game menu.
 #[derive(Clone, PartialEq, Debug)]
 pub struct VitalView {
     pub vital: Vital,
@@ -161,7 +161,24 @@ pub struct VitalView {
     /// `36%`, `58°`, or nothing while the value is unknown.
     pub text: String,
     pub level: Level,
+    /// So bad that its cell is red.
+    pub alarms: bool,
     pub trace: Trace,
+}
+
+impl VitalView {
+    /// All of them, with the heartbeats of the cells or the large ones.
+    fn all(state: &State, large: bool) -> Vec<Self> {
+        let view = |(r, traces): (&Reading, &[Trace; 2])| VitalView {
+            vital: r.vital,
+            name: r.vital.name(),
+            text: r.text(),
+            level: r.level,
+            alarms: r.alarms(),
+            trace: traces[usize::from(large)].clone(),
+        };
+        state.vitals.iter().zip(&state.traces).map(view).collect()
+    }
 }
 
 /// The agenda's clock above its cell in a bar.
@@ -198,6 +215,7 @@ pub struct PulseView {
     pub name: &'static str,
     /// Which part of the machine it is: `all 24 threads`.
     pub place: String,
+    pub level: Level,
     pub trace: Trace,
     pub facts: Vec<Fact>,
 }
@@ -206,7 +224,11 @@ impl State {
     fn readout_view(&self, palette: &Palette) -> Option<ReadoutView> {
         let r = self.readout.as_ref()?;
         let shows = match &r.shows {
-            Shows::Vital(pulse) => Shown::Vital(PulseView { name: pulse.vital.name(), place: pulse.place(), trace: pulse.trace.clone(), facts: pulse.facts() }),
+            Shows::Vital(pulse) => {
+                let i = self.vitals.iter().position(|r| r.vital == pulse.vital)?;
+                let (level, trace) = (self.vitals[i].level, self.traces.get(i)?[1].clone());
+                Shown::Vital(PulseView { name: pulse.vital.name(), place: pulse.place(), level, trace, facts: pulse.facts() })
+            }
             Shows::Music(_) => Shown::Music(self.music_view()?),
             Shows::Weather => Shown::Weather(self.config.weather.place.clone(), self.weather.clone()?),
         };
@@ -476,6 +498,7 @@ pub enum Body {
     /// Each key and what it does.
     Keys(Arc<Vec<(String, String)>>),
     Log(Arc<LogView>),
+    Vitals(Vec<VitalView>),
 }
 
 /// The recorder: what is running, and for how long.
@@ -906,12 +929,8 @@ impl ViewModel {
         if state.monitors.keys().any(|name| state.bar_on(name).is_some()) {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
             let mut dots = workspaces::dots(&state.workspaces, &state.hypr_monitors, state.config.bar.workspaces);
-            let vitals: Vec<VitalView> = state
-                .vitals
-                .iter()
-                .zip(&state.traces)
-                .map(|(r, trace)| VitalView { vital: r.vital, name: r.vital.name(), text: r.text(), level: r.level, trace: trace.clone() })
-                .collect();
+            // The game menu may have some where the bar has none.
+            let vitals = if state.config.bar.vitals.is_empty() { Vec::new() } else { VitalView::all(state, false) };
             let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
             let bluetooth = state.controls.bluetooth.as_ref().and_then(|b| Some(b.adapter.as_ref()?.powered));
@@ -1205,10 +1224,9 @@ impl ViewModel {
             || state.osd.as_ref().is_some_and(|o| o.running(now))
             || star.is_some()
             || state.corner.as_ref().is_some_and(|c| c.running(now));
-        let seen = state.bar_seen();
-        let sample = Some(state.config.bar.vitals.clone()).filter(|v| seen && !v.is_empty());
+        let sample = state.sampled();
         let beats = toasts.as_ref().is_some_and(|t| t.cards.iter().any(|c| c.trace.is_some()));
-        let trace = beats || seen && state.vitals.iter().any(|r| r.value.is_some());
+        let trace = beats || sample.is_some() && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).chain(state.shades.wake()).min();
         let clock_pop = state.clock_pop.as_ref().map(|p| ClockPopView { output: p.output.clone(), palette: palette.clone(), clock: state.clock_view() });
@@ -1319,6 +1337,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
         Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
         Tool::Keys => Body::Keys(state.keys.clone()),
         Tool::Log => Body::Log(g.log.view.clone()),
+        Tool::Vitals => Body::Vitals(VitalView::all(state, true)),
     };
     let cards = g.cards.iter().filter(|c| !c.gone(now)).map(|c| {
         let view = CardView {
@@ -2596,6 +2615,41 @@ mod tests {
         s.game_mode.on = false;
         s.toggle();
         assert!(!s.view_model().feed);
+    }
+
+    #[test]
+    fn a_pinned_card_of_vitals_beats_over_a_covered_bar_and_without_one() {
+        let press = |s: &mut State, spot| s.with_game(|g, a| g.press(spot, (0.0, 0.0), (0.0, 0.0), a));
+        let card = |s: &State| {
+            let (_, card) = s.view_model().game?.cards.iter().find(|(_, c)| c.tool == Tool::Vitals)?.clone();
+            let Body::Vitals(all) = card.body else { panic!("{:?}", card.body) };
+            Some(all)
+        };
+        let mut s = with_vitals();
+        s.open_game("DP-2");
+        assert_eq!(card(&s), None, "off until its tab is pressed");
+        press(&mut s, Spot::Tab(Tool::Vitals));
+        press(&mut s, Spot::Pin(Tool::Vitals));
+        s.close_game();
+        s.now += Duration::from_secs(5);
+        s.set_fullscreen_monitors(&["DP-2".to_string(), "DP-3".to_string()]);
+        let vm = s.view_model();
+        assert!(vm.sample.is_some() && vm.trace && vm.bars.values().all(|b| b.vitals.is_empty()), "a game covers the bars");
+        let before = card(&s).unwrap();
+        s.trace_step();
+        assert_ne!(before[0].trace, card(&s).unwrap()[0].trace);
+
+        s.set_fullscreen_monitors(&[]);
+        let mut config = Config::with_bar();
+        config.bar.vitals.clear();
+        s.set_config(Ok(config));
+        assert_eq!(s.view_model().sample, Some(vec![Vital::Cpu, Vital::Gpu, Vital::Bat]));
+        s.set_vitals(vec![Reading::new(Vital::Cpu, Some(97.0), false)]);
+        assert!(card(&s).unwrap()[0].alarms && s.view_model().bars["DP-2"].vitals.is_empty());
+        press(&mut s, Spot::Close(Tool::Vitals));
+        s.now += Duration::from_secs(5);
+        let vm = s.view_model();
+        assert!(vm.sample.is_none() && !vm.trace);
     }
 
     #[test]

@@ -62,7 +62,7 @@ fn head(page: &mut Page, p: &Palette, name: &str, sub: &str) {
 
 fn graph(page: &mut Page, p: &Palette, slot: u32, (x, y): (f32, f32), columns: &[Dots], rows: usize) {
     let bounds = Rectangle { x, y, width: columns.len() as f32 * PITCH, height: rows as f32 * PITCH };
-    let graph = Graph { slot, columns: columns.to_vec(), rows, down: false, lit: p.accent, hot: p.red, unlit: p.slit };
+    let graph = Graph::history(slot, columns, rows, p.accent, p.red, p.slit);
     page.graphs.push((bounds, graph));
 }
 

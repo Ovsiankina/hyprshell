@@ -1,23 +1,30 @@
-//! A graph of the system panel: a dot matrix, one column a second. One draw
-//! for a thousand dots, because the surface is painted with every swirl frame.
+//! A dot matrix: a graph of the system panel, one column a second, or a
+//! heartbeat. One draw for thousands of dots, because the surface is painted
+//! with every frame of a swirl or a pen.
 
 use crate::swirl::{pipeline, slot};
 use hyprshell_core::color::Rgba;
 use hyprshell_core::game::Dots;
-use iced::Rectangle;
+use hyprshell_core::vitals::trace::{Grid, Trace};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer;
+use iced::advanced::widget::{Tree, Widget};
+use iced::{Element, Length, Rectangle, Size, mouse};
+use iced_wgpu::primitive::Renderer as _;
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use std::collections::HashMap;
 
-/// Logical pixels from one dot to the next.
+/// Logical pixels from one dot of the system panel to the next.
 pub const PITCH: f32 = 8.0;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Graph {
     /// Unique among the graphs of one surface, stable from frame to frame.
     pub slot: u32,
-    /// At most 80.
-    pub columns: Vec<Dots>,
+    /// At most 128, each packed as `graph.wgsl` reads it.
+    columns: Vec<u32>,
+    pitch: f32,
     pub rows: usize,
     /// The columns hang from the top.
     pub down: bool,
@@ -26,7 +33,57 @@ pub struct Graph {
     pub unlit: Rgba,
 }
 
-/// Must match `struct Uniforms` in `graph.wgsl`: 25 `vec4`.
+impl Graph {
+    /// Columns that stand on the bottom, the critical ones in `hot`.
+    pub fn history(slot: u32, columns: &[Dots], rows: usize, lit: Rgba, hot: Rgba, unlit: Rgba) -> Self {
+        let columns = columns.iter().map(|(n, hot)| u32::from(*n) << 8 | 255 << 16 | u32::from(*hot) << 24).collect();
+        Self { slot, columns, pitch: PITCH, rows, down: false, lit, hot, unlit }
+    }
+
+    /// A heartbeat on the matrix it was made for.
+    pub fn beat(slot: u32, trace: &Trace, grid: Grid, lit: Rgba, unlit: Rgba) -> Self {
+        // The rows of a trace count from the top.
+        let column = |(top, bottom, scale): (usize, usize, f32)| top as u32 | (bottom as u32 + 1) << 8 | ((scale * 255.0) as u32) << 16;
+        let columns = (0..trace.cols()).map(|i| trace.column(i).map_or(0, column)).collect();
+        Self { slot, columns, pitch: grid.pitch as f32, rows: trace.rows(), down: true, lit, hot: lit, unlit }
+    }
+
+    pub fn size(&self) -> Size {
+        Size::new(self.columns.len() as f32 * self.pitch, self.rows as f32 * self.pitch)
+    }
+}
+
+impl<Message, Theme> Widget<Message, Theme, iced::Renderer> for Graph {
+    fn size(&self) -> Size<Length> {
+        let Size { width, height } = self.size();
+        Size::new(Length::Fixed(width), Length::Fixed(height))
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &iced::Renderer, _limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(Graph::size(self))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut iced::Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        renderer.draw_primitive(layout.bounds(), self.clone());
+    }
+}
+
+impl<'a, Message, Theme> From<Graph> for Element<'a, Message, Theme, iced::Renderer> {
+    fn from(graph: Graph) -> Self {
+        Element::new(graph)
+    }
+}
+
+/// Must match `struct Uniforms` in `graph.wgsl`: 37 `vec4`.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
@@ -35,7 +92,7 @@ struct Uniforms {
     lit: [f32; 4],
     hot: [f32; 4],
     unlit: [f32; 4],
-    columns: [[u32; 4]; 20],
+    columns: [[u32; 4]; 32],
 }
 
 pub struct GraphPipeline {
@@ -56,13 +113,13 @@ impl shader::Primitive for Graph {
 
     fn prepare(&self, p: &mut GraphPipeline, device: &wgpu::Device, queue: &wgpu::Queue, b: &Rectangle, viewport: &Viewport) {
         let s = viewport.scale_factor();
-        let mut columns = [[0; 4]; 20];
-        for (i, (n, hot)) in self.columns.iter().take(80).enumerate() {
-            columns[i / 4][i % 4] = u32::from(*n) + if *hot { 256 } else { 0 };
+        let mut columns = [[0; 4]; 32];
+        for (i, column) in self.columns.iter().take(128).enumerate() {
+            columns[i / 4][i % 4] = *column;
         }
         let uniforms = Uniforms {
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],
-            grid: [PITCH, self.rows as f32, if self.down { 1.0 } else { 0.0 }, s],
+            grid: [self.pitch, self.rows as f32, if self.down { 1.0 } else { 0.0 }, s],
             lit: self.lit.premultiplied(),
             hot: self.hot.premultiplied(),
             unlit: self.unlit.premultiplied(),

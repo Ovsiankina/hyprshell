@@ -143,7 +143,7 @@ impl Vitals {
         let widths: Vec<usize> = widths.into_iter().collect();
         self.traces.retain(|cols, _| widths.contains(cols));
         for cols in widths {
-            let primed = |r: &Reading| Trace::primed(Grid { cols, rows: ROWS, pitch: 6 }, r.gauge, r.percent);
+            let primed = |r: &Reading| Trace::primed(Grid { cols, rows: ROWS, pitch: 6, speed: 1 }, r.gauge, r.percent);
             self.traces.entry(cols).or_insert_with(|| self.readings.iter().map(primed).collect());
         }
     }

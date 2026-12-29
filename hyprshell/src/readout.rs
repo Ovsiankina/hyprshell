@@ -2,12 +2,14 @@
 //! and what a vital has to say. The music is in `music.rs`, the weather in
 //! `weather.rs`. Nothing in them moves but the position and the paint.
 
-use crate::bar::{ink, line, trace};
+use crate::bar::{ink, level_ink, line};
+use crate::graph::Graph;
 use crate::hit::Hit;
 use crate::{music, weather};
 use hyprshell_core::readout::{Cell, Hand};
 use hyprshell_core::theme::{size, text as type_};
 use hyprshell_core::view::{PulseView, ReadoutView, Shown};
+use hyprshell_core::vitals::trace::READOUT;
 use iced::alignment::Horizontal;
 use iced::widget::text::Wrapping;
 use iced::widget::{Column, container, mouse_area, row, stack};
@@ -25,7 +27,6 @@ pub const TOP: f32 = 12.0;
 const LINE: f32 = 22.0;
 /// The plate without its lines.
 const REST: f32 = 149.0;
-const PITCH: f32 = 7.0;
 
 /// The surface: its size, and how far it is from the left edge of an output
 /// so wide.
@@ -76,7 +77,7 @@ fn vital<'a, Message: 'a>(v: &ReadoutView, pulse: &PulseView) -> Element<'a, Mes
     let inside = Column::new()
         // 11 down, both stand on one line.
         .push(pair(title.into(), pulse.place.clone(), p.ink_2, 11.0).height(48.0))
-        .push(container(trace(&pulse.trace, PITCH, ink(p.accent), ink(p.slit))).height(77.0))
+        .push(container(Graph::beat(0, &pulse.trace, READOUT, level_ink(p, pulse.level), p.slit)).height(77.0))
         .extend(facts);
     container(inside).padding(Padding::from([TOP, SIDE])).into()
 }

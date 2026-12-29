@@ -4,6 +4,7 @@
 use crate::edge::notches;
 use crate::icons;
 use crate::lettering::{known_width, width_in};
+use crate::graph::Graph;
 use crate::hit::Hit;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
@@ -16,7 +17,7 @@ use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::tray::{Button, Hand};
 use hyprshell_core::view::{BarView, TrayView, VitalView};
 use hyprshell_core::readout::{Cell, Touch};
-use hyprshell_core::vitals::trace::Trace;
+use hyprshell_core::vitals::trace::{CELL, Trace};
 use hyprshell_core::vitals::{Level, Vital};
 use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
 use iced::advanced::layout::{self, Layout};
@@ -41,7 +42,7 @@ const WINDOW_TOP: f32 = 7.0;
 /// Field units across the output's diagonal, for these thin windows.
 const UNITS: f32 = 74.0;
 /// One heartbeat cell, and the gap that cuts the row of them.
-const VITAL: f32 = 124.0;
+const VITAL: f32 = 139.0;
 const VITAL_GAP: f32 = 2.0;
 /// About as much as the battery takes, which is only its number.
 const PLAIN: f32 = 70.0;
@@ -425,13 +426,11 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
     let last = cells.len().saturating_sub(1);
     let row = cells.iter().enumerate().map(|(i, vital)| {
         let on_touch = |touch| on_cell(Cell::Vital(vital.vital), touch);
-        // The level changes the whole cell; the number stays readable in each.
-        let (fill, on, unlit) = match vital.level {
-            Level::Normal => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, p.ink, p.slit),
-            Level::Heavy => (p.swirl[2], p.on_swirl_3, Rgba { a: 0.18, ..p.on_swirl_3 }),
-            Level::Critical => (p.red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
+        // The level colors what is written; only the worst fills the cell.
+        let (fill, on, unlit) = match vital.alarms {
+            true => (p.red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
+            false => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, level_ink(p, vital.level), p.slit),
         };
-        let lit = if vital.level == Level::Normal { p.accent } else { on };
         let radius = border::Radius::default()
             .left(if i == 0 { size::CELL } else { 0.0 })
             .right(if i == last { size::CELL } else { 0.0 });
@@ -444,13 +443,13 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
                 name,
                 // The number ends where the trace begins, whatever its width.
                 container(number).width(Length::Fill).align_x(Horizontal::Right).padding(Padding::ZERO.right(GAP)),
-                trace(&vital.trace, 3.0, ink(lit), ink(unlit)),
+                Graph::beat(i as u32, &vital.trace, CELL, on, unlit),
             ]
             .align_y(Vertical::Center)
             .width(VITAL - 2.0 * PAD)
             .into(),
         };
-        let over = if vital.level == Level::Normal { p.plate_hi } else { fill };
+        let over = if vital.alarms { fill } else { p.plate_hi };
         let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
         let shape = lift(fill, over, radius, content, on_touch(Touch::Press)).padding([0.0, PAD]);
         let area = mouse_area(shape).on_enter(on_touch(Touch::Enter)).on_exit(on_touch(Touch::Leave));
@@ -460,7 +459,12 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
     container(row).center_y(Length::Fill).into()
 }
 
-/// The heartbeat on its dot matrix.
+/// Green, yellow, red.
+pub fn level_ink(p: &Palette, level: Level) -> Rgba {
+    p.vitals[level as usize]
+}
+
+/// A heartbeat of few and large dots.
 pub fn trace(trace: &Trace, pitch: f32, lit: Color, unlit: Color) -> Quads {
     let (cols, rows) = (trace.cols(), trace.rows());
     let shapes = (0..cols)

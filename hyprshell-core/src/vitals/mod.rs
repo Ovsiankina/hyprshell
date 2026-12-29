@@ -35,7 +35,7 @@ pub enum Gauge {
     Battery,
 }
 
-/// Changes the whole cell. The view picks the inks.
+/// Green, yellow or red. The view picks the inks.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Level {
     Normal,
@@ -63,15 +63,36 @@ impl Vital {
     }
 }
 
+/// From this much stress on a value is heavy. As `levelOf` in
+/// 2-dots-vitals.js: a load of exactly 70 is, a battery of exactly 30 is.
+pub const HEAVY: f32 = 70.0;
+/// From here on the cell itself is red.
+const ALARM: f32 = 95.0;
+
+/// From this much stress on it is critical.
+pub fn critical(gauge: Gauge) -> f32 {
+    match gauge {
+        Gauge::Load => 90.0,
+        Gauge::Battery => 85.0,
+    }
+}
+
+/// How bad a value is, 0 to 100: a load as it is, of a battery what is missing.
+pub fn stress(gauge: Gauge, value: f32) -> f32 {
+    // Not `clamp`: `max` drops a NaN, `clamp` would pass it on.
+    #[allow(clippy::manual_clamp)]
+    let value = value.max(0.0).min(100.0);
+    match gauge {
+        Gauge::Load => value,
+        Gauge::Battery => 100.0 - value,
+    }
+}
+
 /// The level of a value in percent (degrees Celsius for temp).
 pub fn level(gauge: Gauge, value: f32) -> Level {
-    // The edges are `levelOf` in 2-dots-vitals.js: a load of exactly 70 is
-    // heavy, a battery of exactly 30 is heavy.
-    match gauge {
-        Gauge::Load if value >= 90.0 => Level::Critical,
-        Gauge::Load if value >= 70.0 => Level::Heavy,
-        Gauge::Battery if value <= 15.0 => Level::Critical,
-        Gauge::Battery if value <= 30.0 => Level::Heavy,
+    match stress(gauge, value) {
+        v if v >= critical(gauge) => Level::Critical,
+        v if v >= HEAVY => Level::Heavy,
         _ => Level::Normal,
     }
 }
@@ -108,6 +129,12 @@ impl Reading {
         // compares the unrounded value and can show `90%` in the heavy inks.
         let level = value.map_or(Level::Normal, |v| level(vital.gauge(), v.round()));
         Reading { vital, value, level, charging }
+    }
+
+    /// So bad that the cell is red and not only what is written in it: 95 and
+    /// more, for a battery 5 and less.
+    pub fn alarms(&self) -> bool {
+        self.value.is_some_and(|v| stress(self.vital.gauge(), v.round()) >= ALARM)
     }
 
     /// The number in the cell: `34%`, `58°`. Empty without a value.
@@ -388,5 +415,12 @@ mod tests {
         assert_eq!(shown(&[Temp, Cpu, Bat], false), [Temp, Cpu]);
         assert_eq!(shown(&[Cpu, Temp, Bat], true), [Cpu, Temp, Bat]);
         assert_eq!(shown(&[], false), []);
+    }
+
+    #[test]
+    fn only_the_last_five_percent_fill_the_cell() {
+        let alarms = |vital, value| Reading::new(vital, value, false).alarms();
+        assert!(!alarms(Cpu, Some(94.4)) && alarms(Cpu, Some(94.5)) && alarms(Temp, Some(101.0)));
+        assert!(!alarms(Bat, Some(6.0)) && alarms(Bat, Some(5.0)) && !alarms(Bat, None));
     }
 }

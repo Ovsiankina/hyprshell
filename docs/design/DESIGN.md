@@ -44,11 +44,12 @@ Two modes, `day` and `night`. Night is the dark plum of the slate menu's own swi
 | code | `well` with `on-well`, `on-well-2` | Code, terminals, the crosshair's preview. The same in both modes: dark, or the user's own `ground` of the night. Its other inks are measured against it. |
 | sheet | `plate`, `plate-hi` | Everything that holds content. `plate-hi` only under the pointer or on the selected match. |
 | words | `ink`, `ink-2` | On `ground`, `plate` and `plate-hi`. |
-| action | `accent` | Lettering you can press, dot traces, marks, focus. |
+| action | `accent` | Lettering you can press, graphs, marks, focus. |
 | chosen | `accent-fill` with `on-accent` | Outline of the selected lettering, active workspace, active window. |
 | yours | `swirl-2` with `on-swirl-2` | Your messages, the notification count. |
 | look here | `swirl-3` with `on-swirl-3` | Captions, urgent, heavy. |
-| critical | `red` with `on-red` | Load from 90%, battery to 15%, the last battery warning. Nothing else is red, except the glitch of an arriving mark or password shape. |
+| vitals | `vital-good`, `vital-heavy`, `vital-critical` | Green, yellow, red: words and heartbeats of the vitals, on `ground`, `plate` and `plate-hi`. |
+| critical | `red` with `on-red` | A vital from 95% (battery to 5%), the last battery warning. Nothing else is red, except the glitch of an arriving mark or password shape. |
 
 - `swirl-2` and `swirl-3` are never text on the sheet. By day both are under 2:1.
 - **The user can change the four swirl inks, `ink`, `accent` and `ground`** in the color menu. So never write a literal color, and always use the `on-` token of a fill. `plate` follows `ground`, `red` stays.

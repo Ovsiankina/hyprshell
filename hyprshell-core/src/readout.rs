@@ -10,8 +10,7 @@ use crate::media::{Deck, Do};
 use crate::state::{Keys, State};
 use crate::system::{self, Process, Sample, text};
 use crate::vitals::sysfs::Battery;
-use crate::vitals::trace::{READOUT, Trace};
-use crate::vitals::{Reading, Vital};
+use crate::vitals::Vital;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -59,7 +58,6 @@ pub enum Shows {
 #[derive(Clone, PartialEq, Debug)]
 pub struct Pulse {
     pub vital: Vital,
-    pub trace: Trace,
     /// `None` until the first one came.
     pub sample: Option<Arc<Sample>>,
 }
@@ -119,7 +117,7 @@ impl State {
     /// What a readout above this cell would show, if there is anything.
     fn shows(&self, cell: Cell) -> Option<Shows> {
         match cell {
-            Cell::Vital(vital) => self.vitals.iter().find(|r| r.vital == vital).map(|r| Shows::Vital(Pulse::new(r))),
+            Cell::Vital(vital) => self.vitals.iter().find(|r| r.vital == vital).map(|r| Shows::Vital(Pulse { vital: r.vital, sample: None })),
             Cell::Music => self.playing().map(|_| Shows::Music(Deck::default())),
             Cell::Weather => self.weather.as_ref().map(|_| Shows::Weather),
         }
@@ -194,14 +192,6 @@ impl State {
 }
 
 impl Pulse {
-    fn new(reading: &Reading) -> Self {
-        let trace = match reading.value {
-            Some(value) => Trace::primed(READOUT, reading.vital.gauge(), value),
-            None => Trace::new(READOUT.cols, READOUT.rows),
-        };
-        Self { vital: reading.vital, trace, sample: None }
-    }
-
     /// Beside the title: which part of the machine this is.
     pub fn place(&self) -> String {
         let machine = self.sample.as_deref().map(|s| &s.machine);
@@ -283,9 +273,10 @@ mod tests {
     use crate::media::view::tests::{playing, song};
     use crate::system::{Card, Cpu, Machine, Memory, State as Runs, Swap, Thread};
     use crate::tray::Hand as TrayHand;
+    use crate::vitals::Reading;
 
     fn open(vital: Vital, sample: Option<Sample>) -> Pulse {
-        Pulse { sample: sample.map(Arc::new), ..Pulse::new(&Reading::new(vital, Some(40.0), false)) }
+        Pulse { vital, sample: sample.map(Arc::new) }
     }
 
     const CPU: Cell = Cell::Vital(Vital::Cpu);
@@ -517,12 +508,5 @@ mod tests {
         first.processes.iter_mut().for_each(|p| p.cpu = None);
         let f = facts(Vital::Cpu, first);
         assert_eq!((f[1].1.as_str(), f[3].1.as_str(), f.len()), ("", "", 6));
-    }
-
-    #[test]
-    fn a_heartbeat_starts_written_and_only_with_a_value() {
-        let lit = |r: &Pulse| (0..READOUT.cols).any(|c| (0..READOUT.rows).any(|row| r.trace.dot(c, row).lit));
-        assert!(lit(&open(Vital::Cpu, None)));
-        assert!(!lit(&Pulse::new(&Reading::new(Vital::Gpu, None, false))));
     }
 }

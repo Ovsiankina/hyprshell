@@ -29,13 +29,13 @@ use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
 use crate::clocks::ClockPop;
-use crate::readout::{Readout, Shows};
+use crate::readout::Readout;
 use crate::session::{Action, Running};
 use crate::color::Rgba;
 use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, OWN, Pins, Rect, Screen, Selection, Snip, Video, inks};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
-use crate::vitals::{Gauge, Reading, Vital};
+use crate::vitals::{DEFAULT_SHOWN, Gauge, Reading, Vital};
 use crate::weather;
 use crate::window::FocusedWindow;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED, ViewModel};
@@ -236,8 +236,9 @@ pub struct State {
     pub updates: Updates,
     /// The last sample of the vitals, one per cell. Empty before the first.
     pub vitals: Vec<Reading>,
-    /// The heartbeat of each vital, in the same order.
-    pub traces: Vec<Trace>,
+    /// The heartbeat of each vital, in the same order: as its cell shows it,
+    /// and as the readout and the game menu do.
+    pub traces: Vec<[Trace; 2]>,
 }
 
 /// The moving parts of the bar: the sheet and the two windows. The cells
@@ -1088,7 +1089,7 @@ impl State {
     pub fn set_vitals(&mut self, readings: Vec<Reading>) {
         let same = self.vitals.len() == readings.len() && self.vitals.iter().zip(&readings).all(|(a, b)| a.vital == b.vital);
         if !same {
-            self.traces = readings.iter().map(|_| Trace::new(trace::CELL.cols, trace::CELL.rows)).collect();
+            self.traces = (0..readings.len() as u32).map(|i| [trace::CELL, trace::READOUT].map(|grid| Trace::new(grid).from_beat(1000 * i))).collect();
         }
         // A new sampler has no cpu value in its first reading (it needs
         // two samples): keep the number on screen for that second.
@@ -1103,6 +1104,16 @@ impl State {
             .collect();
     }
 
+    /// The vitals to sample: those of the bar, for the game menu too. A bar
+    /// without any leaves it the default ones.
+    pub fn sampled(&self) -> Option<Vec<Vital>> {
+        let (bar, menu) = (&self.config.bar.vitals, self.game_shows(Tool::Vitals));
+        match bar.is_empty() {
+            true => menu.then(|| DEFAULT_SHOWN.to_vec()),
+            false => (menu || self.bar_seen()).then(|| bar.clone()),
+        }
+    }
+
     /// Somebody can see a bar.
     pub fn bar_seen(&self) -> bool {
         self.visible && self.monitors.iter().any(|(name, m)| !m.fullscreen && self.bar_on(name).is_some())
@@ -1113,14 +1124,9 @@ impl State {
         if let (Some(count), Some(battery)) = (&mut self.watch.count, &self.controls.battery) {
             count.trace.step(Gauge::Battery, battery.percent);
         }
-        for (reading, trace) in self.vitals.iter().zip(&mut self.traces) {
+        for (reading, traces) in self.vitals.iter().zip(&mut self.traces) {
             if let Some(value) = reading.value {
-                trace.step(reading.vital.gauge(), value);
-                if let Some(Shows::Vital(pulse)) = self.readout.as_mut().map(|r| &mut r.shows)
-                    && pulse.vital == reading.vital
-                {
-                    pulse.trace.step(reading.vital.gauge(), value);
-                }
+                traces.iter_mut().for_each(|t| t.step(reading.vital.gauge(), value));
             }
         }
     }

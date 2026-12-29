@@ -6,6 +6,9 @@ Heartbeats on a dot matrix, in one row of equal square cells. Each has its name 
 
 - **`show`** picks from `cpu`, `gpu`, `temp`, `bat`. The default is cpu, gpu and bat. On a machine without a battery, show temp instead.
 - All cells have the same width and height. The row is one block cut by 2px gaps, with `cell` corners only at its ends.
-- The pen writes left to right. Older dots shrink before the next pass. **Load:** higher is faster and taller. **Battery:** lower is faster and flatter.
-- **Levels** change the whole cell: normal is `accent` on `plate`; heavy (load 70%, battery 30%) is `on-swirl-3` on `swirl-3`; critical (load 90%, battery 15%) is `on-red` on `red`. The number stays readable in each.
+- The pen writes left to right. Older dots shrink before the next pass.
+- **The heartbeat is an ecg** (David, 2026-12-29), lead II in real seconds: at rest 60 to 80 beats a minute, active 100 to 130 from heavy on, a tachycardia of 150 to 180 from critical on, where T runs into the next P. For a battery it is what is missing that counts.
+- **Easter egg:** at rest, about one time in five minutes, five beats have the Brugada pattern of type 1 in V2: a coved ST segment and T turned over.
+- **Dots** are 2px apart: 30 by 10 in a cell, 114 by 36 in the readout and in the game menu. The lock screen and the last battery card keep their large dots.
+- **Levels** color the name, the number and the heartbeat: `vital-good`, `vital-heavy` (load 70%, battery 30%), `vital-critical` (load 90%, battery 15%). The cell itself changes only from 95% on (battery 5%): `on-red` on `red`. The lock screen still fills its cells from heavy on.
 - Hover or keyboard focus opens the readout, a click pins it, Esc closes it.

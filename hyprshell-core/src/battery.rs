@@ -35,7 +35,7 @@ const LAST_WAIT: Duration = Duration::from_secs(20);
 /// does not warn twice.
 const FORGET: f32 = 2.0;
 /// The heartbeat on the last card.
-pub const TRACE: Grid = Grid { cols: 40, rows: 6, pitch: 6 };
+pub const TRACE: Grid = Grid { cols: 40, rows: 6, pitch: 6, speed: 1 };
 
 /// The buttons of the cards.
 pub const NOW: &str = "now";

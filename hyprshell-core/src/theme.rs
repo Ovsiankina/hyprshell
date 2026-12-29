@@ -37,6 +37,9 @@ pub struct Palette {
     pub red: Rgba,
     /// Text and dots on red.
     pub on_red: Rgba,
+    /// A vital that is well, heavy and critical: its words and its heartbeat, on
+    /// ground, plate and plate-hi.
+    pub vitals: [Rgba; 3],
     /// The dark ground of code in both modes: code in ask, terminals, the crosshair's preview.
     /// With a ground of the user's it is the one of the night. No other color of theirs moves it,
     /// nor the two below.
@@ -131,6 +134,7 @@ impl Palette {
         self.ink = self.ink.readable(&grounds, TEXT_RATIO);
         self.ink_2 = self.ink_2.readable(&grounds, ACCENT_RATIO);
         self.accent = self.accent.readable(&grounds, ACCENT_RATIO);
+        self.vitals = self.vitals.map(|c| c.readable(&grounds, ACCENT_RATIO));
     }
 
     /// The user's one ground for both modes, and the sheet, the light and the rules as far from it
@@ -153,13 +157,14 @@ impl Palette {
         let grounds = [self.plate, self.ground, self.plate_hi];
         self.ink_2 = self.ink_2.readable(&grounds, ACCENT_RATIO);
         self.accent = self.accent.readable(&grounds, ACCENT_RATIO);
+        self.vitals = self.vitals.map(|c| c.readable(&grounds, ACCENT_RATIO));
     }
 
     /// The same colors, all of them this much there: 1 is unchanged. For a
     /// card that fades as one.
     pub fn faded(&self, alpha: f32) -> Self {
         let mut p = self.clone();
-        let inks = p.swirl.iter_mut();
+        let inks = p.swirl.iter_mut().chain(&mut p.vitals);
         for c in inks.chain([
             &mut p.ground, &mut p.plate, &mut p.plate_hi, &mut p.slit, &mut p.ink, &mut p.ink_2, &mut p.accent, &mut p.accent_fill,
             &mut p.on_accent, &mut p.on_swirl_2, &mut p.on_swirl_3, &mut p.red, &mut p.on_red, &mut p.scrim, &mut p.scrim_ink,
@@ -185,6 +190,7 @@ pub const DAY: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
+    vitals: [Rgba::new(0.121569, 0.419608, 0.180392, 1.0), Rgba::new(0.443137, 0.364706, 0.0, 1.0), Rgba::new(0.721569, 0.109804, 0.2, 1.0)],
     well: Rgba::new(0.090196, 0.070588, 0.121569, 1.0),
     on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
     on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
@@ -216,6 +222,7 @@ pub const NIGHT: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
+    vitals: [Rgba::new(0.239216, 0.862745, 0.415686, 1.0), Rgba::new(1.0, 0.85098, 0.121569, 1.0), Rgba::new(1.0, 0.380392, 0.4, 1.0)],
     well: Rgba::new(0.090196, 0.070588, 0.121569, 1.0),
     on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
     on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
@@ -326,7 +333,7 @@ mod tests {
     fn text_is_readable_in_both_modes() {
         for p in [DAY, NIGHT] {
             for ground in [p.ground, p.plate, p.plate_hi] {
-                for ink in [p.ink, p.ink_2, p.accent] {
+                for ink in [p.ink, p.ink_2, p.accent].into_iter().chain(p.vitals) {
                     assert!(contrast(ink, ground) >= 4.5, "{ink:?} on {ground:?}");
                 }
             }
@@ -454,6 +461,7 @@ mod tests {
                         assert!(p.ink.contrast(ground) >= 7.0, "{c} in {mode:?}");
                         assert!(p.ink_2.contrast(ground) >= 4.6, "{c} in {mode:?}");
                         assert!(p.accent.contrast(ground) >= 4.6, "{c} in {mode:?}");
+                        assert!(p.vitals.iter().all(|v| v.contrast(ground) >= 4.6), "{c} in {mode:?}");
                     }
                     let shades = [p.ground, p.plate, p.plate_hi, p.slit];
                     assert!((0..4).all(|a| (0..a).all(|b| shades[a] != shades[b])), "{c} in {mode:?}: {shades:?}");

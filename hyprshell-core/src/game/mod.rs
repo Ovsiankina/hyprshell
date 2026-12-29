@@ -34,10 +34,12 @@ pub enum Tool {
     Keys,
     /// What happens on the desktop, see [`crate::feed::History`].
     Log,
+    /// The heartbeats of the bar, larger.
+    Vitals,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 6] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System, Tool::Keys, Tool::Log];
+    pub const ALL: [Tool; 7] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System, Tool::Keys, Tool::Log, Tool::Vitals];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -47,6 +49,7 @@ impl Tool {
             Tool::System => "system",
             Tool::Keys => "keys",
             Tool::Log => "log",
+            Tool::Vitals => "vitals",
         }
     }
 
@@ -67,6 +70,8 @@ impl Tool {
             Tool::Mixer => (40.0, 348.0),
             Tool::System => ((output.0 as f32 - 1436.0).max(460.0), 104.0),
             Tool::Keys => (440.0, 104.0),
+            // Under the crosshair, where a screen is high enough.
+            Tool::Vitals => (40.0, (output.1 as f32 - 340.0).clamp(104.0, 870.0)),
             // Its last line is the one to see: at the bottom right, whole.
             Tool::Log => ((output.0 as f32 - 1060.0).max(440.0), (output.1 as f32 - 560.0).max(104.0)),
         }
@@ -81,6 +86,7 @@ impl Tool {
             Tool::System => 6,
             Tool::Keys => 8,
             Tool::Log => 1,
+            Tool::Vitals => 4,
         }
     }
 }
@@ -688,7 +694,7 @@ impl Game {
             }
             Tool::Crosshair => vec![Spot::Shape, Spot::Size],
             Tool::Log => vec![Spot::Log],
-            Tool::System | Tool::Keys => Vec::new(),
+            Tool::System | Tool::Keys | Tool::Vitals => Vec::new(),
         };
         [Tool::Recorder, Tool::Mixer, Tool::Crosshair, Tool::Log].into_iter().filter(|t| self.shows(*t)).flat_map(of).collect()
     }

@@ -6,6 +6,8 @@
 //! Every place is measured in `docs/design/reference/geometry/game.txt`.
 //! Every part is moved by the numbers of its `GameView`, 1 away and 0 home.
 
+use crate::bar::level_ink;
+use crate::graph::Graph;
 use crate::plate::Plate;
 use crate::sheet::{BOLD, Drawing, LETTERING, Pile, Pointer, QUIET, Sheet, Surface, TEXT, Type, fit, ink, width};
 use crate::swirl::Swirl;
@@ -19,11 +21,12 @@ use hyprshell_core::game::{DASH, DOTS, Extent, LINES, LogView, Shape, Spot, Tool
 use hyprshell_core::grain::Grid;
 use hyprshell_core::snip::Kind;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{Body, CardView, GameFrame, GameView, RecorderView};
+use hyprshell_core::view::{Body, CardView, GameFrame, GameView, RecorderView, VitalView};
+use hyprshell_core::vitals::trace::READOUT;
 use iced::mouse::Interaction;
 use std::sync::Arc;
 use iced::widget::{pin, stack, text_input};
-use iced::{Background, Border, Color, Element, Font, Rectangle, Vector};
+use iced::{Background, Border, Color, Element, Font, Point, Rectangle, Vector};
 
 /// The filter of the process list, while it has the keyboard.
 pub const FILTER: &str = "game-filter";
@@ -47,6 +50,8 @@ const BUTTON: f32 = 30.0;
 /// A control drops this far into place.
 const DROP: f32 = 14.0;
 const ROW: f32 = 32.0;
+/// A heartbeat and the gap below it.
+const BEAT: f32 = (READOUT.rows as u32 * READOUT.pitch) as f32 + size::SPACE_3;
 /// A line nobody clicks.
 const LINE: f32 = 24.0;
 /// Field units across the output's diagonal: in the strip, and in a card.
@@ -57,6 +62,7 @@ const LIFTS: (u32, u32) = (90, 91);
 pub const OPTION: Type = (TEXT, type_::OPTION);
 pub const SMALL: Type = (TEXT, type_::SMALL);
 pub const SMALL_BOLD: Type = (BOLD, type_::SMALL);
+const VALUE: Type = (BOLD, (28.0, 34.0));
 const TITLE: Type = (LETTERING, type_::TITLE);
 const WORD: Type = (LETTERING, type_::MENU_SM);
 /// The lines of the log, as on the wallpaper.
@@ -195,6 +201,7 @@ fn draw(v: &GameView) -> Drawing<Spot> {
             Body::Recorder(r) => recorder(&pen, part, &mut sheets, r),
             Body::Mixer { inputs, device, apps } => mixer(&pen, part, &mut sheets, *inputs, device, apps),
             Body::Keys(all) => keys(&pen, part, &mut sheets, all),
+            Body::Vitals(all) => vitals(&pen, part, &mut sheets, all),
             Body::Log(view) => log(&pen, part, &mut sheets, view),
             Body::System(view, joins) => system::panel(&pen, part, &mut sheets, view, *joins, v.typing),
         }
@@ -232,6 +239,7 @@ pub fn height(card: &CardView) -> f32 {
             Body::System(..) => system::HEIGHT,
             Body::Keys(all) => LINE * all.len().max(1) as f32,
             Body::Log(_) => feed::LINE * LINES as f32,
+            Body::Vitals(all) => BEAT * all.len().max(1) as f32 - size::SPACE_3,
         }
 }
 
@@ -342,6 +350,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         Tool::System => Cut::Tally,
         Tool::Keys => Cut::Rake,
         Tool::Log => Cut::Gap,
+        Tool::Vitals => Cut::Rake,
     };
     page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint.cut(kind, End::Right)));
 
@@ -471,6 +480,28 @@ fn keys(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<P
         sheets.extend(part(i, LINE * i as f32).map(|mut page| {
             page.left(PAD, 2.0, keys.as_str(), SMALL_BOLD, pen.p.ink);
             page.left(180.0, 2.0, fit(says, SMALL, 244.0), SMALL, pen.p.ink);
+            page
+        }));
+    }
+}
+
+/// The vitals of the bar with the heartbeats of their readouts.
+fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, all: &[VitalView]) {
+    let p = pen.p;
+    for (i, vital) in all.iter().enumerate() {
+        sheets.extend(part(i, BEAT * i as f32).map(|mut page| {
+            let (on, unlit) = match vital.alarms {
+                true => (p.on_red, Rgba { a: 0.28 * p.on_red.a, ..p.on_red }),
+                false => (level_ink(p, vital.level), p.slit),
+            };
+            if vital.alarms {
+                page.block((0.0, -4.0, 356.0, BEAT - 4.0), size::CELL, p.red);
+            }
+            page.left(PAD, 4.0, vital.name, OPTION, on);
+            page.left(PAD, 34.0, vital.text.as_str(), VALUE, on);
+            // After the graphs of the system panel.
+            let graph = Graph::beat(8 + i as u32, &vital.trace, READOUT, on, unlit);
+            page.graphs.push((Rectangle::new(Point::new(344.0 - graph.size().width, 0.0), graph.size()), graph));
             page
         }));
     }
