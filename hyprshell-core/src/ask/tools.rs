@@ -1,9 +1,10 @@
-//! What a model may ask for: to read the config, to change a value in it, to
-//! run a command. The first is answered at once. The others are proposals:
-//! lines in the thread, and nothing happens until the user approves one.
-//! Quickshell's names; there a change of the config needed no approval.
+//! What a model may ask for: to read the config or a file, to change a value
+//! in the config, to run a program. Reading is answered at once. The others
+//! are proposals: they stand in the thread, and nothing happens until the
+//! user says yes to one. Quickshell's names for the config; there a change
+//! needed no yes.
 
-use super::{Ask, Exchange, Job, Message, Status, Stop, start};
+use super::{Ask, Did, Icon, Job, Message, Status, Stop, Tool, Who, start};
 use crate::config::{self, Config};
 use crate::control::dry_run;
 use serde_json::{Value, json};
@@ -12,12 +13,14 @@ use std::path::Path;
 
 const READ: &str = "get_shell_config";
 const SET: &str = "set_shell_config";
-const RUN: &str = "run_shell_command";
-
-/// The start of a command's output that is shown and told.
+const RUN: &str = "run_command";
+const FILE: &str = "read_file";
+/// The start of a command's output, or of a file, that is shown and told.
 const OUTPUT: u64 = 16 * 1024;
+/// A folder is told by this many names.
+const NAMES: usize = 200;
 
-/// A model's wish, until it is approved or denied.
+/// Something that waits for a yes or a no.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Proposal {
     /// Counted through the conversation: `/approve 2`.
@@ -25,36 +28,71 @@ pub struct Proposal {
     /// Where it was made.
     pub exchange: usize,
     pub what: What,
+    /// The assistant wants it, and hears how it went. Else the user pressed
+    /// `run` on a block of code.
+    pub asked: bool,
+    /// Its program may always run: it only waits for its turn.
+    auto: bool,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum What {
     /// `key` as in `bar.workspaces`.
     Set { key: String, value: String },
-    /// A line for `sh`.
-    Run(String),
+    /// A program and its arguments, started as they stand: no shell reads them.
+    Run(Vec<String>),
 }
 
-pub(super) fn offer() -> Value {
+/// The three words under a proposal.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Verdict {
+    Yes,
+    /// Yes, and to this program from now on.
+    Always,
+    No,
+}
+
+pub(super) fn offer(tools: &[Tool]) -> Value {
     let tool = |name, description, properties: Value| {
         let required: Vec<&String> = properties.as_object().into_iter().flat_map(|p| p.keys()).collect();
         json!({ "type": "function", "function": { "name": name, "description": description,
             "parameters": { "type": "object", "properties": properties, "required": required } } })
     };
     let text = |description| json!({ "type": "string", "description": description });
-    json!([
-        tool(READ, "Get the desktop shell's config, as TOML.", json!({})),
-        tool(
+    let mut all = Vec::new();
+    if tools.contains(&Tool::Settings) {
+        all.push(tool(READ, "Get the desktop shell's config, as TOML.", json!({})));
+        all.push(tool(
             SET,
             "Propose a new value for one key of the desktop shell's config. The user decides. Use get_shell_config first.",
             json!({ "key": text("The section and the key, e.g. `bar.workspaces`. Never guess it."), "value": text("The value, e.g. `true` or `day`") }),
-        ),
-        tool(
-            RUN,
-            "Propose a shell command and get its output. The user decides. Only for quick commands that need no input.",
-            json!({ "command": text("The command, for sh") }),
-        ),
-    ])
+        ));
+    }
+    if tools.contains(&Tool::Files) {
+        all.push(tool(FILE, "Read the start of a text file, or the names in a folder.", json!({ "path": text("An absolute path, or one that starts with ~/") })));
+    }
+    if tools.contains(&Tool::Run) {
+        let arguments = json!({ "type": "array", "items": { "type": "string" }, "description": "The program, then each of its arguments. No shell reads them: no pipes, no quotes." });
+        all.push(tool(RUN, "Propose to run a program and get its output. The user decides. Only for quick programs that need no input.", json!({ "arguments": arguments })));
+    }
+    Value::Array(all)
+}
+
+/// A word as a shell would want it written. For the eye only: nothing is
+/// ever given to a shell.
+fn quoted(word: &str) -> String {
+    let plain = |c: char| c.is_ascii_alphanumeric() || "_@%+=:,./-".contains(c);
+    if !word.is_empty() && word.chars().all(plain) { word.into() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+}
+
+/// A program that runs what its arguments say: a yes to it is no yes to them.
+// shortcut: by name only, so another program that starts programs is not known; make it a config list if that bites.
+fn wraps(program: &str) -> bool {
+    const NAMES: [&str; 22] = [
+        "sh", "bash", "zsh", "fish", "dash", "env", "sudo", "doas", "su", "pkexec", "xargs", "nohup", "setsid", "nice", "timeout", "watch", "find", "python",
+        "python3", "perl", "ruby", "node",
+    ];
+    NAMES.contains(&program.rsplit('/').next().unwrap_or(program))
 }
 
 impl What {
@@ -65,26 +103,90 @@ impl What {
         }
     }
 
-    /// Blocking. In a dry run nothing happens.
-    pub(super) fn carry_out(&self, path: &Path, stop: &Stop) -> Message {
-        let said = match self {
+    /// The caption over it.
+    pub fn caption(&self) -> &'static str {
+        match self {
+            What::Set { .. } => "wants to set",
+            What::Run(_) => "wants to run",
+        }
+    }
+
+    /// The word that says yes.
+    pub fn yes(&self) -> &'static str {
+        match self {
+            What::Set { .. } => "set",
+            What::Run(_) => "run",
+        }
+    }
+
+    /// In full, as it will be done.
+    pub fn shown(&self) -> String {
+        match self {
+            What::Set { key, value } => format!("{key} = {value}"),
+            What::Run(argv) => match argv.as_slice() {
+                // A block of code reads best as it was written.
+                [shell, flag, code] if flag == "-c" && wraps(shell) && code.contains('\n') => code.clone(),
+                _ => argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" "),
+            },
+        }
+    }
+
+    /// The file that would run, for `always`. `None`: it runs nothing.
+    fn program(&self) -> Option<String> {
+        let What::Run(argv) = self else { return None };
+        let name = argv.first()?;
+        if name.contains('/') {
+            return Some(name.clone());
+        }
+        let found = std::env::var_os("PATH").and_then(|paths| std::env::split_paths(&paths).map(|dir| dir.join(name)).find(|p| p.is_file()));
+        Some(found.map_or_else(|| name.clone(), |p| p.display().to_string()))
+    }
+
+    /// `always` can be kept for it.
+    pub fn may_always(&self) -> bool {
+        self.program().is_some_and(|p| !wraps(&p))
+    }
+
+    fn name(&self) -> String {
+        match self {
+            What::Set { key, .. } => key.clone(),
+            What::Run(argv) => argv.first().map_or("", |p| p.rsplit('/').next().unwrap_or(p)).into(),
+        }
+    }
+
+    /// The line that says it was not done.
+    fn refused(&self, why: &str) -> Did {
+        match self {
+            What::Set { key, .. } => Did::new(Icon::Tool, format!("did not set {key}"), why),
+            What::Run(_) => Did::new(Icon::Keys, "did not run", why),
+        }
+    }
+
+    /// Blocking. In a dry run nothing happens. What the assistant hears, and
+    /// the line for the thread.
+    pub(super) fn carry_out(&self, path: &Path, stop: &Stop) -> (Message, Did) {
+        let (said, did) = match self {
             _ if dry_run() => {
                 tracing::warn!("dry run, not done: {self:?}");
-                "dry run, not done.".into()
+                ("dry run, not done.".into(), self.refused("dry run"))
             }
             What::Set { key, value } => match config::write_key(path, key, value) {
-                Ok(()) => format!("{key} is {value} now."),
-                Err(e) => format!("not done: {e}"),
+                Ok(()) => (format!("{key} is {value} now."), Did::new(Icon::Tool, format!("set {key}"), value.clone())),
+                Err(e) => (format!("not done: {e}"), Did { full: e.to_string(), ..self.refused("it did not work") }),
             },
-            What::Run(command) => ran(command, stop).unwrap_or_else(|e| format!("not done: {e}")),
+            What::Run(argv) => match ran(argv, stop) {
+                Ok((out, end)) => (format!("{out}\nit {end}.").trim_start().into(), Did { full: out, ..Did::new(Icon::Keys, format!("ran {}", self.name()), end) }),
+                Err(e) => (format!("not done: {e}"), Did { full: e.to_string(), ..self.refused("it did not start") }),
+            },
         };
-        Message::tool(self.tool(), said)
+        (Message::tool(self.tool(), said), did)
     }
 }
 
-/// What a command printed, and how it ended.
-fn ran(command: &str, stop: &Stop) -> std::io::Result<String> {
-    let mut out = start::start(&["sh", "-c", command], None, "", stop)?;
+/// What a program printed, and how it ended.
+fn ran(argv: &[String], stop: &Stop) -> std::io::Result<(String, String)> {
+    let argv: Vec<&str> = argv.iter().map(String::as_str).collect();
+    let mut out = start::start(&argv, None, "", stop)?;
     let mut said = Vec::new();
     out.by_ref().take(OUTPUT).read_to_end(&mut said)?;
     let more = std::io::copy(&mut out, &mut std::io::sink())?;
@@ -92,8 +194,7 @@ fn ran(command: &str, stop: &Stop) -> std::io::Result<String> {
     let said = String::from_utf8_lossy(&said);
     let said: String = said.chars().filter(|c| !hides(*c)).collect();
     let cut = if more > 0 { "\n(cut here)" } else { "" };
-    let end = code.map_or("it was stopped".into(), |code| format!("it ended with {code}"));
-    Ok(format!("{}{cut}\n{end}.", said.trim_end()).trim_start().into())
+    Ok((format!("{}{cut}", said.trim()), code.map_or("was stopped".into(), |code| format!("ended with {code}"))))
 }
 
 /// A character that shows as nothing, or turns what stands around it.
@@ -101,111 +202,195 @@ fn hides(c: char) -> bool {
     (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
-/// What a call asks for, or what the model is told instead.
-fn read(call: &Value, now: &toml::Table) -> Result<What, String> {
-    let name = call["function"]["name"].as_str().unwrap_or_default();
+/// What a call was given, also when the model wrote the object as text.
+fn given(call: &Value) -> Value {
     let given = &call["function"]["arguments"];
-    // Some models write the object as text.
-    let parsed = given.as_str().and_then(|text| serde_json::from_str(text).ok());
-    let given: &Value = parsed.as_ref().unwrap_or(given);
+    given.as_str().and_then(|text| serde_json::from_str(text).ok()).unwrap_or_else(|| given.clone())
+}
+
+/// What a call asks for, or what the model is told instead.
+fn read(call: &Value, now: &toml::Table, offered: &[Tool]) -> Result<What, String> {
+    let name = call["function"]["name"].as_str().unwrap_or_default();
+    let given = given(call);
     let what = match name {
-        SET => {
+        SET if offered.contains(&Tool::Settings) => {
             let key = given["key"].as_str().unwrap_or_default().trim().to_string();
             let value = given["value"].as_str().map_or_else(|| given["value"].to_string(), Into::into);
             config::changed(&toml::to_string(now).unwrap_or_default(), &key, &value)?;
             What::Set { key, value }
         }
-        RUN => match given["command"].as_str().map(str::trim) {
-            None | Some("") => return Err("there is no command".into()),
-            Some(command) => What::Run(command.into()),
-        },
+        RUN if offered.contains(&Tool::Run) => {
+            let list = given["arguments"].as_array().ok_or("the arguments are a list: the program, then each argument")?;
+            let argv: Option<Vec<String>> = list.iter().map(|a| a.as_str().map(String::from)).collect();
+            match argv.filter(|argv| argv.first().is_some_and(|program| !program.trim().is_empty())) {
+                Some(argv) => What::Run(argv),
+                None => return Err("there is no program to run".into()),
+            }
+        }
         _ => return Err(format!("there is no tool {name}")),
     };
-    // What is approved must be what is read.
-    let (What::Set { value: text, .. } | What::Run(text)) = &what;
-    if text.contains(hides) {
+    // What gets a yes must be what is read.
+    let hidden = match &what {
+        What::Set { value, .. } => value.contains(hides),
+        What::Run(argv) => argv.iter().any(|a| a.contains(|c| hides(c) && c != '\n' && c != '\t')),
+    };
+    if hidden {
         return Err("it has characters nobody can see".into());
     }
     Ok(what)
+}
+
+/// The start of a file, or the names in a folder: what the model is told,
+/// and the line for the thread.
+fn look(call: &Value) -> (String, Did) {
+    let given = given(call);
+    let path = crate::snip::folder(given["path"].as_str().unwrap_or_default().trim(), &std::env::home_dir().unwrap_or_default());
+    let line = |came: String| Did::new(Icon::Folder, format!("looked at {}", path.display()), came);
+    let found = std::fs::metadata(&path).and_then(|meta| {
+        if meta.is_dir() {
+            let mut names: Vec<String> = std::fs::read_dir(&path)?.flatten().map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+            names.sort();
+            let all = names.len();
+            names.truncate(NAMES);
+            return Ok((names.join("\n"), format!("{all} names")));
+        }
+        if !meta.is_file() {
+            return Err(std::io::Error::other("it is neither a file nor a folder"));
+        }
+        let mut start = Vec::new();
+        std::fs::File::open(&path)?.take(OUTPUT).read_to_end(&mut start)?;
+        let text: String = String::from_utf8_lossy(&start).chars().filter(|c| !hides(*c)).collect();
+        let cut = if meta.len() > OUTPUT { "\n(cut here)" } else { "" };
+        Ok((format!("{text}{cut}"), format!("{} lines", text.lines().count())))
+    });
+    match found {
+        Ok((text, came)) => (text, line(came)),
+        Err(e) => (format!("error: {e}"), line("could not".into())),
+    }
 }
 
 impl Ask {
     /// The assistant has ended with these calls: answer what may be answered,
     /// and put the rest before the user.
     pub(super) fn called(&mut self, id: usize, config: &Config) -> Option<Job> {
+        let offered = config.ask.offered();
         let e = self.thread.iter_mut().find(|e| e.id == id)?;
         let calls = e.turns.last()?.tool_calls.clone();
         let now = toml::Table::try_from(config).unwrap_or_default();
-        let mut waits = false;
         for call in calls {
-            if call["function"]["name"] == READ {
+            let name = call["function"]["name"].as_str().unwrap_or_default();
+            if name == READ && offered.contains(&Tool::Settings) {
                 e.turns.push(Message::tool(READ, toml::to_string(&now).unwrap_or_default()));
+                e.did.push(Did::new(Icon::Tool, "read the shell's settings", ""));
                 continue;
             }
-            match read(&call, &now) {
+            if name == FILE && offered.contains(&Tool::Files) {
+                let (said, did) = look(&call);
+                e.turns.push(Message::tool(FILE, said));
+                e.did.push(did);
+                continue;
+            }
+            match read(&call, &now, &offered) {
                 Ok(what) => {
                     self.proposed += 1;
-                    waits = true;
-                    e.add(&lines(self.proposed, &what, &now));
-                    self.proposals.push(Proposal { number: self.proposed, exchange: id, what });
+                    let auto = what.program().is_some_and(|p| self.always.contains(&p));
+                    self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked: true, auto });
                 }
-                Err(why) => e.turns.push(Message::tool(call["function"]["name"].as_str().unwrap_or_default(), format!("error: {why}"))),
+                Err(why) => e.turns.push(Message::tool(name, format!("error: {why}"))),
             }
         }
-        if !waits {
-            return self.request(id, config);
+        if let Some(job) = self.go(id) {
+            return Some(job);
         }
-        e.add(if self.proposals.len() == 1 { "type /approve or /deny." } else { "type /approve or /deny, and the number." });
-        e.status = Status::Done;
+        if self.proposals.iter().any(|p| p.exchange == id) {
+            // It waits for the user.
+            self.thread.iter_mut().filter(|e| e.id == id).for_each(|e| e.status = Status::Done);
+            self.changes += 1;
+            return None;
+        }
+        self.request(id, config)
+    }
+
+    /// The next one of this exchange that needs no question, as a job.
+    pub(super) fn go(&mut self, id: usize) -> Option<Job> {
+        let at = self.proposals.iter().position(|p| p.exchange == id && p.auto)?;
+        let Proposal { what, asked, .. } = self.proposals.remove(at);
+        self.begin(id, what, asked)
+    }
+
+    fn begin(&mut self, id: usize, what: What, tell: bool) -> Option<Job> {
+        let e = self.thread.iter_mut().find(|e| e.id == id)?;
+        e.status = Status::Pending;
+        e.doing += 1;
+        Some(Job::Do { id, what, tell })
+    }
+
+    /// `run` on a block of code that is a shell's: it waits for a yes like
+    /// anything the assistant wants, and nobody is told what it printed.
+    pub fn run_block(&mut self, id: usize, lang: &str, code: &str) {
+        let shell = if matches!(lang, "bash" | "zsh" | "fish") { lang } else { "sh" };
+        let what = What::Run(vec![shell.into(), "-c".into(), code.into()]);
+        if self.proposals.iter().any(|p| p.exchange == id && p.what == what) || !self.thread.iter().any(|e| e.id == id) {
+            return;
+        }
+        self.proposed += 1;
+        self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked: false, auto: false });
+    }
+
+    /// A press on one of the three words under a proposal.
+    pub fn permit(&mut self, number: usize, verdict: Verdict, config: &Config) -> Option<Job> {
+        let at = self.proposals.iter().position(|p| p.number == number)?;
+        let Proposal { exchange: id, what, asked, .. } = self.proposals.remove(at);
         self.changes += 1;
-        None
+        if verdict == Verdict::Always && what.may_always() {
+            self.always.extend(what.program());
+        }
+        if verdict != Verdict::No {
+            return self.begin(id, what, asked);
+        }
+        let e = self.thread.iter_mut().find(|e| e.id == id)?;
+        e.did.push(what.refused("you said no"));
+        if !asked {
+            return None;
+        }
+        // A no is an answer as well: the assistant goes on from it, once all
+        // it asked for in one go is decided.
+        e.turns.push(Message::tool(what.tool(), "the user said no"));
+        let waits = e.doing > 0 || self.proposals.iter().any(|p| p.exchange == id);
+        if waits || config.ask.backend != Who::Ollama {
+            return None;
+        }
+        self.request(id, config)
     }
 
     /// `/approve` and `/deny`: `which` is a number, or nothing when only one
     /// proposal waits.
-    pub(super) fn decide(&mut self, asked: &str, yes: bool, which: &str) -> Option<Job> {
+    pub(super) fn decide(&mut self, asked: &str, yes: bool, which: &str, config: &Config) -> Option<Job> {
         let found = match (which, self.proposals.as_slice()) {
             (_, []) => return self.line(asked, "nothing waits for that."),
-            ("", [_]) => Some(0),
-            _ => self.proposals.iter().position(|p| p.number.to_string() == which),
+            ("", [one]) => Some(one.number),
+            _ => self.proposals.iter().find(|p| p.number.to_string() == which).map(|p| p.number),
         };
-        let Some(found) = found else {
+        let Some(number) = found else {
             let verb = if yes { "/approve" } else { "/deny" };
             let list: Vec<String> = self.proposals.iter().map(|p| format!("{verb} {}", p.number)).collect();
             return self.line(asked, format!("say which one: {}.", list.join(", ")));
         };
-        let Proposal { exchange, what, .. } = self.proposals.remove(found);
-        // The assistant goes on once all it asked for in one go is decided.
-        let go_on = !self.proposals.iter().any(|p| p.exchange == exchange);
-        let e: &mut Exchange = self.push(asked, false);
-        if yes {
-            return Some(Job::Do { id: e.id, what, go_on });
-        }
-        e.turns.push(Message::tool(what.tool(), "the user said no"));
-        e.answer = "not done.".into();
-        e.status = Status::Done;
-        None
-    }
-}
-
-fn lines(number: usize, what: &What, now: &toml::Table) -> String {
-    match what {
-        What::Run(command) => format!("{number}. run this, and tell the assistant what it prints:\n{command}"),
-        What::Set { key, value } => {
-            let old = key.split_once('.').and_then(|(section, key)| now.get(section)?.get(key));
-            let old = old.map_or("not set".into(), |v| v.as_str().map_or_else(|| v.to_string(), Into::into));
-            format!("{number}. set {key} in the shell's config to:\n{value}\nit is {old} now.")
-        }
+        self.permit(number, if yes { Verdict::Yes } else { Verdict::No }, config)
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::super::{Event, NOTES, Reply, Role, Settings, Who};
+    use super::super::{Event, NOTES, Reply, Role, Settings};
     use super::*;
 
     fn call(name: &str, arguments: Value) -> Value {
         json!({ "id": "c1", "function": { "name": name, "arguments": arguments } })
+    }
+
+    fn run(argv: &[&str]) -> Value {
+        call(RUN, json!({ "arguments": argv }))
     }
 
     /// The assistant says this and wants these.
@@ -218,7 +403,7 @@ mod tests {
     }
 
     fn asked(ask: &mut Ask, text: &str) -> Option<Job> {
-        ask.put(text, &[("mail", "secret")], &Config::default())
+        ask.put(text, &[("mail", "secret", false)], &Config::default())
     }
 
     fn roles(job: &Option<Job>) -> Vec<(Role, String)> {
@@ -228,6 +413,11 @@ mod tests {
 
     fn last(ask: &Ask) -> &str {
         &ask.thread().last().unwrap().answer
+    }
+
+    fn ran_as(ask: &mut Ask, id: usize, what: &What, out: &str) -> Option<Job> {
+        let did = Did { full: out.into(), ..Did::new(Icon::Keys, format!("ran {}", what.name()), "ended with 0") };
+        ask.apply(Reply { id, event: Event::Ran { turn: Message::tool(RUN, format!("{out}\nit ended with 0.")), did, tell: true } }, &Config::default())
     }
 
     #[test]
@@ -240,56 +430,132 @@ mod tests {
             let (Role::Tool, text) = told.last().unwrap() else { panic!() };
             assert!(text.contains("workspaces = 8"), "{text}");
             let Some(Job::Assistant(request)) = next else { panic!() };
-            assert_eq!(request.tools, round < 4);
+            assert_eq!(!request.tools.is_empty(), round < 4);
         }
         assert!(ask.pending(id));
         assert_eq!(ask.apply(Reply { id, event: Event::Piece("eight.".into()) }, &Config::default()), None);
         assert_eq!(answer(&mut ask, id, "", vec![]), None);
         assert_eq!(last(&ask), "i look.\n\neight.");
+        assert_eq!(ask.thread()[0].did.len(), 4);
+        assert_eq!(ask.thread()[0].did[0].what, "read the shell's settings");
     }
 
     #[test]
-    fn a_command_waits_for_its_approval_and_the_assistant_goes_on_with_the_output() {
+    fn a_program_waits_for_its_yes_and_the_assistant_goes_on_with_the_output() {
         let mut ask = Ask::default();
         let id = asked(&mut ask, "updates?").unwrap().id();
-        assert_eq!(answer(&mut ask, id, "i can look.", vec![call(RUN, json!({ "command": "pacman -Qu\necho two" }))]), None);
-        assert_eq!(
-            last(&ask),
-            "i can look.\n\n1. run this, and tell the assistant what it prints:\npacman -Qu\necho two\n\ntype /approve or /deny."
-        );
+        assert_eq!(answer(&mut ask, id, "i can look.", vec![run(&["pacman", "-Qu"])]), None);
+        // Nothing of it is in the answer: the panel draws what waits.
+        assert_eq!(last(&ask), "i can look.");
         assert_eq!(ask.thread()[0].status, Status::Done);
-
+        let [waits] = ask.proposals() else { panic!() };
+        assert_eq!((waits.what.caption(), waits.what.shown().as_str(), waits.what.yes(), waits.asked), ("wants to run", "pacman -Qu", "run", true));
+        let waits = waits.clone();
         // Something else in between leaves it waiting.
         asked(&mut ask, NOTES);
-        let job = asked(&mut ask, "/approve");
-        let Some(Job::Do { id, what, go_on: true }) = job else { panic!("{job:?}") };
-        assert_eq!(what, What::Run("pacman -Qu\necho two".into()));
+        let job = ask.permit(waits.number, Verdict::Yes, &Config::default());
+        let Some(Job::Do { id: same, what, tell: true }) = job else { panic!("{job:?}") };
+        assert_eq!((same, &what), (id, &What::Run(vec!["pacman".into(), "-Qu".into()])));
         assert!(ask.proposals().is_empty() && ask.pending(id));
-        let turn = Message::tool(RUN, "linux 7.3\nit ended with 0.");
-        let next = ask.apply(Reply { id, event: Event::Ran { turn, go_on: true } }, &Config::default());
+        let next = ran_as(&mut ask, id, &what, "linux 7.3");
         let told = roles(&next);
         assert_eq!(told.iter().map(|(role, _)| *role).collect::<Vec<_>>(), [Role::User, Role::Assistant, Role::Tool]);
+        assert_eq!(told[2].1, "linux 7.3\nit ended with 0.");
         assert!(!format!("{next:?}").contains("secret"));
         answer(&mut ask, id, "one update.", vec![]);
-        assert_eq!(last(&ask), "linux 7.3\nit ended with 0.\n\none update.");
+        let e = &ask.thread()[0];
+        assert_eq!(e.answer, "i can look.\n\none update.");
+        assert_eq!((e.did[0].what.as_str(), e.did[0].came.as_str(), e.did[0].full.as_str(), e.did[0].open), ("ran pacman", "ended with 0", "linux 7.3", false));
         assert_eq!(asked(&mut ask, "/approve"), None);
         assert_eq!(last(&ask), "nothing waits for that.");
     }
 
     #[test]
-    fn several_need_their_number_and_a_no_ends_there() {
+    fn a_no_is_an_answer_as_well() {
+        let mut ask = Ask::default();
+        let id = asked(&mut ask, "clean up").unwrap().id();
+        assert_eq!(answer(&mut ask, id, "", vec![run(&["paccache", "-rk1"])]), None);
+        let next = ask.permit(ask.proposals()[0].number, Verdict::No, &Config::default());
+        assert_eq!(roles(&next).last().unwrap(), &(Role::Tool, "the user said no".into()));
+        assert!(ask.pending(id));
+        let did = &ask.thread()[0].did[0];
+        assert_eq!((did.what.as_str(), did.came.as_str()), ("did not run", "you said no"));
+        answer(&mut ask, id, "then nothing changes.", vec![]);
+        assert_eq!(last(&ask), "then nothing changes.");
+    }
+
+    #[test]
+    fn several_are_decided_one_by_one_and_typing_needs_the_number() {
         let mut ask = Ask::default();
         let id = asked(&mut ask, "do it").unwrap().id();
-        let calls = vec![call(SET, json!({ "key": "bar.workspaces", "value": 5 })), call(RUN, json!("{\"command\":\"ls\"}"))];
+        let calls = vec![call(SET, json!({ "key": "bar.workspaces", "value": 5 })), call(RUN, json!("{\"arguments\":[\"ls\"]}"))];
         assert_eq!(answer(&mut ask, id, "", calls), None);
-        assert!(last(&ask).starts_with("1. set bar.workspaces in the shell's config to:\n5\nit is 8 now.\n\n2. run this"), "{}", last(&ask));
-        assert!(last(&ask).ends_with("type /approve or /deny, and the number."));
+        let shown: Vec<_> = ask.proposals().iter().map(|p| (p.what.caption(), p.what.shown(), p.what.may_always())).collect();
+        assert_eq!(shown, [("wants to set", "bar.workspaces = 5".into(), false), ("wants to run", "ls".into(), true)]);
         assert_eq!(asked(&mut ask, "/approve"), None);
         assert_eq!(last(&ask), "say which one: /approve 1, /approve 2.");
+        // The assistant waits for the other one.
         assert_eq!(asked(&mut ask, "/deny 2"), None);
-        assert_eq!(last(&ask), "not done.");
-        let Some(Job::Do { what: What::Set { key, value }, go_on: true, .. }) = asked(&mut ask, "/approve 1") else { panic!() };
-        assert_eq!((key.as_str(), value.as_str()), ("bar.workspaces", "5"));
+        assert!(!ask.pending(id));
+        let Some(Job::Do { id: same, what: What::Set { key, value }, tell: true }) = asked(&mut ask, "/approve 1") else { panic!() };
+        assert_eq!((same, key.as_str(), value.as_str()), (id, "bar.workspaces", "5"));
+        let did = Did::new(Icon::Tool, "set bar.workspaces", "5");
+        let next = ask.apply(Reply { id, event: Event::Ran { turn: Message::tool(SET, "bar.workspaces is 5 now."), did, tell: true } }, &Config::default());
+        let told = roles(&next);
+        assert_eq!(told[told.len() - 2..], [(Role::Tool, "the user said no".into()), (Role::Tool, "bar.workspaces is 5 now.".into())]);
+    }
+
+    #[test]
+    fn always_counts_for_that_program_until_the_shell_ends() {
+        let mut ask = Ask::default();
+        let id = asked(&mut ask, "clean up").unwrap().id();
+        assert_eq!(answer(&mut ask, id, "", vec![run(&["true", "-rk1"])]), None);
+        let Some(Job::Do { what, .. }) = ask.permit(ask.proposals()[0].number, Verdict::Always, &Config::default()) else { panic!() };
+        let _ = ran_as(&mut ask, id, &what, "");
+        // The next time it runs at once, one after the other, and another program still asks.
+        let next = answer(&mut ask, id, "", vec![run(&["true", "-rk2"]), run(&["true", "-rk3"]), run(&["false"])]);
+        let Some(Job::Do { what, tell: true, .. }) = next else { panic!("{next:?}") };
+        assert_eq!(what, What::Run(vec!["true".into(), "-rk2".into()]));
+        let Some(Job::Do { what, .. }) = ran_as(&mut ask, id, &what, "") else { panic!() };
+        assert_eq!(what, What::Run(vec!["true".into(), "-rk3".into()]));
+        assert_eq!(ran_as(&mut ask, id, &what, ""), None);
+        assert_eq!(ask.proposals().iter().map(|p| p.what.shown()).collect::<Vec<_>>(), ["false"]);
+        assert!(!ask.pending(id));
+        // A shell runs whatever it is given: a yes to it is never for good.
+        let mut ask = Ask::default();
+        let id = asked(&mut ask, "clean up").unwrap().id();
+        assert_eq!(answer(&mut ask, id, "", vec![run(&["sh", "-c", "true"])]), None);
+        assert!(!ask.proposals()[0].what.may_always());
+        let Some(Job::Do { what, .. }) = ask.permit(ask.proposals()[0].number, Verdict::Always, &Config::default()) else { panic!() };
+        let _ = ran_as(&mut ask, id, &what, "");
+        assert_eq!(answer(&mut ask, id, "", vec![run(&["sh", "-c", "rm -rf ~"])]), None);
+        assert_eq!(ask.proposals().len(), 1);
+    }
+
+    #[test]
+    fn run_on_a_block_of_code_asks_first_and_tells_nobody() {
+        let mut ask = Ask::default();
+        let id = asked(&mut ask, "how?").unwrap().id();
+        answer(&mut ask, id, "```bash\npacman -Qu | wc -l\n```", vec![]);
+        ask.run_block(id, "bash", "pacman -Qu | wc -l");
+        ask.run_block(id, "bash", "pacman -Qu | wc -l");
+        ask.run_block(99, "bash", "true");
+        let [waits] = ask.proposals() else { panic!("{:?}", ask.proposals()) };
+        assert_eq!((waits.what.shown().as_str(), waits.asked, waits.what.may_always()), ("bash -c 'pacman -Qu | wc -l'", false, false));
+        let Some(Job::Do { what, tell: false, .. }) = ask.permit(waits.number, Verdict::Yes, &Config::default()) else { panic!() };
+        assert_eq!(what, What::Run(vec!["bash".into(), "-c".into(), "pacman -Qu | wc -l".into()]));
+        assert!(ask.busy());
+        let did = Did { full: "3".into(), ..Did::new(Icon::Keys, "ran bash", "ended with 0") };
+        let next = ask.apply(Reply { id, event: Event::Ran { turn: Message::tool(RUN, "3\nit ended with 0."), did, tell: false } }, &Config::default());
+        assert_eq!(next, None);
+        assert!(!ask.busy() && ask.thread()[0].did[0].open);
+        let Some(Job::Assistant(request)) = asked(&mut ask, "and?") else { panic!() };
+        assert!(request.messages.iter().all(|m| m.role != Role::Tool));
+        // A no leaves a line and nothing else.
+        ask.run_block(id, "sh", "a\nb");
+        assert_eq!(ask.proposals()[0].what.shown(), "a\nb");
+        assert_eq!(ask.permit(ask.proposals()[0].number, Verdict::No, &Config::default()), None);
+        assert_eq!(ask.thread()[0].did[1].what, "did not run");
     }
 
     #[test]
@@ -298,8 +564,11 @@ mod tests {
             (call(SET, json!({ "key": "bar.colour", "value": "red" })), "unknown field"),
             (call(SET, json!({ "key": "bar.workspaces", "value": "99" })), "between 1 and 10"),
             (call(SET, json!({ "key": "bar", "value": "1" })), "section"),
-            (call(RUN, json!({})), "no command"),
-            (call(RUN, json!({ "command": "ls \u{202e}fr- mr" })), "nobody can see"),
+            (call(RUN, json!({})), "a list"),
+            (call(RUN, json!({ "arguments": "ls -l" })), "a list"),
+            (call(RUN, json!({ "arguments": [] })), "no program"),
+            (call(RUN, json!({ "arguments": ["ls", 3] })), "no program"),
+            (run(&["ls", "\u{202e}fr- mr"]), "nobody can see"),
             (call("format_disk", json!({})), "no tool format_disk"),
         ] {
             let mut ask = Ask::default();
@@ -315,7 +584,7 @@ mod tests {
     fn proposals_end_with_the_conversation() {
         let mut ask = Ask::default();
         let id = asked(&mut ask, "do it").unwrap().id();
-        answer(&mut ask, id, "", vec![call(RUN, json!({ "command": "ls" }))]);
+        answer(&mut ask, id, "", vec![run(&["ls"])]);
         let kept = ask.chat();
         asked(&mut ask, "/clear");
         assert_eq!(asked(&mut ask, "/approve"), None);
@@ -326,33 +595,70 @@ mod tests {
     }
 
     #[test]
-    fn tools_are_for_an_ollama_on_this_machine() {
-        let offered = |url: &str, backend, tools| Settings { url: url.into(), backend, tools, ..Settings::default() }.offers_tools();
+    fn tools_are_for_an_ollama_on_this_machine_and_only_those_that_are_on() {
+        let offered = |url: &str, backend, tools: &[Tool]| Settings { url: url.into(), backend, tools: tools.to_vec(), ..Settings::default() }.offered();
         for url in ["http://127.0.0.1:11434", "http://localhost:11434/", "http://localhost", "http://[::1]:1", "http://[::1]"] {
-            assert!(offered(url, Who::Ollama, true), "{url}");
+            assert_eq!(offered(url, Who::Ollama, &Tool::ALL), [Tool::Files, Tool::Settings, Tool::Run], "{url}");
         }
-        assert!(!offered("http://127.0.0.1", Who::Ollama, false) && !offered("http://127.0.0.1", Who::Claude, true));
+        assert!(offered("http://127.0.0.1", Who::Ollama, &[]).is_empty() && offered("http://127.0.0.1", Who::Claude, &Tool::ALL).is_empty());
         for url in ["http://10.0.0.2:11434", "http://127.0.0.1@evil.example/", "http://localhost.evil.example", "http://127.0.0.1:1@evil.example"] {
-            assert!(!offered(url, Who::Ollama, true), "{url}");
+            assert!(offered(url, Who::Ollama, &Tool::ALL).is_empty(), "{url}");
         }
+        let names = |tools: &[Tool]| offer(tools).as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect::<Vec<_>>();
+        assert_eq!(names(&[Tool::Run, Tool::Web, Tool::Screen]), [RUN]);
+        assert_eq!(names(&Tool::ALL), [READ, SET, FILE, RUN]);
+        // A tool that is off is not there, also when the model calls it.
+        let off = Config { ask: Settings { tools: vec![Tool::Files], ..Settings::default() }, ..Config::default() };
+        let mut ask = Ask::default();
+        let id = ask.put("do it", &[], &off).unwrap().id();
+        for event in [Event::Calls(vec![run(&["ls"]), call(READ, json!({}))]), Event::Done] {
+            let next = ask.apply(Reply { id, event: event.clone() }, &off);
+            assert!(event != Event::Done || roles(&next).iter().filter(|(_, said)| said.contains("there is no tool")).count() == 2);
+        }
+        assert!(ask.proposals().is_empty());
     }
 
     #[test]
-    fn a_command_is_run_heard_and_cut() {
-        assert_eq!(ran("echo a; echo b >&2; exit 2", &Stop::default()).unwrap(), "a\nb\nit ended with 2.");
-        assert_eq!(ran("printf '\\033[1mx\\r'", &Stop::default()).unwrap(), "[1mx\nit ended with 0.");
-        assert_eq!(ran("true", &Stop::default()).unwrap(), "it ended with 0.");
-        let long = ran("head -c 100000 /dev/zero | tr '\\0' x", &Stop::default()).unwrap();
-        assert!(long.len() < 17_000 && long.ends_with("x\n(cut here)\nit ended with 0."));
+    fn a_file_is_read_at_once_and_a_folder_is_listed() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-ask-look-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("b.txt"), "one\ntwo\u{202e}\n").unwrap();
+        std::fs::write(dir.join("a.txt"), "").unwrap();
+        let mut ask = Ask::default();
+        let id = asked(&mut ask, "what is in it?").unwrap().id();
+        let next = answer(&mut ask, id, "", vec![call(FILE, json!({ "path": dir.join("b.txt") })), call(FILE, json!({ "path": dir })), call(FILE, json!({ "path": "/nowhere" }))]);
+        let told = roles(&next);
+        assert_eq!(told[2..].iter().map(|(_, said)| said.as_str()).collect::<Vec<_>>()[..2], ["one\ntwo\n", "a.txt\nb.txt"]);
+        assert!(told[4].1.starts_with("error: "));
+        let came: Vec<_> = ask.thread()[0].did.iter().map(|d| d.came.as_str()).collect();
+        assert_eq!(came, ["2 lines", "2 names", "could not"]);
+        assert_eq!(ask.thread()[0].did[0].what, format!("looked at {}", dir.join("b.txt").display()));
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn an_approved_change_is_in_the_file() {
+    fn a_program_is_run_as_it_stands_heard_and_cut() {
+        let run = |argv: &[&str]| ran(&argv.iter().map(|a| a.to_string()).collect::<Vec<_>>(), &Stop::default()).unwrap();
+        assert_eq!(run(&["sh", "-c", "echo a; echo b >&2; exit 2"]), ("a\nb".into(), "ended with 2".into()));
+        // No shell reads the arguments.
+        assert_eq!(run(&["echo", "$HOME; ls", "*"]), ("$HOME; ls *".into(), "ended with 0".into()));
+        assert_eq!(run(&["printf", "\\033[1mx\\r"]).0, "[1mx");
+        assert_eq!(run(&["true"]), (String::new(), "ended with 0".into()));
+        let long = run(&["sh", "-c", "head -c 100000 /dev/zero | tr '\\0' x"]).0;
+        assert!(long.len() < 17_000 && long.ends_with("x\n(cut here)"));
+        assert_eq!(quoted("a b"), "'a b'");
+        assert_eq!(quoted("it's"), "'it'\\''s'");
+        assert_eq!(quoted(""), "''");
+    }
+
+    #[test]
+    fn a_change_that_got_its_yes_is_in_the_file() {
         let path = std::env::temp_dir().join(format!("hyprshell-ask-set-{}.toml", std::process::id()));
         std::fs::write(&path, "[bar]\nworkspaces = 8 # mine\n").unwrap();
         let what = What::Set { key: "bar.workspaces".into(), value: "5".into() };
-        let said = what.carry_out(&path, &Stop::default());
+        let (said, did) = what.carry_out(&path, &Stop::default());
         assert_eq!((said.tool_name.as_deref(), said.content.as_str()), (Some(SET), "bar.workspaces is 5 now."));
+        assert_eq!((did.what.as_str(), did.came.as_str()), ("set bar.workspaces", "5"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[bar]\nworkspaces = 5 # mine\n");
         std::fs::remove_file(&path).unwrap();
     }

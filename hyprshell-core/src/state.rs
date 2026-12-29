@@ -646,11 +646,17 @@ impl State {
     /// run; its replies go to `ask_reply`.
     #[must_use = "nothing answers unless it runs"]
     pub fn ask(&mut self, question: Option<&str>) -> Option<ask::Job> {
-        let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
-        let job = match question {
-            Some(question) => self.ask.put(question, &notes, &self.config),
-            None => self.ask.send(&notes, &self.config),
-        };
+        self.ask_hand(match question {
+            Some(question) => ask::Hand::Put(question.into()),
+            None => ask::Hand::Send,
+        })
+    }
+
+    /// A press or a key on the ask panel. As [`State::ask`].
+    #[must_use = "nothing answers unless it runs"]
+    pub fn ask_hand(&mut self, hand: ask::Hand) -> Option<ask::Job> {
+        let notes: Vec<(&str, &str, bool)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str(), n.urgent)).collect();
+        let job = self.ask.hand(hand, &notes, &self.config);
         self.mark_ask();
         job
     }

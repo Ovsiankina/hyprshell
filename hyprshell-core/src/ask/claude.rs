@@ -33,12 +33,14 @@ pub struct Claude {
     pub folder: PathBuf,
     /// Empty: its own choice.
     pub model: String,
+    /// How long it thinks. Empty: as it likes.
+    pub effort: String,
     pub stop: Stop,
 }
 
 impl Default for Claude {
     fn default() -> Self {
-        Self { program: crate::control::stand_in("claude"), folder: FOLDER.into(), model: String::new(), stop: Stop::default() }
+        Self { program: crate::control::stand_in("claude"), folder: FOLDER.into(), model: String::new(), effort: String::new(), stop: Stop::default() }
     }
 }
 
@@ -57,6 +59,9 @@ impl Claude {
         argv.extend(["--system-prompt", first]);
         if !self.model.is_empty() {
             argv.extend(["--model", &self.model]);
+        }
+        if !self.effort.is_empty() {
+            argv.extend(["--effort", &self.effort]);
         }
         if let Some(session) = resume {
             argv.extend(["--resume", session]);
@@ -268,10 +273,10 @@ END
     fn its_stream_is_an_answer_and_its_flags_give_it_nothing() {
         let fake = Fake::new("flags", OK);
         let mut ask = Ask::default();
-        put(&mut ask, &Claude { model: "sonnet".into(), ..fake.claude() }, "-p why?");
+        put(&mut ask, &Claude { model: "sonnet".into(), effort: "high".into(), ..fake.claude() }, "-p why?");
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("ok", &Status::Done));
         let args = fake.read("args");
-        for flag in ["[-p]", "[--safe-mode]", "[--tools][]", "[--strict-mcp-config]", "[--setting-sources][]", "[--permission-mode][dontAsk]", "[--model][sonnet]"] {
+        for flag in ["[-p]", "[--safe-mode]", "[--tools][]", "[--strict-mcp-config]", "[--setting-sources][]", "[--permission-mode][dontAsk]", "[--model][sonnet]", "[--effort][high]"] {
             assert!(args.contains(flag), "{flag} in {args}");
         }
         assert!(!args.contains("why?") && !args.contains("dangerously") && !args.contains("--resume"), "{args}");
@@ -291,7 +296,7 @@ END
         assert_eq!(fake.read("input"), "one?\ntwo?\n");
 
         // Ollama answered once in between, and the shell too.
-        ask.put(super::super::NOTES, &[("mail", "secret")], &config());
+        ask.put(super::super::NOTES, &[("mail", "secret", false)], &config());
         let Some(Job::Assistant(request)) = ask.put("three?", &[], &Config::default()) else { panic!() };
         run(&super::super::Canned(vec![Ok("3".into())]), request, &Stop::default(), |r| assert_eq!(ask.apply(r, &config()), None));
         put(&mut ask, &claude, "four?");

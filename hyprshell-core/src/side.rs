@@ -35,8 +35,8 @@ impl Side {
     /// notifications on the list.
     pub fn rows(self, notes: usize) -> Vec<usize> {
         match self {
-            // The caption, the questions, the thread, the field.
-            Side::Left => vec![1, crate::ask::QUESTIONS.len(), 0, 1],
+            // `chats` and `new`, the caption, the questions, the thread, the field.
+            Side::Left => vec![2, 1, crate::ask::QUESTIONS.len(), 0, 1],
             // Sliders, buttons, the line above the list, the list, the mark
             // in what is left, the agenda. No more notes fit than ten.
             Side::Right => vec![3, 11, 1, notes.min(10), 0, 11],
