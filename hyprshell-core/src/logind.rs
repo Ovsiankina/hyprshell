@@ -36,6 +36,32 @@ impl Logind {
         Self::over(Address::system()?)
     }
 
+    /// What the quit menu can offer, and what blocks the shutdown. The menu
+    /// waits for it, so all of it together has [`PATIENCE`], a bus that takes
+    /// the connection and says nothing included.
+    pub fn ask() -> Option<(Vec<Action>, Vec<String>)> {
+        Self::ask_at(Address::system())
+    }
+
+    fn ask_at(address: zbus::Result<Address>) -> Option<(Vec<Action>, Vec<String>)> {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let asked = address.and_then(Self::over).and_then(|logind| Ok((logind.blockers()?, logind.can())));
+            tx.send(asked)
+        });
+        match rx.recv_timeout(PATIENCE) {
+            Ok(Ok((held, can))) => Some((can, held)),
+            Ok(Err(e)) => {
+                tracing::warn!("logind: {e}");
+                None
+            }
+            Err(_) => {
+                tracing::warn!("logind: no answer in {PATIENCE:?}");
+                None
+            }
+        }
+    }
+
     fn over(address: Address) -> zbus::Result<Self> {
         let (builder, socket) = sysbus::builder(address)?;
         let conn = builder.method_timeout(PATIENCE).build()?;
@@ -170,5 +196,28 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(50));
         drop(stop);
         assert!(waits.join().unwrap());
+    }
+
+    /// Bound and never answered, not even hello.
+    #[test]
+    fn a_bus_that_hangs_costs_one_wait() {
+        let path = std::env::temp_dir().join(format!("hyprshell-hung-{}", std::process::id()));
+        let _socket = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let start = std::time::Instant::now();
+        let asked = Logind::ask_at(format!("unix:path={}", path.display()).parse());
+        let took = start.elapsed();
+        std::fs::remove_file(&path).unwrap();
+        assert!(asked.is_none() && took < PATIENCE * 2, "{took:?}");
+    }
+
+    #[test]
+    #[ignore = "starts a dbus-daemon"]
+    fn a_logind_that_hangs_costs_one_wait() {
+        let bus = Bus::start();
+        // It has the name and no ear.
+        let _hung = zbus::blocking::connection::Builder::address(bus.address.as_str()).unwrap().name(LOGIN).unwrap().build().unwrap();
+        let start = std::time::Instant::now();
+        assert!(Logind::ask_at(bus.address.parse()).is_none());
+        assert!(start.elapsed() < PATIENCE * 2, "{:?}", start.elapsed());
     }
 }

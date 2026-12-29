@@ -1398,8 +1398,7 @@ impl App {
                     worker(|| {
                         let start = Instant::now();
                         let output = hypr::ask_focused_monitor();
-                        let asked = Logind::connect().and_then(|logind| Ok((logind.can(), logind.blockers()?)));
-                        let asked = asked.map_err(|e| tracing::warn!("logind: {e}")).ok();
+                        let asked = Logind::ask();
                         let found = session::running();
                         tracing::debug!("quit menu: asked for {:?}", start.elapsed());
                         Some(Message::QuitAt(output, asked, found))
