@@ -23,6 +23,7 @@ mod quit;
 mod readout;
 mod wall;
 mod bar;
+mod clocks;
 mod game;
 mod grain;
 mod graph;
@@ -70,6 +71,7 @@ use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::ViewModel;
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
+use hyprshell_core::clocks::{Clock, Do as Timed, Over};
 use hyprshell_core::readout::Touch;
 use hyprshell_core::vitals::{Vital, trace};
 use iced::{Color, Element, Subscription, Task, window};
@@ -346,8 +348,11 @@ pub enum Message {
     AwakeHeld(Option<Arc<Awake>>),
     /// An attempt to connect this row of a little menu has ended.
     Joined(String, bool),
-    /// The agenda's timer: its face changes, or it is over.
-    Countdown,
+    /// A clock of the agenda: its face changes, or a round is over.
+    Beat,
+    /// The pointer on its cell in this monitor's bar, or on the clock over it.
+    TimerTouch(String, Touch),
+    Clock(hyprshell_core::clocks::Hand),
     /// The agenda's file is written.
     AgendaKept,
     /// The config file has this look now, or could not be written.
@@ -370,6 +375,8 @@ pub enum Own {
     Folder(PathBuf),
     /// The page of a song, for its title, and a search for its video.
     Song { page: Option<String>, video: String },
+    /// Begin the next round.
+    Round,
 }
 
 /// The list of notifications is written this long after it changed, with all
@@ -406,6 +413,8 @@ enum Role {
     Bar,
     /// Above one cell of the bar. Another cell is another surface.
     Readout(Vital),
+    /// The agenda's clock, above its cell in the bar.
+    Clock,
     Wall,
     Quit,
     Game,
@@ -476,6 +485,18 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
     });
+    let clock = vm.clock_pop.iter().filter_map(|c| {
+        let bar = vm.bars.get(&c.output).filter(|b| b.timer.is_some())?;
+        let right = bar.output.0 as f32 - clocks::POP_WIDTH;
+        let left = (bar::timer_middle(bar) - clocks::POP_WIDTH / 2.0).min(right).max(0.0).round() as i32;
+        let place = Place {
+            size: LayerSize::px(clocks::POP_WIDTH as u32, clocks::pop_height(c)),
+            anchor: Anchor::Bottom | Anchor::Left,
+            margin: Margin { left, ..lift },
+            zone: 0,
+        };
+        Some(((c.output.clone(), Role::Clock), place))
+    });
     let walls = vm.walls.keys().map(|name| {
         let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
         ((name.clone(), Role::Wall), place)
@@ -514,7 +535,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
         })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(clock).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -523,6 +544,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Run => a.run == b.run,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Readout(_) => a.readout == b.readout,
+        Role::Clock => a.clock_pop == b.clock_pop,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
@@ -728,16 +750,13 @@ impl App {
         if self.state.set_clock(std::time::SystemTime::now()) && !matches!(message, Message::Tick) {
             return Task::batch([self.reconcile(), self.update(message)]);
         }
-        // So is the end of the countdown.
-        if let Some(mut note) = self.state.ring() {
-            toasts::cut(&mut note);
-            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
-        }
-        if let Some((mut note, sound)) = self.state.pomodoro_over() {
+        // So is the end of a round.
+        if let Some(Over { mut note, sound }) = self.state.clock_over() {
             toasts::cut(&mut note);
             if let Some(Err(e)) = sound.map(|argv| apps::spawn(&argv)) {
-                tracing::warn!("pomodoro: {e}");
+                tracing::warn!("timer: {e}");
             }
+            self.own_notes.insert(note.id, Own::Round);
             return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
         // Looked at with every message too: a bar may have come in sight.
@@ -964,14 +983,9 @@ impl App {
                 let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
                 self.obey(order)
             }
-            Message::Ctl(command @ (Command::Pomodoro(_) | Command::Stopwatch(_) | Command::Lap)) => {
-                let mut note = match command {
-                    Command::Pomodoro(go) => self.state.pomodoro(go),
-                    Command::Stopwatch(go) => self.state.stopwatch(go),
-                    _ => self.state.lap(),
-                };
-                toasts::cut(&mut note);
-                Task::batch([self.reconcile(), self.keep_agenda(), say(note)])
+            Message::Ctl(Command::Timer(clock, what)) => {
+                let order = self.state.clock(clock, what);
+                self.obey(order)
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
@@ -980,6 +994,14 @@ impl App {
             Message::Vital(output, vital, touch) => {
                 self.state.touch_vital(&output, vital, touch);
                 self.reconcile()
+            }
+            Message::TimerTouch(output, touch) => {
+                self.state.touch_timer(&output, touch);
+                self.reconcile()
+            }
+            Message::Clock(hand) => {
+                let order = self.state.clock_hand(hand);
+                self.obey(order)
             }
             Message::Weather(asked, answer, more) => {
                 self.state.weather_came(&asked, answer, more);
@@ -1039,7 +1061,7 @@ impl App {
                 self.reconcile()
             }
             Message::Workspace(number) => {
-                self.state.readout = None;
+                self.state.close_pops(|_| true);
                 dispatch(hyprshell_core::workspaces::dispatch(number, self.state.provider), Duration::ZERO)
             }
             Message::Ctl(Command::Reload) => {
@@ -1742,7 +1764,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Tick | Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
+            Message::Tick | Message::Motion | Message::Wake | Message::Beat => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -2247,7 +2269,8 @@ impl App {
             }
             Order::Save => {
                 let orders = self.state.follow_game_mode();
-                Task::batch([self.keep_look(), self.obey_all(orders)])
+                // Another rhythm changes a round that stands.
+                Task::batch([self.keep_look(), self.keep_agenda(), self.obey_all(orders)])
             }
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
@@ -2418,6 +2441,7 @@ impl App {
 
     /// Tell the senders what became of their notifications.
     fn tell(&mut self, signals: &[Signal]) -> Task<Message> {
+        let mut kept = Task::none();
         // The shell's own are nobody else's business.
         for signal in signals {
             match signal {
@@ -2438,6 +2462,10 @@ impl App {
                             tracing::error!("song: {e}");
                         }
                     }
+                    Some(Own::Round) => {
+                        self.state.clock(Some(Clock::Pomodoro), Timed::Start);
+                        kept = self.keep_agenda();
+                    }
                     None => {}
                 },
                 Signal::Closed { id, .. } => {
@@ -2451,7 +2479,7 @@ impl App {
         if let Some(server) = &self.notes_server {
             server.emit(signals);
         }
-        self.reconcile()
+        Task::batch([self.reconcile(), kept])
     }
 
     /// Hyprland gives the keyboard to the window below when a surface that had
@@ -2536,7 +2564,7 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
+                                Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
                                 Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
@@ -2631,6 +2659,7 @@ impl App {
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
                 let on_media = |what| Message::MediaDo(None, what);
+                let on_timer = |touch| Message::TimerTouch(name.clone(), touch);
                 let on_wheel = {
                     let name = name.clone();
                     move |part, up| match part {
@@ -2646,7 +2675,7 @@ impl App {
                     })
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_pointer)
+                bar::view(bar, Message::Workspace, on_vital, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2659,6 +2688,7 @@ impl App {
                 Some(edge::view(enter, None, wheel))
             }
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
+            Role::Clock => self.vm.clock_pop.as_ref().map(|c| clocks::pop(c, Message::Clock, |touch| Message::TimerTouch(name.clone(), touch))),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
@@ -2763,12 +2793,8 @@ impl App {
                 true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
                 false => Subscription::none(),
             },
-            match &self.vm.countdown {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
-                None => Subscription::none(),
-            },
-            match &self.vm.pomodoro {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+            match self.vm.beat {
+                Some(at) => subscriptions::beat(at),
                 None => Subscription::none(),
             },
             match self.vm.quit.as_ref().is_some_and(|q| q.open) {

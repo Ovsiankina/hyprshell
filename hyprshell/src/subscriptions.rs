@@ -4,7 +4,6 @@
 //! next wall-clock boundary.
 
 use crate::Message;
-use hyprshell_core::agenda::Timer;
 use crate::freeze::Frozen;
 use crate::run::Want;
 use hyprshell_core::apps;
@@ -655,18 +654,16 @@ pub fn wake(epoch: Instant, at: Duration) -> Subscription<Message> {
     })
 }
 
-/// While the agenda's timer runs: a message when its face changes, if that is
-/// seen, and one when it is over.
-pub fn countdown(timer: Timer, seen: bool) -> Subscription<Message> {
-    Subscription::run_with((timer, seen), |(timer, seen)| {
-        let (timer, seen) = (timer.clone(), *seen);
+/// One message at this moment, for the clocks of the agenda: what they show
+/// next has a moment of its own.
+pub fn beat(at: SystemTime) -> Subscription<Message> {
+    Subscription::run_with(at, |at| {
+        let at = *at;
         stream::channel(1, async move |mut out| {
             loop {
-                let now = SystemTime::now();
-                let wait = if seen { timer.next_change(now).unwrap_or_default() } else { timer.left(now) };
-                // At its end it is another timer, and this one is over.
-                until(now + wait.max(TICK_MARGIN)).await;
-                if out.send(Message::Countdown).await.is_err() {
+                until(at).await;
+                // Said also when the clock was only set to another time.
+                if out.send(Message::Beat).await.is_err() || SystemTime::now() >= at {
                     return;
                 }
             }

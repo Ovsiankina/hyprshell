@@ -24,6 +24,7 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
+use crate::clocks::ClockPop;
 use crate::readout::{Readout, Touch};
 use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
@@ -170,6 +171,10 @@ pub struct State {
     pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
+    /// The agenda's clock over the bar, while it is open.
+    pub clock_pop: Option<ClockPop>,
+    /// A press has folded the agenda, or opened it.
+    pub agenda_folds: Option<bool>,
     /// The temperature outside. `None` without a place or an answer.
     pub weather: Option<String>,
     /// The rest of the answer. Only asked for when something shows it.
@@ -322,6 +327,8 @@ impl State {
             polkit: Polkit::default(),
             osk: None,
             readout: None,
+            clock_pop: None,
+            agenda_folds: None,
             weather: None,
             weather_more: None,
             layout: None,
@@ -337,6 +344,7 @@ impl State {
         self.now = now;
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
+        self.settle_clock();
         self.controls.catch_up();
         self.osd.take_if(|o| now >= o.until);
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
@@ -459,7 +467,7 @@ impl State {
     pub fn monitor_removed(&mut self, name: &str) {
         self.monitors.remove(name);
         self.bar_under.retain(|(n, _)| n != name);
-        self.readout.take_if(|r| r.output == name);
+        self.close_pops(|on| on == name);
         if self.run.as_ref().is_some_and(|r| r.output == name) {
             self.run = None;
         }
@@ -581,7 +589,7 @@ impl State {
         if !self.visible || !self.monitors.contains_key(output) {
             return;
         }
-        self.readout = None;
+        self.close_pops(|_| true);
         match side {
             Side::Left => {
                 self.take_keyboard(Keys::Ask);
@@ -814,7 +822,13 @@ impl State {
         for (name, m) in &mut self.monitors {
             m.fullscreen = fullscreen.iter().any(|f| f == name);
         }
-        self.readout.take_if(|r| fullscreen.contains(&r.output));
+        self.close_pops(|on| fullscreen.iter().any(|f| f == on));
+    }
+
+    /// Whatever hangs over the bars of these monitors goes.
+    pub fn close_pops(&mut self, on: impl Fn(&str) -> bool) {
+        self.readout.take_if(|r| on(&r.output));
+        self.clock_pop.take_if(|p| on(&p.output));
     }
 
     /// Fresh Hyprland replies: the workspaces of the bar and the fullscreen
@@ -861,6 +875,7 @@ impl State {
         let Some(reading) = self.vitals.iter().find(|r| r.vital == vital).filter(|_| self.visible) else { return };
         let was = self.readout.take();
         let kept = was.as_ref().filter(|r| same(r)).cloned();
+        self.clock_pop = None;
         self.readout = Some(Readout {
             pinned: touch == Touch::Press,
             sample: was.and_then(|r| r.sample),
@@ -939,9 +954,13 @@ impl State {
                         self.game_mode.let_go(part);
                     }
                 }
+                let rhythm = self.config.timer.rhythm;
                 self.config = config;
                 self.config_error = None;
-                self.agenda.pomodoro.tune(&self.config.pomodoro);
+                match rhythm == self.config.timer.rhythm {
+                    true => self.agenda.pomodoro.tune(rhythm),
+                    false => self.agenda.pomodoro.fit(self.config.timer.rhythm),
+                }
                 self.sync_colors();
                 self.with_game(|_, _| ());
             }
@@ -998,7 +1017,7 @@ impl State {
         // Whatever held the keyboard lets go and does not come back by itself.
         self.osk = None;
         self.run = None;
-        self.readout = None;
+        self.close_pops(|_| true);
         self.sides.clear();
         self.quit = None;
         self.snip.take_if(|s| s.is_picking());

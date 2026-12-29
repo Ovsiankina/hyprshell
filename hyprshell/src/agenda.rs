@@ -1,10 +1,13 @@
-//! The bottom of the control menu: a month, a to do list and one timer on a
-//! plate of fixed height, one page at a time.
+//! The bottom of the control menu: a month, a to do list and the timer, one
+//! page at a time on a plate of fixed height, or folded to its tabs.
 
+use crate::clocks;
 use crate::face::Face;
 use crate::lettering::{self, CROSS_SIZE, OUTLINE, chip, faded, field, icon, ink, known_width, outlined, words};
 use crate::link::{self, link};
 use crate::plate::Plate;
+use hyprshell_core::clocks::{Clock, ClockView, Hand as Clocks};
+use hyprshell_core::config::Rhythm;
 use hyprshell_core::agenda::{Day, DayKind, Hand, MonthView, Page, Tab, Task, WEEKDAYS};
 use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -19,7 +22,8 @@ pub const FIELD: &str = "task";
 
 const WIDTH: f32 = 320.0;
 /// The words of the tabs, and what is around them.
-const TAB: (f32, f32) = (20.0, 30.0);
+const TAB: (f32, f32) = (18.0, 30.0);
+const ADD: (f32, f32) = (20.0, 30.0);
 const TAB_PAD: f32 = 2.0;
 /// Where the first word starts, and from the end of one to the next.
 const TAB_X: f32 = 12.0;
@@ -34,7 +38,6 @@ const DAY_TEXT: (f32, f32) = (17.0, 24.0);
 const OUT: f32 = 0.62;
 const TASK: f32 = 34.0;
 const LINK_GAP: f32 = 10.0;
-const FACE: (f32, f32) = (60.0, 84.0);
 /// Where the value of a row starts.
 const VALUE: f32 = 134.0;
 
@@ -43,7 +46,8 @@ const TAB_SLOT: u32 = 700;
 const MONTH_SLOT: u32 = 704;
 const TODAY_SLOT: u32 = 707;
 const ADD_SLOT: u32 = 708;
-const TIMER_SLOT: u32 = 709;
+const RHYTHM_SLOT: u32 = 709;
+const CLOCK_SLOT: u32 = 710;
 const TASK_SLOT: u32 = 10_000;
 
 /// `drops` is how far above its place each part still is: the tabs, the line
@@ -51,17 +55,16 @@ const TASK_SLOT: u32 = 10_000;
 pub fn view<'a, Message: Clone + 'a>(p: &Palette, page: &Page, drops: &[f32], on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
     let drop = |i: usize| drops.get(i).copied().unwrap_or(0.0);
     let shown = match page {
-        Page::Calendar(_) => Tab::Calendar,
-        Page::ToDo { .. } => Tab::ToDo,
-        Page::Timer { .. } => Tab::Timer,
-        Page::Pomodoro(_) => Tab::Pomodoro,
-        Page::Stopwatch(_) => Tab::Stopwatch,
-        Page::Notes { .. } => Tab::Notes,
+        Page::Folded => None,
+        Page::Days(_) => Some(Tab::Days),
+        Page::ToDo { .. } => Some(Tab::ToDo),
+        Page::Timer { .. } => Some(Tab::Timer),
+        Page::Notes { .. } => Some(Tab::Notes),
     };
     let mut tabs = stack![Space::new().width(WIDTH).height(TAB.1 + size::SPACE_2)];
     let mut x = TAB_X;
     for (i, tab) in Tab::ALL.iter().enumerate() {
-        let (face, at) = match *tab == shown {
+        let (face, at) = match Some(*tab) == shown {
             true => (Face::new(outlined(tab.name(), TAB, ink(p.on_accent), ink(p.accent_fill))), x - OUTLINE),
             false => {
                 let word = words(tab.name().into(), type_::LETTERING, TAB, ink(p.accent));
@@ -72,16 +75,16 @@ pub fn view<'a, Message: Clone + 'a>(p: &Palette, page: &Page, drops: &[f32], on
         x += known_width(tab.name(), type_::LETTERING, TAB.0) + TAB_GAP;
     }
     let page = match page {
-        Page::Calendar(month) => calendar(p, month, drop, on),
+        Page::Days(month) => days(p, month, drop, on),
         Page::ToDo { tasks, draft, typing } => todo(p, tasks, draft, *typing, drop, on),
-        Page::Timer { face, minutes, running } => timer(p, face, *minutes, *running, drop, on),
-        // Not in `Tab::ALL`: they wait for their design.
-        Page::Pomodoro(_) | Page::Stopwatch(_) | Page::Notes { .. } => Space::new().into(),
+        Page::Timer { clock, rhythm } => timer(p, clock, *rhythm, drop, on),
+        // The notes are not in `Tab::ALL`: they wait for their design.
+        Page::Folded | Page::Notes { .. } => Space::new().into(),
     };
     column![tabs, page].width(WIDTH).into()
 }
 
-fn calendar<'a, Message: Clone + 'a>(p: &Palette, month: &MonthView, drop: impl Fn(usize) -> f32, on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
+fn days<'a, Message: Clone + 'a>(p: &Palette, month: &MonthView, drop: impl Fn(usize) -> f32, on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
     let arrow = |i: u32, bytes, hand| {
         let mark = container(icon(bytes, 16.0, ink(p.accent))).center(CROSS);
         Face::new(mark).hover(chip(MONTH_SLOT + i, p.plate_hi)).on_press(Some(on(hand))).drop(drop(3))
@@ -124,7 +127,7 @@ fn todo<'a, Message: Clone + 'a>(
     on: impl Fn(Hand) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let add = (!draft.trim().is_empty()).then(|| {
-        let word = container(words("add".into(), type_::LETTERING, TAB, ink(p.accent))).padding([0.0, size::SPACE_2]);
+        let word = container(words("add".into(), type_::LETTERING, ADD, ink(p.accent))).padding([0.0, size::SPACE_2]);
         Face::new(word).hover(chip(ADD_SLOT, p.plate_hi)).on_press(Some(on(Hand::Add)))
     });
     // `add` needs 53px.
@@ -164,24 +167,20 @@ fn todo<'a, Message: Clone + 'a>(
 
 fn timer<'a, Message: Clone + 'a>(
     p: &Palette,
-    face: &str,
-    minutes: u32,
-    running: bool,
+    clock: &ClockView,
+    rhythm: Rhythm,
     drop: impl Fn(usize) -> f32,
     on: impl Fn(Hand) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
-    let face = container(words(face.into(), type_::LETTERING, FACE, ink(p.ink))).center_x(WIDTH).padding(Padding { top: 14.0, bottom: 6.0, ..Padding::ZERO });
-    let option = |text: String| words(text, type_::TEXT, type_::OPTION, ink(p.ink));
-    let length = row![option("length".into()), Space::new().width(Length::Fill), container(option(format!("{minutes} min"))).width(VALUE)]
-        .width(WIDTH)
-        .height(HEAD)
-        .padding([0.0, TEXT])
-        .align_y(Vertical::Center);
-    let length = Face::new(length).hover(chip(TIMER_SLOT, p.plate_hi)).on_press(Some(on(Hand::Length))).drop(drop(4));
-    let button = |i: u32, name: &str, hand| {
-        let word = container(words(name.into(), type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding([2.0, 4.0]);
-        Face::new(word).hover(chip(TIMER_SLOT + 1 + i, p.plate_hi)).on_press(Some(on(hand))).drop(drop(5))
-    };
-    let pair = row![button(0, if running { "pause" } else { "start" }, Hand::Run), button(1, "reset", Hand::Reset)].spacing(22.0);
-    column![Face::new(face).drop(drop(3)), length, container(pair).center_x(WIDTH).center_y(40.0)].into()
+    let hand = move |hand| on(Hand::Clock(hand));
+    let option = |text: &str| words(text.into(), type_::TEXT, type_::OPTION, ink(p.ink));
+    let row = (clock.clock == Clock::Pomodoro).then(|| {
+        let row = row![option("rhythm"), Space::new().width(Length::Fill), container(option(rhythm.name())).width(VALUE)]
+            .width(WIDTH)
+            .height(HEAD)
+            .padding([0.0, TEXT])
+            .align_y(Vertical::Center);
+        Face::new(row).hover(chip(RHYTHM_SLOT, p.plate_hi)).on_press(Some(hand(Clocks::Rhythm))).drop(drop(5))
+    });
+    column![clocks::view(p, CLOCK_SLOT, clock, TEXT, |i| drop(3 + i), hand), row].into()
 }

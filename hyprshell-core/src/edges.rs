@@ -90,7 +90,8 @@ impl State {
             || self.run.as_ref().is_some_and(|r| r.open && r.output == name)
             || self.quit.as_ref().is_some_and(|q| q.open && q.output == name)
             || self.game.as_ref().is_some_and(|g| g.open && g.output == name)
-            || self.readout.as_ref().is_some_and(|r| r.output == name);
+            || self.readout.as_ref().is_some_and(|r| r.output == name)
+            || self.clock_pop.as_ref().is_some_and(|p| p.output == name);
         self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen) && (pointed || menu || self.peek_at.is_some_and(|at| self.now >= at))
     }
 

@@ -9,6 +9,7 @@ pub mod ask;
 pub mod battery;
 pub mod bluetooth;
 pub mod clock;
+pub mod clocks;
 pub mod color;
 pub mod color_menu;
 pub mod config;

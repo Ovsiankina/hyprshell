@@ -9,7 +9,8 @@ use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::{Starts, SwirlMode};
-use crate::agenda::{Page, Tab, Timer};
+use crate::agenda::Page;
+use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
@@ -33,7 +34,7 @@ use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ViewModel {
@@ -59,6 +60,8 @@ pub struct ViewModel {
     pub game: Option<Arc<GameView>>,
     /// The readout above a vital, on one monitor.
     pub readout: Option<ReadoutView>,
+    /// The agenda's clock over a bar, on one monitor.
+    pub clock_pop: Option<ClockPopView>,
     /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
     /// The mixer is on screen: listen to the sound server.
@@ -83,11 +86,9 @@ pub struct ViewModel {
     pub colors: bool,
     /// A little menu looks for networks or devices.
     pub scanning: bool,
-    /// The agenda's timer while it runs, and whether its face is on screen:
-    /// that changes every second, else only the end matters.
-    pub countdown: Option<(Timer, bool)>,
-    /// The same for the pomodoro.
-    pub pomodoro: Option<(Timer, bool)>,
+    /// When a clock of the agenda next needs the shell: a number in sight
+    /// changes, or a round is over. `None` while neither can happen.
+    pub beat: Option<SystemTime>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -155,6 +156,14 @@ pub struct VitalView {
     pub open: bool,
 }
 
+/// The agenda's clock above its cell in a bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ClockPopView {
+    pub output: String,
+    pub palette: Palette,
+    pub clock: ClockView,
+}
+
 /// The readout above a vital.
 #[derive(Clone, PartialEq, Debug)]
 pub struct ReadoutView {
@@ -195,6 +204,8 @@ pub struct BarView {
     pub notes: Option<(usize, bool)>,
     /// How long a recording has been running.
     pub recording: Option<String>,
+    /// A clock of the agenda is under way.
+    pub timer: Option<TimerCell>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -673,6 +684,7 @@ impl ViewModel {
                         updates,
                         notes,
                         recording: recording.clone(),
+                        timer: state.timer_cell(name).filter(|_| !monitor.fullscreen),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         weather: state.weather.clone(),
@@ -889,6 +901,8 @@ impl ViewModel {
                 facts: r.facts(),
             })
         });
+        let clock_pop = state.clock_pop.as_ref().map(|p| ClockPopView { output: p.output.clone(), palette: palette.clone(), clock: state.clock_view() });
+        let wake = wake.into_iter().chain(state.clock_leaves()).min();
         let (machine, audio) = (state.game_shows(Tool::System) || readout.is_some(), state.game_shows(Tool::Mixer));
         let wake = wake.into_iter().chain(state.weather_at()).min();
         let links = state.visible && !bars.is_empty();
@@ -900,11 +914,6 @@ impl ViewModel {
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
-        let timer = &state.agenda.timer;
-        let countdown = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Timer));
-        let timer = &state.agenda.pomodoro.timer;
-        let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
-        let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(&bars);
         let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let osk = state.osk.as_ref().map(|k| k.view());
@@ -919,7 +928,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
+        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -2482,7 +2491,7 @@ mod tests {
         let vm = s.view_model();
         assert!(vm.bars.is_empty() && vm.walls.is_empty() && vm.sides.is_empty() && vm.snips.is_empty());
         assert_eq!((vm.run, vm.quit, vm.game, vm.toasts), (None, None, None, None));
-        assert_eq!((vm.paint, vm.wake, vm.sample, vm.countdown), (None, None, None, None));
+        assert_eq!((vm.paint, vm.wake, vm.sample, vm.beat), (None, None, None, None));
         assert_eq!([vm.tick, vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 8]);
     }
 
@@ -2500,18 +2509,5 @@ mod tests {
         assert_eq!((wall.time.as_str(), wall.day.as_str()), ("07:30", "tuesday"));
         // A clock that is put back counts too.
         assert!(s.set_clock(at(28, 23, 10, 5)));
-    }
-
-    #[test]
-    fn the_end_of_the_timer_is_a_card_also_in_quiet() {
-        let mut s = state();
-        s.notes.set_quiet(true);
-        s.agenda.timer.start(s.unix);
-        assert_eq!(s.ring(), None);
-        s.unix += Duration::from_secs(25 * 60);
-        let over = s.ring().expect("it rings");
-        let _ = s.note_arrived(over, None);
-        assert_eq!(s.view_model().toasts.unwrap().cards.len(), 1);
-        assert_eq!(s.ring(), None, "once");
     }
 }
