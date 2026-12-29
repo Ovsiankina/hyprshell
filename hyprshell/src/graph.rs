@@ -15,6 +15,9 @@ use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use std::collections::HashMap;
 
+/// As many as `graph.wgsl` takes: one reading of the lock on a screen 2160 high.
+const COLUMNS: usize = 1024;
+
 /// Logical pixels from one dot of the system panel to the next.
 pub const PITCH: f32 = 8.0;
 
@@ -22,7 +25,7 @@ pub const PITCH: f32 = 8.0;
 pub struct Graph {
     /// Unique among the graphs of one surface, stable from frame to frame.
     pub slot: u32,
-    /// At most 128, each packed as `graph.wgsl` reads it.
+    /// At most `COLUMNS`, each packed as `graph.wgsl` reads it.
     columns: Vec<u32>,
     pitch: f32,
     pub rows: usize,
@@ -83,7 +86,7 @@ impl<'a, Message, Theme> From<Graph> for Element<'a, Message, Theme, iced::Rende
     }
 }
 
-/// Must match `struct Uniforms` in `graph.wgsl`: 37 `vec4`.
+/// Must match `struct Uniforms` in `graph.wgsl`: 5 `vec4` and the columns.
 #[repr(C)]
 #[derive(Clone, Copy, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 struct Uniforms {
@@ -92,7 +95,7 @@ struct Uniforms {
     lit: [f32; 4],
     hot: [f32; 4],
     unlit: [f32; 4],
-    columns: [[u32; 4]; 32],
+    columns: [[u32; 4]; COLUMNS / 4],
 }
 
 pub struct GraphPipeline {
@@ -113,8 +116,8 @@ impl shader::Primitive for Graph {
 
     fn prepare(&self, p: &mut GraphPipeline, device: &wgpu::Device, queue: &wgpu::Queue, b: &Rectangle, viewport: &Viewport) {
         let s = viewport.scale_factor();
-        let mut columns = [[0; 4]; 32];
-        for (i, column) in self.columns.iter().take(128).enumerate() {
+        let mut columns = [[0; 4]; COLUMNS / 4];
+        for (i, column) in self.columns.iter().take(COLUMNS).enumerate() {
             columns[i / 4][i % 4] = *column;
         }
         let uniforms = Uniforms {
@@ -127,7 +130,9 @@ impl shader::Primitive for Graph {
         };
         let layout = &p.layout;
         let (buffer, _) = p.slots.entry(self.slot).or_insert_with(|| slot::<Uniforms>(device, layout));
-        queue.write_buffer(buffer, 0, bytemuck::bytes_of(&uniforms));
+        // Only the columns there are.
+        let used = std::mem::offset_of!(Uniforms, columns) + 16 * self.columns.len().min(COLUMNS).div_ceil(4);
+        queue.write_buffer(buffer, 0, &bytemuck::bytes_of(&uniforms)[..used]);
     }
 
     fn draw(&self, p: &GraphPipeline, pass: &mut wgpu::RenderPass<'_>) -> bool {

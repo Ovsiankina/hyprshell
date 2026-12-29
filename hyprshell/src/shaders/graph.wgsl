@@ -13,7 +13,7 @@ struct Uniforms {
     unlit: vec4<f32>,
     // Per column a byte each: the first row that is lit, the one after the
     // last, how large its dots are of 255, and 1 when it is critical.
-    columns: array<vec4<u32>, 32>,
+    columns: array<vec4<u32>, 256>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;
@@ -36,7 +36,7 @@ fn fs_main(in: VertexOut) -> @location(0) vec4<f32> {
     let s = u.grid.w;
     let p = max((in.position.xy - u.rect.xy) / s / u.grid.x, vec2<f32>(0.0));
     let cell = floor(p);
-    let i = min(u32(cell.x), 127u);
+    let i = min(u32(cell.x), 1023u);
     let column = u.columns[i / 4u][i % 4u];
     let row = select(u.grid.y - 1.0 - cell.y, cell.y, u.grid.z > 0.5);
     let on = row >= f32(column & 255u) && row < f32((column >> 8u) & 255u);

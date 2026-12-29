@@ -18,7 +18,10 @@ pub const MODE: (f32, f32) = (280.0, 54.0);
 const GAP: f32 = 3.0;
 /// Between two readings, and the pitch of their heartbeats.
 pub const CELL_GAP: f32 = 24.0;
-pub const BEAT_PITCH: f32 = 6.0;
+pub const BEAT_PITCH: f32 = 2.0;
+/// The design's heartbeats have dots this far apart: their width stays whole
+/// ones of these.
+const BEAT_STEP: f32 = 6.0;
 /// The row of shapes in a password plate of the designed width.
 const ROW: f32 = 672.0;
 
@@ -65,7 +68,8 @@ pub fn place(w: f32, h: f32, cells: usize, player: bool, field: bool) -> Place {
     let right = lx + lw + RAIL;
     let pitch = (h * 0.026).min((w * 0.57 - 140.0) / 33.0).floor().max(1.0);
     let n = cells.max(1) as f32;
-    let cols = ((33.0 * pitch - 5.0 - CELL_GAP * (n - 1.0)) / n / BEAT_PITCH).floor().max(1.0) as usize;
+    let cols = ((33.0 * pitch - 5.0 - CELL_GAP * (n - 1.0)) / n / BEAT_STEP).floor().max(1.0) * (BEAT_STEP / BEAT_PITCH);
+    let cols = cols as usize;
     // The lowest plate ends 1.05 column offsets above the floor.
     let mode = (h - lx * 1.05).round() - MODE.1;
     let above = |y: f32, height: f32| y - GAP - height;
@@ -92,7 +96,7 @@ mod tests {
         let p = place(1920.0, 1080.0, 4, true, true);
         assert_eq!((p.lx, p.lw, p.right), (173.0, 653.0, 846.0));
         assert!(near(p.top, 103.7));
-        assert_eq!((p.pitch, p.cols), (28.0, 35));
+        assert_eq!((p.pitch, p.cols), (28.0, 105));
         assert!(near(p.password, 622.4) && near(p.player.unwrap(), 721.4) && near(p.mode, 844.4), "{p:?}");
         assert_eq!((p.shrink, p.fit), (0.0, 13));
     }
@@ -101,7 +105,7 @@ mod tests {
     fn three_readings_share_the_width_of_four_and_no_player_lets_the_password_down() {
         let p = place(1920.0, 1080.0, 3, false, true);
         // 3 * 48 * 6 + 2 * 24 = 912 = 4 * 35 * 6 + 3 * 24.
-        assert_eq!(p.cols, 48);
+        assert_eq!(p.cols, 144);
         assert_eq!(p.player, None);
         assert!(near(p.password, 745.4), "{p:?}");
     }
@@ -110,7 +114,7 @@ mod tests {
     fn the_monitors_on_the_desk() {
         for w in [2560.0, 3440.0] {
             let p = place(w, 1440.0, 3, true, true);
-            assert_eq!((p.pitch, p.cols, p.shrink, p.fit), (37.0, 64, 0.0, 13), "{w}");
+            assert_eq!((p.pitch, p.cols, p.shrink, p.fit), (37.0, 192, 0.0, 13), "{w}");
             assert_eq!(p.right, (w * 0.09).round() + (w * 0.34).round() + 20.0);
         }
     }

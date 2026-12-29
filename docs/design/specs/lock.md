@@ -6,7 +6,7 @@ The lockscreen. The sheet closes over the whole desktop and leaves a clock, the 
 
 - **Composition:** the slate menu at full size. The swirl column starts at 9% of the width and takes 34%. Its left rail ends before the floor, its right rail starts below the ceiling. Everything you read or use is on its right, on one line 44px from the rail. Where the two windows of the column face the title they are cut, `slash` above and `two` below, see `specs/swirl.md`.
 - **Clock:** the dot digits, in `ink`. They change at once. The dot pitch is 2.6% of the height, so the clock grows with the monitor. The date is a `title`, the uptime faces it.
-- **System info:** four readings as wide as the clock, each with its name, its value, a heartbeat and one fact. Levels are those of the bar: `swirl-3` when heavy, `red` when critical. No battery: replace `bat` with `temp`.
+- **System info:** four readings as wide as the clock, each with its name, its value, a heartbeat and one fact. Levels are those of the bar (`vitals.md`): they color the heartbeat alone, and only from 95% on (battery 5%) the cell is `on-red` on `red`. No battery: replace `bat` with `temp`.
 - **Password:** every letter becomes a **shape**, see Shapes. Which one is random and unrelated to the key. About 13 fit, then the oldest leave on the left. The plate holds the field and `unlock`, nothing else: no user name, no keyboard layout.
 - **The field is always listening.** The first key counts, wherever the pointer or the focus is. Clicking the player gives the keyboard back. Enter unlocks, `esc` and `ctrl u` empty the field.
 - **Checking:** the shapes stay and shiver in red and cyan until the answer comes. You can type the next try without waiting for it.

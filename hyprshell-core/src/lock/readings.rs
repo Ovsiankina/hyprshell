@@ -4,12 +4,14 @@
 
 use crate::system::{Machine, text};
 use crate::vitals::trace::{Grid, Trace};
-use crate::vitals::{Gauge, Level, level};
+use crate::vitals::{Gauge, Level, alarms, level};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
-/// A heartbeat is seven dots high.
-const ROWS: usize = 7;
+/// The dots of a heartbeat are as fine as those of the bar.
+pub fn grid(cols: usize) -> Grid {
+    Grid { cols, rows: 21, pitch: 2, speed: 3 }
+}
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Reading {
@@ -22,11 +24,14 @@ pub struct Reading {
     /// `55 °C, 3.1 GHz`. Empty when the machine says none of it.
     pub line: String,
     pub level: Level,
+    /// The whole cell says so, not only the heartbeat.
+    pub alarms: bool,
 }
 
 fn reading(name: &'static str, gauge: Gauge, percent: Option<f32>, value: String, line: Vec<String>) -> Reading {
     let level = percent.map_or(Level::Normal, |v| level(gauge, v.round()));
-    Reading { name, gauge, percent: percent.unwrap_or(0.0), value, line: line.join(", "), level }
+    let alarms = percent.is_some_and(|v| alarms(gauge, v));
+    Reading { name, gauge, percent: percent.unwrap_or(0.0), value, line: line.join(", "), level, alarms }
 }
 
 fn percent(value: Option<f32>) -> String {
@@ -143,12 +148,12 @@ impl Vitals {
         let widths: Vec<usize> = widths.into_iter().collect();
         self.traces.retain(|cols, _| widths.contains(cols));
         for cols in widths {
-            let primed = |r: &Reading| Trace::primed(Grid { cols, rows: ROWS, pitch: 6, speed: 1 }, r.gauge, r.percent);
-            self.traces.entry(cols).or_insert_with(|| self.readings.iter().map(primed).collect());
+            let primed = |(i, r): (u32, &Reading)| Trace::primed(grid(cols), r.gauge, r.percent).from_beat(1000 * i);
+            self.traces.entry(cols).or_insert_with(|| (0..).zip(&self.readings).map(primed).collect());
         }
     }
 
-    /// Every pen moves one column.
+    /// Every pen moves on.
     pub fn step(&mut self) {
         for traces in self.traces.values_mut() {
             for (trace, r) in traces.iter_mut().zip(&self.readings) {
@@ -239,6 +244,11 @@ mod tests {
         m.battery.as_mut().unwrap().percent = 30.0;
         let all = readings(&m, &Info::DEFAULT, None);
         assert_eq!((all[0].level, all[1].level, all[3].level), (Level::Critical, Level::Normal, Level::Heavy));
+        assert!(all.iter().all(|r| !r.alarms));
+        m.cpu.load = Some(95.0);
+        m.battery.as_mut().unwrap().percent = 5.0;
+        let all = readings(&m, &Info::DEFAULT, None);
+        assert_eq!(all.iter().map(|r| r.alarms).collect::<Vec<_>>(), [true, false, false, true]);
     }
 
     #[test]
@@ -248,11 +258,11 @@ mod tests {
         assert!(v.trace(35, 0).is_none());
         v.want([35, 48]);
         let pen = v.trace(35, 3).unwrap().pen();
-        assert_eq!((v.trace(35, 0).unwrap().cols(), v.trace(48, 0).unwrap().cols(), v.trace(35, 0).unwrap().rows()), (35, 48, 7));
+        assert_eq!((v.trace(35, 0).unwrap().cols(), v.trace(48, 0).unwrap().cols(), v.trace(35, 0).unwrap().rows()), (35, 48, 21));
         v.want([35]);
         v.step();
         assert!(v.trace(48, 0).is_none());
-        assert_eq!(v.trace(35, 3).unwrap().pen(), (pen + 1) % 35);
+        assert_eq!(v.trace(35, 3).unwrap().pen(), (pen + 3) % 35);
         // The same cells with other values: the pens go on.
         v.set(readings(&machine(), &Info::DEFAULT, None));
         assert!(v.trace(35, 0).is_some());

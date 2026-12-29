@@ -98,6 +98,11 @@ pub fn level(gauge: Gauge, value: f32) -> Level {
     }
 }
 
+/// So far gone that the cell itself changes, not only its heartbeat.
+pub fn alarms(gauge: Gauge, value: f32) -> bool {
+    stress(gauge, value.round()) >= ALARM
+}
+
 /// The cells to show, in order. On a machine without a battery temp takes the
 /// place of bat.
 pub fn shown(configured: &[Vital], has_battery: bool) -> Vec<Vital> {
@@ -135,7 +140,7 @@ impl Reading {
     /// So bad that the cell is red and not only its heartbeat: 95 and
     /// more, for a battery 5 and less.
     pub fn alarms(&self) -> bool {
-        self.value.is_some_and(|v| stress(self.vital.gauge(), v.round()) >= ALARM)
+        self.value.is_some_and(|v| alarms(self.vital.gauge(), v))
     }
 
     /// The number in the cell: `34%`, `58°`. Empty without a value.

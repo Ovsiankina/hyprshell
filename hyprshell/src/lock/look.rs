@@ -8,11 +8,12 @@
 
 use super::dots::{Dots, FLAT};
 use super::{Message, Stroke};
-use crate::bar::trace;
+use crate::bar::level_ink;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
+use crate::graph::Graph;
 use crate::living;
-use crate::lettering::{caption, chip, faded, icon, known_width, small, words};
+use crate::lettering::{caption, chip, faded, faded_rgba, icon, known_width, small, words};
 use crate::options;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -23,13 +24,13 @@ use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::feed::Line;
 use hyprshell_core::living::Drawn;
 use hyprshell_core::lock::place::{self, BEAT_PITCH, CELL_GAP, MODE, NOTCH, PASSWORD, PLAYER, Place, RAIL};
-use hyprshell_core::lock::readings::{Reading, Vitals};
+use hyprshell_core::lock::readings::{Reading, Vitals, grid};
 use hyprshell_core::lock::{LockView, Sheet};
 use hyprshell_core::mark::MARGIN;
 use hyprshell_core::media::{Do, Playback, PlayerView};
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::vitals::Level;
+use hyprshell_core::vitals::trace::Trace;
 use hyprshell_core::{Rgba, dots};
 use iced::alignment::Horizontal;
 use iced::font::{Family, Weight};
@@ -120,17 +121,16 @@ fn bold() -> Font {
 }
 
 /// One reading: its name and its value, its heartbeat, a line below.
-fn cell<'a>(r: &Reading, beat: Option<&hyprshell_core::vitals::trace::Trace>, width: f32, p: &Palette, alpha: f32) -> Element<'a, Message> {
-    // The level changes the whole cell, as in the bar.
-    let (fill, on, on_2, lit, unlit) = match r.level {
-        Level::Normal => (None, p.ink, p.ink_2, p.accent, p.slit),
-        Level::Heavy => (Some(p.swirl[2]), p.on_swirl_3, p.on_swirl_3, p.on_swirl_3, Rgba { a: 0.18, ..p.on_swirl_3 }),
-        Level::Critical => (Some(p.red), p.on_red, p.on_red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
+fn cell<'a>(slot: u32, r: &Reading, beat: Option<&Trace>, width: f32, p: &Palette, alpha: f32) -> Element<'a, Message> {
+    // The level colours the heartbeat alone, as in the bar.
+    let (fill, on, on_2, lit, unlit) = match r.alarms {
+        true => (Some(p.red), p.on_red, p.on_red, p.on_red, Rgba { a: 0.28 * p.on_red.a, ..p.on_red }),
+        false => (None, p.ink, p.ink_2, level_ink(p, r.level), p.slit),
     };
     let value = iced::widget::text(r.value.clone()).font(bold()).size(type_::OPTION.0).line_height(iced::widget::text::LineHeight::Absolute(type_::OPTION.1.into())).color(faded(on, alpha));
     let head = row![words(r.name.into(), type_::TEXT, type_::OPTION, faded(on, alpha)), Space::new().width(Length::Fill), value].width(width).height(30.0);
     let beat: Element<'a, Message> = match beat {
-        Some(beat) => trace(beat, BEAT_PITCH, faded(lit, alpha), faded(unlit, alpha)).into(),
+        Some(beat) => Graph::beat(slot, beat, grid(beat.cols()), faded_rgba(lit, alpha), faded_rgba(unlit, alpha)).into(),
         None => Space::new().width(width).height(42.0).into(),
     };
     let all = column![head, Space::new().height(4.0), beat, Space::new().height(6.0), words(r.line.clone(), type_::TEXT, type_::SMALL, faded(on_2, alpha))].width(width).height(102.0);
@@ -318,7 +318,7 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     let mut readings = stack![Space::new().width(across + 18.0).height(140.0)];
     for (i, r) in cells.iter().enumerate() {
         let (alpha, drop) = unit(2 + i);
-        readings = readings.push(pin(cell(r, s.vitals.trace(pl.cols, i), wide, p, alpha)).x(9.0 + i as f32 * (wide + CELL_GAP)).y(14.0 + drop));
+        readings = readings.push(pin(cell(i as u32, r, s.vitals.trace(pl.cols, i), wide, p, alpha)).x(9.0 + i as f32 * (wide + CELL_GAP)).y(14.0 + drop));
     }
 
     // The plates hang off the right rail and are cut at it: they come out
