@@ -52,14 +52,14 @@ impl State {
 
     /// When a held Super shows the bars, or one of them goes, in shell time.
     pub(crate) fn peek_next(&self) -> Option<Duration> {
-        let shows = self.peek_at.filter(|at| self.config.bar.autohide && self.visible && *at > self.now);
+        let shows = self.peek_at.filter(|at| self.bar_hides() && self.visible && *at > self.now);
         self.peeks.values().filter_map(|p| p.until).chain(shows).min()
     }
 
     /// Show and hide the bars that hide by themselves. Called before every
     /// view-model.
     pub fn settle_bars(&mut self) {
-        if !self.config.bar.autohide {
+        if !self.bar_hides() {
             // Those that were away come as they do at start.
             if !self.peeks.is_empty() && self.visible {
                 self.bar = BarMotion::opening(self.now, self.config.motion.pace());
@@ -110,7 +110,7 @@ impl State {
     /// The bar of a monitor as it is now: whether it has its cells, and its
     /// motion. `None` while it is away.
     pub(crate) fn bar_on(&self, name: &str) -> Option<(bool, BarMotion)> {
-        let (shown, motion) = match self.config.bar.autohide {
+        let (shown, motion) = match self.bar_hides() {
             true => self.peeks.get(name).map(|p| (p.shown, p.motion))?,
             false => (self.visible, self.bar),
         };
@@ -119,7 +119,7 @@ impl State {
 
     /// The monitors whose bottom edge feels the pointer.
     pub(crate) fn edges(&self) -> impl Iterator<Item = &String> {
-        let on = self.visible && self.config.bar.autohide;
+        let on = self.visible && self.bar_hides();
         self.monitors.iter().filter(move |(_, m)| on && !m.fullscreen).map(|(name, _)| name)
     }
 

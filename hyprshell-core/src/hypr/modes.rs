@@ -1,32 +1,22 @@
-//! Game mode and anti-flash: options of Hyprland the shell sets while it runs.
-//! They are gone at every reload of Hyprland's config, so turning one off is
-//! a reload, and after one the shell sets again what is still on.
+//! The effects of Hyprland game mode turns off while the shell runs. They are
+//! back at every reload of Hyprland's config, so giving them back is a reload,
+//! and after any other one the shell takes them away again.
 
-use super::{ConfigProvider, HyprError, instance_dir, request, request_json};
+use super::{ConfigProvider, HyprError, request, request_json};
 use serde::Deserialize;
 
-/// What Quickshell's game mode sets.
-const GAME: [(&str, &str); 8] = [
+const OPTIONS: [(&str, &str); 6] = [
     ("animations:enabled", "false"),
     ("decoration:shadow:enabled", "false"),
     ("decoration:blur:enabled", "false"),
+    ("decoration:rounding", "0"),
     ("general:gaps_in", "0"),
     ("general:gaps_out", "0"),
-    ("general:border_size", "1"),
-    ("decoration:rounding", "0"),
-    ("general:allow_tearing", "true"),
 ];
-const SHADER: &str = "decoration:screen_shader";
-/// The shader looks at the whole screen, so all of it is drawn anew.
-const DAMAGE: (&str, &str) = ("debug:damage_tracking", "1");
-const FLASH: &str = include_str!("flash.glsl");
-
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub struct Modes {
-    pub game: bool,
-    /// The brighter the screen, the darker it is shown.
-    pub flash: bool,
-}
+/// The same in one call.
+const LUA: &str = "eval hl.config({ animations = { enabled = false }, \
+    decoration = { shadow = { enabled = false }, blur = { enabled = false }, rounding = 0 }, \
+    general = { gaps_in = 0, gaps_out = 0 } })";
 
 /// The reply to `j/getoption`: one of these is there.
 #[derive(Debug, Default, Deserialize)]
@@ -34,7 +24,6 @@ pub struct Modes {
 struct Value {
     bool: Option<bool>,
     int: Option<i64>,
-    str: Option<String>,
     css: Option<String>,
 }
 
@@ -42,69 +31,36 @@ impl Value {
     fn is(&self, value: &str) -> bool {
         self.bool.is_some_and(|b| b.to_string() == value)
             || self.int.is_some_and(|i| i.to_string() == value)
-            || self.str.as_deref() == Some(value)
             || self.css.as_ref().is_some_and(|c| c.split_whitespace().all(|side| side == value))
     }
 }
 
-fn shader() -> Result<String, HyprError> {
-    Ok(instance_dir()?.join("hyprshell-flash.glsl").to_string_lossy().into_owned())
-}
-
-/// The request that sets these options.
-fn set(options: &[(&str, &str)], provider: ConfigProvider) -> String {
-    let each = options.iter().map(|(name, value)| match provider {
-        ConfigProvider::Legacy => format!("keyword {name} {value}"),
-        ConfigProvider::Lua => {
-            let value = if value.starts_with('/') { format!("{value:?}") } else { value.to_string() };
-            let nested = name.rsplit(':').fold(value, |inner, part| format!("{{ {part} = {inner} }}"));
-            format!("hl.config({nested})")
-        }
-    });
+/// The request that turns the effects off.
+fn off(provider: ConfigProvider) -> String {
     match provider {
-        ConfigProvider::Legacy => format!("[[BATCH]]{}", each.collect::<Vec<_>>().join(";")),
-        ConfigProvider::Lua => format!("eval {}", each.collect::<Vec<_>>().join(" ")),
+        ConfigProvider::Lua => LUA.into(),
+        ConfigProvider::Legacy => format!("[[BATCH]]{}", OPTIONS.map(|(name, value)| format!("keyword {name} {value}")).join(";")),
     }
 }
 
-impl Modes {
-    /// What is set in the Hyprland that runs: another shell, or this one
-    /// before it was started again, may have done it. Blocking.
-    pub fn read() -> Result<Self, HyprError> {
-        let is = |(name, value): (&str, &str)| Ok::<_, HyprError>(request_json::<Value>(&format!("j/getoption {name}"))?.is(value));
-        let mut game = true;
-        for option in GAME {
-            game = game && is(option)?;
+/// Whether they are off in the Hyprland that runs: this shell may have done
+/// it before it was started again. Blocking.
+pub fn effects_off() -> Result<bool, HyprError> {
+    for (name, value) in OPTIONS {
+        if !request_json::<Value>(&format!("j/getoption {name}"))?.is(value) {
+            return Ok(false);
         }
-        Ok(Self { game, flash: is((SHADER, &shader()?))? })
     }
+    Ok(true)
+}
 
-    pub fn any(self) -> bool {
-        self != Self::default()
-    }
-
-    /// Make it so, coming from `was`. Blocking.
-    pub fn apply(self, was: Self, provider: ConfigProvider) -> Result<(), HyprError> {
-        if was.game && !self.game || was.flash && !self.flash {
-            request("reload")?;
-        }
-        let tell = |options: &[(&str, &str)]| {
-            let reply = request(&set(options, provider))?;
-            // One `ok` for each request of a batch.
-            match reply.split_whitespace().all(|word| word == "ok") {
-                true => Ok(()),
-                false => Err(HyprError::Refused(reply.trim().into())),
-            }
-        };
-        if self.game {
-            tell(&GAME)?;
-        }
-        if self.flash {
-            let path = shader()?;
-            std::fs::write(&path, FLASH).map_err(|source| HyprError::Io { path: path.clone().into(), source })?;
-            tell(&[(SHADER, &path), DAMAGE])?;
-        }
-        Ok(())
+/// Turn them off, or give them back. Blocking.
+pub fn set_effects_off(yes: bool, provider: ConfigProvider) -> Result<(), HyprError> {
+    let reply = request(&if yes { off(provider) } else { "reload".into() })?;
+    // One `ok` for each request of a batch.
+    match reply.split_whitespace().all(|word| word == "ok") {
+        true => Ok(()),
+        false => Err(HyprError::Refused(reply.trim().into())),
     }
 }
 
@@ -113,17 +69,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn options_are_written_as_the_config_manager_wants_them() {
-        let options = [("general:gaps_in", "0"), ("decoration:blur:enabled", "false"), (SHADER, "/run/a.glsl")];
-        assert_eq!(
-            set(&options, ConfigProvider::Lua),
-            "eval hl.config({ general = { gaps_in = 0 } }) hl.config({ decoration = { blur = { enabled = false } } }) \
-             hl.config({ decoration = { screen_shader = \"/run/a.glsl\" } })"
-        );
-        assert_eq!(
-            set(&options[..2], ConfigProvider::Legacy),
-            "[[BATCH]]keyword general:gaps_in 0;keyword decoration:blur:enabled false"
-        );
+    fn both_languages_turn_off_the_same() {
+        let old = off(ConfigProvider::Legacy);
+        assert!(old.starts_with("[[BATCH]]keyword animations:enabled false;keyword decoration:shadow:enabled false;"), "{old}");
+        for (name, value) in OPTIONS {
+            let last = name.rsplit(':').next().unwrap();
+            assert!(old.contains(&format!("{name} {value}")) && LUA.contains(&format!("{last} = {value}")), "{name}");
+        }
+        assert_eq!((LUA.matches('{').count(), LUA.matches("hl.config").count()), (LUA.matches('}').count(), 1));
     }
 
     #[test]
@@ -133,8 +86,7 @@ mod tests {
         assert!(is(r#"{"option": "general:gaps_in", "css": "0 0 0 0", "set": true }"#, "0"));
         assert!(!is(r#"{"option": "general:gaps_in", "css": "0 5 0 5", "set": true }"#, "0"));
         assert!(is(r#"{"option": "animations:enabled", "bool": false, "set": true }"#, "false"));
-        assert!(is(r#"{"option": "general:border_size", "int": 1, "set": false }"#, "1"));
-        assert!(!is(r#"{"option": "decoration:screen_shader", "str": "[[EMPTY]]", "set": false }"#, "/run/a.glsl"));
+        assert!(is(r#"{"option": "decoration:rounding", "int": 0, "set": false }"#, "0"));
         assert!(!is("{}", "0"));
     }
 }

@@ -54,7 +54,7 @@ pub use awake::Awake;
 pub use dry::{Dry, bus_allowed, dry_run, runner, stand_in};
 pub use light::Light;
 pub use night::Night;
-pub use power::Power;
+pub use power::{Drain, Power, PowerReader};
 
 use std::process::{Command, Stdio};
 use std::sync::Arc;

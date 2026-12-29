@@ -13,12 +13,13 @@ The Hyprcustom widget and shell system
 | `ask` | opens or closes the panel on the left: a chat with a local Ollama, or with Claude through the `claude` program; `/` lists what can be typed |
 | `control` | opens or closes the panel on the right: sliders, buttons, notifications, agenda, color menu |
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel |
-| `quit` | opens or closes the quit menu: lock, sleep, log out, restart, shut down |
+| `quit` | opens or closes the quit menu: lock, sleep, hibernate, log out, restart, firmware, shut down; what this machine cannot do is left out |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
 | `wallpaper` | the next wallpaper: slate, swirl, your picture. `wallpaper FILE` shows a picture, `wallpaper random` one out of `[wallpaper] folder` |
 | `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, or a search for it |
 | `volume up\|down\|mute`, `mic mute`, `light up\|down`, `media play-pause\|next\|previous` | for the keys of the keyboard |
-| `pomodoro`, `stopwatch`, `profile`, `gamemode`, `flashbang`, `song` | work by command; their buttons and pages wait for a design |
+| `profile`, `gamemode`, `flashbang` | work, by command and in the control menu |
+| `pomodoro`, `stopwatch`, `song` | work by command; their buttons and pages wait for a design |
 | `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown` | at once, without a question |
 | `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
 | `keys [words]`, `tray` | print the keybinds Hyprland has, and what a tray would show |

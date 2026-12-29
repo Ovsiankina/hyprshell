@@ -29,7 +29,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | notifications: groups, swipe, copy | core | `view::note_groups`, `Notes::grab`, `Note::copy` |
 | notifications: pictures and links in the text | no | the design's card has none |
 | control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
-| control: power profile, game mode, anti-flashbang buttons | core | the commands work |
+| control: power profile, game mode, anti-flashbang buttons | works | |
 | control: captive portal, details | core | `little::Hand::Portal`, `Details` |
 | control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
 | control: reorder and resize the buttons | no | the design's order is fixed |

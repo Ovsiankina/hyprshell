@@ -11,7 +11,7 @@ use super::{Message, Stroke};
 use crate::bar::trace;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
-use crate::lettering::{chip, faded, faded_rgba, icon, ink, known_width, small, words};
+use crate::lettering::{caption, chip, faded, faded_rgba, icon, ink, known_width, small, words};
 use crate::options;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -154,13 +154,6 @@ fn shapes<'a>(all: &[ShapeView], shift: f32, p: &Palette, alpha: f32) -> iced::w
         row = row.push(pin(shape(one, p, alpha)).x(one.x + shift));
     }
     row
-}
-
-/// A tab above the plate: uppercase, a little apart, on `swirl-3`.
-fn caption<'a>(text: &str, slot: u32, p: &Palette) -> Element<'a, Message> {
-    let letters = text.to_uppercase().chars().map(|c| words(c.to_string(), type_::TEXT, type_::CAPTION, ink(p.on_swirl_3)).into()).collect::<Vec<_>>();
-    let line = container(iced::widget::Row::with_children(letters).spacing(0.6)).padding(Padding::from([1.0, 12.0]));
-    Face::new(line).plate(chip(slot, p.swirl[2])).into()
 }
 
 /// One reading: its name and its value, its heartbeat, a line below.

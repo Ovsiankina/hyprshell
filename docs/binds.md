@@ -58,13 +58,13 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: slate, swirl and your picture in turn. The picker waits for its design; `hyprshellctl wallpaper FILE` shows a picture |
 | Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder` |
-| Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`: no gaps, blur, shadow, rounding or motion, tearing allowed; again to undo |
-| Super+F10 | same | `hyprshellctl flashbang`: a bright screen is darkened; again to undo |
-| Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so |
+| Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`, and a button: what `[game.mode] does` names, that is the paint at rest, no gaps, blur, shadow, rounding or motion, only urgent notifications, the performance profile; again to undo. By itself with a game when GameMode is installed |
+| Super+F10 | same | `hyprshellctl flashbang`, and a button: `[flash] on`, the shade over bright windows; again to undo |
+| Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so and the control menu has no button for it |
 | Super+F7, Super+Shift+F7 | same | `hyprshellctl pomodoro start`, `pomodoro stop`; `pomodoro reset` starts over |
 | Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
-| none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question: think twice before you put one on a key |
+| none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question, also while a package update runs; `sleep` and `hibernate` lock first: think twice before you put one on a key |
 | media keys, or none | `playerctl`, which keeps working | `hyprshellctl media play-pause`, `media next`, `media previous`: for the player the bar shows, also while the shell is hidden. Point a key at one of the two, not at both |
 | Super+Alt+L | Quickshell's lock, directly | `hyprshellctl lock`, or `hyprshell lock`: the same. Only after section 5 |
 | none | | `hyprshellctl reload`: reads the config again, and asks for the notifications again |
@@ -123,7 +123,7 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("hyprshellctl light down"), { l
 -- hl.bind("XF86AudioMicMute", hl.dsp.exec_cmd("hyprshellctl mic mute"), { locked = true })
 ```
 
-Turning `gamemode` or `flashbang` off reloads Hyprland's config, as Quickshell
+Turning `gamemode` off reloads Hyprland's config, as Quickshell
 does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
 
 In the ask panel: tab writes a `/command` out, page up and page down scroll by
@@ -201,10 +201,11 @@ Quickshell reads its files again when they are saved.
 
 ### Before Quickshell goes for good
 
-- **The lock.** `lock` in the quit menu and closing the lid both end in
-  `loginctl lock-session`, which `hypridle` turns into Quickshell's lock. Without
-  Quickshell **the screen does not lock and nothing says so**, also before
-  suspend. Do section 5 first, and try `loginctl lock-session` after it.
+- **The lock.** `lock` in the quit menu is the shell's own lock screen, and
+  `sleep` and `hibernate` there start it before the machine sleeps. Closing the
+  lid still ends in `loginctl lock-session`, which `hypridle` turns into
+  Quickshell's lock. Without Quickshell **the lid does not lock the screen and
+  nothing says so**. Do section 5 first, and try `loginctl lock-session` after it.
 - **The polkit agent.** Without one, programs that ask for root fail without a
   word. Quickshell is the agent today (`Polkit {}`) and stays it until
   hyprshell's card is designed and built: the shell has everything of an agent
@@ -254,7 +255,7 @@ when Quickshell goes.
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |
 | low battery warning, suspend at 5%, plug sounds | work, as cards of the shell: `[battery]`. This machine has no battery, so it was only tested with written files. Needs UPower |
-| power profile, game mode, anti-flashbang | work, by command. Their buttons are built and wait for their design |
+| power profile, game mode, anti-flashbang | work: buttons of the control menu with a little menu each, and by command. The profile needs `power-profiles-daemon`, a start with a game needs `gamemode`; neither is installed |
 | keep awake, on by default | works: `[control] awake` |
 | pomodoro, stopwatch with laps | work, by command; what they say comes as cards. Their pages are built and wait for their design |
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
@@ -270,9 +271,10 @@ when Quickshell goes.
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
 | notifications: a history that survives a restart | works |
-| notifications: grouped by app, swipe, copy | **Built, waiting for their design** |
-| warnings in the session menu (package manager running, download in progress) | work: a card while the quit menu is open. A line in the menu itself waits for its design |
-| hibernate, reboot to firmware | work, by command: `hyprshellctl session hibernate`, `session firmware`. Hibernating needs swap, and this machine has none. Entries in the quit menu wait for their design |
+| notifications: grouped by app | works in the control menu |
+| notifications: swipe, copy | **Built, waiting for their design** |
+| warnings in the session menu (package manager running, download in progress) | work: a line in the quit menu (`YAY IS RUNNING`), also for whatever asks logind to block a shutdown and for a video being recorded. Enter then asks `sure?` once |
+| hibernate, reboot to firmware | work, by command: `hyprshellctl session hibernate`, `session firmware`. Both are in the quit menu too, when the machine can do them. Hibernating needs swap, and this machine has none |
 
 ## 5. The lock
 
@@ -324,7 +326,7 @@ Then, in this order:
 1. hypridle reads its file at start: `pkill -x hypridle`, then start `hypridle`
    again from a terminal (`hyprland/execs.lua` starts it at login).
 2. `loginctl lock-session`. The lock must come. Unlock.
-3. `lock` in the quit menu (`hyprshellctl quit`).
+3. `lock` in the quit menu (`hyprshellctl quit`): the same lock, without hypridle.
 4. Point Super+Alt+L at `hyprshellctl lock` and comment out the old line in
    `hyprland/keybinds.lua`:
    `hl.bind("SUPER + ALT + L", hl.dsp.exec_cmd("hyprshellctl lock"), { description = "Lock" })`

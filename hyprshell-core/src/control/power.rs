@@ -1,14 +1,18 @@
-//! The power profile: power-profiles-daemon on the system bus. It is read when
-//! the control menu opens and after a write.
-// shortcut: a change made elsewhere shows at the next opening; follow
-// `PropertiesChanged` if something else ever changes it.
+//! The power profile: power-profiles-daemon on the system bus, and how long
+//! the battery would last in each.
 
-use crate::sysbus::{BusError, Call, PROPERTIES, Props, SystemBus};
+use crate::sysbus::{self, BusError, Call, Follower, PROPERTIES, Props, Stop, SystemBus};
+use crate::vitals::sysfs::Battery;
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::time::Duration;
+use zbus::Address;
 use zbus::zvariant::{Array, Dict, Value};
 
 const SERVICE: &str = "org.freedesktop.UPower.PowerProfiles";
 const PATH: &str = "/org/freedesktop/UPower/PowerProfiles";
-const BALANCED: &str = "balanced";
+pub const SAVER: &str = "power-saver";
+pub const PERFORMANCE: &str = "performance";
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Power {
@@ -39,8 +43,13 @@ impl Power {
         Some(Self { profile, all: list.iter().filter_map(name).collect() })
     }
 
-    pub fn balanced(&self) -> bool {
-        self.profile == BALANCED
+    /// What the design calls a profile.
+    pub fn word(profile: &str) -> String {
+        if profile == SAVER { "saver".into() } else { profile.replace('-', " ") }
+    }
+
+    pub fn profiles(&self) -> &[String] {
+        &self.all
     }
 
     /// The call that turns to this profile, or to the next one, round and
@@ -76,6 +85,86 @@ impl Power {
             Some(call) => bus.run(&[call]).map_err(|e| e.to_string())?,
         }
         Ok(read()?)
+    }
+}
+
+/// The profile now, and again after every change, also one made elsewhere.
+/// `None` while nobody serves it.
+pub struct PowerReader(Follower, bool);
+
+impl PowerReader {
+    pub fn connect() -> Result<Self, BusError> {
+        let (builder, socket) = sysbus::builder(Address::system()?)?;
+        let conn = builder.method_timeout(Duration::from_secs(5)).max_queued(64).build()?;
+        Ok(Self(Follower::one(conn, socket, SERVICE, PATH)?, true))
+    }
+
+    pub fn stop(&self) -> Stop {
+        self.0.stop()
+    }
+}
+
+impl Iterator for PowerReader {
+    type Item = Result<Option<Power>, BusError>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if !std::mem::take(&mut self.1) && let Err(e) = self.0.step()? {
+            return Some(Err(e));
+        }
+        Some(Ok(self.0.objects.props(PATH, SERVICE).and_then(Power::of)))
+    }
+}
+
+/// What this machine draws from its battery in each profile, in watts.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Drain {
+    watts: BTreeMap<String, f32>,
+    /// As in the file.
+    kept: BTreeMap<String, f32>,
+}
+
+impl Drain {
+    /// `None` when there is no place for it.
+    pub fn path() -> Option<PathBuf> {
+        Some(crate::config::state_dir()?.join("power.json"))
+    }
+
+    /// Empty when the file is missing or broken. Blocking.
+    pub fn load(path: &std::path::Path) -> Self {
+        let watts: BTreeMap<String, f32> = std::fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok()).unwrap_or_default();
+        Self { kept: watts.clone(), watts }
+    }
+
+    /// One more reading. A slow average: about the last ten count.
+    pub(crate) fn learn(&mut self, profile: &str, watts: f32) {
+        // A driver that says nothing says zero.
+        if watts < 0.1 {
+            return;
+        }
+        let average = self.watts.entry(profile.into()).or_insert(watts);
+        *average += (watts - *average) * 0.1;
+    }
+
+    /// The new text of the file once it is worth writing: a number is new, or
+    /// moved by a twentieth.
+    pub fn news(&mut self) -> Option<String> {
+        let near = |(name, now): (&String, &f32)| self.kept.get(name).is_some_and(|was| (now - was).abs() < was * 0.05);
+        if self.watts.iter().all(near) {
+            return None;
+        }
+        self.kept = self.watts.clone();
+        serde_json::to_string(&self.kept).ok()
+    }
+
+    /// `about 2 h 5 min`, if this machine has run in this profile before and
+    /// is running down now.
+    /// `now` is whether this profile is on: what it draws needs no memory.
+    pub(crate) fn lasts(&self, profile: &str, now: bool, battery: Option<&Battery>) -> Option<String> {
+        let battery = battery.filter(|b| b.status.as_deref() == Some("discharging"))?;
+        let watts = battery.watts?;
+        let draws = self.watts.get(profile).copied().or(now.then_some(watts))?;
+        let hours = battery.hours? * f64::from(watts / draws);
+        Some(format!("about {}", crate::system::text::duration((hours * 60.0).round() as u64 * 60)))
     }
 }
 
@@ -131,8 +220,28 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_time_comes_from_what_this_machine_drew_before() {
+        let battery = |status: &str| Battery { percent: 50.0, charging: false, name: None, status: Some(status.into()), watts: Some(10.0), hours: Some(2.0), health: None };
+        let mut d = Drain::default();
+        assert_eq!((d.news(), d.lasts(SAVER, false, Some(&battery("discharging")))), (None, None), "no number, no line");
+        d.learn(SAVER, 8.0);
+        d.learn(PERFORMANCE, 40.0);
+        d.learn(PERFORMANCE, 0.0);
+        assert_eq!(d.lasts(SAVER, false, Some(&battery("discharging"))).as_deref(), Some("about 2 h 30 min"));
+        assert_eq!(d.lasts(PERFORMANCE, false, Some(&battery("discharging"))).as_deref(), Some("about 30 min"));
+        assert_eq!(d.lasts(SAVER, false, Some(&battery("charging"))), None);
+        assert_eq!(d.lasts("balanced", false, Some(&battery("discharging"))), None);
+        assert!(d.lasts("balanced", true, Some(&battery("discharging"))).is_some());
+        assert_eq!(d.news().as_deref(), Some(r#"{"performance":40.0,"power-saver":8.0}"#));
+        d.learn(SAVER, 9.0);
+        assert_eq!(d.news(), None, "a hundredth is not worth a write");
+        (0..20).for_each(|_| d.learn(SAVER, 12.0));
+        assert!(d.news().is_some());
+    }
+
+    #[test]
     fn a_machine_without_profiles_says_so() {
-        assert!(Power { profile: BALANCED.into(), all: vec![BALANCED.into()] }.to(None).unwrap().is_none());
+        assert!(Power { profile: "balanced".into(), all: vec!["balanced".into()] }.to(None).unwrap().is_none());
         assert!(Power { profile: "odd".into(), all: Vec::new() }.to(None).is_err());
     }
 }
