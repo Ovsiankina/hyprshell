@@ -6,6 +6,7 @@
 //! numbers of its `SideView`, 1 away and 0 home.
 
 use crate::ask;
+use crate::ask_lists;
 use crate::color;
 use crate::control::{self, Touch};
 use crate::face::Face;
@@ -202,13 +203,11 @@ fn panel<'a, Message: Clone + 'a>(
             pin(menu).x(plate_x + m.slide * plate_w - little::RING).y(little::TOP - little::RING),
         ]
     });
-    // Always there: what is after it must keep its place among the others.
-    let little = stack![Space::new(), little].width(Length::Fill).height(Length::Fill);
 
     // The antenna stands in the middle of the thread and moves with nothing.
     // It shows only where it has room.
     let fixture = v.ask.as_ref().and(v.mark.as_ref()).and_then(|m| {
-        let (from, to) = ask::thread(body_h);
+        let (from, to) = ask::thread(body_h, false);
         let (mark_w, mark_h) = m.which.size();
         let middle = BELOW + BODY_PAD + (from + to) / 2.0;
         // The thread's text column lies 16 from the left and 4 from the right.
@@ -216,11 +215,16 @@ fn panel<'a, Message: Clone + 'a>(
         (to - from >= mark_h).then(|| pin(mark::view(m, p)).x(x - MARGIN).y((middle - mark_h / 2.0).round() - MARGIN))
     });
 
-    let fixture = fixture.or_else(|| {
+    // The lists of the ask panel lie over it, and over the plates.
+    let lists = v.ask.as_ref().map(|a| ask_lists::view(p, a, (body_w, plate_w, body_h), (plate_x, BELOW + BODY_PAD), on_ask));
+    // Always there: what is after it must keep its place among the others.
+    let little = stack![Space::new(), ask::held(fixture), ask::held(little), ask::held(lists)].width(Length::Fill).height(Length::Fill);
+
+    let fixture = (|| {
         let m = v.color.as_ref()?.mark.as_ref()?;
         let y = h - BODY_PAD - 2.0 - m.which.size().1;
         (y >= BELOW + BODY_PAD + color::HEIGHT).then(|| pin(mark::view(m, p)).x(plate_x + FRAME - MARGIN).y(y - MARGIN))
-    });
+    })();
 
     // What hangs off the frame passes under it: the frame is drawn last.
     stack![ground, body, little, top, notch, column, frame, fixture].width(Length::Fill).height(Length::Fill).into()

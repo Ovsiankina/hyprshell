@@ -1,9 +1,12 @@
 //! Conversations on the disk: the one that goes on after a restart, in
-//! `$XDG_STATE_HOME/hyprshell/chat.json`, and those kept with `/save`, in
-//! `chats/` beside it.
+//! `$XDG_STATE_HOME/hyprshell/chat.json`, those kept with `/save`, in
+//! `chats/` beside it, and every conversation there was, one file each in the
+//! folder `[ask] chats` names: an exchange a line, for the page of chats.
 
-use super::{AskError, Exchange, Session};
+use super::{AskError, Exchange, Session, Settings};
 use crate::config::{state_dir, write_atomic};
+use crate::control::dry_run;
+use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::io::ErrorKind;
 use std::os::unix::fs::DirBuilderExt;
@@ -15,6 +18,39 @@ pub struct Chat {
     pub(super) thread: Vec<Exchange>,
     #[serde(default)]
     pub(super) session: Option<Session>,
+    /// Its file in the folder of chats, without the ending.
+    #[serde(default)]
+    pub(super) name: Option<String>,
+}
+
+/// A kept chat, for the page of chats.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Entry {
+    /// Its file, without the ending.
+    pub name: String,
+    pub title: String,
+    /// When it was last said something in.
+    pub time: String,
+    pub group: Group,
+    /// All that was said in it, in lowercase: `find` looks here.
+    pub text: String,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Group {
+    Today,
+    Yesterday,
+    Older,
+}
+
+impl Group {
+    pub fn name(self) -> &'static str {
+        match self {
+            Group::Today => "today",
+            Group::Yesterday => "yesterday",
+            Group::Older => "older",
+        }
+    }
 }
 
 impl Chat {
@@ -45,6 +81,85 @@ impl Chat {
         }
         write_atomic(path, &serde_json::to_string(self)?)
     }
+
+    /// Its file among the kept chats, whole; an empty one has none. A file
+    /// that says the same already is left alone, and keeps its time.
+    /// Blocking.
+    pub fn keep(&self, settings: &Settings) -> std::io::Result<()> {
+        let name = self.name.as_deref().filter(|name| name_fits(name) && !self.thread.is_empty());
+        let (Some(dir), Some(name)) = (folder(settings), name) else { return Ok(()) };
+        let lines: Result<Vec<String>, _> = self.thread.iter().map(serde_json::to_string).collect();
+        let text = lines?.join("\n") + "\n";
+        let path = dir.join(format!("{name}.jsonl"));
+        if std::fs::read_to_string(&path).is_ok_and(|old| old == text) {
+            return Ok(());
+        }
+        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir)?;
+        write_atomic(&path, &text)
+    }
+}
+
+/// A name for the file of a chat that begins now.
+pub(super) fn stamp() -> String {
+    Local::now().format("%Y%m%d-%H%M%S-%6f").to_string()
+}
+
+/// What a conversation is called: its first question.
+pub(super) fn title(thread: &[Exchange]) -> Option<&str> {
+    let first = thread.iter().map(|e| e.question.as_str()).find(|q| !q.starts_with('/'))?;
+    Some(first.strip_suffix('?').unwrap_or(first))
+}
+
+/// The folder `[ask] chats` names. A dry run has none under the user's home:
+/// a bench neither reads nor writes the chats of the user.
+pub(super) fn folder(settings: &Settings) -> Option<PathBuf> {
+    let home = std::env::home_dir()?;
+    let dir = crate::snip::folder(settings.chats.trim(), &home);
+    (dir.is_absolute() && !(dry_run() && dir.starts_with(&home))).then_some(dir)
+}
+
+fn lines(path: &Path) -> std::io::Result<Vec<Exchange>> {
+    Ok(std::fs::read_to_string(path)?.lines().filter_map(|line| serde_json::from_str(line).ok()).collect())
+}
+
+/// The group and the time of a chat that was last touched at `at`.
+fn when(at: DateTime<Local>, now: DateTime<Local>) -> (Group, String) {
+    match (now.date_naive() - at.date_naive()).num_days() {
+        ..=0 => (Group::Today, at.format("%H:%M").to_string()),
+        1 => (Group::Yesterday, at.format("%H:%M").to_string()),
+        _ => (Group::Older, at.format("%-d %b").to_string().to_lowercase()),
+    }
+}
+
+/// The chats in `dir`, the last one touched first. Blocking.
+pub(super) fn entries(dir: &Path) -> Vec<Entry> {
+    let now = Local::now();
+    let files = std::fs::read_dir(dir).into_iter().flatten().flatten();
+    let mut all: Vec<_> = files
+        .filter_map(|file| {
+            let name = file.file_name().to_str()?.strip_suffix(".jsonl")?.to_string();
+            let thread = lines(&file.path()).ok()?;
+            let at = file.metadata().ok()?.modified().ok()?;
+            let (group, time) = when(at.into(), now);
+            let text: Vec<&str> = thread.iter().flat_map(|e| [e.question.as_str(), e.answer.as_str()]).collect();
+            Some((at, Entry { title: title(&thread)?.to_string(), name, time, group, text: text.join("\n").to_lowercase() }))
+        })
+        .collect();
+    all.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| b.1.name.cmp(&a.1.name)));
+    all.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// One of them, to go on with. Claude is told it anew.
+pub(super) fn open(dir: &Path, name: &str) -> Result<Chat, AskError> {
+    let thread = lines(&dir.join(format!("{name}.jsonl"))).ok().filter(|thread| name_fits(name) && !thread.is_empty());
+    let thread = thread.ok_or_else(|| AskError::Local(format!("the chat {name} is gone")))?;
+    Ok(Chat { thread, session: None, name: Some(name.into()) })
+}
+
+pub(super) fn forget(dir: &Path, name: &str) {
+    if name_fits(name) {
+        let _ = std::fs::remove_file(dir.join(format!("{name}.jsonl")));
+    }
 }
 
 fn read(path: &Path) -> std::io::Result<Chat> {
@@ -56,17 +171,17 @@ pub(super) fn name_fits(name: &str) -> bool {
     !name.is_empty() && name.len() <= 100 && !name.starts_with('.') && !name.contains(|c: char| c == '/' || c.is_control())
 }
 
-fn folder() -> Result<PathBuf, AskError> {
+fn saved() -> Result<PathBuf, AskError> {
     Ok(state_dir().ok_or_else(|| AskError::Local("there is no folder to keep it in".into()))?.join("chats"))
 }
 
 /// Kept under this name; one of the same name is replaced, as in Quickshell.
 pub(super) fn keep(name: &str, chat: &Chat) -> Result<(), AskError> {
-    chat.save(&folder()?.join(format!("{name}.json"))).map_err(|e| AskError::Local(e.to_string()))
+    chat.save(&saved()?.join(format!("{name}.json"))).map_err(|e| AskError::Local(e.to_string()))
 }
 
 pub(super) fn take(name: &str) -> Result<Chat, AskError> {
-    read(&folder()?.join(format!("{name}.json"))).map_err(|e| {
+    read(&saved()?.join(format!("{name}.json"))).map_err(|e| {
         AskError::Local(match e.kind() {
             ErrorKind::NotFound => format!("nothing is kept as {name}"),
             _ => format!("{name}: {e}"),
@@ -76,7 +191,7 @@ pub(super) fn take(name: &str) -> Result<Chat, AskError> {
 
 /// The names, in order.
 pub(super) fn list() -> Vec<String> {
-    folder().map(|dir| names(&dir)).unwrap_or_default()
+    saved().map(|dir| names(&dir)).unwrap_or_default()
 }
 
 fn names(dir: &Path) -> Vec<String> {
@@ -177,6 +292,78 @@ mod tests {
         let mut ask = Ask::default();
         assert_eq!(ask.put("/save ../../.bashrc", &[], &claude()), None);
         assert_eq!(ask.put("/load ../x", &[], &claude()), None);
+    }
+
+    #[test]
+    fn every_chat_has_a_file_of_its_own_with_a_line_for_each_exchange() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-kept-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let settings = Settings { chats: dir.display().to_string(), ..Settings::default() };
+        let mut ask = Ask::default();
+        ask.chat().keep(&settings).unwrap();
+        assert!(!dir.exists(), "an empty one has no file");
+        ask.put("/temp", &[], &claude());
+        told(&mut ask, "Why is the fan loud?", "the CPU is busy.");
+        let first = ask.chat();
+        let name = first.name.clone().unwrap();
+        first.keep(&settings).unwrap();
+        let file = dir.join(format!("{name}.jsonl"));
+        assert_eq!(std::fs::read_to_string(&file).unwrap().lines().count(), 2);
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        // The same again leaves the file, and its time, alone.
+        let old = std::fs::File::open(&file).unwrap();
+        old.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86400)).unwrap();
+        first.keep(&settings).unwrap();
+        let [entry] = entries(&dir).try_into().unwrap();
+        assert_eq!((entry.name.as_str(), entry.title.as_str(), entry.group), (name.as_str(), "Why is the fan loud", Group::Older));
+        assert!(entry.text.contains("the cpu is busy"));
+
+        // `new` begins another file; the page lists the last one first.
+        ask.fresh();
+        told(&mut ask, "sheep?", "wool.");
+        let second = ask.chat();
+        assert_ne!(second.name, first.name);
+        second.keep(&settings).unwrap();
+        for junk in ["x.json", ".hidden.jsonl.tmp", "empty.jsonl"] {
+            std::fs::write(dir.join(junk), "").unwrap();
+        }
+        assert_eq!(entries(&dir).iter().map(|e| (e.title.as_str(), e.group)).collect::<Vec<_>>(), [("sheep", Group::Today), ("Why is the fan loud", Group::Older)]);
+
+        // Going on with the first one: its thread, its file, and Claude is told anew.
+        let chat = open(&dir, &name).unwrap();
+        assert_eq!(ask.apply(Reply { id: super::super::NOBODY, event: Event::Loaded(chat) }, &claude()), None);
+        assert_eq!(ask.thread().iter().map(|e| e.question.as_str()).collect::<Vec<_>>(), ["/temp", "Why is the fan loud?"]);
+        assert_eq!(ask.chat().name.as_deref(), Some(name.as_str()));
+        assert_eq!(ask.thread()[1].blocks().len(), 1);
+        assert_eq!(resumes(&mut ask), None);
+
+        forget(&dir, &name);
+        forget(&dir, "../x");
+        assert!(open(&dir, &name).is_err() && open(&dir, "../x").is_err() && open(&dir, "empty").is_err());
+        assert_eq!(entries(&dir).len(), 1);
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(entries(&dir).is_empty());
+    }
+
+    #[test]
+    fn a_chat_says_when_it_was_last_touched() {
+        use chrono::TimeZone;
+        let at = |day: u32, hour: u32| Local.with_ymd_and_hms(2026, 12, day, hour, 5, 0).unwrap();
+        let now = at(29, 0);
+        assert_eq!(when(at(29, 0), now), (Group::Today, "00:05".into()));
+        assert_eq!(when(at(28, 23), now), (Group::Yesterday, "23:05".into()));
+        assert_eq!(when(at(9, 12), now), (Group::Older, "9 dec".into()));
+        // A clock that was set back does not make a chat of tomorrow.
+        assert_eq!(when(at(31, 1), now).0, Group::Today);
+    }
+
+    #[test]
+    fn a_dry_run_has_no_folder_under_the_users_home() {
+        let named = |chats: &str| folder(&Settings { chats: chats.into(), ..Settings::default() });
+        assert_eq!(named("/tmp/x/chats"), Some("/tmp/x/chats".into()));
+        assert_eq!(named("chats"), None);
+        let home = std::env::home_dir().unwrap();
+        assert_eq!(named("~/.local/share/hyprshell/chats"), (!dry_run()).then(|| home.join(".local/share/hyprshell/chats")));
     }
 
     #[test]

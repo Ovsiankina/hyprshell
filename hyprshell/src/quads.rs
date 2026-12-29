@@ -45,6 +45,47 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
     }
 }
 
+/// A column of dots as tall as what stands beside it: a quote's left edge.
+/// The dots are 6 wide and the gaps about as much, as a browser spreads a
+/// dotted border.
+pub struct Rail(pub Color);
+
+const DOT: f32 = 6.0;
+
+impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Renderer> for Rail {
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fixed(DOT), Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(Size::new(DOT, limits.max().height))
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let at = layout.bounds();
+        let gaps = ((at.height - DOT) / (2.0 * DOT)).round().max(1.0);
+        for i in 0..=gaps as u32 {
+            let bounds = Rectangle { x: at.x, y: at.y + i as f32 * (at.height - DOT) / gaps, width: DOT, height: DOT };
+            renderer.fill_quad(Quad { bounds, border: Border { radius: (DOT / 2.0).into(), ..Border::default() }, snap: false, ..Quad::default() }, self.0);
+        }
+    }
+}
+
+impl<'a, Message, Theme, Renderer: renderer::Renderer> From<Rail> for Element<'a, Message, Theme, Renderer> {
+    fn from(rail: Rail) -> Self {
+        Element::new(rail)
+    }
+}
+
 impl<'a, Message, Theme, Renderer: renderer::Renderer> From<Quads> for Element<'a, Message, Theme, Renderer> {
     fn from(quads: Quads) -> Self {
         Element::new(quads)

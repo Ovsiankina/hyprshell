@@ -917,6 +917,32 @@ or `15 / 3`, and the page writes it.
 **Nobody saw.** The sound at the end of a round (`[timer] sound`, off; it needs
 `ffplay`). A round that ends while the machine sleeps. Your own monitors.
 
+## The ask panel
+
+Built as in `docs/design/specs/ask.md`: answers in markdown with colored code, `run` and
+`copy` on code, `copy` and `again` under the last answer, chats, models, tools, and the
+permission. Pictures beside the design: `ask*-compare.png` of the night's folder.
+
+**Try it:** `hyprshellctl ask`. With Claude: press the button left under the field and
+choose one; the question then goes to Anthropic through your account. With an Ollama on
+this machine: `clean the package cache`, read what it wants to run, press `no`.
+**A yes runs it for real** outside a dry run. That was never done here.
+
+Rulings, and what each costs if it is wrong:
+
+- The names say `claude opus`, without a version: the shell does not know it. Cost: one function (`shown`)
+- `search the web` and `see the screen` say `not yet`. Cost: the tools have to be written
+- A command that waits for a yes wraps, where the design scrolls it sideways: all of it is in sight. Cost: one argument
+- `change shell settings` says `asks first`; the picture says `on`. It does ask. Cost: a word
+- `find a chat` has the ring, as it has the keyboard; the picture keeps it on the field below. Cost: one line
+- A press on `ran ...` shows what came back, on the ground of code. The design draws nothing for it. Cost: a few lines
+- A table has no lines between its rows, as in the picture; the spec speaks of slits. Cost: a few lines
+- While something waits for a yes the field stays free, and `copy` and `again` wait. Cost: small
+- Links open with `xdg-open` on a press. Their line is 1px, iced has no other
+
+**Nobody saw:** a real model's answers, a command that ran, the exit of one that fails,
+the panel on your own monitors.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.

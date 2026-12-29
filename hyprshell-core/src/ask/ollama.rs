@@ -56,13 +56,13 @@ impl Ollama {
             body["options"] = serde_json::json!({ "temperature": temperature });
         }
         let post = |body: &Value| self.request(minreq::Method::Post, "/api/chat", Some(body.to_string()), ANSWER_TIMEOUT);
-        if request.tools {
-            body["tools"] = super::tools::offer();
+        if !request.tools.is_empty() {
+            body["tools"] = super::tools::offer(&request.tools);
         }
         let reply = match post(&body) {
             // It then answers as a plain chat. Not asked for beforehand: that
             // would be one more request for every question.
-            Err(AskError::Server(why)) if request.tools && why.contains("does not support tools") => {
+            Err(AskError::Server(why)) if !request.tools.is_empty() && why.contains("does not support tools") => {
                 body["tools"] = serde_json::json!([]);
                 post(&body)
             }
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("The é", &Status::Done));
         let requests = server.join().unwrap();
         let (first, second) = (body(&requests[0]), body(&requests[1]));
-        assert_eq!(first["tools"].as_array().unwrap().len(), 3);
+        assert_eq!(first["tools"].as_array().unwrap().len(), 4);
         assert_eq!(first["options"]["temperature"], 0.5);
         assert_eq!(second["messages"][2]["tool_calls"][0]["function"]["name"], "get_shell_config");
         assert_eq!((&second["messages"][3]["role"], &second["messages"][3]["tool_name"]), (&"tool".into(), &"get_shell_config".into()));

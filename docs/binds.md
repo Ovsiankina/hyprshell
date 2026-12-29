@@ -127,8 +127,10 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("hyprshellctl light down"), { l
 Turning `gamemode` off reloads Hyprland's config, as Quickshell
 does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
 
-In the ask panel: tab writes a `/command` out, page up and page down scroll by
-half a page, ctrl+shift+o starts over like `/clear`.
+In the ask panel: tab writes a `/command` out, up, down, page up and page down
+scroll, ctrl+shift+o is `new`. In the list of models or tools: up and down, enter,
+and 1 to 4 for a model. In `find a chat` enter opens the first one. Esc closes the
+list first, then the panel.
 
 In the control menu, once it was clicked: page up and page down turn the month
 (so does the wheel over it), with ctrl the tab, which also opens a folded agenda.
@@ -268,8 +270,8 @@ when Quickshell goes.
 | bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
 | bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
-| the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |
-| the assistant's markdown, and buttons to copy, ask again, edit and delete | **NO REPLACEMENT.** They wait for their design |
+| the assistant's tools, model list, saved chats | work in the ask panel: `chats`, `new`, the two buttons under the field, and `run`, `always`, `no` under what it wants to do. The typed commands still work |
+| the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
