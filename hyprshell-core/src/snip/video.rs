@@ -2,7 +2,7 @@
 //! otherwise.
 
 use super::output::{free_path, line, ran};
-use super::{Process, Rect, Runner, Screen, SnipError};
+use super::{Kind, Process, Rect, Runner, Screen, SnipError};
 use chrono::NaiveDateTime;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -12,6 +12,9 @@ use std::time::Duration;
 /// Where the videos go when the config does not say.
 pub const VIDEOS: &str = "~/Videos";
 
+/// Frames of a GIF in a second. It counts in hundredths, so not every rate is one.
+const RATE: u32 = 20;
+
 /// A recording. Call [`Video::start`] and [`Video::wait`] on the same
 /// thread: the recorder is stopped when the thread that started it ends.
 /// Clones are the same recording, so one can wait on its thread
@@ -19,6 +22,7 @@ pub const VIDEOS: &str = "~/Videos";
 #[derive(Clone, Debug)]
 pub struct Video {
     pub path: PathBuf,
+    gif: bool,
     /// The box, on the screen it was started for.
     pub rect: Rect,
     pub output: String,
@@ -36,17 +40,19 @@ impl PartialEq for Video {
 }
 
 impl Video {
-    /// `sound` records what the default output plays.
+    /// `Kind::Sound` records what the default output plays. For `Kind::Gif`
+    /// see [`Video::finish`].
     #[allow(clippy::too_many_arguments)]
     pub fn start(
         runner: &dyn Runner,
         screen: &Screen,
         rect: Rect,
-        sound: bool,
+        kind: Kind,
         dir: &Path,
         time: NaiveDateTime,
         now: Duration,
     ) -> Result<Video, SnipError> {
+        let (sound, gif) = (kind == Kind::Sound, kind == Kind::Gif);
         let path = free_path(dir, &time.format("recording_%Y-%m-%d_%H.%M.%S").to_string(), "mp4");
         let file = path.display().to_string();
         // Both take logical pixels from the layout's origin, as slurp prints
@@ -66,7 +72,9 @@ impl Video {
             // one gives an empty file, and it sees no signal either.
             // It writes limited range and calls it full without `color_range`,
             // so black would play as dark grey.
-            let mut argv = line(&["wf-recorder", "--no-damage", "--pixel-format", "yuv420p", "-p", "color_range=tv", "-g", &region, "-f", &file]);
+            // A GIF is made of sharp colored lines more often than of film.
+            let format = if gif { "yuv444p" } else { "yuv420p" };
+            let mut argv = line(&["wf-recorder", "--no-damage", "--pixel-format", format, "-p", "color_range=tv", "-g", &region, "-f", &file]);
             if sound {
                 let ask = line(&["pactl", "get-default-sink"]);
                 let sink = ran(&ask, runner.read(&ask))?;
@@ -81,9 +89,12 @@ impl Video {
         if runner.has("setpriv") {
             argv.splice(0..0, line(&["setpriv", "--pdeathsig", "INT"]));
         }
+        if gif && !runner.has("ffmpeg") {
+            return Err(SnipError::NoGif);
+        }
         std::fs::create_dir_all(dir).map_err(|source| SnipError::Save { path: path.clone(), source })?;
         let process = Arc::from(ran(&argv, runner.start(&argv))?);
-        Ok(Video { path, rect, output: screen.name.clone(), started: now, stopped: Arc::default(), process })
+        Ok(Video { path, gif, rect, output: screen.name.clone(), started: now, stopped: Arc::default(), process })
     }
 
     /// Asks the recorder to finish. [`Video::wait`] returns when it has.
@@ -100,6 +111,25 @@ impl Video {
             0 => Err(failed(io::Error::other("the recorder left it empty"))),
             _ => Ok(()),
         }
+    }
+
+    /// After [`Video::wait`]: makes the GIF of a video that is to be one, which
+    /// takes a while, and removes the video. When that fails the video stays.
+    pub fn finish(&self, runner: &dyn Runner) -> Result<(), SnipError> {
+        let (Some(dir), Some(stem), true) = (self.path.parent(), self.path.file_stem(), self.gif) else { return Ok(()) };
+        let (video, gif) = (self.path.display().to_string(), free_path(dir, &stem.to_string_lossy(), "gif"));
+        let colors = gif.with_extension("palette.png");
+        // Twice through the file: in one pass ffmpeg keeps every frame in memory.
+        let first = line(&["ffmpeg", "-v", "error", "-y", "-i", &video, "-vf", &format!("fps={RATE},palettegen=stats_mode=diff"), "-update", "1", &colors.display().to_string()]);
+        let draw = format!("fps={RATE}[v];[v][1:v]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle");
+        let second = line(&["ffmpeg", "-v", "error", "-y", "-i", &video, "-i", &colors.display().to_string(), "-lavfi", &draw, &gif.display().to_string()]);
+        let made = ran(&first, runner.read(&first)).and_then(|_| ran(&second, runner.read(&second)));
+        let _ = std::fs::remove_file(&colors);
+        if let Err(e) = made {
+            let _ = std::fs::remove_file(&gif);
+            return Err(SnipError::Saved { path: self.path.clone(), source: Box::new(e) });
+        }
+        std::fs::remove_file(&self.path).map_err(|source| SnipError::Save { path: self.path.clone(), source })
     }
 
     /// `00:01`, for the plate, the bar's cell and the notification

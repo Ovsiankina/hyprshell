@@ -121,7 +121,7 @@ pub(crate) fn picture_layout(device: &wgpu::Device, label: &str) -> wgpu::BindGr
 }
 
 /// Shared with `freeze.rs`.
-pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, label: &str, (width, height): (u32, u32), rgba: &[u8]) -> wgpu::BindGroup {
+pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::BindGroupLayout, label: &str, (width, height): (u32, u32), rgba: &[u8]) -> (wgpu::Texture, wgpu::BindGroup) {
     tracing::debug!(target: "hyprshell::gpu", "upload {width}x{height}");
     let size = wgpu::Extent3d { width, height, depth_or_array_layers: 1 };
     let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -138,11 +138,12 @@ pub(crate) fn upload(device: &wgpu::Device, queue: &wgpu::Queue, layout: &wgpu::
     let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * width), rows_per_image: None };
     queue.write_texture(texture.as_image_copy(), rgba, rows, size);
     let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
-    device.create_bind_group(&wgpu::BindGroupDescriptor {
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some(label),
         layout,
         entries: &[wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) }],
-    })
+    });
+    (texture, group)
 }
 
 impl SlatsPipeline {
@@ -160,7 +161,7 @@ impl shader::Primitive for Slats {
             if rgba.is_empty() {
                 return;
             }
-            let group = upload(device, queue, &p.picture_layout, LABEL, self.picture.size, &rgba);
+            let (_, group) = upload(device, queue, &p.picture_layout, LABEL, self.picture.size, &rgba);
             p.pictures.push((Arc::downgrade(&self.picture), group));
         }
         let s = viewport.scale_factor();

@@ -52,10 +52,18 @@ pub enum Command {
     SnipAsk,
     /// Pick a part of the screen and search the web for what is in it.
     SnipSearch,
+    /// Pick a part of the screen, and draw on it before it is saved.
+    SnipDraw,
+    /// Pick a part of the screen, and it stays there as a picture.
+    SnipPin,
+    /// Pick a part of a window, and take all that scrolls by in it.
+    SnipScroll,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
     Record,
     /// The same with sound.
     RecordSound,
+    /// The same as a GIF.
+    RecordGif,
     /// Pick a part of the screen and copy the text in it.
     Ocr,
     /// The same, and copy what the text means.
@@ -119,8 +127,12 @@ impl Command {
         Command::SnipEdit,
         Command::SnipAsk,
         Command::SnipSearch,
+        Command::SnipDraw,
+        Command::SnipPin,
+        Command::SnipScroll,
         Command::Record,
         Command::RecordSound,
+        Command::RecordGif,
         Command::Ocr,
         Command::OcrTranslate,
         Command::Profile(None),
@@ -185,8 +197,12 @@ impl Command {
             Command::SnipEdit => "snip edit",
             Command::SnipAsk => "snip ask",
             Command::SnipSearch => "snip search",
+            Command::SnipDraw => "snip draw",
+            Command::SnipPin => "snip pin",
+            Command::SnipScroll => "snip scroll",
             Command::Record => "record",
             Command::RecordSound => "record sound",
+            Command::RecordGif => "record gif",
             Command::Ocr => "ocr",
             Command::OcrTranslate => "ocr translate",
             Command::Profile(None) => "profile next",

@@ -5,23 +5,40 @@
 use crate::slats::{picture_layout, upload};
 use crate::swirl::{build, module, premultiplied, slot, uniform_layout};
 use hyprshell_core::Rgba;
-use hyprshell_core::snip::{Frame, Rect};
+use hyprshell_core::snip::{Frame, Rect, Shape, paint};
 use iced::wgpu;
 use iced::widget::shader::{self, Viewport};
 use iced::{Rectangle, mouse};
 use std::fmt;
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, Mutex, Weak};
 
 /// One output as it was when snip opened.
 pub struct Frozen {
     pub frame: Frame,
     rgba: Vec<u8>,
+    /// What was drawn on it since the last frame.
+    drawn: Mutex<Option<Drawn>>,
+}
+
+struct Drawn {
+    /// Only this part changed.
+    part: Rect,
+    shapes: Vec<Shape>,
+    caret: bool,
 }
 
 impl Frozen {
     /// Slow for a whole screen: not on the UI thread.
     pub fn new(frame: Frame) -> Self {
-        Self { rgba: frame.rgba(), frame }
+        Self { rgba: frame.rgba(), frame, drawn: Mutex::default() }
+    }
+
+    /// Show these shapes. A mouse reports more often than a screen draws, so
+    /// the pixels are made with the next frame.
+    pub fn draw(&self, part: Rect, shapes: &[Shape], caret: bool) {
+        let mut drawn = self.drawn.lock().unwrap_or_else(|e| e.into_inner());
+        let part = drawn.as_ref().map_or(part, |d| d.part.around(part));
+        *drawn = Some(Drawn { part, shapes: shapes.to_vec(), caret });
     }
 }
 
@@ -63,6 +80,7 @@ struct Slot {
     of: Weak<Frozen>,
     uniforms: wgpu::Buffer,
     group: wgpu::BindGroup,
+    texture: wgpu::Texture,
     picture: wgpu::BindGroup,
 }
 
@@ -96,9 +114,9 @@ impl FreezePipeline {
     }
 
     fn upload(&self, device: &wgpu::Device, queue: &wgpu::Queue, of: &Arc<Frozen>) -> Slot {
-        let picture = upload(device, queue, &self.picture_layout, LABEL, (of.frame.width, of.frame.height), &of.rgba);
+        let (texture, picture) = upload(device, queue, &self.picture_layout, LABEL, (of.frame.width, of.frame.height), &of.rgba);
         let (uniforms, group) = slot::<Uniforms>(device, &self.layout);
-        Slot { of: Arc::downgrade(of), uniforms, group, picture }
+        Slot { of: Arc::downgrade(of), uniforms, group, texture, picture }
     }
 }
 
@@ -111,6 +129,16 @@ impl shader::Primitive for Freeze {
             p.slots.push(new);
         }
         let Some(slot) = p.slot(&self.frozen) else { return };
+        let drawn = self.frozen.drawn.lock().unwrap_or_else(|e| e.into_inner()).take();
+        if let Some(Drawn { part, shapes, caret }) = drawn {
+            let start = std::time::Instant::now();
+            let rgba = paint(&self.frozen.frame, &shapes, caret, part);
+            let (w, h) = (part.w as u32, part.h as u32);
+            let to = wgpu::TexelCopyTextureInfo { origin: wgpu::Origin3d { x: part.x as u32, y: part.y as u32, z: 0 }, ..slot.texture.as_image_copy() };
+            let rows = wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: None };
+            queue.write_texture(to, &rgba, rows, wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 });
+            tracing::debug!(target: "hyprshell::gpu", "drawn {w}x{h} in {:?}", start.elapsed());
+        }
         let s = viewport.scale_factor();
         tracing::debug!(target: "hyprshell::gpu", "freeze {}x{} @{s}", b.width, b.height);
         let h = self.hole;

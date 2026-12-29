@@ -268,7 +268,7 @@ fn the_keys_take_leave_and_change_what_is_made() {
     assert_eq!(s.key(Key::Space, ms(0)), shot(r(0, 0, 1920, 1080), How::Copy));
     assert_eq!(s.key(Key::Escape, ms(0)), Act::Close);
     assert_eq!(s.key(Key::Tab, ms(0)), Act::None);
-    assert_eq!(s.key(Key::Enter, ms(0)), Act::Record { output: "DP-3".into(), rect: WINDOW, sound: false });
+    assert_eq!(s.key(Key::Enter, ms(0)), Act::Record { output: "DP-3".into(), rect: WINDOW, kind: Kind::Video });
 }
 
 #[test]
@@ -319,7 +319,7 @@ fn each_purpose_takes_a_box_its_own_way() {
         (taken(How::Copy), taken(How::Edit))
     };
     // Both buttons do the same, except for a plain picture.
-    for (kind, how) in [(Kind::Text, How::Text), (Kind::Translation, How::Translate), (Kind::Ask, How::Ask), (Kind::Search, How::Search), (Kind::Editor, How::OtherEditor)] {
+    for (kind, how) in [(Kind::Text, How::Text), (Kind::Translation, How::Translate), (Kind::Ask, How::Ask), (Kind::Search, How::Search), (Kind::Editor, How::OtherEditor), (Kind::Draw, How::Draw), (Kind::Pin, How::Pin), (Kind::Scroll, How::Scroll)] {
         assert_eq!(both(kind), (shot(WINDOW, how), shot(WINDOW, how)), "{kind:?}");
         let mut s = selection(kind);
         assert_eq!(s.key(Key::Enter, ms(0)), shot(WINDOW, how));
@@ -334,9 +334,9 @@ fn each_purpose_takes_a_box_its_own_way() {
         };
         assert_eq!(s.kind, other);
     }
-    let video = |sound| Act::Record { output: "DP-3".into(), rect: WINDOW, sound };
-    assert_eq!(both(Kind::Video), (video(false), video(false)));
-    assert_eq!(both(Kind::Sound), (video(true), video(true)));
+    let video = |kind| Act::Record { output: "DP-3".into(), rect: WINDOW, kind };
+    assert_eq!(both(Kind::Video), (video(Kind::Video), video(Kind::Video)));
+    assert_eq!(both(Kind::Sound), (video(Kind::Sound), video(Kind::Sound)));
     let mut s = selection(Kind::Sound);
     assert_eq!(s.again(Kind::Text, ms(0)), Act::None);
     assert_eq!(s.kind, Kind::Text);
@@ -848,7 +848,11 @@ fn a_picture_is_uploaded_and_its_search_is_a_page() {
 // ── video ──
 
 fn record(fake: &Arc<Fake>, dir: &Path, sound: bool) -> Result<Video, SnipError> {
-    Video::start(fake, &screen(), r(400, 200, 900, 560), sound, dir, noon(), ms(1000))
+    record_as(fake, dir, if sound { Kind::Sound } else { Kind::Video })
+}
+
+fn record_as(fake: &Arc<Fake>, dir: &Path, kind: Kind) -> Result<Video, SnipError> {
+    Video::start(fake, &screen(), r(400, 200, 900, 560), kind, dir, noon(), ms(1000))
 }
 
 #[test]
@@ -936,7 +940,7 @@ fn open(kind: Kind) -> Snip {
 /// One call on the selection and what the layer makes of it.
 fn act(s: &mut Snip, now: u64, f: impl FnOnce(&mut Selection) -> Act) -> Option<Job> {
     let act = f(s.selection().unwrap());
-    s.follow(act, ms(now), Pace::DESIGN)
+    s.follow(act, inks(&crate::theme::DAY), ms(now), Pace::DESIGN)
 }
 
 #[test]
@@ -963,14 +967,14 @@ fn a_picture_flashes_and_is_gone() {
     let mut s = open(Kind::Picture);
     let whole = r(0, 0, 1920, 1080);
     let job = act(&mut s, 1000, |s| s.key(Key::Space, ms(1000)));
-    assert_eq!(job, Some(Job::Shot { screen: with_text(screen()), rect: whole, how: How::Copy }));
+    assert_eq!(job, Some(Job::Shot { screen: with_text(screen()), rect: whole, how: How::Copy, shapes: Vec::new() }));
     assert_eq!(s.sight("DP-3", ms(1000)), Some(Sight::Flash { rect: whole, alpha: FLASH_ALPHA }));
     assert!(!s.is_picking() && !s.painted() && s.moving(ms(1100)) && !s.gone(ms(1199)));
     assert!(s.gone(ms(1000 + FLASH_MS)));
     // Without motion there is no flash at all.
     let mut s = open(Kind::Picture);
     let act = s.selection().unwrap().key(Key::Space, ms(0));
-    s.follow(act, ms(0), Pace { controls: 0.0, decor: 0.0 });
+    s.follow(act, inks(&crate::theme::DAY), ms(0), Pace { controls: 0.0, decor: 0.0 });
     assert!(s.gone(ms(0)));
 }
 
@@ -1033,4 +1037,350 @@ fn a_stop_that_came_too_early_is_said_again() {
     std::thread::sleep(ms(100));
     p.interrupt().unwrap();
     p.wait().unwrap();
+}
+
+// ── drawing ──
+
+fn grey(width: u32, height: u32) -> Frame {
+    Frame { width, height, rgb: vec![128; (width * height * 3) as usize] }
+}
+
+fn pixel(f: &Frame, x: i32, y: i32) -> [u8; 3] {
+    let at = ((y as u32 * f.width + x as u32) * 3) as usize;
+    [f.rgb[at], f.rgb[at + 1], f.rgb[at + 2]]
+}
+
+fn drawing() -> draw::Drawing {
+    draw::Drawing::new(r(100, 50, 400, 300), (1.0, 1.0), inks(&crate::theme::DAY))
+}
+
+fn stroke(d: &mut draw::Drawing, tool: Tool, places: &[(i32, i32)]) {
+    d.hand(Hand::Tool(tool));
+    d.hand(Hand::Press(places[0]));
+    places[1..].iter().for_each(|p| assert_eq!(d.hand(Hand::Moved(*p)), draw::Then::Nothing));
+    d.hand(Hand::Release);
+}
+
+#[test]
+fn what_is_hidden_is_not_in_the_picture() {
+    let mut d = drawing();
+    stroke(&mut d, Tool::Hide, &[(150, 100), (250, 160)]);
+    let base = noise(600, 400);
+    let out = painted(&base, d.shapes(), d.area);
+    assert_eq!((out.width, out.height), (400, 300));
+    let fill = pixel(&out, 60, 60);
+    for (x, y) in (50..150).flat_map(|x| (50..110).map(move |y| (x, y))) {
+        assert_eq!(pixel(&out, x, y), fill, "at {x} {y}");
+    }
+    assert_eq!(pixel(&out, 49, 60), pixel(&base, 149, 110), "beside it nothing changed");
+}
+
+#[test]
+fn painting_the_stale_parts_makes_the_whole_picture() {
+    let base = noise(600, 400);
+    let mut d = drawing();
+    let mut seen = paint(&base, &[], false, d.area);
+    let mut update = |d: &mut draw::Drawing| {
+        let Some(part) = d.take_stale() else { return };
+        let (new, wide) = (paint(&base, d.shapes(), d.typing(), part), d.area.w as usize * 4);
+        for (i, row) in new.chunks_exact(part.w as usize * 4).enumerate() {
+            let at = (part.y - d.area.y) as usize * wide + i * wide + (part.x - d.area.x) as usize * 4;
+            seen[at..at + row.len()].copy_from_slice(row);
+        }
+    };
+    for (i, tool) in Tool::ALL.into_iter().filter(|t| *t != Tool::Text).enumerate() {
+        let i = i as i32 * 30;
+        d.hand(Hand::Width(i as usize / 30 % 3));
+        d.hand(Hand::Tool(tool));
+        d.hand(Hand::Press((130 + i, 90)));
+        for step in 0..12 {
+            d.hand(Hand::Moved((130 + i + step * 17, 90 + (step * step) % 71)));
+            update(&mut d);
+        }
+        d.hand(Hand::Release);
+        update(&mut d);
+    }
+    stroke(&mut d, Tool::Text, &[(200, 200)]);
+    for c in ["S", "late", " Ägj"] {
+        d.hand(Hand::Type(c.into()));
+        update(&mut d);
+    }
+    d.hand(Hand::Backspace);
+    d.hand(Hand::Enter);
+    d.hand(Hand::Undo);
+    update(&mut d);
+    d.hand(Hand::Redo);
+    d.hand(Hand::Undo);
+    d.hand(Hand::Undo);
+    update(&mut d);
+    // A curve that is clipped is cut into other pieces: its soft edge differs a little.
+    let whole = paint(&base, d.shapes(), false, d.area);
+    let off = seen.iter().zip(&whole).map(|(a, b)| a.abs_diff(*b)).max();
+    assert!(off <= Some(12), "{off:?}");
+}
+
+#[test]
+fn undo_takes_one_shape_and_a_new_one_ends_redo() {
+    let mut d = drawing();
+    stroke(&mut d, Tool::Pen, &[(150, 100), (160, 110)]);
+    stroke(&mut d, Tool::Box, &[(200, 100), (260, 140)]);
+    d.hand(Hand::Undo);
+    assert_eq!((d.shapes().len(), d.can_redo()), (1, true));
+    d.hand(Hand::Redo);
+    assert_eq!(d.shapes().len(), 2);
+    d.hand(Hand::Undo);
+    stroke(&mut d, Tool::Arrow, &[(200, 100), (260, 140)]);
+    assert!(!d.can_redo());
+    stroke(&mut d, Tool::Arrow, &[(200, 100)]);
+    assert_eq!(d.shapes().len(), 2, "a click is no arrow");
+}
+
+#[test]
+fn escape_and_enter_end_the_text_first() {
+    let mut d = drawing();
+    stroke(&mut d, Tool::Text, &[(200, 200)]);
+    d.hand(Hand::Type("p\u{8}".into()));
+    assert_eq!(d.shapes()[0].words, "p");
+    assert_eq!(d.hand(Hand::Escape), draw::Then::Nothing);
+    assert_eq!(d.hand(Hand::Escape), draw::Then::Close);
+    assert_eq!(d.hand(Hand::Enter), draw::Then::Take(How::Copy));
+    // One without letters leaves nothing.
+    stroke(&mut d, Tool::Text, &[(200, 200)]);
+    d.hand(Hand::Take(How::Save));
+    assert_eq!(d.shapes().len(), 1);
+}
+
+#[test]
+fn drawing_begins_on_the_box_and_its_shapes_go_along() {
+    let mut s = open(Kind::Draw);
+    assert_eq!(act(&mut s, 0, |s| s.key(Key::Space, ms(0))), None);
+    assert!(s.is_drawing() && s.is_picking() && s.holds("DP-3") && !s.moving(ms(0)));
+    assert!(matches!(s.sight("DP-3", ms(0)), Some(Sight::Draw { .. })));
+    for hand in [Hand::Press((10, 10)), Hand::Moved((40, 40)), Hand::Release] {
+        assert_eq!(s.draw(hand, ms(0), Pace::DESIGN), Ok(None));
+    }
+    let Ok(Some(Job::Shot { shapes, how: How::Pin, .. })) = s.draw(Hand::Take(How::Pin), ms(0), Pace::DESIGN) else { panic!() };
+    assert_eq!(shapes.len(), 1);
+    assert!(!s.is_picking());
+    let mut s = open(Kind::Draw);
+    act(&mut s, 0, |s| s.key(Key::Space, ms(0)));
+    assert_eq!(s.draw(Hand::Escape, ms(0), Pace::DESIGN), Err(()));
+}
+
+#[test]
+fn letters_take_the_lit_box_another_way() {
+    for (key, how) in [(Key::Pin, How::Pin), (Key::Edit, How::Edit), (Key::Draw, How::Draw), (Key::Scroll, How::Scroll)] {
+        assert!(matches!(selection(Kind::Picture).key(key, ms(0)), Act::Shot { how: h, .. } if h == how));
+    }
+}
+
+// ── pins ──
+
+#[test]
+fn a_pin_follows_the_hand_and_stays_reachable() {
+    let mut p = Pins::default();
+    let (a, b) = (p.add("DP-3", r(100, 100, 300, 200)), p.add("DP-3", r(150, 150, 300, 200)));
+    p.moved((120, 130), SCREEN);
+    assert_eq!(p.on("DP-3").next().unwrap().rect, r(100, 100, 300, 200), "nothing is held");
+    p.grab(a);
+    assert_eq!(p.on("DP-3").last().unwrap().id, a, "what is held lies on top");
+    p.moved((220, 330), SCREEN);
+    assert_eq!(p.on("DP-3").last().unwrap().rect, r(200, 300, 300, 200));
+    p.moved((-900, 5000), SCREEN);
+    assert_eq!(p.on("DP-3").last().unwrap().rect, r(-252, 1032, 300, 200));
+    p.let_go();
+    p.rehome("DP-3", "DP-2", (800, 600));
+    assert_eq!((p.on("DP-3").count(), p.on("DP-2").last().unwrap().rect), (0, r(-252, 552, 300, 200)));
+    p.close(a);
+    p.close(b);
+    assert!(p.is_empty());
+}
+
+// ── pages that scroll ──
+
+/// A page of text lines under a bar that stands still, scrolled smoothly.
+struct Paper {
+    page: Frame,
+    window: (u32, u32),
+    bars: u32,
+    at: f32,
+    to: f32,
+    notch: f32,
+    /// Of the way there in one look.
+    smooth: f32,
+    time: Duration,
+    turns: usize,
+}
+
+fn page(width: u32, height: u32) -> Frame {
+    let mut f = Frame { width, height, rgb: vec![245; (width * height * 3) as usize] };
+    let mut n = 77_u32;
+    let mut random = move || {
+        n = n.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        n >> 16
+    };
+    // Lines of letters, with a gap now and then.
+    let mut y = 10;
+    while y + 12 < height {
+        let long = width / 4 + random() % (width * 3 / 4);
+        for x in (8..long.max(9)).step_by(3) {
+            let (up, down) = (random() % 6, 6 + random() % 6);
+            for y in y + up..y + down {
+                let at = ((y * width + x) * 3) as usize;
+                f.rgb[at..at + 6.min(((width - x) * 3) as usize)].fill(30);
+            }
+        }
+        y += if random() % 7 == 0 { 60 } else { 18 };
+    }
+    f
+}
+
+impl Paper {
+    fn new(page: Frame) -> Self {
+        Paper { page, window: (400, 500), bars: 0, at: 0.0, to: 0.0, notch: 53.0, smooth: 1.0, time: ms(0), turns: 0 }
+    }
+}
+
+impl scroll::Page for Paper {
+    fn look(&mut self) -> Result<Frame, SnipError> {
+        self.at += (self.to - self.at) * self.smooth;
+        if (self.to - self.at).abs() < 1.0 {
+            self.at = self.to;
+        }
+        let (w, h) = self.window;
+        let mut f = self.page.crop(r(0, self.at.round() as i32, w as i32, h as i32));
+        let bar = (self.bars * w * 3) as usize;
+        let end = f.rgb.len();
+        f.rgb[..bar].fill(60);
+        f.rgb[end - bar..].fill(90);
+        Ok(f)
+    }
+    fn turn(&mut self, notches: i32) -> bool {
+        self.turns += 1;
+        self.to = (self.to + notches as f32 * self.notch).min((self.page.height - self.window.1) as f32);
+        true
+    }
+    fn rest(&mut self, time: Duration) {
+        self.time += time;
+    }
+    fn now(&self) -> Duration {
+        self.time
+    }
+}
+
+fn scrolled(paper: &mut Paper) -> (Frame, End) {
+    scroll::follow(paper, &Halt::default(), |_| {}).unwrap()
+}
+
+#[test]
+fn a_page_comes_out_as_it_is() {
+    for smooth in [1.0, 0.5, 0.2] {
+        let mut paper = Paper { smooth, ..Paper::new(page(400, 3777)) };
+        let (all, end) = scrolled(&mut paper);
+        assert_eq!((all.height, end), (3777, End::Done), "smooth {smooth}");
+        assert!(all.rgb == paper.page.rgb, "smooth {smooth}");
+    }
+}
+
+#[test]
+fn bars_that_stand_still_are_in_it_once() {
+    let mut paper = Paper { bars: 40, ..Paper::new(page(400, 3000)) };
+    let (all, end) = scrolled(&mut paper);
+    assert_eq!((all.height, end), (3000, End::Done));
+    let row = 400 * 3;
+    assert!(all.rgb[..40 * row].iter().all(|v| *v == 60) && all.rgb[2960 * row..].iter().all(|v| *v == 90));
+    assert!(all.rgb[40 * row..2960 * row] == paper.page.rgb[40 * row..2960 * row]);
+}
+
+#[test]
+fn what_does_not_scroll_is_one_picture() {
+    let mut paper = Paper::new(page(400, 500));
+    let (all, end) = scrolled(&mut paper);
+    assert_eq!((all.height, end, paper.turns), (500, End::Still, 2));
+}
+
+#[test]
+fn a_page_that_becomes_another_one_keeps_what_there_was() {
+    struct Jumps(Paper);
+    impl scroll::Page for Jumps {
+        fn look(&mut self) -> Result<Frame, SnipError> {
+            let f = self.0.look()?;
+            Ok(if self.0.at > 900.0 { noise(400, 500) } else { f })
+        }
+        fn turn(&mut self, n: i32) -> bool {
+            self.0.turn(n)
+        }
+        fn rest(&mut self, t: Duration) {
+            self.0.rest(t);
+        }
+        fn now(&self) -> Duration {
+            self.0.now()
+        }
+    }
+    let mut paper = Jumps(Paper::new(page(400, 3000)));
+    let (all, end) = scroll::follow(&mut paper, &Halt::default(), |_| {}).unwrap();
+    assert_eq!(end, End::Lost);
+    assert!(all.height > 500 && all.rgb == paper.0.page.rgb[..all.rgb.len()]);
+}
+
+#[test]
+fn a_page_ends_when_it_is_told_to() {
+    let halt = Halt::default();
+    let mut paper = Paper::new(page(400, 9000));
+    let stop = halt.clone();
+    let (all, end) = scroll::follow(&mut paper, &halt, |tall| if tall > 2000 { stop.now() }).unwrap();
+    assert_eq!(end, End::Done);
+    assert!((2000..3000).contains(&all.height), "{}", all.height);
+}
+
+#[test]
+fn a_caret_that_blinks_is_no_scroll() {
+    let a = page(400, 500);
+    let mut b = a.clone();
+    for y in 100..118 {
+        let at = (y * 400 + 200) * 3;
+        b.rgb[at..at + 6].fill(200);
+    }
+    assert_eq!(scroll::shift(&a, &b, 0), scroll::Shift::None);
+    assert_eq!(scroll::shift(&a, &grey(400, 500), 0), scroll::Shift::Unknown);
+}
+
+#[test]
+fn stopping_a_scroll_ends_it_and_takes_no_video() {
+    let mut state = crate::state::State::new(config::Config::default(), crate::clock::ClockTime::hms(10, 0, 0), NaiveDate::from_ymd_opt(2026, 12, 28).unwrap());
+    let mut s = open(Kind::Scroll);
+    let Some(Job::Scroll { halt, .. }) = act(&mut s, 0, |s| s.key(Key::Space, ms(0))) else { panic!() };
+    s.grew(&Halt::default(), 5);
+    assert!(matches!(s.sight("DP-3", ms(0)), Some(Sight::Record { time, .. }) if time == "scroll"));
+    s.grew(&halt, 1500);
+    assert!(matches!(s.sight("DP-3", ms(0)), Some(Sight::Record { time, .. }) if time == "1500 px"));
+    state.snip = Some(s);
+    assert!(state.restart_waits_for().is_some());
+    assert_eq!(state.snip_stop(), None);
+    assert!(halt.asked() && state.snip.is_none());
+}
+
+// ── gif ──
+
+#[test]
+fn a_gif_is_made_of_the_video_and_replaces_it() {
+    let (dir, fake) = (Dir::new("gif"), Arc::new(Fake { installed: &["wf-recorder", "ffmpeg"], ..Default::default() }));
+    let video = record_as(&fake, &dir.0, Kind::Gif).unwrap();
+    std::fs::write(&video.path, b"mp4").unwrap();
+    video.finish(&fake).unwrap();
+    let log = fake.log.lock().unwrap();
+    assert!(log[0].contains("yuv444p") && log[1].contains("palettegen") && log[2].contains("paletteuse"), "{log:?}");
+    assert!(log[2].ends_with(".gif") && !video.path.exists());
+}
+
+#[test]
+fn a_gif_that_fails_leaves_the_video() {
+    let (dir, fake) = (Dir::new("nogif"), Arc::new(Fake { installed: &["wf-recorder", "ffmpeg"], ..Default::default() }));
+    let video = record_as(&fake, &dir.0, Kind::Gif).unwrap();
+    std::fs::write(&video.path, b"mp4").unwrap();
+    let broken = Arc::new(Fake { refuse: true, ..Default::default() });
+    assert!(video.finish(&broken).is_err());
+    assert!(video.path.exists());
+    let none = Arc::new(Fake { installed: &["wf-recorder"], ..Default::default() });
+    assert!(matches!(record_as(&none, &dir.0, Kind::Gif), Err(SnipError::NoGif)));
 }

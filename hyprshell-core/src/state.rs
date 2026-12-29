@@ -28,7 +28,7 @@ use crate::quit::Quit;
 use crate::clocks::ClockPop;
 use crate::readout::{Readout, Shows};
 use crate::session::{Action, Running};
-use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
+use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, Pins, Rect, Screen, Selection, Snip, Video, inks};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Gauge, Reading, Vital};
@@ -107,6 +107,8 @@ pub struct State {
     pub snip: Option<Snip>,
     /// How many tips snip has shown: each time has another one.
     pub snip_tips: usize,
+    /// Pictures that float over the windows.
+    pub pins: Pins,
     /// The game menu, while it is open, leaving, or has something pinned.
     pub game: Option<Game>,
     /// What the game menu remembers. Loaded and saved by the shell.
@@ -342,6 +344,7 @@ impl State {
             can: Action::ALL.to_vec(),
             snip: None,
             snip_tips: 0,
+            pins: Pins::default(),
             game: None,
             kept: Kept::default(),
             keys: Arc::default(),
@@ -494,7 +497,32 @@ impl State {
             self.snip = None;
             return None;
         }
-        snip.follow(act, now, pace)
+        snip.follow(act, inks(&crate::theme::Palette::of(&self.config.colors)), now, pace)
+    }
+
+    /// A hand or a key on a picture that is drawn on.
+    pub fn snip_draw(&mut self, hand: Drawn) -> Option<Job> {
+        let (now, pace) = (self.now, self.config.motion.pace());
+        self.snip.as_mut()?.draw(hand, now, pace).unwrap_or_else(|()| {
+            self.snip = None;
+            None
+        })
+    }
+
+    /// The page that scrolls came to its end, or was told to.
+    pub fn snip_scrolled(&mut self, of: &Halt) {
+        self.snip.take_if(|s| s.scrolling() == Some(of));
+    }
+
+    /// Pin what was cut out of a monitor.
+    pub fn pin(&mut self, output: &str, rect: Rect) -> u32 {
+        self.pins.add(output, rect)
+    }
+
+    pub fn pin_moved(&mut self, output: &str, at: (i32, i32)) {
+        if let Some(m) = self.monitors.get(output) {
+            self.pins.moved(at, (m.size.0 as i32, m.size.1 as i32));
+        }
     }
 
     /// The recorder runs. It comes back when nobody wants it any more.
@@ -507,7 +535,12 @@ impl State {
 
     /// End a recording, or one that is about to start. The recorder comes
     /// back, to be told.
+    /// A page that scrolls is told here.
     pub fn snip_stop(&mut self) -> Option<Video> {
+        if let Some(halt) = self.snip.as_ref().and_then(|s| s.scrolling()) {
+            halt.now();
+            self.snip = None;
+        }
         self.snip.take_if(|s| s.is_recording())?.video().cloned()
     }
 
@@ -569,6 +602,9 @@ impl State {
         // The frames no longer fit the outputs. A recorder ends by itself.
         self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.game.take_if(|g| g.output == name);
+        if let Some((to, m)) = self.monitors.iter().next() {
+            self.pins.rehome(name, to, (m.size.0 as i32, m.size.1 as i32));
+        }
         // The program still waits: the card moves to another monitor.
         if self.auth.take_if(|c| c.output == name).is_some() {
             self.show_auth(None);

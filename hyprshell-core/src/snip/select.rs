@@ -15,11 +15,12 @@ type Words = &'static [(&'static str, &'static str)];
 
 /// Said each time while a box is asked about.
 const ASKS: Words = &[("tab", "ask or google lens")];
-const MORE: [Words; 4] = [
+const MORE: [Words; 5] = [
     &[("scroll", "bigger or smaller box")],
     &[("space", "whole screen")],
     &[("tab", "picture or video")],
     &[("h j k l", "next box")],
+    &[("d", "draw"), ("p", "pin"), ("s", "scroll")],
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -27,6 +28,12 @@ pub enum Kind {
     Picture,
     /// A picture that goes to the other editor.
     Editor,
+    /// A picture to draw on before it is taken.
+    Draw,
+    /// A picture that stays on the screen.
+    Pin,
+    /// A picture of all that scrolls by in the box.
+    Scroll,
     /// The text in it.
     Text,
     Translation,
@@ -37,11 +44,13 @@ pub enum Kind {
     Video,
     /// A video with sound, whatever the config says.
     Sound,
+    /// A video that ends up as a GIF.
+    Gif,
 }
 
 impl Kind {
     pub fn is_video(self) -> bool {
-        matches!(self, Kind::Video | Kind::Sound)
+        matches!(self, Kind::Video | Kind::Sound | Kind::Gif)
     }
 }
 
@@ -52,6 +61,11 @@ pub enum How {
     Copy,
     Edit,
     OtherEditor,
+    /// Only the file.
+    Save,
+    Draw,
+    Pin,
+    Scroll,
     Text,
     Translate,
     Ask,
@@ -63,6 +77,10 @@ pub enum Key {
     Enter,
     /// `e`.
     Edit,
+    /// `d`, `p` and `s`.
+    Draw,
+    Pin,
+    Scroll,
     Escape,
     Space,
     Tab,
@@ -76,7 +94,7 @@ pub enum Act {
     None,
     Close,
     Shot { output: String, rect: Rect, how: How },
-    Record { output: String, rect: Rect, sound: bool },
+    Record { output: String, rect: Rect, kind: Kind },
 }
 
 /// One surface at one moment.
@@ -216,6 +234,9 @@ impl Selection {
             Key::Escape => return Act::Close,
             Key::Enter => return self.take(self.chosen(), How::Copy),
             Key::Edit => return self.take(self.chosen(), How::Edit),
+            Key::Draw => return self.take(self.chosen(), How::Draw),
+            Key::Pin => return self.take(self.chosen(), How::Pin),
+            Key::Scroll => return self.take(self.chosen(), How::Scroll),
             Key::Space => return self.take(self.screens.get(self.on).map(Screen::whole), How::Copy),
             Key::Tab => {
                 let other = match self.kind {
@@ -258,11 +279,14 @@ impl Selection {
                 let how = match self.kind {
                     Kind::Picture => how,
                     Kind::Editor => How::OtherEditor,
+                    Kind::Draw => How::Draw,
+                    Kind::Pin => How::Pin,
+                    Kind::Scroll => How::Scroll,
                     Kind::Text => How::Text,
                     Kind::Translation => How::Translate,
                     Kind::Ask => How::Ask,
                     Kind::Search => How::Search,
-                    Kind::Video | Kind::Sound => return Act::Record { output, rect, sound: self.kind == Kind::Sound },
+                    Kind::Video | Kind::Sound | Kind::Gif => return Act::Record { output, rect, kind: self.kind },
                 };
                 Act::Shot { output, rect, how }
             }
@@ -300,12 +324,16 @@ impl Selection {
             let buttons: Words = match self.kind {
                 Kind::Picture => &[("lmb", "snip"), ("rmb", "edit")],
                 Kind::Editor => &[("lmb", "edit")],
+                Kind::Draw => &[("lmb", "draw")],
+                Kind::Pin => &[("lmb", "pin")],
+                Kind::Scroll => &[("lmb", "scroll")],
                 Kind::Text => &[("lmb", "copy text")],
                 Kind::Translation => &[("lmb", "translate")],
                 Kind::Ask => &[("lmb", "ask")],
                 Kind::Search => &[("lmb", "google lens")],
                 Kind::Video => &[("lmb", "record")],
                 Kind::Sound => &[("lmb", "record with sound")],
+                Kind::Gif => &[("lmb", "record a gif")],
             };
             Some((buttons, self.tip - age))
         } else if age < self.tip * 2 {

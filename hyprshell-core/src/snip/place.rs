@@ -70,6 +70,21 @@ fn strips(outer: Rect, from: i32, width: i32, gone: Sides) -> Vec<Rect> {
     all.into_iter().zip(gone).filter(|(s, gone)| !gone && s.w > 0 && s.h > 0).map(|(s, _)| s).collect()
 }
 
+/// The plate with the tools of a drawing: below the box, above it, or along
+/// its lower edge. It always has a place: there is no other way to its buttons.
+pub fn tools_plate(b: Rect, (w, h): (i32, i32), screen: (i32, i32)) -> Rect {
+    const OFF: i32 = 14;
+    let y = if b.bottom() + OFF + h <= screen.1 {
+        b.bottom() + OFF
+    } else if b.y >= OFF + h {
+        b.y - OFF - h
+    } else {
+        b.bottom() - OFF - h
+    };
+    let x = (b.x + (b.w - w) / 2).min(screen.0 - w - 3).max(3);
+    Rect { x, y: y.max(3), w, h }
+}
+
 /// Which side of its box a plate hangs on. It decides the round corners.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {

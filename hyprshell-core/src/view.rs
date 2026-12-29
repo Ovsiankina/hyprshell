@@ -21,7 +21,7 @@ use crate::polkit::AuthView;
 use crate::osd::{Osd, Value, What};
 use crate::quit::Parts;
 use crate::readout::{Cell, Fact, Readout, Shows};
-use crate::snip::Sight;
+use crate::snip::{Rect, Sight};
 use crate::state::State;
 use crate::theme::Palette;
 use std::sync::Arc;
@@ -83,6 +83,8 @@ pub struct ViewModel {
     pub toasts: Option<ToastsView>,
     /// Snip and record, by monitor name.
     pub snips: BTreeMap<String, SnipView>,
+    /// Pinned pictures, by monitor name.
+    pub pins: BTreeMap<String, PinsView>,
     /// When the notifications, snip, a mark or the dots of a scan next change by
     /// themselves, in shell time. `None` while nothing is counting and every mark stands.
     pub wake: Option<Duration>,
@@ -371,6 +373,15 @@ pub struct QuitView {
     pub busy: Option<String>,
     /// The selected entry asks `sure?`.
     pub sure: bool,
+}
+
+/// The pinned pictures of one monitor, the lowest first.
+#[derive(Clone, PartialEq, Debug)]
+pub struct PinsView {
+    pub palette: Palette,
+    /// Logical size of the output.
+    pub size: (u32, u32),
+    pub pins: Vec<(u32, Rect)>,
 }
 
 /// Snip or record on one monitor.
@@ -1083,7 +1094,7 @@ impl ViewModel {
             let painted = match &sight {
                 Sight::Pick { look, .. } => look.own.is_some(),
                 Sight::Flash { .. } => false,
-                Sight::Record { .. } => true,
+                Sight::Record { .. } | Sight::Draw { .. } => true,
             };
             snips.insert(
                 name.clone(),
@@ -1096,6 +1107,12 @@ impl ViewModel {
                 },
             );
         }
+        let pins = state.monitors.iter().filter(|_| state.visible).filter_map(|(name, m)| {
+            let pins: Vec<_> = state.pins.on(name).map(|p| (p.id, p.rect)).collect();
+            let view = PinsView { palette: palette.clone(), size: m.size, pins };
+            (!view.pins.is_empty()).then(|| (name.clone(), view))
+        });
+        let pins = pins.collect();
         // It hangs over a bar, so there is one.
         let tray_pop = state.tray_sheet().filter(|(output, ..)| bars.contains_key(*output)).and_then(|(output, cell, sheet)| {
             let size = state.monitors.get(output)?.size;
@@ -1196,7 +1213,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 

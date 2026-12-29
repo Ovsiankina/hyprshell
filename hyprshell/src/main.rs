@@ -354,6 +354,16 @@ pub enum Message {
     /// The content found in one of them.
     SnipContent(Arc<freeze::Frozen>, String, Vec<Vec<shots::Rect>>),
     SnipInput(window::Id, snip::Input),
+    SnipDraw(shots::Hand),
+    /// A page that scrolls is so tall by now, and has come to its end.
+    SnipGrew(shots::Halt, u32),
+    SnipScrolled(shots::Halt),
+    /// To stay on this output, where it was.
+    Pinned(String, shots::Rect, iced::widget::image::Handle),
+    PinGrab(u32),
+    PinMoved(window::Id, (i32, i32)),
+    PinLetGo,
+    PinClose(u32),
     /// The recorder runs.
     SnipStarted(Video),
     /// It has ended, by itself or because it was told to.
@@ -499,6 +509,8 @@ enum Role {
     /// of its own, because the window below only gets the keyboard back when
     /// the one that had it is gone.
     Snipped,
+    /// Pictures that float over the windows.
+    Pins,
     /// The bulge of the bar.
     Level,
     /// A corner that opens a panel.
@@ -608,8 +620,11 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((t.output.clone(), Role::Toasts(vm.sides.contains_key(&(t.output.clone(), Side::Right)))), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
-        let role = if matches!(v.sight, shots::Sight::Pick { .. }) { Role::Snip } else { Role::Snipped };
+        let role = if matches!(v.sight, shots::Sight::Pick { .. } | shots::Sight::Draw { .. }) { Role::Snip } else { Role::Snipped };
         ((name.clone(), role), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
+    });
+    let pins = vm.pins.keys().map(|name| {
+        ((name.clone(), Role::Pins), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
     let edges = vm.edges.iter().map(|name| {
         let place = Place {
@@ -635,7 +650,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
     let osk = vm.osk.iter().map(|k| {
         ((k.output.clone(), Role::Osk), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
     });
-    shades.chain(edges).chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).chain(osk).collect()
+    shades.chain(edges).chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(pins).chain(auth).chain(osk).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -660,6 +675,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Level => a.osd == b.osd,
         Role::Corner(at) => in_corner(a, name, *at) == in_corner(b, name, *at),
         Role::Snip | Role::Snipped => a.snips.get(name) == b.snips.get(name),
+        Role::Pins => a.pins.get(name) == b.pins.get(name),
     }
 }
 
@@ -739,6 +755,8 @@ struct App {
     touchscreens: Vec<PathBuf>,
     /// The pictures under snip, while something is picked.
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
+    /// The pinned pictures, by their number.
+    pinned: BTreeMap<u32, iced::widget::image::Handle>,
     /// The windows in run's row, while run is there.
     pictures: run::Pictures,
     /// The wallpaper's, for as long as the state holds them.
@@ -845,6 +863,7 @@ impl App {
             osk: None,
             touchscreens: hyprshell_core::osk::touch::devices(),
             frozen: BTreeMap::new(),
+            pinned: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
             small: wall_menu::Small::new(),
@@ -1464,6 +1483,10 @@ impl App {
                 };
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
+                    Some((_, Role::Snip)) if self.state.snip.as_ref().is_some_and(|s| s.is_drawing()) => {
+                        let typing = self.state.snip.as_mut().and_then(|s| s.drawing()).is_some_and(|(_, _, d)| d.typing());
+                        snip::draw_key(&event, typing).map(Message::SnipDraw)
+                    }
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
                     Some((_, Role::Quit)) => quit_key(event, id),
                     Some((_, Role::Walls)) => {
@@ -1907,6 +1930,10 @@ impl App {
             Message::Ctl(Command::SnipEdit) => self.snip(Kind::Editor),
             Message::Ctl(Command::SnipAsk) => self.snip(Kind::Ask),
             Message::Ctl(Command::SnipSearch) => self.snip(Kind::Search),
+            Message::Ctl(Command::SnipDraw) => self.snip(Kind::Draw),
+            Message::Ctl(Command::SnipPin) => self.snip(Kind::Pin),
+            Message::Ctl(Command::SnipScroll) => self.snip(Kind::Scroll),
+            Message::Ctl(Command::RecordGif) => self.snip(Kind::Gif),
             Message::Ctl(Command::Record) => self.snip(Kind::Video),
             Message::Ctl(Command::RecordSound) => self.snip(Kind::Sound),
             Message::Ctl(Command::Ocr) => self.snip(Kind::Text),
@@ -1943,6 +1970,18 @@ impl App {
             }
             Message::SnipInput(id, input) => {
                 let Some((name, Role::Snip)) = self.names.get(&id).cloned() else { return Task::none() };
+                if let Some((on, at, drawing)) = self.state.snip.as_mut().and_then(|s| s.drawing()) {
+                    let hand = match input {
+                        _ if on != name => return Task::none(),
+                        snip::Input::Moved(at) => shots::Hand::Moved(at),
+                        snip::Input::Press { left: true } => shots::Hand::Press(at),
+                        snip::Input::Release => shots::Hand::Release,
+                        snip::Input::Scroll { bigger: true } => shots::Hand::Width(drawing.width + 1),
+                        snip::Input::Scroll { bigger: false } => shots::Hand::Width(drawing.width.saturating_sub(1)),
+                        snip::Input::Press { .. } | snip::Input::Key(_) => return Task::none(),
+                    };
+                    return self.snip_draw(hand);
+                }
                 self.snip_do(|s, now| match input {
                     snip::Input::Moved(at) => {
                         s.moved(&name, at);
@@ -1959,6 +1998,39 @@ impl App {
                     }
                     snip::Input::Key(key) => s.key(key, now),
                 })
+            }
+            Message::SnipDraw(hand) => self.snip_draw(hand),
+            Message::SnipGrew(halt, tall) => {
+                if let Some(snip) = &mut self.state.snip {
+                    snip.grew(&halt, tall);
+                }
+                self.reconcile()
+            }
+            Message::SnipScrolled(halt) => {
+                self.state.snip_scrolled(&halt);
+                self.reconcile()
+            }
+            Message::Pinned(output, rect, picture) => {
+                let id = self.state.pin(&output, rect);
+                self.pinned.insert(id, picture);
+                self.reconcile()
+            }
+            Message::PinGrab(id) => {
+                self.state.pins.grab(id);
+                self.reconcile()
+            }
+            Message::PinMoved(id, at) => {
+                let Some((name, Role::Pins)) = self.names.get(&id) else { return Task::none() };
+                self.state.pin_moved(name, at);
+                if self.state.pins.held() { self.reconcile() } else { Task::none() }
+            }
+            Message::PinLetGo => {
+                self.state.pins.let_go();
+                Task::none()
+            }
+            Message::PinClose(id) => {
+                self.state.pins.close(id);
+                self.reconcile()
             }
             Message::SnipStarted(video) => {
                 tracing::info!("recording {}", video.path.display());
@@ -2124,6 +2196,11 @@ impl App {
                 let Some((output, role)) = self.names.get(&id) else { return Task::none() };
                 match role {
                     Role::Shade => self.raise(output, |role| matches!(role, Role::Edge | Role::Bar), Layer::Top),
+                    // They are as bright as a window.
+                    Role::Pins => {
+                        let shade = self.raise(output, |role| *role == Role::Shade, Layer::Top);
+                        shade.chain(self.raise(output, |role| matches!(role, Role::Edge | Role::Bar), Layer::Top))
+                    }
                     Role::Run => Task::batch([self.focus_run(), self.raise_osk(output)]),
                     Role::Walls => Task::batch([focus_walls(), self.raise_osk(output)]),
                     Role::Side(Side::Left) => Task::batch([focus_ask(), self.raise_osk(output)]),
@@ -2410,6 +2487,8 @@ impl App {
         }
         match &self.state.snip {
             None => self.capture(kind, false, Duration::ZERO),
+            Some(s) if s.scrolling().is_some() && matches!(kind, Kind::Scroll | Kind::Picture) => self.update(Message::SnipStop),
+            Some(s) if s.scrolling().is_some() => refused("snip", "not now", "a page is on its way into a picture"),
             Some(s) if s.is_recording() && (kind.is_video() || kind == Kind::Picture) => self.update(Message::SnipStop),
             // The others have nothing to do with the video, and must not end it.
             Some(s) if s.is_recording() => refused("snip", "not now", "a video is being recorded"),
@@ -2437,14 +2516,38 @@ impl App {
 
     /// Input for the selection, and what comes of it.
     fn snip_do(&mut self, input: impl FnOnce(&mut shots::Selection, Duration) -> Act) -> Task<Message> {
-        let done = match self.state.snip_do(input) {
-            Some(Job::Shot { screen, rect, how }) => match self.frozen.get(&screen.name).cloned() {
+        let job = self.state.snip_do(input);
+        self.snip_job(job)
+    }
+
+    /// The same for a picture that is drawn on.
+    fn snip_draw(&mut self, hand: shots::Hand) -> Task<Message> {
+        let job = self.state.snip_draw(hand);
+        if let Some((output, _, drawing)) = self.state.snip.as_mut().and_then(|s| s.drawing())
+            && let Some(frozen) = self.frozen.get(output)
+            && let Some(part) = drawing.take_stale()
+        {
+            frozen.draw(part, drawing.shapes(), drawing.typing());
+        }
+        self.snip_job(job)
+    }
+
+    fn snip_job(&mut self, job: Option<Job>) -> Task<Message> {
+        let done = match job {
+            Some(Job::Shot { screen, rect, how, shapes }) => match self.frozen.get(&screen.name).cloned() {
                 Some(frozen) => {
                     let config = self.state.config.clone();
                     worker(move || {
-                        let picture = screen.picture(&frozen.frame, rect);
+                        let area = shots::cut(rect, screen.size, (frozen.frame.width, frozen.frame.height));
+                        let picture = shots::painted(&frozen.frame, &shapes, area);
                         Some(match how {
-                            How::Copy | How::Edit | How::OtherEditor => shoot(&screen, &picture, how, &config.snip),
+                            How::Copy | How::Edit | How::OtherEditor | How::Save => shoot(&screen, &picture, how, &config.snip),
+                            How::Pin => {
+                                let handle = iced::widget::image::Handle::from_rgba(picture.width, picture.height, picture.rgba());
+                                Message::Pinned(screen.name.clone(), rect, handle)
+                            }
+                            // Those are no jobs: see `Snip::follow`.
+                            How::Draw | How::Scroll => return None,
                             How::Ask => Message::AskAbout(screen.name.clone(), Picture(Arc::new(picture.at_most(PICTURE_SIDE)))),
                             How::Text | How::Translate | How::Search => read(&screen, &picture, how, &config),
                         })
@@ -2452,9 +2555,11 @@ impl App {
                 }
                 None => Task::none(),
             },
-            Some(Job::Record { screen, rect, sound }) => {
+            Some(Job::Scroll { screen, rect, halt }) => scroll(screen, rect, halt, self.state.config.snip.clone()),
+            Some(Job::Record { screen, rect, kind }) => {
                 let config = &self.state.config.snip;
-                record(screen, rect, sound || config.sound, &config.videos, self.epoch)
+                let kind = if kind == Kind::Video && config.sound { Kind::Sound } else { kind };
+                record(screen, rect, kind, &config.videos, self.epoch)
             }
             None => Task::none(),
         };
@@ -3053,6 +3158,7 @@ impl App {
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
             self.frozen.clear();
         }
+        self.pinned.retain(|id, _| self.state.pins.has(*id));
         self.state.settle_bars();
         self.state.settle_shades();
         self.state.settle_corners();
@@ -3101,7 +3207,7 @@ impl App {
                 self.windows.remove(&key);
                 self.names.remove(&id);
                 tasks.push(window::close(id));
-                if matches!(key.1, Role::Snip | Role::Snipped | Role::Toasts(_)) || holds(&self.vm, &key).is_some() {
+                if matches!(key.1, Role::Snip | Role::Snipped | Role::Pins | Role::Toasts(_)) || holds(&self.vm, &key).is_some() {
                     self.letting_go.insert(id);
                 }
             }
@@ -3124,7 +3230,7 @@ impl App {
                                 // Not on `background`: Quickshell's wallpaper is on `bottom`, and
                                 // would lie over it. See `Event::LayerOpened`.
                                 Role::Wall => Layer::Bottom,
-                                Role::Shade | Role::Edge | Role::Bar => Layer::Top,
+                                Role::Shade | Role::Edge | Role::Bar | Role::Pins => Layer::Top,
                                 // What hangs over the bar lies where the control menu may be, and over it.
                                 Role::Away | Role::Clock | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth | Role::Osk => Layer::Overlay,
                             },
@@ -3284,7 +3390,8 @@ impl App {
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
             Role::Osk => self.vm.osk.as_ref().map(|k| osk::view(k, Message::OskPointer)),
-            Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
+            Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop, Message::SnipDraw)),
+            Role::Pins => self.vm.pins.get(name).map(|v| snip::pins(v, &self.pinned, Message::PinGrab, Message::PinClose)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts(_) => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
         });
@@ -3328,11 +3435,22 @@ impl App {
                 false => Subscription::none(),
             },
             match self.state.snip.as_ref().is_some_and(|s| s.is_picking()) {
-                true => iced::event::listen_with(|event, _, id| match event {
+                true => iced::event::listen_with(|event, status, id| match event {
+                    // On a button of the plate with the tools.
+                    iced::Event::Mouse(iced::mouse::Event::ButtonPressed(_)) if status == iced::event::Status::Captured => None,
                     iced::Event::Mouse(_) => Some(Message::SnipInput(id, snip::input(&event)?)),
                     _ => None,
                 }),
                 false => Subscription::none(),
+            },
+            // Only over a pin, or with one in the hand.
+            match self.vm.pins.is_empty() {
+                false => iced::event::listen_with(|event, _, id| match snip::input(&event)? {
+                    snip::Input::Moved(at) => Some(Message::PinMoved(id, at)),
+                    snip::Input::Release => Some(Message::PinLetGo),
+                    _ => None,
+                }),
+                true => Subscription::none(),
             },
             match self.vm.machine {
                 true => subscriptions::machine(self.selected.clone()),
@@ -3731,27 +3849,54 @@ fn read(screen: &Screen, picture: &shots::Frame, how: How, config: &Config) -> M
 }
 
 /// Run the recorder on a thread of its own: it ends with that thread.
-fn record(screen: Screen, rect: shots::Rect, sound: bool, videos: &str, epoch: Instant) -> Task<Message> {
+fn record(screen: Screen, rect: shots::Rect, kind: Kind, videos: &str, epoch: Instant) -> Task<Message> {
     let dir = shots::folder(videos, &home());
+    thread("recorder", move |say| {
+        let time = chrono::Local::now().naive_local();
+        match Video::start(shots::runner(), &screen, rect, kind, &dir, time, epoch.elapsed()) {
+            Ok(video) => {
+                say(Message::SnipStarted(video.clone()));
+                let failed = video.wait().and_then(|()| video.finish(shots::runner())).err().map(|e| e.to_string());
+                say(Message::SnipOver(video, failed));
+            }
+            Err(e) => {
+                say(Message::SnipStop);
+                say(Message::Tell(own_note("recorder", "no video".into(), &e.to_string(), None), screen.name, None));
+            }
+        }
+    })
+}
+
+/// Take all that scrolls by in the box, then save and copy it.
+fn scroll(screen: Screen, rect: shots::Rect, halt: shots::Halt, config: config::Snip) -> Task<Message> {
+    thread("scroll", move |say| {
+        let taken = shots::scroll(shots::runner(), &screen, rect, &halt, |tall| say(Message::SnipGrew(halt.clone(), tall)));
+        say(Message::SnipScrolled(halt.clone()));
+        say(match taken {
+            Ok((picture, end)) => match (shoot(&screen, &picture, How::Copy, &config), end.why()) {
+                (Message::Tell(mut note, output, own), Some(why)) => {
+                    note.body = why.into();
+                    Message::Tell(note, output, own)
+                }
+                (told, _) => told,
+            },
+            Err(e) => Message::Tell(own_note("snip", "not taken".into(), &e.to_string(), None), screen.name, None),
+        });
+    })
+}
+
+/// Work with more than one thing to say, on a thread of its own.
+fn thread(name: &'static str, run: impl FnOnce(&mut dyn FnMut(Message)) + Send + 'static) -> Task<Message> {
     Task::stream(iced::stream::channel(2, async move |mut out| {
         use iced::futures::{SinkExt, StreamExt, channel::mpsc, executor::block_on};
         let (mut tx, mut rx) = mpsc::channel(2);
-        let started = std::thread::Builder::new().name("recorder".into()).spawn(move || {
-            let time = chrono::Local::now().naive_local();
-            match Video::start(shots::runner(), &screen, rect, sound, &dir, time, epoch.elapsed()) {
-                Ok(video) => {
-                    let _ = block_on(tx.send(Message::SnipStarted(video.clone())));
-                    let failed = video.wait().err().map(|e| e.to_string());
-                    let _ = block_on(tx.send(Message::SnipOver(video, failed)));
-                }
-                Err(e) => {
-                    let _ = block_on(tx.send(Message::SnipStop));
-                    let _ = block_on(tx.send(Message::Tell(own_note("recorder", "no video".into(), &e.to_string(), None), screen.name, None)));
-                }
-            }
+        let started = std::thread::Builder::new().name(name.into()).spawn(move || {
+            run(&mut |message| {
+                let _ = block_on(tx.send(message));
+            });
         });
         if let Err(e) = started {
-            tracing::error!("recorder: {e}");
+            tracing::error!("{name}: {e}");
         }
         while let Some(message) = rx.next().await {
             if out.send(message).await.is_err() {

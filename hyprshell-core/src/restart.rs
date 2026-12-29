@@ -12,6 +12,9 @@ impl State {
         [
             (self.auth_open(), "a program asks for your password"),
             (self.recording(), "a video is being recorded"),
+            (self.snip.as_ref().is_some_and(|s| s.is_drawing()), "a picture is drawn on and not saved"),
+            (self.snip.as_ref().is_some_and(|s| s.scrolling().is_some()), "a page is on its way into a picture"),
+            (!self.pins.is_empty(), "a pinned picture is saved nowhere"),
             (self.ask.busy(), "an answer is being written in ask"),
             (!self.ask.proposals().is_empty(), "ask waits for your yes or no"),
             (self.ask.can_send(), "a question in ask is not sent yet"),

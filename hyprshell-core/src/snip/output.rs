@@ -40,6 +40,8 @@ pub enum SnipError {
     },
     #[error("no recorder: install gpu-screen-recorder or wf-recorder")]
     NoRecorder,
+    #[error("a gif is made with ffmpeg, which is not installed")]
+    NoGif,
 }
 
 /// Starts other programs. An `argv` is never empty. A program that ends with
@@ -249,8 +251,8 @@ pub struct Shot {
     pub title: String,
 }
 
-/// Saves the picture into `dir`, then copies it, or for any other `how` opens
-/// it in `editor`.
+/// Saves the picture into `dir`, then copies it, leaves it at that, or for any
+/// other `how` opens it in `editor`.
 /// A picture that cannot be saved is still copied.
 pub fn save_shot(runner: &dyn Runner, picture: &Frame, how: How, dir: &Path, editor: &str, time: NaiveDateTime) -> Result<Shot, SnipError> {
     let path = free_path(dir, &time.format("screenshot-%Y-%m-%d_%H.%M.%S").to_string(), "png");
@@ -265,6 +267,7 @@ pub fn save_shot(runner: &dyn Runner, picture: &Frame, how: How, dir: &Path, edi
             let argv = line(&["wl-copy", "-t", "image/png"]);
             (ran(&argv, runner.feed(&argv, &bytes)), "copied")
         }
+        How::Save => (Ok(()), "saved"),
         // Without a file there is nothing to open; `saved` says so below.
         _ if saved.is_err() => (Ok(()), ""),
         _ => (edit(runner, &path, editor), "in the editor"),

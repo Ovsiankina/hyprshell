@@ -7,23 +7,24 @@
 
 use crate::freeze::{Freeze, Frozen};
 use crate::hit::Hit;
-use crate::lettering::{icon, ink, small, width_in, width_of, words};
+use crate::lettering::{CROSS, CROSS_SIZE, icon, ink, small, width_in, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
 use crate::{bar, game, quit, run, side, toasts, wall_menu};
 use hyprshell_core::Rgba;
 use hyprshell_core::Side as Edge;
 use hyprshell_core::config::SwirlMode;
-use hyprshell_core::snip::{Border as Strips, Key, Kind, Look, Pick, Rect, Says, Side, Sight, Way, cut, name_tab, tag_place, time_plate};
+use hyprshell_core::snip::{Border as Strips, Desk, Hand, How, INKS, Key, Kind, Look, Pick, Rect, Says, Side, Sight, Tool, WIDTHS, Way, cut, name_tab, tag_place, time_plate, tools_plate};
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{SnipView, ViewModel};
+use hyprshell_core::view::{PinsView, SnipView, ViewModel};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer::{self, Quad};
 use iced::advanced::widget::{Tree, Widget};
 use iced::font::{Family, Weight};
 use iced::mouse::{self, Interaction};
-use iced::widget::{Row, Space, container, mouse_area, pin, row, shader, stack};
+use iced::widget::{Row, Space, container, image, mouse_area, opaque, pin, row, shader, stack};
 use iced::{Border, Color, Element, Event, Font, Length, Rectangle, Size};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// Lines around everything that can be picked, and around what is inside
@@ -45,6 +46,18 @@ const PAIR_GAP: f32 = 12.6;
 const TIME_PAD: (f32, f32) = (16.0, 10.0);
 const TIME_ICON: f32 = 16.0;
 const STOP_PAD: (f32, f32) = (2.0, 8.0);
+/// The plate with the tools of a drawing: around its row, between two groups,
+/// a square that is a color or a width, and what is seen of it.
+// Not David's design yet: what looks like something is here and in `desk`.
+const DESK_PAD: f32 = 8.0;
+const DESK_GAP: f32 = 12.0;
+const DESK_HIGH: f32 = 40.0;
+const DAB: f32 = 24.0;
+const DAB_INK: f32 = 14.0;
+/// The plates of its buttons, after the four of the rest.
+const DESK_SLOT: u32 = 4;
+/// The tab of a pin, as wide as the tab of a box is high.
+const PIN_TAB: i32 = 30;
 /// Field units across the output's diagonal: the border is thin.
 const UNITS: f32 = 78.0;
 const SEED: f32 = 91.0;
@@ -86,6 +99,9 @@ pub fn input(event: &Event) -> Option<Input> {
                 K::Named(Named::ArrowUp) | K::Character("k") => Key::Go(Way::Up),
                 K::Named(Named::ArrowRight) | K::Character("l") => Key::Go(Way::Right),
                 K::Character("e") => Key::Edit,
+                K::Character("d") => Key::Draw,
+                K::Character("p") => Key::Pin,
+                K::Character("s") => Key::Scroll,
                 _ => return None,
             };
             if *repeat && !matches!(key, Key::Go(_)) {
@@ -95,6 +111,32 @@ pub fn input(event: &Event) -> Option<Input> {
         }
         _ => return None,
     })
+}
+
+/// The keys of a drawing. While a text is typed the letters are its.
+pub fn draw_key(event: &Event, typing: bool) -> Option<Hand> {
+    use iced::keyboard::{Event::KeyPressed, Key as K, key::Named};
+    let Event::Keyboard(KeyPressed { key, modifiers, repeat, text, .. }) = event else { return None };
+    let letter = match key.as_ref() {
+        K::Character(c) => c.to_lowercase(),
+        _ => String::new(),
+    };
+    if modifiers.control() {
+        return match letter.as_str() {
+            "z" if modifiers.shift() => Some(Hand::Redo),
+            "z" => Some(Hand::Undo),
+            "c" if !repeat => Some(Hand::Take(How::Copy)),
+            "s" if !repeat => Some(Hand::Take(How::Save)),
+            _ => None,
+        };
+    }
+    match key.as_ref() {
+        K::Named(Named::Escape) => (!repeat).then_some(Hand::Escape),
+        K::Named(Named::Enter) => (!repeat).then_some(Hand::Enter),
+        K::Named(Named::Backspace) => Some(Hand::Backspace),
+        _ if typing => text.as_ref().map(|t| Hand::Type(t.to_string())),
+        _ => Tool::of_key(&letter).map(Hand::Tool),
+    }
 }
 
 /// The shell's own panels on one output, with their names. Its surfaces are
@@ -127,10 +169,16 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
             (card.tool.name(), Rect { x: *x as i32, y: *y as i32, w: card.tool.width() as i32, h: game::height(card) as i32 })
         }));
     }
+    all.extend(vm.pins.get(name).iter().flat_map(|v| &v.pins).map(|(_, b)| ("pin", *b)));
     all.into_iter().map(|(name, b)| (name.to_string(), b)).collect()
 }
 
-pub fn view<'a, Message: Clone + 'a>(v: &SnipView, frozen: Option<&Arc<Frozen>>, on_stop: Message) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(
+    v: &SnipView,
+    frozen: Option<&Arc<Frozen>>,
+    on_stop: Message,
+    on_draw: impl Fn(Hand) -> Message,
+) -> Element<'a, Message> {
     let p = &v.palette;
     let screen = (v.size.0 as i32, v.size.1 as i32);
     let all = match &v.sight {
@@ -147,6 +195,17 @@ pub fn view<'a, Message: Clone + 'a>(v: &SnipView, frozen: Option<&Arc<Frozen>>,
                 look.tag.as_ref().map(|t| tag(p, t.kind, t.anchor, says.as_ref(), *fold, screen, tab_at)),
                 // The whole surface takes the pointer.
                 mouse_area(Hit).interaction(Interaction::Crosshair),
+            ]
+        }
+        Sight::Draw { rect, desk } => {
+            let Some(frozen) = frozen else { return Space::new().into() };
+            let hole = cut(*rect, screen, (frozen.frame.width, frozen.frame.height));
+            let lines = Strips::hit(*rect, screen).lines.iter().map(|b| (*b, Border::default(), ink(p.snip_line))).collect();
+            stack![
+                shader(Freeze { frozen: frozen.clone(), hole, scrim: p.scrim }).width(Length::Fill).height(Length::Fill),
+                Snapped(lines),
+                mouse_area(Hit).interaction(Interaction::Crosshair),
+                self::desk(p, desk, *rect, screen, on_draw),
             ]
         }
         Sight::Flash { rect, alpha } => {
@@ -285,6 +344,93 @@ fn tag<'a, Message: 'a>(
     ];
     let (x, y) = place.at;
     sheet(p, Rect { x, y, w: wide as i32, h: TAG as i32 }, radii, on)
+}
+
+/// The tools of a drawing, in one row: tools, colors, widths, and what to do
+/// with it.
+fn desk<'a, Message: Clone + 'a>(p: &Palette, d: &Desk, rect: Rect, screen: (i32, i32), on: impl Fn(Hand) -> Message) -> Element<'a, Message> {
+    let (grid, style) = (type_::LETTERING, type_::MENU_SM);
+    let mut wide = 0.0;
+    let mut slot = DESK_SLOT;
+    // A button: how wide, what is on it, whether it is the chosen one.
+    let mut button = |w: f32, face: Element<'a, Message>, chosen: bool, hand: Hand| -> Element<'a, Message> {
+        let ground = plate(slot, p.plate_hi, small());
+        slot += 1;
+        wide += w;
+        let ground: Element<'a, Message> = match chosen {
+            true => shader(ground).width(Length::Fill).height(Length::Fill).into(),
+            false => shader(Hover(ground)).width(Length::Fill).height(Length::Fill).into(),
+        };
+        let press = mouse_area(container(face).center(Length::Fill)).on_press(on(hand)).interaction(Interaction::Pointer);
+        stack![ground, press].width(w).height(DAB).into()
+    };
+    let mut word = |name: &str, color: Rgba, chosen: bool, hand: Hand| {
+        let w = width_of(name, grid, style.0) + 2.0 * STOP_PAD.1;
+        button(w, words(name.to_string(), grid, style, ink(color)).into(), chosen, hand)
+    };
+    let tools: Vec<_> = Tool::ALL
+        .into_iter()
+        .map(|t| word(t.name(), if t == d.tool { p.accent } else { p.ink }, t == d.tool, Hand::Tool(t)))
+        .collect();
+    let faint = |can: bool| if can { p.ink } else { p.ink_2 };
+    let back = vec![word("undo", faint(d.undo), false, Hand::Undo), word("redo", faint(d.redo), false, Hand::Redo)];
+    let take = [("pin", How::Pin), ("save", How::Save), ("copy", How::Copy)];
+    let take: Vec<_> = take.into_iter().map(|(name, how)| word(name, p.accent, false, Hand::Take(how))).collect();
+    let bar = |w: f32, h: f32, color: Rgba, line: Rgba| {
+        let border = Border { color: ink(line), width: 1.0, radius: (h / 2.0).min(4.0).into() };
+        let style = container::Style { background: Some(ink(color).into()), border, ..container::Style::default() };
+        container(Space::new()).width(w).height(h).style(move |_| style)
+    };
+    let inks: Vec<_> = (0..INKS)
+        .map(|i| button(DAB, bar(DAB_INK, DAB_INK, d.inks[i], if i == d.ink { p.ink } else { p.slit }).into(), i == d.ink, Hand::Ink(i)))
+        .collect();
+    let widths: Vec<_> = (0..WIDTHS.len())
+        .map(|i| {
+            let color = if i == d.width { p.accent } else { p.ink };
+            button(DAB, bar(DAB_INK, WIDTHS[i], color, color).into(), i == d.width, Hand::Width(i))
+        })
+        .collect();
+    let groups = [tools, inks, widths, back, take];
+    let wide = (wide + 2.0 * DESK_PAD + DESK_GAP * (groups.len() - 1) as f32).ceil() as i32;
+    let line = Row::with_children(groups.into_iter().map(|g| Row::with_children(g).into())).spacing(DESK_GAP).align_y(iced::Center);
+    let place = tools_plate(rect, (wide, DESK_HIGH as i32), screen);
+    // What misses a button is no stroke either.
+    let on = opaque(stack![container(line).center(Length::Fill), Hit]);
+    sheet(p, place, [[size::CORNER_X, size::CORNER_Y]; 4], on)
+}
+
+/// The pinned pictures of one output: each with a line around it and a tab to
+/// close it.
+pub fn pins<'a, Message: Clone + 'a>(
+    v: &PinsView,
+    pictures: &BTreeMap<u32, image::Handle>,
+    grab: impl Fn(u32) -> Message,
+    close: impl Fn(u32) -> Message,
+) -> Element<'a, Message> {
+    let p = &v.palette;
+    let (w, h) = (v.size.0 as i32, v.size.1 as i32);
+    let mut all = stack![Space::new().width(Length::Fill).height(Length::Fill)];
+    for (i, (id, b)) in v.pins.iter().enumerate() {
+        let Some(picture) = pictures.get(id) else { continue };
+        let around = Rect { x: b.x - LINE, y: b.y - LINE, w: b.w + 2 * LINE, h: b.h + 2 * LINE };
+        let line = Border { color: ink(p.snip_line), width: LINE as f32, radius: 3.0.into() };
+        // The tab hangs on what is seen of it.
+        let seen = b.intersect(Rect { x: 0, y: 0, w, h }).unwrap_or(*b);
+        let (tab, side) = name_tab(seen, PIN_TAB, (w, h));
+        let (small, none) = ([size::CORNER_SM_X, size::CORNER_SM_Y], [0.0; 2]);
+        let radii = if side == Side::Above { [small, small, none, none] } else { [none, none, small, none] };
+        let cross = stack![
+            shader(plate(i as u32, p.plate, radii)).width(Length::Fill).height(Length::Fill),
+            mouse_area(container(icon(CROSS, CROSS_SIZE, ink(p.accent))).center(Length::Fill)).on_press(close(*id)).interaction(Interaction::Pointer),
+            Hit,
+        ];
+        let picture = image(picture.clone()).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Fill);
+        all = all
+            .push(Snapped(vec![(around, line, ink(p.ground))]))
+            .push(at(stack![mouse_area(picture).on_press(grab(*id)).interaction(Interaction::Grab), Hit], *b))
+            .push(at(cross, tab));
+    }
+    all.into()
 }
 
 /// The plate under a recording. `None` when there is no room for it.

@@ -42,26 +42,35 @@
 //! [`time_plate`] take them.
 
 mod content;
+mod draw;
 mod frame;
 mod output;
+mod paint;
+mod pins;
 mod place;
 mod read;
+mod scroll;
 mod select;
 mod stage;
 mod target;
 #[cfg(test)]
 mod tests;
 mod video;
+mod wheel;
 
 pub use content::content;
 #[cfg(test)]
 use content::without_twins;
+pub use draw::{Hand, INKS, Shape, Tool, WIDTHS, inks};
 pub use frame::{Frame, cut};
 pub use output::{EDITOR, PICTURES, Process, Runner, Shot, SnipError, System, capture, capture_window, edit, folder, runner, save_shot};
-pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate};
+pub use paint::{paint, painted};
+pub use pins::{Pin, Pins};
+pub use place::{Border, Side, TagPlace, name_tab, tag_place, time_plate, tools_plate};
 pub use read::{Translation, copy_text, search, translate};
+pub use scroll::{End, Halt, scroll};
 pub use select::{Act, How, Key, Kind, Look, Says, Selection, TIP_MS, Tag};
-pub use stage::{Job, Sight, Snip};
+pub use stage::{Desk, Job, Sight, Snip};
 pub use target::{Pick, Screen, Target, Way};
 pub use video::{VIDEOS, Video};
 
@@ -95,6 +104,12 @@ impl Rect {
     /// Both edges count, so a pointer at the very edge of the screen is inside.
     pub fn contains(self, (x, y): (i32, i32)) -> bool {
         x >= self.x && y >= self.y && x <= self.right() && y <= self.bottom()
+    }
+
+    /// The smallest box around both.
+    pub fn around(self, other: Rect) -> Rect {
+        let (x, y) = (self.x.min(other.x), self.y.min(other.y));
+        Rect { x, y, w: self.right().max(other.right()) - x, h: self.bottom().max(other.bottom()) - y }
     }
 
     /// `None` when they share no pixel.
