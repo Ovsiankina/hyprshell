@@ -54,11 +54,22 @@ pub fn folder() -> Option<PathBuf> {
     Some(PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR")?).join("hyprshell-covers"))
 }
 
-/// The file of a cover on the web, fetched once. Blocks for up to 10 s.
-pub fn fetch(runner: &dyn Runner, url: &str, dir: &Path) -> Option<PathBuf> {
+/// Where the cover of this address is kept once it was fetched.
+fn kept(url: &str, dir: &Path) -> PathBuf {
     let mut hash = DefaultHasher::new();
     url.hash(&mut hash);
-    let path = dir.join(format!("{:016x}", hash.finish()));
+    dir.join(format!("{:016x}", hash.finish()))
+}
+
+/// A cover that was fetched before. Asks nobody: for the lock, which never
+/// goes to the web.
+pub fn fetched(url: &str, dir: &Path) -> Option<PathBuf> {
+    Some(kept(url, dir)).filter(|path| path.exists())
+}
+
+/// The file of a cover on the web, fetched once. Blocks for up to 10 s.
+pub fn fetch(runner: &dyn Runner, url: &str, dir: &Path) -> Option<PathBuf> {
+    let path = kept(url, dir);
     if path.exists() {
         return Some(path);
     }
@@ -129,6 +140,7 @@ mod tests {
         let one = fetch(&good, "http://x/1", &dir).unwrap();
         assert_eq!(std::fs::read_to_string(&one).unwrap(), "http://x/1");
         assert_eq!(fetch(&good, "http://x/1", &dir), Some(one.clone()));
+        assert_eq!((fetched("http://x/1", &dir), fetched("http://x/3", &dir)), (Some(one.clone()), None));
         assert_eq!(*good.0.lock().unwrap(), 1);
         assert_ne!(fetch(&good, "http://x/2", &dir), Some(one));
         std::fs::remove_dir_all(&dir).unwrap();

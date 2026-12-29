@@ -133,6 +133,17 @@ impl Sampler {
         }
     }
 
+    /// Only what the lock shows: cpu, gpu, memory, battery. No process is
+    /// read, no disk and no network. Blocking; loads are since the last call.
+    pub fn vitals(&mut self) -> Machine {
+        let now = Instant::now();
+        let elapsed = self.at.replace(now).map(|at| (now - at).as_secs_f64());
+        let memory = fs::read_to_string(self.root.join("proc/meminfo")).ok().and_then(|text| memory::parse_meminfo(&text));
+        let (cpu, _) = self.cpu.sample(elapsed);
+        let battery = self.battery.as_deref().and_then(sysfs::read_battery);
+        Machine { cpu, battery, memory, gpu: self.gpu.card(), ..Machine::default() }
+    }
+
     /// Everything, once. Blocking. Loads and rates are since the last call,
     /// whenever that was, so the first call has none.
     pub fn sample(&mut self, selected: Option<i32>) -> Sample {

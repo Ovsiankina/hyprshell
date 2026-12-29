@@ -53,6 +53,32 @@ pub struct PlayerView {
     pub can_raise: bool,
 }
 
+impl PlayerView {
+    /// One player as a view shows it at `now`, with the picture found for it.
+    pub fn of(m: &Media, now: Instant, current: bool, cover: Option<PathBuf>) -> PlayerView {
+        let position = m.position(now);
+        PlayerView {
+            key: m.key.clone(),
+            name: m.identity.clone().unwrap_or_else(|| m.player.clone()),
+            status: m.status,
+            current,
+            title: m.title.as_deref().map(clean).filter(|t| !t.is_empty()).map(str::to_string),
+            artist: m.artist.clone(),
+            album: m.album.clone(),
+            position: position.map(face),
+            length: m.length.map(face),
+            part: position.zip(m.length).map(|(at, length)| (at.as_secs() as f32 / length.as_secs_f32()).min(1.0)),
+            whole: m.length,
+            cover,
+            can_play_pause: m.can(Do::PlayPause),
+            can_next: m.can(Do::Next),
+            can_previous: m.can(Do::Previous),
+            can_seek: m.can(Do::Seek(Duration::ZERO)),
+            can_raise: m.can(Do::Raise),
+        }
+    }
+}
+
 /// Whether something on screen shows the players.
 pub(crate) fn shown(_state: &State) -> bool {
     false
@@ -86,30 +112,12 @@ impl State {
     }
 
     fn player_view(&self, m: &Media, now: Instant, current: bool) -> PlayerView {
-        let position = m.position(now);
-        PlayerView {
-            key: m.key.clone(),
-            name: m.identity.clone().unwrap_or_else(|| m.player.clone()),
-            status: m.status,
-            current,
-            title: m.title.as_deref().map(clean).filter(|t| !t.is_empty()).map(str::to_string),
-            artist: m.artist.clone(),
-            album: m.album.clone(),
-            position: position.map(face),
-            length: m.length.map(face),
-            part: position.zip(m.length).map(|(at, length)| (at.as_secs() as f32 / length.as_secs_f32()).min(1.0)),
-            whole: m.length,
-            cover: match &m.cover {
-                Some(Cover::File(path)) => Some(path.clone()),
-                Some(Cover::Remote(url)) => self.covers.get(url).cloned().flatten(),
-                None => None,
-            },
-            can_play_pause: m.can(Do::PlayPause),
-            can_next: m.can(Do::Next),
-            can_previous: m.can(Do::Previous),
-            can_seek: m.can(Do::Seek(Duration::ZERO)),
-            can_raise: m.can(Do::Raise),
-        }
+        let cover = match &m.cover {
+            Some(Cover::File(path)) => Some(path.clone()),
+            Some(Cover::Remote(url)) => self.covers.get(url).cloned().flatten(),
+            None => None,
+        };
+        PlayerView::of(m, now, current, cover)
     }
 
     /// When a position is on another second, in shell time.

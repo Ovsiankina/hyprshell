@@ -1562,7 +1562,7 @@ build. PAM was never asked, not once: the real check is David's to try**
   no keyboard, namespace `hyprshell`) with the same picture; 20 ms after it
   opened, or 150 ms at the latest, `unlock_and_destroy`; the exit plays on the
   overlays; then the process ends. Right to unlock: 74 ms; gone 500 ms later.
-  The exit drawn now is a placeholder.
+  The exit is the design's now, see the next section.
 - **Redraw only on change, and never from a redraw.** `Message::Redraw` must
   not look at the time again: the paint is a moment further each time, and
   the lock drew 60 frames a second for ever.
@@ -1570,14 +1570,96 @@ build. PAM was never asked, not once: the real check is David's to try**
   not in `subscription()`: a moment later the motion is over, the timer is
   dropped, and the frame that would have ended the process never comes (seen
   in `still` mode, where no paint timer hides it).
-- **Cost at rest,** one output drawing: 24 frames and 24 ms of CPU per second
-  in `panel` mode; in `still` 0 frames and 1 tick in 5 s. RSS 320 MB.
-- **Day and night** from the lock writes `[colors] mode` to the config file,
-  also in a dry run: a running shell follows through its file watch.
-- **Not there yet:** the readings and their heartbeats, the player and its
-  controls, the torn look of shapes, the icon and slits of the plates, the
-  emblem at 232 px, sizes for an output narrower than 1920 (the password plate
-  runs over the right edge at 1536).
+- **Cost at rest and what was not there yet:** see the next section.
+
+## The lock screen's look and motion: facts verified (2026-12-29)
+
+David's finished design (`docs/design/lock/HOWTO.md`), on the bench's H1 beside
+`docs/design/lock/screens/` and `lock-unlock.mp4`, in stills, at 60 fps and six
+times slower, typed at with `wtype`, clicked with `wlpointer`, the player a
+stand-in on a private session bus. **Only ever with the stand-in build; PAM was
+never asked.** Pictures and recordings of the sitting were kept in the
+session's scratchpad (`final-lock/`), not in the repo.
+
+- **Files:** `hyprshell-core/src/lock/place.rs` says where every part stands
+  on an output of any size, `readings.rs` what the row of readings says and its
+  heartbeats; `hyprshell/src/lock/look.rs` draws, `lock/mod.rs` has the readers.
+- **At 1920 x 1080 against `screens/lock-day.png` and `lock-night.png`:** the
+  clock, the three plates, the cover, the seek line, the caret, the icons: 0px.
+  Lettering in Slate Grid: within 1px (it sits 1px lower in iced; the title,
+  the date and `unlock` are raised by one). The title of a track is 2px
+  narrower than in the browser: Gemunu Libre's own spacing.
+- **The arrival's time counts from the first frame, not from the process.**
+  The first frame is built with every pipeline and the upload of the still,
+  130 ms and more: until `dots::DRAWN` says a frame with the dots was built,
+  every message sets the arrival back to its start (`Lock::begin`, which keeps
+  what was typed, and does nothing once the lock leaves). With that the real
+  lock is within two frames of `lock-unlock.mp4` through the whole arrival,
+  and within one through the exit.
+- **Three readings here:** cpu, gpu, mem; no battery, so no fourth cell, and
+  the three share the width as the prototype's own formula does (48 columns of
+  6px each at 1920). A machine without a graphics card that reports a load has
+  two. Heavy and critical cells have the bar's fill. The sampler is the system
+  panel's, without processes, disks or network, once per second.
+- **No player with a title: no player plate,** and the password plate hangs
+  directly above the day and night plate (`lock.js`, `if (M)`). The player is
+  the one the bar would show.
+- **The lock never fetches a cover.** It shows a file cover, or one the shell
+  fetched before (`cover::fetched`), else a piece of the paint whose phase is
+  the track's position: it moves while it plays.
+- **A cover picture** has the plate's own colour as a ring around it, which
+  cuts the design's ellipse out of it (iced's image has round corners only).
+  The ring is the first-layer-sized part of its `stack!`: with the picture
+  first, the ring was laid out 6px too small and two corners stayed square.
+  Seen with a png file; jpeg is not decoded and shows as the paint.
+- **Orders to a player:** play or pause, next, previous, seek. Never `Raise`.
+  A seek is one order at a time; the knob stays under the hand for 1 s. Seen in
+  the stand-in's log for a click on each and a drag (21 `SetPosition`).
+- **Shapes** are three copies (cyan, red, the accent), cut to a band in a
+  clipped container, in a layer of their own that the plate does not move.
+  Seen six times slower: they land in bands, shiver while the check runs,
+  break up and leave; the caption comes with the break.
+- **Captions** are the design's chips on `swirl-3`, uppercase, 10px above the
+  password plate. Seen: `wrong password, 2 tries left`, `too many tries. again
+  in 0:07` with `wait` in the field. **`caps lock is on` was not seen:** a caps
+  lock key from `wtype` does not show in `j/devices`.
+- **Other sizes** (headless outputs for one sitting): 2560 x 1440 and
+  3440 x 1440 have the plates at their design size and a clock pitch of 37; at
+  1536 x 864 (1920 x 1080 at scale 1.25) the password and player plates are 44
+  narrower, so that 20px stay free at the right edge, and twelve shapes fit in
+  place of thirteen.
+- **Hyprland 0.57 sends no event when the monitors go off** (dpms): socket2
+  said nothing, only `dpmsStatus` in `j/monitors` changes. The lock asks that
+  with its minute; when every monitor in use is off it stops the paint, the
+  heartbeats, the sampler and the player's seconds, and a key, a pointer
+  that moves or the next minute wakes it. Seen: 0 frames in 3 s with the
+  monitors off, 0 after they came back until the pointer moved. So for up to a
+  minute after the monitors go off the timers still run, and for up to a
+  minute after they come back by themselves the picture stands.
+- **In `screen` mode the paint has half the frames,** as in the shell.
+- **Cost at rest,** release build, one output drawing (the bench's other one
+  gets no frame), no key for 10 s, a player playing:
+
+  | swirl | frames | CPU | wakeups, process | wakeups, main thread |
+  |---|---|---|---|---|
+  | `panel` | 41 /s | 42 ms/s | 593 /s | 167 /s |
+  | `screen` | 29 /s | 32 ms/s | 480 /s | 119 /s |
+  | `still` | 17 /s | 20 ms/s | 346 /s | 70 /s |
+  | `still`, no player | 16 /s | 17 ms/s | 326 /s | 63 /s |
+
+  The 15 frames of `still` are the heartbeats (one column every 66 ms), each a
+  frame of the whole surface; one more per second is the readings. RSS 350 MB.
+  `[motion] decor_ms = 0` stops the heartbeats too: then only the minute and
+  the readings draw.
+- **Without motion** (`controls_ms = 0`, `decor_ms = 0`): flat at once, shapes
+  whole, paint and heartbeats still. Seen at rest; the first frame was not
+  caught.
+- **Under `HYPRSHELL_DRY_RUN` the lock still runs for real:** `grim` for the
+  stills, `j/monitors` and `j/devices`, the readings, the MPRIS reader, the
+  write of `[colors] mode` to the config file, and (stand-in build only) the
+  session lock of the bench. A player is told only on a bus outside `/run/`.
+- **wf-recorder's colors are darker than `grim`'s** (`color_range=tv`): compare
+  colors in stills only.
 
 ## The assistant's functions: facts verified (2026-12-28)
 

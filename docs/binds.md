@@ -223,7 +223,7 @@ when Quickshell goes.
 
 | Function | State |
 |---|---|
-| lock screen | `hyprshell lock`, section 5. It locks and unlocks; its look and motion are not finished, and **its password check has never run**: `docs/review.md` says how to try it. `hyprlock` is installed as the way back |
+| lock screen | `hyprshell lock`, section 5. It locks and unlocks with the finished look and motion, and **its password check has never run**: `docs/review.md` says how to try it. `hyprlock` is installed as the way back |
 | polkit agent | **Built, waiting for its design.** The shell can be the session's agent: it takes polkit's requests, asks PAM through polkit's own helper and answers (`hyprshell-core/src/polkit`), all of it tried against stand-ins only. It draws no card for the password, so it does not register and Quickshell's `Polkit {}` stays the agent |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |

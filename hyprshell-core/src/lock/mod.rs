@@ -13,6 +13,8 @@
 
 pub mod auth;
 pub mod faillock;
+pub mod place;
+pub mod readings;
 #[cfg(test)]
 mod tests;
 
@@ -31,8 +33,6 @@ pub const SHAPES: [&str; 20] = [
 ];
 /// From one shape to the next.
 pub const PITCH: f32 = 48.0;
-/// So many fit; then the row shifts.
-pub const FIT: usize = 13;
 /// A shape is not one of the last so many.
 const APART: usize = 8;
 
@@ -96,8 +96,7 @@ struct Shape {
 /// Shapes that break up where they stood.
 #[derive(Clone, PartialEq, Debug)]
 struct Broken {
-    /// Name and place, the shift of the row included.
-    shapes: Vec<(&'static str, f32)>,
+    shapes: Vec<&'static str>,
     since: Duration,
 }
 
@@ -152,7 +151,7 @@ pub enum Sheet {
 pub struct ShapeView {
     /// One of [`SHAPES`].
     pub name: &'static str,
-    /// From the first place of the row, px.
+    /// From the first place of the row, px, before the row is shifted.
     pub x: f32,
     pub glitch: Glitch,
 }
@@ -162,13 +161,13 @@ pub struct ShapeView {
 pub struct LockView {
     pub sheet: Sheet,
     pub parts: Parts,
-    /// The row. Add `shift` to each `x`.
+    /// The row. How many fit depends on the output: [`place::shift`] says
+    /// how far the row is moved, [`place::caret`] where the caret stands.
     pub shapes: Vec<ShapeView>,
-    pub shift: f32,
-    /// Shapes that break up, in a layer nothing moves. Their `x` is final.
+    /// Shapes that break up, in a layer nothing moves: the whole row as it was.
     pub broken: Vec<ShapeView>,
-    /// Where the caret stands, from the first place of the row; `None` hides it.
-    pub caret: Option<f32>,
+    /// The caret is shown.
+    pub caret: bool,
     /// In the empty field.
     pub placeholder: &'static str,
     /// The caption above the password plate.
@@ -262,12 +261,13 @@ impl Lock {
             unit.retarget(0.0, now, c(440 + 16 * i as u64), c(90), FAST);
         }
         for (i, unit) in parts.content.iter_mut().enumerate() {
-            unit.retarget(0.0, now, c(430 + 16 * i as u64), c(90), FAST);
+            // The ninth unit of the design's cascade: 300 ms and eight steps of 16.
+            unit.retarget(0.0, now, c(428 + 16 * i as u64), c(90), FAST);
         }
         parts.field.retarget(0.0, now, d(560), d(420), LINEAR);
         parts.swirl_top.retarget(0.0, now, d(640), d(460), SLOW);
         parts.swirl_bottom.retarget(0.0, now, d(650), d(620), SLOW);
-        let mut emblem = Mark::new(Which::Emblem);
+        let mut emblem = Mark::new(Which::Lock);
         emblem.arrive(now, 560, pace);
         Lock {
             pace,
@@ -289,6 +289,20 @@ impl Lock {
             right: false,
             left: None,
         }
+    }
+
+    /// The first frame is on its way: the arrival counts from now. The first
+    /// frame is built with the pipelines, which takes 100 ms and more, and the
+    /// design's times count from what is seen. What was typed stays.
+    pub fn begin(&mut self, now: Duration) {
+        if self.left.is_some() {
+            return;
+        }
+        let fresh = Lock::new(now, self.pace, self.seed);
+        self.began = fresh.began;
+        self.paint = fresh.paint;
+        self.parts = fresh.parts;
+        self.emblem = fresh.emblem;
     }
 
     /// The compositor's `locked` event came. Before it nothing is checked.
@@ -429,16 +443,11 @@ impl Lock {
 
     /// The shapes break up where they stand.
     fn wipe(&mut self, now: Duration) {
-        let shift = self.shift();
-        let shapes: Vec<_> = self.shapes.drain(..).enumerate().map(|(i, s)| (s.name, i as f32 * PITCH + shift)).collect();
+        let shapes: Vec<_> = self.shapes.drain(..).map(|s| s.name).collect();
         self.held = false;
         if !shapes.is_empty() && self.pace.decor(BREAK_MS) > 0 {
             self.broken = Some(Broken { shapes, since: now });
         }
-    }
-
-    fn shift(&self) -> f32 {
-        -(self.shapes.len().saturating_sub(FIT) as f32) * PITCH
     }
 
     /// Any shape but the last eight. The key has no part in it.
@@ -570,8 +579,6 @@ impl Lock {
     pub fn view(&self, now: Duration) -> LockView {
         let p = &self.parts;
         let at = |t: &Tween| t.value(now);
-        let shift = self.shift();
-        let n = self.shapes.len();
         let waiting = self.waiting(now);
         let broken = self.broken.as_ref().filter(|b| now < b.since + self.ms(BREAK_MS));
         LockView {
@@ -588,16 +595,11 @@ impl Lock {
                 fade: at(&p.fade),
             },
             shapes: self.shapes.iter().enumerate().map(|(i, s)| ShapeView { name: s.name, x: i as f32 * PITCH, glitch: self.glitch(s, now).0 }).collect(),
-            shift,
             broken: broken.map_or_else(Vec::new, |b| {
                 let glitch = self.frame(&BREAK, now.saturating_sub(b.since)).0;
-                b.shapes.iter().map(|&(name, x)| ShapeView { name, x, glitch }).collect()
+                b.shapes.iter().enumerate().map(|(i, &name)| ShapeView { name, x: i as f32 * PITCH, glitch }).collect()
             }),
-            caret: match self.held || waiting || self.unlocked() {
-                true => None,
-                false if n == 0 => Some(0.0),
-                false => Some(n.min(FIT) as f32 * PITCH + 1.0),
-            },
+            caret: !(self.held || waiting || self.unlocked()),
             placeholder: match (self.held || self.unlocked(), waiting) {
                 (true, _) => "",
                 (false, true) => "wait",
@@ -610,6 +612,13 @@ impl Lock {
             leaving: self.left.is_some(),
         }
     }
+}
+
+/// Nobody can see the lock: every monitor that is in use is switched off
+/// (dpms). Hyprland 0.57 has no event for it, so the shell asks once a minute.
+pub fn asleep(monitors: &[crate::hypr::Monitor]) -> bool {
+    let mut used = monitors.iter().filter(|m| !m.disabled).peekable();
+    used.peek().is_some() && used.all(|m| !m.dpms_status)
 }
 
 /// The day and night button: the other mode. The shell writes the config as

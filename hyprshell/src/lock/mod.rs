@@ -35,7 +35,12 @@ mod stand_in;
 use crate::freeze::Frozen;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
-use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict};
+use hyprshell_core::lock::readings::{Vitals, readings};
+use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict, place};
+use hyprshell_core::media::{self, Cover, Do, Media, MediaReader, PlayerView};
+use hyprshell_core::system::{self, Machine};
+use hyprshell_core::view::{PAINT_PERIOD, PAINT_SPEED};
+use hyprshell_core::vitals::trace::STEP_MS;
 use hyprshell_core::little::Secret;
 use hyprshell_core::theme::Palette;
 use hyprshell_core::{hypr, snip};
@@ -47,7 +52,7 @@ use iced_exwlshell::to_exwlshell_message;
 use iced_wayland_subscriber::shell::{ShellEvent, ShellReceiver, ShellType};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The process's name, for `pkill -x` and `pgrep -x`: not the shell's.
@@ -67,6 +72,8 @@ const STILLS: Duration = Duration::from_millis(400);
 const HAND_OVER: Duration = Duration::from_millis(150);
 /// Their first frame is on its way this long after they opened.
 const FIRST_FRAME: Duration = Duration::from_millis(20);
+/// The knob stays where the hand put it for this long, whatever the player says.
+const HAND: Duration = Duration::from_secs(1);
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
 const TICK_MARGIN: Duration = Duration::from_millis(2);
 
@@ -263,6 +270,24 @@ pub enum Message {
     Mode,
     /// The config file has the look.
     Saved,
+    /// What the machine says now.
+    Vitals(Box<Machine>),
+    /// The heartbeats go one step on.
+    Beat,
+    /// What plays.
+    Media(media::Playing),
+    /// One of the player's three controls.
+    Player(Do),
+    /// The knob of the player's line: to this part of the track, or by so
+    /// many steps of the wheel.
+    Seek(f32),
+    SeekBy(f32),
+    /// The player was told.
+    Told,
+    /// What the compositor says of its monitors, asked once a minute.
+    Monitors(Vec<hypr::Monitor>),
+    /// Somebody moved the pointer while the monitors were off.
+    Stir,
     /// Time has passed: a frame of motion or of the paint, a wake.
     Frame,
     /// The picture changed: every surface is drawn again.
@@ -305,6 +330,19 @@ struct Shown {
     time: String,
     uptime: String,
     mode: &'static str,
+    vitals: Vitals,
+    player: Option<look::Player>,
+}
+
+/// The hand on the player's line. One order at a time: the knob follows the
+/// hand, the player the last place it named.
+#[derive(Default)]
+struct Seeking {
+    busy: bool,
+    next: Option<Duration>,
+    /// Where the hand put the knob, and until when that counts for more than
+    /// what the player says.
+    hand: Option<(f32, Duration)>,
 }
 
 struct App {
@@ -332,6 +370,17 @@ struct App {
     moving: bool,
     /// When the picture changes by itself the next time.
     wake: Option<Duration>,
+    vitals: Vitals,
+    /// How many columns the heartbeats of each surface have, as its view
+    /// found them: the view knows the size, the state does not.
+    widths: Mutex<BTreeMap<window::Id, usize>>,
+    /// The player that counts, and its picture.
+    media: Option<(Media, Option<iced::widget::image::Handle>)>,
+    seeking: Seeking,
+    /// The first frame was built: the arrival's time runs.
+    begun: bool,
+    /// Every monitor is off: nothing is measured, nothing moves.
+    asleep: bool,
 }
 
 impl App {
@@ -366,6 +415,12 @@ impl App {
             saving: (false, false),
             moving: true,
             wake: None,
+            vitals: Vitals::default(),
+            widths: Mutex::default(),
+            media: None,
+            seeking: Seeking::default(),
+            begun: false,
+            asleep: false,
         };
         // The lock is asked for with the first message; its surfaces follow.
         let ask = if preview { Task::none() } else { Task::done(Message::Lock) };
@@ -380,6 +435,11 @@ impl App {
         }
         let now = self.epoch.elapsed();
         self.lock.advance(now);
+        if !self.begun && !self.surfaces.is_empty() {
+            // Without the dots nothing arrives, so there is nothing to wait for.
+            self.begun = dots::DRAWN.load(std::sync::atomic::Ordering::Relaxed) || self.config.motion.decor_ms == 0;
+            self.lock.begin(now);
+        }
         let task = match message {
             Message::Shell(event) => self.shell(event, now),
             Message::Opened(id) => {
@@ -391,10 +451,56 @@ impl App {
             }
             Message::Closed(id) => {
                 self.surfaces.remove(&id);
+                self.widths().remove(&id);
                 Task::none()
             }
+            Message::Vitals(machine) => {
+                self.vitals.set(readings(&machine));
+                Task::none()
+            }
+            Message::Beat => {
+                self.vitals.step();
+                Task::none()
+            }
+            Message::Media(playing) => {
+                // As in the bar: a player with a title, or none.
+                let current = playing.current().filter(|m| m.title.as_deref().is_some_and(|t| !t.trim().is_empty())).cloned();
+                let was = self.media.take();
+                self.media = current.map(|m| {
+                    let same = was.filter(|(old, _)| old.cover == m.cover).map(|(_, picture)| picture);
+                    let picture = same.unwrap_or_else(|| cover(&m));
+                    (m, picture)
+                });
+                Task::none()
+            }
+            Message::Player(what) => match (&self.media, what) {
+                // The three controls and nothing else: never `Raise`.
+                (Some((player, _)), Do::PlayPause | Do::Next | Do::Previous) => tell(player.clone(), what).map(|()| Message::Frame),
+                _ => Task::none(),
+            },
+            Message::Seek(part) => self.seek(|_, length| length.mul_f32(part.clamp(0.0, 1.0)), now),
+            Message::SeekBy(steps) => self.seek(|at, _| Duration::from_secs_f32((at.as_secs_f32() + steps).max(0.0)), now),
+            Message::Told => {
+                self.seeking.busy = false;
+                match (self.seeking.next.take(), &self.media) {
+                    (Some(to), Some((player, _))) => {
+                        self.seeking.busy = true;
+                        tell(player.clone(), Do::Seek(to)).map(|()| Message::Told)
+                    }
+                    _ => Task::none(),
+                }
+            }
             Message::Stroke(Stroke::Caps) => blocking(hypr::caps_lock).map(Message::Caps),
+            Message::Monitors(monitors) => {
+                self.asleep = core::asleep(&monitors);
+                Task::none()
+            }
+            Message::Stir => {
+                self.asleep = false;
+                Task::none()
+            }
             Message::Stroke(stroke) => {
+                self.asleep = false;
                 let asked = match stroke {
                     Stroke::Text(mut text) => {
                         let asked = self.lock.key(Key::Text(&text.0), now);
@@ -481,6 +587,38 @@ impl App {
         }
     }
 
+    fn widths(&self) -> std::sync::MutexGuard<'_, BTreeMap<window::Id, usize>> {
+        self.widths.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The hand moved the knob: `to` says where, from the place the track
+    /// is at and its length.
+    fn seek(&mut self, to: impl Fn(Duration, Duration) -> Duration, now: Duration) -> Task<Message> {
+        let Some((player, _)) = &self.media else { return Task::none() };
+        let (Some(at), Some(length)) = (player.position(Instant::now()), player.length.filter(|l| !l.is_zero())) else { return Task::none() };
+        if !player.can(Do::Seek(Duration::ZERO)) {
+            return Task::none();
+        }
+        let to = to(at, length).min(length);
+        self.seeking.hand = Some((to.as_secs_f32() / length.as_secs_f32(), now + HAND));
+        if std::mem::replace(&mut self.seeking.busy, true) {
+            self.seeking.next = Some(to);
+            return Task::none();
+        }
+        tell(player.clone(), Do::Seek(to)).map(|()| Message::Told)
+    }
+
+    /// The player's plate, as of now.
+    fn player(&self, now: Duration) -> Option<look::Player> {
+        let (m, picture) = self.media.as_ref()?;
+        let view = PlayerView::of(m, Instant::now(), true, None);
+        let hand = self.seeking.hand.filter(|(_, until)| now < *until).map(|(part, _)| part);
+        let moves = self.config.swirl.mode != SwirlMode::Still && self.config.motion.decor_ms > 0;
+        // The paint that stands in for a cover is as far as the track is.
+        let phase = m.position(Instant::now()).filter(|_| moves).map_or(0.0, |at| (at.as_secs_f64() * PAINT_SPEED).rem_euclid(PAINT_PERIOD) as f32);
+        Some(look::Player { at: hand.or(view.part), view, cover: picture.clone(), phase })
+    }
+
     fn check(&self, password: Password) -> Task<Message> {
         let auth = self.auth.clone();
         // A check that cannot be carried out is a failure, never a success.
@@ -562,9 +700,15 @@ impl App {
         }
         if now >= self.minute {
             self.minute = now + ClockTime::now().until_next_minute() + TICK_MARGIN;
+            // Asked, not tracked, and with the minute's own wake.
+            tasks.push(blocking(|| hypr::monitors().unwrap_or_default()).map(Message::Monitors));
         }
         self.moving = self.lock.running(now) || self.exit != Exit::No;
-        self.wake = [self.lock.wake(now), Some(self.minute)].into_iter().flatten().min();
+        let second = self.media.as_ref().filter(|_| !self.asleep).and_then(|(m, _)| m.next_second(Instant::now())).map(|left| now + left);
+        let hand = self.seeking.hand.map(|(_, until)| until).filter(|until| *until > now);
+        self.wake = [self.lock.wake(now), Some(self.minute), second, hand].into_iter().flatten().min();
+        let widths: Vec<usize> = self.widths().values().copied().collect();
+        self.vitals.want(widths);
         let view = self.lock.view(now);
         if !matches!(view.sheet, core::Sheet::Dots { .. }) || view.leaving {
             // The stills have done their part: they are freed here.
@@ -579,6 +723,8 @@ impl App {
             time: local.format("%H:%M").to_string(),
             uptime: core::uptime(uptime()),
             mode: core::mode_label(self.config.colors.mode),
+            vitals: self.vitals.clone(),
+            player: self.player(now),
         };
         if self.shown.as_ref() != Some(&shown) {
             self.shown = Some(shown);
@@ -597,6 +743,8 @@ impl App {
         }
         let still = surface.output.as_ref().and_then(|name| self.stills.get(name));
         iced::widget::responsive(move |size| {
+            let cols = place::place(size.width, size.height, shown.vitals.readings().len(), shown.player.is_some()).cols;
+            self.widths().insert(id, cols);
             look::view(
                 look::Scene {
                     v: &shown.view,
@@ -607,6 +755,8 @@ impl App {
                     uptime: &shown.uptime,
                     mode: shown.mode,
                     still,
+                    vitals: &shown.vitals,
+                    player: shown.player.as_ref(),
                 },
                 size,
             )
@@ -615,21 +765,29 @@ impl App {
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        // shortcut: the paint also runs while the monitors are off (Hyprland
-        // sends no frames then, so nothing is drawn, but the timer wakes);
-        // stop it when Hyprland says that dpms is off.
-        let painted = self.config.swirl.mode != SwirlMode::Still && self.config.motion.decor_ms > 0 && !self.surfaces.is_empty();
+        let painted = self.config.swirl.mode != SwirlMode::Still && self.config.motion.decor_ms > 0 && !self.surfaces.is_empty() && !self.asleep;
+        // Somebody can see the lock: its readings are taken and their hearts beat.
+        let watched = !self.surfaces.is_empty() && self.exit == Exit::No && !self.asleep;
+        let beats = watched && self.config.motion.decor_ms > 0 && !self.vitals.readings().is_empty();
         Subscription::batch([
+            if watched { Subscription::run(vitals) } else { Subscription::none() },
+            if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
+            if self.exit == Exit::No { Subscription::run(playing) } else { Subscription::none() },
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
             iced::event::listen_with(stroke),
+            if self.asleep { iced::event::listen_with(stir) } else { Subscription::none() },
             match self.moving {
                 true => iced::time::every(MOTION_FRAME).map(|_| Message::Frame),
                 false => Subscription::none(),
             },
             match painted {
-                true => iced::time::every(Duration::from_secs_f64(1.0 / f64::from(self.config.swirl.fps))).map(|_| Message::Frame),
+                // Half the detail, half the frames: as the shell's own surfaces.
+                true => {
+                    let fps = if self.config.swirl.mode == SwirlMode::Screen { (self.config.swirl.fps / 2).max(1) } else { self.config.swirl.fps };
+                    iced::time::every(Duration::from_secs_f64(1.0 / f64::from(fps))).map(|_| Message::Frame)
+                }
                 false => Subscription::none(),
             },
             match self.wake {
@@ -663,6 +821,99 @@ fn stroke(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> 
         _ => return None,
     };
     Some(Message::Stroke(stroke))
+}
+
+/// The readings, once a second, off the loop: files and NVML block.
+fn vitals() -> impl iced::futures::Stream<Item = Message> {
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let Ok(mut sampler) = tokio::task::spawn_blocking(system::Sampler::new).await else { return };
+        // A load needs two samples: the second one comes early.
+        let mut wait = Duration::from_millis(200);
+        loop {
+            let sample = tokio::task::spawn_blocking(move || {
+                let machine = sampler.vitals();
+                (sampler, machine)
+            });
+            let Ok((back, machine)) = sample.await else { return };
+            sampler = back;
+            if iced::futures::SinkExt::send(&mut out, Message::Vitals(Box::new(machine))).await.is_err() {
+                return;
+            }
+            tokio::time::sleep(std::mem::replace(&mut wait, Duration::from_secs(1))).await;
+        }
+    })
+}
+
+/// What plays, from MPRIS: a thread that sleeps on the session bus. It ends
+/// when this stream does, which holds what hangs it up.
+// shortcut: a session bus that cannot be reached, or that closes, means no
+// player's plate until the next lock; connect again when that is seen.
+fn playing() -> impl iced::futures::Stream<Item = Message> {
+    enum Item {
+        Stop(hyprshell_core::sysbus::Stop),
+        Is(media::Playing),
+    }
+    iced::stream::channel(4, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let (mut tx, mut rx) = iced::futures::channel::mpsc::channel(4);
+        let reader = std::thread::Builder::new().name("mpris".into()).spawn(move || {
+            let mut send = move |item| iced::futures::executor::block_on(iced::futures::SinkExt::send(&mut tx, item)).is_ok();
+            let reader = match MediaReader::connect() {
+                Ok(reader) => reader,
+                Err(e) => return tracing::warn!("lock: no players: {e}"),
+            };
+            if !send(Item::Stop(reader.stop())) {
+                return;
+            }
+            for playing in reader.flatten() {
+                if !send(Item::Is(playing)) {
+                    return;
+                }
+            }
+        });
+        if reader.is_err() {
+            return;
+        }
+        let mut stop = None;
+        while let Some(item) = iced::futures::StreamExt::next(&mut rx).await {
+            match item {
+                Item::Stop(hang_up) => stop = Some(hang_up),
+                Item::Is(playing) => {
+                    if iced::futures::SinkExt::send(&mut out, Message::Media(playing)).await.is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+        drop(stop);
+    })
+}
+
+/// The picture of what plays: a file the player names, or one the shell
+/// fetched before. The lock itself asks nothing of the web.
+fn cover(m: &Media) -> Option<iced::widget::image::Handle> {
+    let path = match m.cover.as_ref()? {
+        Cover::File(path) => path.clone(),
+        Cover::Remote(url) => media::cover::fetched(url, &media::cover::folder()?)?,
+    };
+    // shortcut: the file's first bytes are read on the loop; move it off when
+    // a cover on a slow disk is seen to hold a frame up.
+    image::image_dimensions(&path).ok()?;
+    Some(iced::widget::image::Handle::from_path(path))
+}
+
+/// One order to the player, off the loop. In a dry run a player on the
+/// user's own bus is told nothing.
+fn tell(player: Media, what: Do) -> Task<()> {
+    blocking(move || {
+        if let Err(e) = media::order::tell(&player, what) {
+            tracing::warn!("lock: the player was not told: {e}");
+        }
+    })
+}
+
+/// The pointer moved. Listened to only while the monitors are off.
+fn stir(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> Option<Message> {
+    matches!(event, iced::Event::Mouse(_)).then_some(Message::Stir)
 }
 
 fn blocking<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> Task<T> {
