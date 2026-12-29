@@ -129,7 +129,9 @@ fn button<'a, Message: Clone + 'a>(p: &Palette, slot: u32, width: f32, b: Button
             stack![Space::new().width(size.width).height(size.height), Quads { size, shapes: dots.collect() }].into()
         }
     });
-    let main = row![b.icon.map(|i| icon(i, ICON, on)), column![words(b.name.into(), type_::TEXT, NAME, on), under]]
+    // The browser puts two lines a pixel higher.
+    let words_pad = iced::Padding::ZERO.bottom(if under.is_some() { 2.0 } else { 0.0 });
+    let main = row![b.icon.map(|i| icon(i, ICON, on)), column![words(b.name.into(), type_::TEXT, NAME, on), under].padding(words_pad)]
         .spacing(ICON_GAP)
         .padding([0.0, PAD])
         .width(main_w)

@@ -3,11 +3,11 @@
 
 use crate::face::Face;
 use crate::lettering::{self, CROSS_SIZE, chip, faded, field, icon, ink, known_width, words};
-use crate::options::slider;
+use crate::options::{self, slider};
 use crate::plate::Plate;
 use crate::quads::Quads;
 use hyprshell_core::controls::Slider;
-use hyprshell_core::little::{Hand, LittleView, RowView, Secret};
+use hyprshell_core::little::{Choice, Hand, LittleView, OptionView, RowView, Secret};
 use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, text as type_};
 use iced::alignment::Vertical;
@@ -42,10 +42,14 @@ const LINE: (f32, f32) = (16.0, 18.0);
 /// The second line of a row that is on.
 const LINE_ON: f32 = 0.86;
 const RING_ON: f32 = 3.0;
+/// The room for the name of an option, and for one that has a narrow value.
+const NAMES: (f32, f32) = (162.0, 222.0);
+const APART: f32 = 12.0;
 const ACT: (f32, f32) = (20.0, 30.0);
 
 /// Slots of the plates.
 const SLOT: u32 = 600;
+const OPTION_SLOT: u32 = 700;
 const ROW_SLOT: u32 = 1000;
 const ROW_SLOTS: u32 = 5;
 /// Never more actions on a row than this.
@@ -98,6 +102,12 @@ pub fn view<'a, Message: Clone + 'a>(
         });
         body.push(Column::with_children(list).spacing(2.0).into());
     }
+    for (i, option) in v.options.iter().enumerate() {
+        if option.apart {
+            body.push(Space::new().height(APART).into());
+        }
+        body.push(self::option(p, OPTION_SLOT + i as u32, option, on).drop(next()).into());
+    }
     let fixed = PAD.top + HEADER + FOOTER + PAD.bottom + if v.scan.is_some() { SCAN.1 + SCAN_BELOW } else { 0.0 };
     let body = scrollable(Column::with_children(body)).direction(Direction::Vertical(Scrollbar::hidden())).width(WIDTH);
     let body = container(body).max_height((height - LEAVES - fixed).max(0.0));
@@ -139,6 +149,17 @@ fn dots<'a, Message: 'a>(p: &Palette, at: Option<u32>) -> Element<'a, Message> {
     // A layer of its own: the quads of a layer lie under its plates.
     let line = stack![Space::new().width(size.width).height(size.height), Quads { size, shapes: shapes.collect() }];
     container(line).padding(Padding { left: TEXT, bottom: SCAN_BELOW, ..Padding::ZERO }).into()
+}
+
+/// A name and what it is set to; a press changes it.
+fn option<'a, Message: Clone + 'a>(p: &Palette, slot: u32, o: &OptionView, on: impl Fn(Hand) -> Message + Copy + 'a) -> Face<'a, Message> {
+    let word = |word: String| words(word, type_::TEXT, type_::OPTION, ink(p.ink));
+    let (names, value): (_, Element<'a, Message>) = match o.value {
+        Choice::Switch { on, narrow } => (if narrow { NAMES.1 } else { NAMES.0 }, options::switch(p, on)),
+        Choice::Word(value) => (NAMES.0, word(value.into()).into()),
+    };
+    let row = row![container(word(o.name.clone())).width(names), value].padding([0.0, TEXT]).width(WIDTH).height(options::ROW).align_y(Vertical::Center);
+    Face::new(row).hover(chip(slot, p.plate_hi)).on_press(Some(on(o.press.clone())))
 }
 
 /// A network, a device: a name with a line under it, and its actions while it

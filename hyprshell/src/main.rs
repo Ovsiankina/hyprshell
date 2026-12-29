@@ -12,6 +12,7 @@ mod control;
 mod face;
 mod freeze;
 mod lettering;
+mod link;
 mod little;
 mod lock;
 mod mark;
@@ -42,11 +43,12 @@ use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::Chat;
 use hyprshell_core::apply::Told;
-use hyprshell_core::config::{self, Boxes, Config, Look};
+use hyprshell_core::config::{self, Boxes, Config, Does, Look};
+use hyprshell_core::game_mode::Turn;
 use hyprshell_core::battery::{self, Watch};
 use hyprshell_core::edges;
 use hyprshell_core::osd::{Need, Part, Press, Step};
-use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
+use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
 use hyprshell_core::controls::{Field, Known, Order, Tile};
 use hyprshell_core::jotter;
@@ -151,9 +153,12 @@ pub enum Message {
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
     /// Asked once at start: how to write a dispatch, and what has the focus.
-    HyprStart(hypr::ConfigProvider, Option<hypr::Client>, hypr::Modes),
-    /// The last [`App::set_modes`] is done; how Hyprland is, if it refused.
-    ModesSet(Option<hypr::Modes>),
+    HyprStart(hypr::ConfigProvider, Option<hypr::Client>, bool),
+    /// The last [`App::set_effects`] is done.
+    EffectsSet,
+    /// What a [`Turn`] was asked for led to: the profile before and after.
+    Turned(Turn, Result<(String, Power), String>),
+    Games(Option<i32>),
     PowerRead(Option<Power>),
     /// `hyprshellctl profile`, done.
     Profile(Result<Power, String>),
@@ -287,8 +292,8 @@ pub enum Message {
     NoteArrived(Note, Option<String>),
     /// Those of before the restart, cut to the width of a card.
     NotesRead(Vec<Note>),
-    /// The list changed a while ago: write it.
-    NotesKeep,
+    /// The list was at this change a second ago.
+    NotesKeep(u64),
     NotesKept,
     /// Its sender took it back.
     NoteWithdrawn(u32),
@@ -321,7 +326,7 @@ pub enum Message {
     /// The pointer reached a corner.
     Corner(Side, String),
     /// The file of the machine's battery, if it has one.
-    BatteryFound(Option<PathBuf>),
+    BatteryFound(Option<PathBuf>, Drain),
     Battery(Option<hyprshell_core::vitals::sysfs::Battery>),
     Layout(Option<hyprshell_core::layout::Layout>),
     /// The keys of the on-screen keyboard and the way to the window, for the
@@ -369,7 +374,7 @@ pub enum Own {
 
 /// The list of notifications is written this long after it changed, with all
 /// that changed meanwhile.
-const KEEP_NOTES: Duration = Duration::from_secs(5);
+const KEEP_NOTES: Duration = Duration::from_secs(1);
 
 /// How long the programs get to end before the session does.
 const END_PROGRAMS: Duration = Duration::from_secs(5);
@@ -439,9 +444,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             Side::Left => Anchor::Left,
             Side::Right => Anchor::Right,
         };
-        // No margin for the bar: with an exclusive zone of 0 the compositor
-        // already ends the panel where the bar begins.
-        let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin: lift, zone: 0 };
+        // The bar's room stays free whether the bar is there or not. Out of
+        // reach of its exclusive zone, or the panel would jump with it.
+        let margin = Margin { bottom: bar::HEIGHT as i32, ..Margin::default() };
+        let place = Place { size: LayerSize::fill_height(side::WIDTH), anchor: Anchor::Top | Anchor::Bottom | edge, margin, zone: -1 };
         ((name.clone(), Role::Side(*side)), place)
     });
     let run = vm.run.iter().map(|r| {
@@ -622,8 +628,8 @@ struct App {
     jotter: String,
     agenda_keeping: bool,
     /// What Hyprland was told to be last, and whether it is being told.
-    modes: hypr::Modes,
-    modes_telling: bool,
+    effects_off: bool,
+    effects_telling: bool,
     /// While a little menu scans. Dropping it ends the scan.
     scan: Option<std::sync::mpsc::Sender<()>>,
     /// While the shell listens for a song: the note that says so, and what
@@ -693,8 +699,8 @@ impl App {
             agenda,
             jotter: String::new(),
             agenda_keeping: false,
-            modes: hypr::Modes::default(),
-            modes_telling: false,
+            effects_off: false,
+            effects_telling: false,
             scan: None,
             song: None,
         };
@@ -703,7 +709,16 @@ impl App {
             true => app.obey(Order::HoldAwake),
             false => Task::none(),
         };
-        (app, Task::batch([hypr_start(), awake, blocking(battery::find).map(Message::BatteryFound)]))
+        let battery = blocking(|| {
+            let file = battery::find();
+            // Only a battery has a drain.
+            let drain = file.as_ref().and_then(|_| Drain::path()).map(|path| Drain::load(&path)).unwrap_or_default();
+            (file, drain)
+        })
+        .map(|(file, drain)| Message::BatteryFound(file, drain));
+        // Known before the menu opens: without it there is no button.
+        let power = blocking(Power::read).map(Message::PowerRead);
+        (app, Task::batch([hypr_start(), awake, power, battery]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -804,13 +819,12 @@ impl App {
                     Task::batch([self.reconcile(), query_hypr()])
                 }
                 hypr::Event::Fullscreen(_) => query_hypr(),
-                // What was set at run time went with it.
                 hypr::Event::ActiveLayout => ask_layout(),
-                hypr::Event::ConfigReloaded if self.state.controls.modes.any() => {
-                    self.modes = hypr::Modes::default();
-                    Task::batch([self.set_modes(), ask_layout()])
+                // What was set at run time went with it.
+                hypr::Event::ConfigReloaded => {
+                    self.effects_off = false;
+                    Task::batch([self.set_effects(), ask_layout()])
                 }
-                hypr::Event::ConfigReloaded => ask_layout(),
                 hypr::Event::ActiveWindow { class, title } => {
                     self.state.focused = FocusedWindow::new(&class, &title);
                     self.reconcile()
@@ -827,15 +841,16 @@ impl App {
                 self.reconcile()
             }
             Message::HyprState(None) => Task::none(),
-            Message::HyprStart(provider, window, modes) => {
+            Message::HyprStart(provider, window, effects_off) => {
                 self.state.provider = provider;
                 // Hyprland's word at start. After the shell was hidden its own:
                 // a reload meanwhile went unheard.
-                self.modes = modes;
-                if !self.state.controls.modes.any() {
-                    self.state.controls.modes = modes;
+                self.effects_off = effects_off;
+                if effects_off {
+                    self.state.adopt_game_mode();
                 }
-                let again = self.set_modes();
+                let orders = self.state.follow_game_mode();
+                let again = Task::batch([self.obey_all(orders), self.set_effects()]);
                 if let Some(window) = window {
                     self.state.focused = FocusedWindow::new(&window.class, &window.title);
                 }
@@ -885,7 +900,8 @@ impl App {
                 true => self.update(Message::SideAt(side, Some(output))),
                 false => self.reconcile(),
             },
-            Message::BatteryFound(file) => {
+            Message::BatteryFound(file, drain) => {
+                self.state.controls.drain = drain;
                 if let Some(file) = &file {
                     tracing::info!("battery: {}", file.display());
                 }
@@ -894,14 +910,27 @@ impl App {
             }
             Message::Battery(None) => Task::none(),
             Message::Battery(Some(battery)) => self.battery_read(&battery),
-            Message::ModesSet(refused) => {
-                self.modes_telling = false;
-                if let Some(is) = refused {
-                    self.modes = is;
-                    self.state.controls.modes = is;
-                }
+            Message::EffectsSet => {
+                self.effects_telling = false;
                 // It may have been changed again meanwhile.
-                Task::batch([self.set_modes(), self.reconcile()])
+                self.set_effects()
+            }
+            Message::Games(None) => Task::none(),
+            Message::Games(Some(count)) => {
+                self.state.games(count);
+                self.obey(Order::GameMode)
+            }
+            Message::Turned(turn, Ok((before, power))) => {
+                self.state.controls.power = Known::Here(power);
+                let order = match turn {
+                    Turn::Take(holder) => self.state.profile_taken(holder, before),
+                    _ => Order::Nothing,
+                };
+                self.obey(order)
+            }
+            Message::Turned(turn, Err(e)) => {
+                tracing::warn!("power profile, {turn:?}: {e}");
+                Task::none()
             }
             Message::PowerRead(power) => {
                 self.state.controls.power = power.into();
@@ -910,7 +939,7 @@ impl App {
             Message::Profile(said) => {
                 let title = match said {
                     Ok(power) => {
-                        let title = power.profile.replace('-', " ");
+                        let title = Power::word(&power.profile);
                         self.state.controls.power = Known::Here(power);
                         title
                     }
@@ -927,7 +956,10 @@ impl App {
                 }
                 self.reconcile()
             }
-            Message::Ctl(Command::Profile(name)) => blocking(move || Power::turn(name)).map(Message::Profile),
+            Message::Ctl(Command::Profile(name)) => {
+                self.state.game_mode.let_go(Does::Performance);
+                blocking(move || Power::turn(name)).map(Message::Profile)
+            }
             Message::Ctl(command @ (Command::GameMode | Command::Flashbang)) => {
                 let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
                 self.obey(order)
@@ -1466,7 +1498,9 @@ impl App {
                 self.notes_read = true;
                 self.reconcile()
             }
-            Message::NotesKeep => {
+            // A second after the last change, not the first.
+            Message::NotesKeep(at) if at != self.state.notes.changes() => keep_notes_soon(self.state.notes.changes()),
+            Message::NotesKeep(_) => {
                 let Some(path) = history::path() else { return Task::none() };
                 self.notes_kept = self.state.notes.changes();
                 let notes = self.state.notes.history().to_vec();
@@ -1609,6 +1643,14 @@ impl App {
                         self.state.agenda(hand)
                     }
                     Touch::Note(id, click) => return self.update(Message::NoteClick(id, click)),
+                    Touch::Fold(app) => {
+                        self.state.notes.fold(&app);
+                        Order::Nothing
+                    }
+                    Touch::DismissApp(app) => {
+                        let signals = self.state.notes.dismiss_app(&app, self.state.now);
+                        return self.tell(&signals);
+                    }
                     Touch::Clear => {
                         let signals = self.state.notes.clear(self.state.now);
                         return self.tell(&signals);
@@ -1975,9 +2017,8 @@ impl App {
         // It also starts hyprsunset when nobody has.
         let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
         // Only for what has a place to show it.
-        let power = Tile::PowerProfile.placed().then(|| blocking(Power::read).map(Message::PowerRead));
         let notes = Tab::ALL.contains(&Tab::Notes).then(|| blocking(|| jotter::load(&jotter::path())).map(Message::Jotter));
-        Task::batch(light.into_iter().chain([night]).chain(power).chain(notes))
+        Task::batch(light.into_iter().chain([night]).chain(notes))
     }
 
     fn set_config(&mut self, result: Result<Config, String>) -> Task<Message> {
@@ -1991,7 +2032,7 @@ impl App {
             _ => self.state.press_tile(Tile::Awake),
         };
         let problem = self.config_note();
-        Task::batch([self.obey(order), problem])
+        Task::batch([self.obey(order), self.obey(Order::GameMode), problem])
     }
 
     /// A config that cannot be used is a card until it can: the shell goes on
@@ -2011,23 +2052,23 @@ impl App {
         }
     }
 
-    /// Tell Hyprland to be as the state says: one telling at a time, and the
-    /// last state always. It is told in a dry run too, like the dispatches of
+    /// Tell Hyprland to be as game mode wants it: one telling at a time, and
+    /// the last state always. It is told in a dry run too, like the dispatches of
     /// the workspaces: it is the bench's own Hyprland.
-    fn set_modes(&mut self) -> Task<Message> {
-        let (was, to, provider) = (self.modes, self.state.controls.modes, self.state.provider);
-        if self.modes_telling || was == to {
+    fn set_effects(&mut self) -> Task<Message> {
+        let (off, provider) = (self.state.game_mode.effects_off(), self.state.provider);
+        if self.effects_telling || self.effects_off == off {
             return Task::none();
         }
-        self.modes_telling = true;
-        self.modes = to;
-        tracing::info!("hyprland: {to:?}");
-        let tell = move || {
-            let e = to.apply(was, provider).err()?;
-            tracing::error!("{e}");
-            Some(hypr::Modes::read().unwrap_or_default())
-        };
-        blocking(tell).map(Message::ModesSet)
+        self.effects_telling = true;
+        self.effects_off = off;
+        tracing::info!("hyprland's effects: {}", if off { "off" } else { "as in its config" });
+        blocking(move || {
+            if let Err(e) = hypr::set_effects_off(off, provider) {
+                tracing::error!("{e}");
+            }
+        })
+        .map(|()| Message::EffectsSet)
     }
 
     /// A volume or light key, or a notch of the wheel.
@@ -2054,6 +2095,11 @@ impl App {
 
     /// Say what there is to say about it, and sleep before it is empty.
     fn battery_read(&mut self, battery: &hyprshell_core::vitals::sysfs::Battery) -> Task<Message> {
+        let orders = self.state.set_battery(battery.clone());
+        if let (Some(text), Some(path)) = (self.state.controls.drain.news(), Drain::path()) {
+            keep_drain(path, text);
+        }
+        let power = self.obey_all(orders);
         let said = self.watch.read(battery, &self.state.config.battery, std::time::SystemTime::now());
         if let Some(Err(e)) = said.sound.map(|argv| apps::spawn(&argv)) {
             tracing::warn!("battery: {e}");
@@ -2076,7 +2122,7 @@ impl App {
             }
             false => Task::none(),
         };
-        Task::batch([gone, note, sleep])
+        Task::batch([power, gone, note, sleep])
     }
 
     fn write(&mut self, write: Write) {
@@ -2163,12 +2209,21 @@ impl App {
             }
             Order::Keep => self.keep_agenda(),
             Order::Copy(text) => iced::clipboard::write(text),
-            Order::NextProfile if !bus_allowed() => {
-                tracing::warn!("dry run, the power profile stays");
+            Order::Profile(turn) if !bus_allowed() => {
+                tracing::warn!("dry run, the power profile stays: {turn:?}");
                 Task::none()
             }
-            Order::NextProfile => blocking(|| Power::turn(None).map_err(|e| tracing::warn!("power profile: {e}")).ok()).map(Message::PowerRead),
-            Order::Modes => self.set_modes(),
+            Order::Profile(turn) => blocking(move || {
+                let done = Power::turned(&turn);
+                (turn, done)
+            })
+            .map(|(turn, done)| Message::Turned(turn, done)),
+            Order::GameMode => {
+                let orders = self.state.follow_game_mode();
+                self.obey_all(orders)
+            }
+            Order::Effects => self.set_effects(),
+            Order::Do(command) => self.update(Message::Ctl(command)),
             Order::Start(argv) => {
                 failed(apps::spawn(&argv).map_err(|e| e.to_string()));
                 Task::none()
@@ -2190,7 +2245,10 @@ impl App {
                 self.awake = None;
                 blocking(|| awake::remember(false)).discard()
             }
-            Order::Save => self.keep_look(),
+            Order::Save => {
+                let orders = self.state.follow_game_mode();
+                Task::batch([self.keep_look(), self.obey_all(orders)])
+            }
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
                 return self.obey(order);
@@ -2540,7 +2598,7 @@ impl App {
         // Not while nothing changes, and a burst is one write.
         if self.notes_read && !self.notes_keeping && self.notes_kept != self.state.notes.changes() && history::path().is_some() {
             self.notes_keeping = true;
-            tasks.push(Task::perform(tokio::time::sleep(KEEP_NOTES), |()| Message::NotesKeep));
+            tasks.push(keep_notes_soon(self.state.notes.changes()));
         }
         if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() && let Some(path) = Chat::path() {
             self.chat_keeping = true;
@@ -2691,6 +2749,14 @@ impl App {
                 false => Subscription::none(),
             },
             Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
+            match self.vm.power {
+                true => subscriptions::power(),
+                false => Subscription::none(),
+            },
+            match self.vm.games {
+                true => subscriptions::games(),
+                false => Subscription::none(),
+            },
             subscriptions::lights(self.outputs.values().cloned().collect()),
             // One reader each, for the bar and the control menu.
             match self.vm.links {
@@ -2834,6 +2900,20 @@ fn agenda_key(event: &iced::Event) -> Option<paper::Key> {
 /// A note of the shell's own, on the monitor that has the focus.
 fn say(note: Note) -> Task<Message> {
     focused_monitor(move |name| Message::NoteArrived(note.clone(), name))
+}
+
+fn keep_notes_soon(at: u64) -> Task<Message> {
+    Task::perform(tokio::time::sleep(KEEP_NOTES), move |()| Message::NotesKeep(at))
+}
+
+/// It says nothing when it is done: nobody waits.
+fn keep_drain(path: PathBuf, text: String) {
+    std::thread::spawn(move || {
+        let done = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
+        if let Err(e) = done {
+            tracing::warn!("{}: {e}", path.display());
+        }
+    });
 }
 
 /// Blocking.
@@ -3144,11 +3224,11 @@ fn query_hypr() -> Task<Message> {
 fn hypr_start() -> Task<Message> {
     Task::perform(
         async {
-            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten(), hypr::Modes::read().unwrap_or_default()))
+            tokio::task::spawn_blocking(|| (hypr::config_provider(), hypr::active_window().ok().flatten(), hypr::effects_off().unwrap_or(false)))
                 .await
                 .unwrap_or_default()
         },
-        |(provider, window, modes)| Message::HyprStart(provider, window, modes),
+        |(provider, window, effects_off)| Message::HyprStart(provider, window, effects_off),
     )
 }
 

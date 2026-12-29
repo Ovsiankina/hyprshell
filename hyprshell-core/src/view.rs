@@ -8,7 +8,7 @@ use crate::media::{self, MediaView};
 use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
-use crate::config::SwirlMode;
+use crate::config::{Starts, SwirlMode};
 use crate::agenda::{Page, Tab, Timer};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
@@ -75,6 +75,10 @@ pub struct ViewModel {
     /// A bar or the control menu shows what is connected: listen to
     /// NetworkManager and BlueZ.
     pub links: bool,
+    /// Follow the power profile.
+    pub power: bool,
+    /// Follow how many games run.
+    pub games: bool,
     /// The color menu is open instead: say when a button or a key goes up.
     pub colors: bool,
     /// A little menu looks for networks or devices.
@@ -367,7 +371,7 @@ pub struct ToastView {
     pub y: f32,
     pub height: f32,
     pub app: String,
-    /// `now`, then the time it came.
+    /// `now`, then the time it came, and the day once that is over.
     pub when: String,
     pub title: String,
     pub body: Vec<String>,
@@ -521,14 +525,15 @@ pub struct AskView {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ControlView {
-    /// Light, volume and gamma.
+    /// Volume, light and gamma.
     pub sliders: Vec<(Slider, Line)>,
     /// The slider the arrow keys move.
     pub focus: Option<Slider>,
-    /// The four rows of buttons.
+    /// The six rows of buttons.
     pub tiles: Vec<Vec<TileView>>,
-    /// All notifications, newest first.
-    pub notes: Vec<NoteView>,
+    /// How many notifications there are, and the apps they came from.
+    pub count: usize,
+    pub notes: Vec<GroupView>,
     /// The page of the agenda.
     pub page: Page,
     /// The little menu over all of it, until it has left.
@@ -553,8 +558,7 @@ pub struct NoteView {
     pub pulled: f32,
 }
 
-/// The notifications of one app, for a list that has them in groups. No
-/// widget shows it yet: see [`note_groups`].
+/// The notifications of one app, one card of the list.
 #[derive(Clone, PartialEq, Debug)]
 pub struct GroupView {
     /// What [`crate::notify::Notes::fold`] and `dismiss_app` want.
@@ -605,7 +609,7 @@ impl ViewModel {
                     side: *side,
                     title: if panel.color_shown() { "color menu" } else { side.title() },
                     palette: palette.clone(),
-                    swirl: state.config.swirl.mode,
+                    swirl: state.swirl_mode(),
                     phase,
                     output: monitor.size,
                     open: panel.open,
@@ -658,7 +662,7 @@ impl ViewModel {
                     name.clone(),
                     BarView {
                         palette: palette.clone(),
-                        swirl: state.config.bar.swirl.then_some(state.config.swirl.mode),
+                        swirl: state.config.bar.swirl.then_some(state.swirl_mode()),
                         phase: if monitor.fullscreen { 0.0 } else { surged },
                         output: monitor.size,
                         window: state.focused.clone(),
@@ -694,7 +698,7 @@ impl ViewModel {
                     name.clone(),
                     WallView {
                         palette: palette.clone(),
-                        swirl: state.config.swirl.mode,
+                        swirl: state.swirl_mode(),
                         mode: kind,
                         // Nobody sees a covered wallpaper: its paint stands still.
                         phase: if monitor.fullscreen || !slate { 0.0 } else { phase },
@@ -712,7 +716,7 @@ impl ViewModel {
             Some(QuitView {
                 output: q.output.clone(),
                 palette: palette.clone(),
-                swirl: state.config.swirl.mode,
+                swirl: state.swirl_mode(),
                 phase,
                 size: state.monitors.get(&q.output)?.size,
                 parts: q.parts_at(now),
@@ -729,7 +733,7 @@ impl ViewModel {
         let toasts = state.notes_monitor().filter(|_| state.visible && !state.notes.popups().is_empty()).map(|(output, monitor)| ToastsView {
             output: output.clone(),
             palette: palette.clone(),
-            swirl: state.config.swirl.mode,
+            swirl: state.swirl_mode(),
             phase,
             size: monitor.size,
             max: state.config.notifications.max,
@@ -811,7 +815,7 @@ impl ViewModel {
             Some(RunView {
                 output: r.output.clone(),
                 palette: palette.clone(),
-                swirl: state.config.swirl.mode,
+                swirl: state.swirl_mode(),
                 phase,
                 size: monitor.size,
                 open: r.open,
@@ -836,7 +840,7 @@ impl ViewModel {
                 name.clone(),
                 SnipView {
                     palette: palette.clone(),
-                    swirl: state.config.swirl.mode,
+                    swirl: state.swirl_mode(),
                     phase: if painted { phase } else { 0.0 },
                     size: monitor.size,
                     sight,
@@ -851,7 +855,7 @@ impl ViewModel {
             || quit.is_some()
             || state.snip.as_ref().is_some_and(|s| s.painted())
             || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
-        let paint = match state.config.swirl.mode {
+        let paint = match state.swirl_mode() {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
             SwirlMode::Screen => Some((fps / 2).max(1)),
@@ -888,8 +892,11 @@ impl ViewModel {
         let (machine, audio) = (state.game_shows(Tool::System) || readout.is_some(), state.game_shows(Tool::Mixer));
         let wake = wake.into_iter().chain(state.weather_at()).min();
         let links = state.visible && !bars.is_empty();
+        let games = state.visible && state.config.game.mode.starts == Starts::WithAGame;
         let colors = state.color_open();
         let control = state.side_open(Side::Right) && !colors;
+        // The drain of a battery belongs to the profile that is on.
+        let power = control || state.controls.battery.is_some();
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
@@ -912,17 +919,24 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.config.bar.autohide, bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
+        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
 fn note_view(state: &State, n: &Note) -> NoteView {
     let came = n.time.format("%H:%M").to_string();
     let minute = format!("{:02}:{:02}", state.time.hour, state.time.minute);
+    let day = n.time.date_naive();
+    let when = match (state.date - day).num_days() {
+        0 if came == minute => "now".into(),
+        1 => format!("yesterday {came}"),
+        2.. => format!("{} {came}", day.format("%-d %b").to_string().to_lowercase()),
+        _ => came,
+    };
     NoteView {
         id: n.id,
         app: n.card.app.clone(),
-        when: if came == minute && n.time.date_naive() == state.date { "now".into() } else { came },
+        when,
         title: n.title.clone(),
         body: n.body.clone(),
         action: n.button().map(|_| n.card.action.clone()),
@@ -932,8 +946,8 @@ fn note_view(state: &State, n: &Note) -> NoteView {
     }
 }
 
-/// The list of the control menu by app. Nothing asks for it yet.
-pub fn note_groups(state: &State) -> Vec<GroupView> {
+/// The list of the control menu.
+fn note_groups(state: &State) -> Vec<GroupView> {
     let groups = state.notes.groups();
     let view = |g: crate::notify::Group| GroupView {
         key: g.app.into(),
@@ -950,15 +964,11 @@ fn control(state: &State, output: &str) -> ControlView {
     ControlView {
         sliders: Slider::ALL.map(|s| (s, c.line(s, output))).to_vec(),
         focus: c.focus,
-        tiles: Tile::ROWS.iter().map(|row| row.iter().map(|t| state.tile(*t)).collect()).collect(),
-        notes: state
-            .notes
-            .history()
-            .iter()
-            .map(|n| note_view(state, n))
-            .collect(),
+        tiles: Tile::ROWS.iter().map(|row| row.iter().filter(|t| state.has_tile(**t)).map(|t| state.tile(*t)).collect()).collect(),
+        count: state.notes.history().len(),
+        notes: note_groups(state),
         page: state.page(),
-        little: c.little_view(output, state.now),
+        little: c.little_view(output, state.now, &state.config),
     }
 }
 
@@ -1005,7 +1015,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
     Some(GameView {
         output: g.output.clone(),
         palette: palette.clone(),
-        swirl: state.config.swirl.mode,
+        swirl: state.swirl_mode(),
         phase: ((g.paint(state.paint).as_secs_f64() * PAINT_SPEED) % PAINT_PERIOD) as f32,
         size: state.monitors.get(&g.output)?.size,
         open: g.open,
@@ -2154,6 +2164,17 @@ mod tests {
     }
 
     #[test]
+    fn a_note_of_another_day_says_so() {
+        use chrono::TimeZone;
+        let mut s = state();
+        let on = |day| chrono::Local.with_ymd_and_hms(2026, 12, day, 22, 10, 0).unwrap();
+        let when = |day| note_view(&s, &Note { time: on(day), ..note(1) }).when;
+        assert_eq!([28, 27, 3].map(when), ["22:10", "yesterday 22:10", "3 dec 22:10"]);
+        let _ = s.set_clock(on(28).into());
+        assert_eq!(note_view(&s, &Note { time: on(28), ..note(1) }).when, "now");
+    }
+
+    #[test]
     fn the_list_can_be_shown_by_app() {
         let mut s = state();
         let _ = s.note_arrived(Note { urgent: true, ..note(1) }, None);
@@ -2321,9 +2342,9 @@ mod tests {
         assert!(vm.control);
         let v = &vm.sides[&("DP-2".to_string(), Side::Right)];
         let notes = &v.control.as_ref().unwrap().notes;
-        let list: Vec<_> = notes.iter().map(|n| (n.id, n.when.as_str(), n.urgent, n.opens)).collect();
+        let list: Vec<_> = notes.iter().flat_map(|g| &g.notes).map(|n| (n.id, n.when.as_str(), n.urgent, n.opens)).collect();
         assert_eq!(list, [(2, "now", true, true), (1, "08:41", false, false)]);
-        assert_eq!(v.plates.iter().map(|p| p.rows.len()).collect::<Vec<_>>(), [3, 11, 1, 2, 0, 11]);
+        assert_eq!(v.plates.iter().map(|p| p.rows.len()).collect::<Vec<_>>(), [3, 15, 1, 1, 0, 11]);
 
         s.open_side(Side::Left, "DP-2");
         assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Left)].control, None);
@@ -2343,7 +2364,7 @@ mod tests {
     fn the_config_decides_how_many_cards_and_how_long() {
         let mut s = state();
         let mut config = Config::default();
-        config.notifications = crate::config::Notifications { life_ms: 1000, max: 1 };
+        config.notifications = crate::config::Notifications { life_ms: 1000, max: 1, ..Default::default() };
         s.set_config(Ok(config));
         let _ = s.note_arrived(note(1), None);
         let _ = s.note_arrived(note(2), None);
