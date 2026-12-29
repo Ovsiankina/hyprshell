@@ -1447,6 +1447,7 @@ dependencies = [
  "iced_wayland_subscriber",
  "iced_wgpu",
  "image",
+ "libc",
  "nonstick",
  "notify",
  "resvg",

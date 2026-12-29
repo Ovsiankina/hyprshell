@@ -14,6 +14,7 @@ iced_exwlshell.workspace = true
 iced_wayland_subscriber.workspace = true
 bytemuck.workspace = true
 notify.workspace = true
+libc.workspace = true
 rustix.workspace = true
 tokio.workspace = true
 chrono.workspace = true

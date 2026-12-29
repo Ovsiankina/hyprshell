@@ -245,8 +245,9 @@ pub fn join(color: Rgba, x: f32) -> Vec<Shape> {
     for step in 0..rx as usize {
         let far = step as f32 + 0.5;
         let hollow = ry * (1.0 - (far / rx).powi(2)).sqrt();
-        for left in [x - rx + step as f32, x + BAR_W + rx - 1.0 - step as f32] {
-            join.push((Rectangle { x: left, y: hollow, width: 1.0, height: JOIN + 1.0 - hollow }, 0.0, color));
+        // Under the next one too, or a line shows between them at a scale of 1.25.
+        for left in [x - rx + step as f32, x + BAR_W + rx - 2.0 - step as f32] {
+            join.push((Rectangle { x: left, y: hollow, width: 2.0, height: JOIN + 1.0 - hollow }, 0.0, color));
         }
     }
     join

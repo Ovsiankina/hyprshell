@@ -101,6 +101,10 @@ fn main() -> iced_exwlshell::Result {
                 .unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info")),
         )
         .init();
+    // A picture of a screen has many megabytes. By itself glibc begins to keep
+    // such blocks once it has seen one go, 64 MB for each thread that decodes.
+    // SAFETY: a number in the allocator, set before any other thread runs.
+    unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20) };
 
     // A build with the stand-in for PAM starts only on its bench.
     if lock::guard() {

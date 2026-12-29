@@ -29,8 +29,10 @@ pub const ID: &str = "walls";
 pub const HEIGHT: f32 = BAR_H + PLATE;
 const PLATE: f32 = 398.0;
 const TALL: f32 = SLAT.1 as f32;
-/// From the top of the plate: the name with the line under it, the buttons.
-const NAME: f32 = 343.0;
+/// From the top of the plate: the name, 1px up as its font sits lower here than
+/// in the browser, the line under it, and the buttons.
+const NAME: f32 = 342.0;
+const LINE: f32 = 367.0;
 const FOOT: f32 = 342.0;
 const NAME_X: f32 = 24.0;
 /// Between the name, the buttons and `use`, and from there to the edge.
@@ -124,7 +126,7 @@ fn body<'a>(v: &WallMenuView, small: &Small) -> Element<'a, Hand> {
         Quads { size: Size::new(w, JOIN + 1.0), shapes: join(p.plate, (w - BAR_W) / 2.0) },
         pin(slats(v, small)).x(PAD).y(top + PAD),
         pin(name).x(NAME_X).y(top + NAME),
-        pin(line).x(NAME_X).y(top + NAME + type_::HEAD.1),
+        pin(line).x(NAME_X).y(top + LINE),
         pin(row).x(row_x).y(top + FOOT),
         pin(held(take)).x(use_x).y(top + FOOT),
         held(v.open.then(|| pin(hit(w, PLATE)).y(top))),

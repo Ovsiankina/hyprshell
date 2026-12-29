@@ -110,7 +110,8 @@ fn button<'a, Message: Clone + 'a>(p: &Palette, slot: u32, width: f32, pad: f32,
         true => (p.accent_fill, ink(p.on_accent), faded(p.on_accent, LINE_ON)),
         false => (p.ground, ink(p.ink), ink(p.ink_2)),
     };
-    let room = width - b.around(pad);
+    // A hair more: taking away what was added does not give the same number.
+    let room = width - b.around(pad) + 0.01;
     let main_w = width - if b.on_menu.is_some() { MORE } else { 0.0 };
     // The two parts share the corners of the button, and a ring has its own.
     let light = |slot: u32, first: bool, last: bool| match b.on {
