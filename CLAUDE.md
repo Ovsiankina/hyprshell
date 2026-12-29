@@ -1528,7 +1528,11 @@ build. PAM was never asked, not once: the real check is David's to try**
   with `deny`, `fail_interval` and `unlock_time` from
   `/etc/security/faillock.conf` (all remarks here: 3, 900 s, 600 s). No
   record: `wrong password`, without a number. Options given in the PAM file
-  itself are not read.
+  itself are not read. While the countdown runs that file is watched, and once it blocks
+  the account no more (`faillock --reset`) the field takes keys again; PAM still decides
+  about each password. On the bench: `HYPRSHELL_LOCK_RECORD` names a written record for
+  the stand-in build; the countdown ended within a millisecond of clearing it, and a
+  fourth failure in it changed nothing.
 - **The password** lives in `lock::auth::Password` (512 bytes, never grows,
   zeroed on drop and after each check); a key's letter crosses the app as a
   `Secret` and is zeroed. `lock::Message` prints as `lock::Message`. The view

@@ -6,7 +6,7 @@
 //! account (pam_faillock). A build with the stand-in does not compile it.
 
 use hyprshell_core::lock::auth::{Outcome, verdict};
-use hyprshell_core::lock::{Authenticator, Password, Verdict, faillock};
+use hyprshell_core::lock::{Authenticator, Password, Verdict, faillock::{self, Record}};
 use nonstick::{AuthnFlags, ConversationAdapter, ErrorCode, Transaction, TransactionBuilder};
 use std::cell::Cell;
 use std::ffi::{OsStr, OsString};
@@ -78,5 +78,9 @@ impl Authenticator for Pam {
         let (rules, tally) = faillock::read(&self.user);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
         verdict(outcome, &rules, &tally, now)
+    }
+
+    fn record(&self) -> Option<Record> {
+        Some(Record::of(&self.user))
     }
 }

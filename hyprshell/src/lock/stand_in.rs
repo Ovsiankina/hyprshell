@@ -4,6 +4,7 @@
 //! asking PAM, where three misses would lock the real account. `main` lets
 //! such a build start only where the bench's marker names the compositor.
 
+use hyprshell_core::lock::faillock::{Record, Rules};
 use hyprshell_core::lock::{Authenticator, Password, Verdict};
 use std::sync::Mutex;
 use std::time::Duration;
@@ -19,12 +20,20 @@ const WAIT_S: u64 = 8;
 /// A check takes time, so that the shiver can be seen.
 const THINKS: Duration = Duration::from_millis(400);
 
+/// Names a file in the format of faillock's.
+const RECORD: &str = "HYPRSHELL_LOCK_RECORD";
+
 #[derive(Default)]
 pub struct StandIn {
     misses: Mutex<u32>,
 }
 
 impl Authenticator for StandIn {
+    /// Never faillock's own: a file written for the bench, or none.
+    fn record(&self) -> Option<Record> {
+        Some(Record { file: std::env::var_os(RECORD)?.into(), rules: Rules::default() })
+    }
+
     fn check(&self, password: Password) -> Verdict {
         std::thread::sleep(THINKS);
         let mut misses = self.misses.lock().unwrap_or_else(|e| e.into_inner());

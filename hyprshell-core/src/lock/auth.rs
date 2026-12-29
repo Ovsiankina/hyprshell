@@ -3,7 +3,7 @@
 //! block, and acts on its [`Verdict`]. The shell's is PAM; every test and the
 //! bench give another one.
 
-use super::faillock::{Rules, Tally};
+use super::faillock::{Record, Rules, Tally};
 use crate::little::Secret;
 
 /// The typed password. It is not printed, not cloned, never grows into a new
@@ -118,6 +118,12 @@ pub enum Verdict {
 /// off the UI thread, one call at a time, and drops the password when done.
 pub trait Authenticator: Send + Sync {
     fn check(&self, password: Password) -> Verdict;
+
+    /// Where the failures are counted, if they are: while they block the
+    /// account this file is watched, and the countdown ends with them.
+    fn record(&self) -> Option<Record> {
+        None
+    }
 }
 
 /// What PAM answered, as far as the lock tells answers apart.

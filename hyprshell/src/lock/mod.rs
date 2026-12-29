@@ -34,6 +34,7 @@ mod stand_in;
 
 use crate::freeze::Frozen;
 use hyprshell_core::battery::Handover;
+use hyprshell_core::lock::faillock::Record;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
 use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
@@ -293,6 +294,8 @@ pub enum Message {
     Told,
     /// The machine hibernates soon, or no longer does: the shell says so.
     Battery(Option<Handover>),
+    /// The record of failures blocks the account no more.
+    Cleared,
     /// What the compositor says of its monitors, asked once a minute.
     Monitors(Vec<hypr::Monitor>),
     /// Somebody moved the pointer while the monitors were off.
@@ -397,6 +400,8 @@ struct App {
     asleep: bool,
     /// The countdown the shell told of.
     handover: Option<Handover>,
+    /// Where failures are counted.
+    record: Option<Record>,
 }
 
 impl App {
@@ -410,6 +415,7 @@ impl App {
         preview: bool,
     ) -> (Self, Task<Message>) {
         let epoch = Instant::now();
+        let record = auth.record();
         let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) ^ u64::from(std::process::id());
         let mut lock = Lock::new(Duration::ZERO, config.motion.pace(), seed).with_shapes(config.lock.shapes.names());
         if preview {
@@ -440,6 +446,7 @@ impl App {
             begun: false,
             asleep: false,
             handover: None,
+            record,
         };
         // The lock is asked for with the first message; its surfaces follow.
         let ask = if preview { Task::none() } else { Task::done(Message::Lock) };
@@ -531,6 +538,11 @@ impl App {
             }
             Message::Battery(handover) => {
                 self.handover = handover;
+                Task::none()
+            }
+            Message::Cleared => {
+                tracing::info!("lock: the account takes a password again");
+                self.lock.cleared();
                 Task::none()
             }
             Message::Stroke(stroke) => {
@@ -819,6 +831,10 @@ impl App {
             if beats { iced::time::every(Duration::from_millis(STEP_MS)).map(|_| Message::Beat) } else { Subscription::none() },
             if self.exit == Exit::No && self.config.lock.media { Subscription::run(playing) } else { Subscription::none() },
             if self.exit == Exit::No { Subscription::run(countdown) } else { Subscription::none() },
+            match self.record.clone().filter(|_| self.lock.waits()) {
+                Some(record) => Subscription::run_with(record, cleared),
+                None => Subscription::none(),
+            },
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
@@ -956,6 +972,30 @@ fn countdown() -> impl iced::futures::Stream<Item = Message> {
             let file = path.clone();
             let now = tokio::task::spawn_blocking(move || Handover::read(&file)).await.ok().flatten();
             if iced::futures::SinkExt::send(&mut out, Message::Battery(now)).await.is_err() || iced::futures::StreamExt::next(&mut rx).await.is_none() {
+                return;
+            }
+        }
+    })
+}
+
+/// Looks at the record of failures whenever it changes, until it blocks the
+/// account no more: somebody has cleared it from elsewhere.
+fn cleared(record: &Record) -> impl iced::futures::Stream<Item = Message> + use<> {
+    let record = record.clone();
+    iced::stream::channel(1, async move |mut out: iced::futures::channel::mpsc::Sender<Message>| {
+        let (tx, mut rx) = iced::futures::channel::mpsc::channel(1);
+        let _watcher = match crate::subscriptions::watch_file(&record.file, None, tx) {
+            Ok(watcher) => watcher,
+            Err(e) => return tracing::warn!("lock: the countdown runs to its end: {e}"),
+        };
+        loop {
+            let look = record.clone();
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+            if tokio::task::spawn_blocking(move || !look.blocks(now)).await.unwrap_or(false) {
+                let _ = iced::futures::SinkExt::send(&mut out, Message::Cleared).await;
+                return;
+            }
+            if iced::futures::StreamExt::next(&mut rx).await.is_none() {
                 return;
             }
         }

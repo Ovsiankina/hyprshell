@@ -291,6 +291,19 @@ impl Lock {
         matches!(self.warn, Warn::Wait(until) if now < until)
     }
 
+    /// The field takes nothing for a time.
+    pub fn waits(&self) -> bool {
+        matches!(self.warn, Warn::Wait(_))
+    }
+
+    /// The record blocks the account no more: the field takes keys again. It
+    /// opens nothing, the next password is checked as every other.
+    pub fn cleared(&mut self) {
+        if self.waits() {
+            self.warn = Warn::None;
+        }
+    }
+
     /// A key. `Some` is a password to check: hand it to the authenticator and
     /// bring its answer to [`Lock::verdict`].
     pub fn key(&mut self, key: Key, now: Duration) -> Option<Password> {

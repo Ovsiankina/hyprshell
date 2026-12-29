@@ -1,7 +1,7 @@
 //! The lock's state, driven the way the shell drives it: keys, verdicts, time.
 
 use super::auth::{Outcome, Verdict, verdict};
-use super::faillock::{Rules, Tally};
+use super::faillock::{Record, Rules, Tally};
 use super::*;
 use crate::shapes::{caret, shift};
 use crate::config::{Colors, Mode};
@@ -228,6 +228,25 @@ fn too_many_tries_count_down_and_the_field_takes_nothing() {
     assert_eq!((v.warn, v.caret, v.placeholder), (None, true, "password"));
     typed(&mut l, "abc", ms(77_000));
     assert_eq!(l.view(ms(77_000)).shapes.len(), 3);
+
+    // The record was cleared meanwhile: the field takes keys at once.
+    let mut l = lock();
+    submit(&mut l, "nope", ms(1000));
+    l.verdict(Verdict::LockedOut { secs: Some(75) }, ms(2000));
+    assert!(l.waits());
+    l.cleared();
+    let v = l.view(ms(3000));
+    assert_eq!((v.warn, v.caret, v.placeholder, l.waits()), (None, true, "password", false));
+    typed(&mut l, "abc", ms(3000));
+    assert_eq!(l.view(ms(3000)).shapes.len(), 3);
+    assert!(!l.unlocked(), "it opens nothing");
+
+    // Nothing else that is said goes with it.
+    let mut l = lock();
+    submit(&mut l, "nope", ms(0));
+    l.verdict(Verdict::Wrong { left: Some(2) }, ms(700));
+    l.cleared();
+    assert_eq!(l.view(ms(700)).warn.as_deref(), Some("wrong password, 2 tries left"));
 
     // When nobody knows how long: it says so and the field stays usable.
     let mut l = lock();
@@ -590,4 +609,21 @@ fn one_output_has_the_field_and_never_none() {
     assert_eq!(on(None, &["DP-2", "DP-3"]), [true, false]);
     // An output that is not known yet.
     assert!(has_field(Some("DP-3"), ["DP-2"].into_iter(), None) && has_field(None, [].into_iter(), Some("DP-2")));
+}
+
+#[test]
+fn a_record_blocks_until_it_is_cleared_or_too_old() {
+    let dir = std::env::temp_dir().join(format!("hyprshell-faillock-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let r = Record { file: dir.join("me"), rules: RULES };
+    let three = [record(true, 900), record(true, 950), record(true, 990)].concat();
+    std::fs::write(&r.file, &three).unwrap();
+    assert!(r.blocks(1000) && r.blocks(1589) && !r.blocks(1590));
+    std::fs::write(&r.file, &three[..128]).unwrap();
+    assert!(!r.blocks(1000), "two are not enough");
+    // `faillock --reset` leaves an empty file.
+    std::fs::write(&r.file, "").unwrap();
+    assert!(!r.blocks(1000));
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(!r.blocks(1000));
 }

@@ -1870,3 +1870,11 @@ The last entry. It is what your old Super+M did, at once.
   Arrow up from `lock` lands on it now, where `shut down` was. Cost if wrong: its place in
   `Action::ALL`
 - **Nobody saw** it end a Hyprland: on the bench its command is only in the log
+
+### The lock's countdown
+
+`faillock --reset` ends it at once: the lock watches the record while it counts.
+
+- Only the countdown ends. The next password goes to PAM as every other
+- **Nobody saw** it with the real record or with PAM: a written file and the test build
+  stood in

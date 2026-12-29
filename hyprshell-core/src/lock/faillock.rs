@@ -17,7 +17,7 @@ const VALID: u16 = 0x1;
 /// The three numbers of faillock.conf that decide a lock-out.
 // shortcut: arguments given to pam_faillock.so in a file under /etc/pam.d are
 // not read; read them when a machine sets `deny` there.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Rules {
     /// So many failures lock the account; 0 never does.
     pub deny: u32,
@@ -86,13 +86,35 @@ fn record_of(user: &str, conf: &str) -> PathBuf {
     Path::new(&dir).join(user)
 }
 
-/// The machine's rules and the user's record, as they are now. A file that is
-/// not there or cannot be read counts as empty: the tries are then not known.
+/// The failures of one user, and the rules they are counted by.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Record {
+    pub file: PathBuf,
+    pub rules: Rules,
+}
+
+impl Record {
+    pub fn of(user: &str) -> Record {
+        let conf = std::fs::read_to_string(CONF).unwrap_or_default();
+        Record { file: record_of(user, &conf), rules: Rules::parse(&conf) }
+    }
+
+    /// As it is now. A file that is not there or cannot be read counts as
+    /// empty: the tries are then not known.
+    pub fn tally(&self) -> Tally {
+        std::fs::read(&self.file).map(|bytes| Tally::parse(&bytes, &self.rules)).unwrap_or_default()
+    }
+
+    /// The account takes no password at `now`, in seconds since 1970.
+    pub fn blocks(&self, now: u64) -> bool {
+        matches!(verdict(Outcome::AuthError, &self.rules, &self.tally(), now), Verdict::LockedOut { .. })
+    }
+}
+
+/// The machine's rules and the user's record, as they are now.
 pub fn read(user: &str) -> (Rules, Tally) {
-    let conf = std::fs::read_to_string(CONF).unwrap_or_default();
-    let rules = Rules::parse(&conf);
-    let tally = std::fs::read(record_of(user, &conf)).map(|bytes| Tally::parse(&bytes, &rules)).unwrap_or_default();
-    (rules, tally)
+    let record = Record::of(user);
+    (record.rules, record.tally())
 }
 
 /// Tries before the account is locked, just after a wrong password; 0 when
