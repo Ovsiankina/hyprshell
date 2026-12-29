@@ -208,7 +208,7 @@ mod tests {
     }
 
     fn state() -> State {
-        let mut s = State::new(Config::default(), ClockTime::default(), chrono::NaiveDate::default());
+        let mut s = State::new(Config::with_bar(), ClockTime::default(), chrono::NaiveDate::default());
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s.set_tray(Tray { items: vec![item("chat"), item("mail"), Item { has_menu: false, ..item("disk") }], menu: None });

@@ -394,7 +394,7 @@ impl Default for Bar {
             swirl: true,
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
-            autohide: false,
+            autohide: true,
             tray: Vec::new(),
             scroll: [Wheel::Light, Wheel::Volume],
             step: 5,
@@ -443,6 +443,14 @@ pub struct Corners {
 impl Default for Corners {
     fn default() -> Self {
         Self { top_left: Opens::Ask, top_right: Opens::Control, bottom_left: Opens::Ask, bottom_right: Opens::Control, hold_ms: 220, scroll: true }
+    }
+}
+
+#[cfg(test)]
+impl Config {
+    /// The defaults with a bar that is always there, for tests that look at it.
+    pub(crate) fn with_bar() -> Self {
+        Self { bar: Bar { autohide: false, ..Default::default() }, ..Default::default() }
     }
 }
 

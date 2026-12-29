@@ -565,7 +565,7 @@ mod tests {
     /// The control menu open on DP-2.
     fn state() -> State {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
-        let mut s = State::new(Config::default(), ClockTime::hms(10, 9, 30), date);
+        let mut s = State::new(Config::with_bar(), ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (2560, 1440));
         s.open_side(Side::Right, "DP-2");
         s

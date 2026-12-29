@@ -115,7 +115,7 @@ impl State {
     pub fn settle_bars(&mut self) {
         if !self.bar_hides() {
             // Those that were away come as they do at start.
-            if !self.peeks.is_empty() && self.visible {
+            if self.bar == BarMotion::AWAY && self.visible {
                 self.bar = BarMotion::opening(self.now, self.config.motion.pace());
             }
             self.peeks.clear();
@@ -127,7 +127,8 @@ impl State {
         for name in self.monitors.keys() {
             let (possible, held) = self.bar_wanted(name);
             // From the bar that stands, when this was just turned on.
-            let peek = self.peeks.entry(name.clone()).or_insert(Peek { shown: true, until: None, motion: self.bar });
+            let stands = self.bar != BarMotion::AWAY;
+            let peek = self.peeks.entry(name.clone()).or_insert(Peek { shown: stands, until: None, motion: self.bar });
             peek.until = (possible && peek.shown && !held).then(|| peek.until.unwrap_or(now + LINGERS));
             let wanted = possible && (held || peek.until.is_some_and(|until| now < until));
             if !wanted {
@@ -145,6 +146,7 @@ impl State {
                 self.bar_under.remove(&(name.clone(), Place::Bar));
             }
         }
+        self.bar = BarMotion::AWAY;
     }
 
     /// Whether the bar can be there at all, and whether something keeps it: the
@@ -320,6 +322,24 @@ mod tests {
         assert_eq!(bars(&came), [("DP-3", true)]);
         assert!(came.motion && came.bars["DP-3"].rise == 1.0 && came.sample.is_some());
         assert_eq!(vm(&mut s, 2000).bars["DP-3"].rise, 0.0);
+    }
+
+    #[test]
+    fn it_is_away_from_the_first_frame_on_every_monitor() {
+        let mut s = State::new(Config::default(), ClockTime::default(), chrono::NaiveDate::default());
+        s.monitor_added("DP-2", (2560, 1440));
+        assert_eq!(bars(&vm(&mut s, 0)), []);
+        s.monitor_added("DP-3", (3440, 1440));
+        let first = vm(&mut s, 10);
+        assert_eq!((bars(&first), first.edges.len()), (vec![], 2));
+        // One that is plugged in after it stood and hid is no different.
+        s.config.bar.autohide = false;
+        vm(&mut s, 2000);
+        s.config.bar.autohide = true;
+        vm(&mut s, 0);
+        vm(&mut s, 1000);
+        s.monitor_added("DP-1", (1920, 1080));
+        assert_eq!(bars(&vm(&mut s, 0)).iter().filter(|(name, _)| *name == "DP-1").count(), 0);
     }
 
     #[test]

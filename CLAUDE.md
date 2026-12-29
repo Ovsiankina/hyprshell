@@ -1725,6 +1725,11 @@ real volume, monitor, gamma or battery was ever told anything.
   and the readout stop at it by a margin instead (`lift` in `places`).
 - **`ExclusiveZoneChange` works** on a mapped surface: `reserved` went from 32
   to 0 and back as the file was saved.
+- **The bar hides by default** since 2026-12-29, as David's Quickshell bar does: a
+  strip of 2 pixels, nothing pushed, Super after 240 ms. It stays 350 ms after the
+  pointer left, where Quickshell's goes at once. `BarMotion::AWAY` is where it is from
+  the first frame, also on a monitor that is plugged in: before that it rose and fell
+  once at every start.
 - **The bar takes the pointer over both its sides now,** for the wheel, so
   motion over it reaches the shell. In a still of the whole
   output before and after, without vitals and media, no pixel differs.

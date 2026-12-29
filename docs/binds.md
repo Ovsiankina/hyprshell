@@ -73,7 +73,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | brightness keys | same | `hyprshellctl light up`, `light down`: 5% on the monitor that has the focus, also an external one (`ddcutil`). Darker than its darkest it goes on in gamma, on every monitor, and comes back through it. The bar says it |
 | Caps Lock | none | `hyprshellctl caps`, when the key goes up: the bar says whether it is on. Hyprland tells nobody, so without the bind nothing shows |
 | none (Super+/ stays with Quickshell's sheet for now) | `cheatsheetToggle`, which shows the old `.conf` files | `hyprshellctl keys`: prints the binds Hyprland really has, in groups. `hyprshellctl keys volume` prints those with that word, `keys super+v` those on these keys |
-| hold Super | `workspaceNumber`: numbers on the workspaces, and the hidden bar | `hyprshellctl peek on` when it goes down, `peek off` when it goes up: after 240 ms every hidden bar is there. Needed only with `[bar] autohide`; hyprshell's workspaces always have their numbers |
+| hold Super | `workspaceNumber`: numbers on the workspaces, and the hidden bar | `hyprshellctl peek on` when it goes down, `peek off` when it goes up: after 240 ms every hidden bar is there. Needed while the bar hides by itself (`[bar] autohide`); hyprshell's workspaces always have their numbers |
 | Super+K | `oskToggle` | `hyprshellctl keyboard`: opens and closes the on-screen keyboard on the monitor in use. The control menu has a button for it, and a finger on a text field opens it by itself |
 | none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
 
@@ -109,7 +109,7 @@ hl.bind("SUPER + CTRL + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch lap"), { de
 hl.bind("SUPER + SHIFT + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch stop"), { description = "Stop the stopwatch" })
 hl.bind("SUPER + K", hl.dsp.exec_cmd("hyprshellctl keyboard"), { description = "On-screen keyboard" })
 hl.bind("CTRL + SUPER + M", hl.dsp.exec_cmd("hyprshellctl song"), { description = "What song is this" })
--- only with [bar] autohide = true; both lines, in the place of the workspaceNumber lines, and the same two for Super_R:
+-- as long as [bar] autohide is true; both lines, in the place of the workspaceNumber lines, and the same two for Super_R:
 -- hl.bind("Super_L", hl.dsp.exec_cmd("hyprshellctl peek on"), { ignore_mods = true, transparent = true })
 -- hl.bind("Super_L", hl.dsp.exec_cmd("hyprshellctl peek off"), { ignore_mods = true, transparent = true, release = true })
 -- only in the place of the playerctl lines on the same keys:
@@ -288,7 +288,7 @@ when Quickshell goes.
 | pomodoro, stopwatch with laps | work: the `timer` tab of the control menu, a cell in the bar while one runs, and by command. A round that is over waits for you |
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
 | captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
-| bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
+| bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (on by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
 | bar: keyboard layout | no cell, by design: the bar says it when it changes. Yours has one layout |
 | bar: hover popups | those of the vitals, the player and the weather work. The clock's: **waiting for its design** |
 | bar: muted speaker and microphone | no sign, by design: the bar says it when it changes |

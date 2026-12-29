@@ -236,8 +236,10 @@ pub struct BarMotion {
 }
 
 impl BarMotion {
+    pub(crate) const AWAY: Self = Self { rise: Tween::still(1.0), wide: Tween::still(1.0), drop: Tween::still(0.0) };
+
     pub(crate) fn opening(now: Duration, pace: Pace) -> Self {
-        let mut bar = Self { rise: Tween::still(1.0), wide: Tween::still(1.0), drop: Tween::still(0.0) };
+        let mut bar = Self::AWAY;
         bar.come(now, pace);
         bar
     }
@@ -303,6 +305,7 @@ pub struct MonitorState {
 impl State {
     pub fn new(config: Config, time: ClockTime, date: chrono::NaiveDate) -> Self {
         let pace = config.motion.pace();
+        let bar = if config.bar.autohide { BarMotion::AWAY } else { BarMotion::opening(Duration::ZERO, pace) };
         let mut notes = Notes::default();
         notes.limits = Limits::of(&config);
         let own_inks = Self::own_inks_at_start(&config);
@@ -316,7 +319,7 @@ impl State {
             minute: 0,
             shades: Shades::default(),
             capturing: false,
-            bar: BarMotion::opening(Duration::ZERO, pace),
+            bar,
             peeks: BTreeMap::new(),
             bar_under: BTreeSet::new(),
             date,

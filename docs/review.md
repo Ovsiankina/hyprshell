@@ -1805,3 +1805,13 @@ top corners. The bottom ones open ask and control too now, on every monitor.
   `bottom_left = ""` and `bottom_right = ""` turn them off
 - **Ruling:** at the bottom the paint takes no clicks, only the outermost 6 x 6 do,
   so that the bar's cells keep theirs
+
+### The bar that hides
+
+`[bar] autohide` is on by default. The strip that brings the bar back is as high as
+Quickshell's `hoverRegionWidth`, 2 pixels.
+
+- **Ruling:** the design's `slate.toml` has it off. David's words win. Cost if wrong:
+  one word in the config, or the control menu's tile
+- Between your two monitors the pointer passes over the upper one's strip without
+  stopping. A fast pass does not bring its bar, in Quickshell neither

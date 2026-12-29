@@ -1325,7 +1325,7 @@ mod tests {
 
     fn state() -> State {
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
-        let mut s = State::new(Config::default(), ClockTime::hms(10, 9, 30), date);
+        let mut s = State::new(Config::with_bar(), ClockTime::hms(10, 9, 30), date);
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
@@ -1751,7 +1751,7 @@ mod tests {
 
     #[test]
     fn the_first_bar_follows_the_configured_pace() {
-        let mut config = Config::default();
+        let mut config = Config::with_bar();
         config.motion.decor_ms = 0;
         let date = chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap();
         let mut s = State::new(config, ClockTime::hms(10, 9, 30), date);
@@ -2348,7 +2348,7 @@ mod tests {
     }
 
     fn weather(at: &str) -> Result<Config, String> {
-        Ok(Config::parse(&format!("[weather]\nat = {at}")).unwrap())
+        Ok(Config::parse(&format!("[bar]\nautohide = false\n[weather]\nat = {at}")).unwrap())
     }
 
     const BERN: &str = "[1.0, 2.0]";
@@ -2444,7 +2444,7 @@ mod tests {
         s.set_clock(std::time::UNIX_EPOCH + Duration::from_secs(1_798_490_000));
         let bern = s.weather_due().unwrap();
         s.weather_came(&bern, Some(report()));
-        s.set_config(Ok(Config::parse("[weather]\nplace = \"bern\"\nat = [1.0, 2.0]").unwrap()));
+        s.set_config(Ok(Config::parse("[bar]\nautohide = false\n[weather]\nplace = \"bern\"\nat = [1.0, 2.0]").unwrap()));
         assert!(s.weather_due().is_none() && outside(&s).is_some(), "another name asks nothing");
         s.touch_cell("DP-2", Cell::Weather, crate::readout::Touch::Press, 0.0);
         assert!(matches!(s.view_model().readout.unwrap().shows, Shown::Weather(name, _) if name == "bern"));
@@ -2852,7 +2852,7 @@ mod tests {
     #[test]
     fn the_config_decides_how_many_cards_and_how_long() {
         let mut s = state();
-        let mut config = Config::default();
+        let mut config = Config::with_bar();
         config.notifications = crate::config::Notifications { life_ms: 1000, max: 1, ..Default::default() };
         s.set_config(Ok(config));
         let _ = s.note_arrived(note(1), None);
@@ -2940,7 +2940,7 @@ mod tests {
                 assert!(of(&s));
                 open(&mut s);
                 assert!(!of(&s) && s.side_open(Side::Right), "menu {i} over field {field}");
-                assert_eq!(s.config.colors, Config::default().colors, "a half-typed color is no color");
+                assert_eq!(s.config.colors, Config::with_bar().colors, "a half-typed color is no color");
             }
         }
     }

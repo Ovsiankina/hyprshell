@@ -284,7 +284,7 @@ mod tests {
     use crate::controls::{Known, Tile};
 
     fn state(does: &[Does]) -> State {
-        let mut c = Config::default();
+        let mut c = Config::with_bar();
         c.game.mode.does = does.to_vec();
         State::new(c, ClockTime::hms(10, 9, 30), chrono::NaiveDate::from_ymd_opt(2026, 12, 28).unwrap())
     }
