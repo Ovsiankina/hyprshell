@@ -56,8 +56,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+U | OCR and translate | `hyprshellctl ocr translate`: German to English, the English is copied. Sends the text to Google |
 | Super+Shift+A | image search | `hyprshellctl snip search`: off until `[snip] search_host` names a host. Uploads the picture there |
 | Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
-| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: slate, swirl and your picture in turn. The picker waits for its design; `hyprshellctl wallpaper FILE` shows a picture |
-| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder` |
+| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper` opens the wallpaper menu, and closes it. It no longer goes round slate, swirl and picture: they are the first slats of the menu. `hyprshellctl wallpaper FILE` shows a picture on every screen |
+| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder`, without the menu. In the menu ctrl+r does it |
 | Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`, and a button: what `[game.mode] does` names, that is the paint at rest, no gaps, blur, shadow, rounding or motion, only urgent notifications, the performance profile; again to undo. By itself with a game when GameMode is installed |
 | Super+F10 | same | `hyprshellctl flashbang`, and a button: `[flash] on`, the shade over bright windows; again to undo |
 | Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so and the control menu has no button for it |
@@ -94,7 +94,7 @@ hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("hyprshellctl ocr"), { description 
 hl.bind("SUPER + SHIFT + U", hl.dsp.exec_cmd("hyprshellctl ocr translate"), { description = "Translate a part of the screen" })
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip search"), { description = "Search for a part of the screen" })
 hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("hyprshellctl snip edit"), { description = "Part of the screen into Pinta" })
-hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Wallpaper menu" })
 hl.bind("CTRL + SUPER + ALT + T", hl.dsp.exec_cmd("hyprshellctl wallpaper random"), { description = "Random picture as wallpaper" })
 hl.bind("SUPER + F9", hl.dsp.exec_cmd("hyprshellctl gamemode"), { description = "Game mode" })
 hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description = "Darken a bright screen" })
@@ -246,8 +246,8 @@ when Quickshell goes.
 | clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
 | media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
-| wallpaper picker | **Built, waiting for its design** (`hyprshell-core/src/picker.rs`) |
-| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. Colors of the shell itself out of a picture: **NO REPLACEMENT** |
+| wallpaper picker | works: `hyprshellctl wallpaper`. One folder, no paths typed, no history |
+| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. The shell's own colors out of a picture: `its colors` in the wallpaper menu |
 | cheatsheet | **Built, waiting for its design**; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
 | on-screen keyboard | **Built, waiting for its design** (`hyprshell-core/src/osk`): the keys of your own layout with what each types, modifiers that wait for the next key, and a virtual keyboard that types into the focused window. Nothing draws the keys |
 | settings and welcome apps | **NO REPLACEMENT**, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
@@ -255,7 +255,7 @@ when Quickshell goes.
 | a sign on the bar that an answer came | **Built, waiting for its design** (`ViewModel::answered`) |
 | a config that cannot be used | works: a card says what is wrong with it |
 | unit conversion, functions | works in run, through `qalc`: `10 cm to inch`, `=sqrt(2)`. Without `=` a line has to start like a number |
-| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the next kind), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
+| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the menu), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
 | sub-actions of apps | work: rows of run, found by their own name or the app's |
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |

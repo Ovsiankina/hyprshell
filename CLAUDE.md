@@ -1747,15 +1747,10 @@ Seen in the nested Hyprland on H1 and on a headless 1920 x 1200 output at scale
 1.25, with generated images. Not run on David's own monitors, and none of his
 pictures was opened.
 
-- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` has the
-  kinds and what is to be decoded (`Want`); `freeze.rs`, snip's shader, draws it
-  one pixel for one; `picker.rs` is a picker without a surface; `apply.rs` runs
-  the command for the other programs.
-- **`[wallpaper] kind` and `picture`** are written by the shell with the colors
-  (`config::Look`). The tile, `/wallpaper` and `hyprshellctl wallpaper` go round
-  slate, swirl, picture; the picture only when there is one. It is there at
-  once, with nothing over it: the ghost clock and the date over it are David's
-  to design.
+- **The keys, the menu and how a picture arrives changed** on 2026-12-29: see "The
+  wallpaper menu". `picker.rs`, `kind`, `picture` and going round are gone.
+- **Files:** `pictures.rs` lists a folder, decodes and cuts; `wall.rs` says
+  what is to be decoded (`Want`); `apply.rs` runs the command for the other programs.
 - **The picture is exact:** a file of the output's size differed in 0 pixels
   from the screen at scale 1.25, and on H1 only where `grim` put the pointer.
 - **Costs nothing once drawn:** 0 frames and one tick of CPU in 10 s with
@@ -2416,6 +2411,51 @@ ask say of its look and of `/save`.
 - **Escape** closes the list first, then the panel. A list of models or tools takes the
   arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
 - **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
+
+## The wallpaper menu: facts verified (2026-12-29)
+
+Seen on the bench's H1 (1920 x 1080) beside `wallpaper-menu-*` and
+`wallpaper-picture-*`, day and night, at 60 fps and six times slower, and on a headless
+output at 1.25; typed at with `wtype`, clicked and scrolled with `wlpointer`. All
+pictures were drawn for it. None of David's was opened.
+
+- **Files:** `wall.rs` in the core has what is on each output (`Scene`: a base and what
+  is coming over it), the change by hour, day or login, and whose inks are used;
+  `wall_menu.rs` the menu; `inks.rs` the four inks and the accent of a picture.
+  In the shell `slats.rs` with `slats.wgsl` draws a picture, `wall_menu.rs` the menu,
+  role `Walls` (`overlay`, exclusive keyboard).
+- **Run's bar is `run::Bar`** now, and `run::join` the curve under it: both menus use
+  them. `buttons::spaced` is a row of buttons as wide as their words.
+- **`[wallpaper]`** has `show`, `folder`, `fit`, `change`, and `[wallpaper.on]` for what
+  one output shows in place of `show`. `[colors] from_picture` is `its colors`.
+- **Against the reference** every plate, button and word is within 1px.
+- **An arrival took 46 frames at 60 per second** (0.77 s), then none: 0 frames of any
+  surface in 5 s with `still`. With `decor_ms = 0` it is one frame.
+- **The old picture is freed** with the first frame after nothing shows it: the log line
+  `wallpaper pictures freed, 1 left` on `hyprshell::gpu`. The pixels leave the memory
+  of the process at the upload, so a picture is in the graphics card only.
+- **glibc kept 64 MB for each thread that had decoded a picture:** 310 MB grew to 763
+  after eight 4K pictures. With `mallopt(M_MMAP_THRESHOLD, 1 MB)` in `main` the shell
+  went from 310 to 317 MB with the first one and stood at 318 after eleven, five of them
+  with a 3840 x 2160 output. One of 12000 x 8000 left 335. The process's share of the
+  graphics card was 131 MB with slate, 140 with a picture, 276 with the 4K output, whose
+  own surfaces are most of that.
+- **Small pictures** (568 x 320) are made two at a time, nearest first, kept as png in
+  `$XDG_CACHE_HOME/hyprshell/thumbnails` and in memory only near the selected one. With
+  300 files the shell grew by 6 MB, and an arrow key held for 3 s flew through 60 files.
+- **The folder is watched only while the menu is open:** 3 inotify descriptors, 4 while
+  open. Open it costs 7 ms of CPU per second in `panel`, and with `still` it is
+  drawn twice a second, the caret of its field.
+- **A timer set to a time that is past never fires** (`timerfd`, zero disarms it), so an
+  overdue change waits for a moment from now.
+- **The change was tried with a mark of an earlier period** in
+  `$XDG_STATE_HOME/hyprshell/wallpaper` before a start: hour, day and login each brought
+  one new picture, a second start in the same login none. @@HOUR@@
+- **Columns of pixels need to overlap:** at 1.25 the curve beside run's bar had stripes.
+- **Game mode in a dry run is real for the bench:** a click that missed turned it on, and
+  a killed shell leaves it on. Undo it with a reload, then H1's mode and `no_anim`.
+- **A bench config from before a merge** may have keys that are gone; the shell then
+  starts with the defaults, folder included. Look for `parse error` in its log.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

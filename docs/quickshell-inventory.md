@@ -47,7 +47,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | record: region, screen, sound | works | `snip/video.rs` |
 | game menu: crosshair, recorder, mixer, graphs | works | `game/`; the crosshair has shapes of its own, not Valorant codes |
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
-| wallpaper: pictures, random; picker | works; core | `picker.rs` |
+| wallpaper: pictures, random; picker | works | `hyprshellctl wallpaper` |
 | wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
 | desktop: clock to drag, weather | no | the design has its own clock; `weather::More` has the data |
 | lock screen | in work | `lock/`, designed by David |

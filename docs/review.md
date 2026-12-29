@@ -213,7 +213,7 @@ anti-flash, a click on the bar's name.
 ### What is built, not drawn, and off
 
 The volume popup, media popup, password card, cheatsheet, on-screen
-keyboard, wallpaper picker, translation card and the rest of
+keyboard, translation card and the rest of
 `docs/to-design.md`. Off means off: no polkit agent, no question
 for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
 bench: neither name on the bus, no thread, no line in the log.
@@ -329,7 +329,7 @@ From the reports of the agents that built them.
 
 **Not done or not seen**
 
-- `/konachanwallpaper`. A picker behind `/wallpaper`
+- `/konachanwallpaper`
 - `/accentcolor`, `/dark` and `/light` color the shell only, unless `[colors] apply` is set
 - A floating window dropped inside its own workspace does not move there
 - The Lens button in the search bar. Quickshell's sum for any text (`kitty` gives `0 t²`), left out on purpose
@@ -493,20 +493,17 @@ From the reports of the agents that built them.
 **Decided**
 
 - The kind and the picture are in the config, not forgotten at a restart
-- The tile, the command and `/wallpaper` pass over the picture when there is none
-- A picture comes at once, without a motion: a motion is a design
+- What the tile, the command and `/wallpaper` do, and how a picture arrives, changed: see "The wallpaper menu"
 - One that cannot be read shows slate and a card, and stays in the config. Cost: a card at each start
 - `random` never takes the current one and passes over broken files
 - `[colors] apply` runs for the accent, the mode and the picture only. Cost: other programs keep a picture's colors until the next change
 - Of several changes it names picture, then accent, then mode
 - It gets its values in the environment and is no shell line. Colors edited by hand do not run it until the shell saves next
 - Thumbnails are in the shell's own cache. avif is read through ImageMagick
-- Ctrl+Super+T stays on the next kind until there is a picker
 
 **Not done or not seen**
 
 - `apply` ran a script that prints, and a stand-in for matugen. Nothing was recolored
-- The picker is not in the state, and no command opens it
 - What a picture costs under a fullscreen window. A rotated output. An SVG on a second monitor
 - Moving with the workspaces, blur on public networks, videos, the offer to enlarge, Konachan and osu!, dragging the clock
 - `random` in folders inside the folder. A picture replaced under its name needs a `reload`
@@ -515,7 +512,6 @@ From the reports of the agents that built them.
 
 - While Quickshell runs, its wallpaper covers this one
 - With `apply` set, Quickshell's scripts also change a running Quickshell and Hyprland's borders. They need Quickshell's folder and its Python environment to stay
-- Several very large pictures within a second are read side by side: 161 MB after such a run
 - Thumbnails of deleted files stay, about 100 kB each
 
 #### Control menu and agenda
@@ -942,6 +938,59 @@ Rulings, and what each costs if it is wrong:
 
 **Nobody saw:** a real model's answers, a command that ran, the exit of one that fails,
 the panel on your own monitors.
+
+## The wallpaper menu
+
+**What exists.** `hyprshellctl wallpaper` (Ctrl+Super+T, `/wallpaper` in run, the
+`wallpaper` button of the control menu) opens a menu at the top: slate, swirl and
+every picture of `[wallpaper] folder` as slats, the selected one open. A picture
+comes in as slats of 64px and then costs nothing. `its colors` gives the shell the
+picture's inks.
+
+**First.** The folder in the config is `~/Pictures/Wallpapers`, and you have no such
+folder: the menu then shows slate and swirl only. Name yours in `[wallpaper]
+folder`. If your config has `kind` or `picture` under `[wallpaper]`, take them out:
+they are `show` now, and a file with an unknown key is refused.
+
+**Try it.**
+
+1. `hyprshellctl wallpaper`, then hold the right arrow, type a part of a name, press
+   enter. Shift+enter uses it and stays. Ctrl+r takes a random one.
+2. Press `fit`, `its colors`, `change` and `on`. The dots under `its colors` are what
+   you would get, before you press.
+3. Choose a second picture while the first still arrives.
+
+Pictures beside the design: `wallpaper-menu-*` and `wallpaper-picture-*-compare.png`
+in the scratchpad's `final4`.
+
+**Rulings.**
+
+- `hyprshellctl wallpaper` opens the menu and no longer goes round the kinds. Why: the
+  menu is what the design has. Cost if wrong: a command of its own
+- `kind` and `picture` became the design's `show`, with no way to read the old keys.
+  Cost: a config that has them is refused until they are out
+- What one screen has for itself is in `[wallpaper.on]`, a key the design does not
+  have: its `on` has to be kept somewhere. Cost: one key
+- `on` counts for the next one you use. Turned back to `both screens`, this screen's
+  wallpaper goes to all of them. With any number of screens but two it says `all screens`
+- The inks of a picture are written into `swirl` and `accent`, so the lock and other
+  programs have them. Colors of your own that are no preset are saved as one first.
+  Turning it off gives yours back, but not after a restart: then the design's
+- A color moved by hand in the color menu turns `its colors` off. The text color does not
+- `change` counts from when you set it. What was missed while the shell was off or
+  hidden comes once
+- The commands act on every screen
+- A file that cannot be read stays in the row without a picture, says `cannot be
+  read`, and cannot be used. The design has no words for it
+- The old and the new picture are two draws, not one as the spec says. Why: the same
+  pixels, and it also works over slate, swirl and a third choice in between. Cost: none seen
+- The menu and the control menu close each other: they would overlap
+
+**Not seen.** Your monitors, a real keyboard, a real bind, one of your pictures, a
+rotated output, avif, a picture that changes at midnight or at a real login.
+
+**Risks.** While Quickshell runs, its wallpaper covers this one. The small pictures in
+`~/.cache/hyprshell/thumbnails` are never swept, up to 200 kB each.
 
 ## Left unfixed, all minor
 
