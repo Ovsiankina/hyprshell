@@ -4,8 +4,8 @@
 //! Ollama on this machine reads is answered at once.
 //!
 //! With `[ask] approve = "auto"` a proposal needs no yes, unless it wants to
-//! be root or sets what acts later ([`LATER`]). What is refused is refused in both: characters nobody can see,
-//! and the assistant's hand on its own tools.
+//! be root or sets what acts later ([`LATER`]). What is refused is refused in
+//! both: characters nobody can see, and the assistant's hand on its own tools.
 //!
 //! Quickshell's names for the config; there a change needed no yes.
 
@@ -107,9 +107,9 @@ fn wants_root(argv: &[String]) -> bool {
 }
 
 /// Keys that act later and unseen: a program the shell will start, a place it
-/// will send something to, who opens the lock.
-const LATER: [&str; 10] = [
-    "ask.url", "lock.pam", "ocr.reader", "ocr.translate", "snip.editor", "snip.other_editor", "snip.search_host", "snip.search_page", "song.recognize", "weather.url",
+/// will send something to, what the assistant is told first, who opens the lock.
+const LATER: [&str; 11] = [
+    "ask.prompt", "ask.url", "lock.pam", "ocr.reader", "ocr.translate", "snip.editor", "snip.other_editor", "snip.search_host", "snip.search_page", "song.recognize", "weather.url",
 ];
 
 /// A program that runs what its arguments say: a yes to it is no yes to them.
@@ -186,8 +186,8 @@ impl What {
         }
     }
 
-    /// Blocking. In a dry run nothing is changed and nothing runs. What the assistant hears, and
-    /// the line for the thread.
+    /// Blocking. In a dry run nothing is changed and nothing runs. What the
+    /// assistant hears, and the line for the thread.
     pub(super) fn carry_out(&self, config: &Config, path: &Path, stop: &Stop) -> (Message, Did) {
         let (said, did) = match self {
             What::Look(path) => look(path),

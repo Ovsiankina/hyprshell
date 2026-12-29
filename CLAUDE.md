@@ -1431,16 +1431,17 @@ real player was on the private one.
   paused players the right one was told, and the thread count stayed at 43.
 - **A dry run tells a player only on a bus outside `/run/`,** never on the
   user's own (`control::dry::session_allowed`).
-- **With the readout closed** there is no wake for a position and no cover is
-  fetched. With the view on (measured before the readout was drawn): one
+- **With the readout closed** there is no wake for a position. The cover of the
+  bar's player is fetched when the track changes, for the lock. With the view on (measured before the readout was drawn): one
   view per second with the position counting, a cover from a loopback server
   fetched once and in the view 7 ms later, and nothing more once the shell was
   hidden. `PlayerView::part` moves in whole seconds: with fractions every
   message made another view, at 24 a second with the paint.
 - **Covers on the web** are fetched with `curl`, http and https only, 8 s and
   10 MB at most, into `$XDG_RUNTIME_DIR/hyprshell-covers`, which goes at
-  logout. `image` has jpeg, webp and bmp since the pictures
-  as wallpaper; no such cover was tried.
+  logout; the 20 newest are kept. A cover is known by its bytes, never by the ending
+  of its file: Spotify's address has none, and iced's `Handle::from_path` then
+  shows nothing. `music::picture` reads it, for the readout and for the lock.
 - **Testing:** `cargo test -p hyprshell-core media -- --include-ignored --skip
   bench --skip session_bus`. For a shell on the bench:
   `HYPRSHELL_TEST_BUS=<address> cargo test -p hyprshell-core
@@ -1586,8 +1587,9 @@ session's scratchpad (`final-lock/`), not in the repo.
   directly above the day and night plate (`lock.js`, `if (M)`). The player is
   the one the bar would show.
 - **The lock never fetches a cover.** It shows a file cover, or one the shell
-  fetched before (`cover::fetched`), else a piece of the paint whose phase is
-  the track's position: it moves while it plays.
+  fetched, also one that comes while the lock is up (`awaited` watches the
+  folder), else a piece of the paint whose phase is the track's position: it
+  moves while it plays.
 - **A cover picture** has the plate's own colour as a ring around it, which
   cuts the design's ellipse out of it (iced's image has round corners only).
   The ring is the first-layer-sized part of its `stack!`: with the picture
@@ -1645,10 +1647,8 @@ session's scratchpad (`final-lock/`), not in the repo.
 ## The assistant's functions: facts verified (2026-12-28)
 
 Typed at on H1 with a stand-in `claude` and a loopback Ollama that calls tools.
-No real Ollama answered. The real `claude` 2.1.358 was asked once, by hand with
-the shell's flags: "reply with the single word ok" gave `ok` after 1.9 s, and
-its stream is the one in `ask/claude.rs`'s tests. A real `--resume` was never
-tried.
+No real Ollama answered. The real `claude` 2.1.358 was asked four times: see
+"Claude's tools".
 
 - **Files:** `hyprshell-core/src/ask/`: `mod.rs` the conversation, the typed
   commands and `work` (does a `Job` on its own thread), `ollama.rs`,
@@ -1656,7 +1656,7 @@ tried.
   The widgets did not change: a command is a question, its answer a line.
 - **Claude** (`[ask] backend = "claude"`; Ollama is the default) runs once per
   question in `/tmp/hyprshell-claude` (mode 700, refused when somebody else
-  owns it), with no tools, MCP servers, settings, hooks or CLAUDE.md. The
+  owns it), without the user's settings, MCP servers, hooks or CLAUDE.md. The
   question goes through its input, so `ps` does not show it.
 - **What the program adds by itself,** read in its own transcript: the account's
   email address, the folder, platform, shell, kernel version and date. No
@@ -1671,12 +1671,13 @@ tried.
 - **`/clear` ends the process,** with its whole group: 1 before, 0 after 0.3 s.
   `kill -9` on the shell ends it too (`setpriv --pdeathsig KILL`). Closing the
   panel does not. An Ollama is hung up on at its next piece, not before.
-- **Tools only for an Ollama on loopback, and there only for a model that runs on
+- **An Ollama has tools only on loopback, and there only for a model that runs on
   this machine:** the config and the output of commands would cross the network
-  otherwise. Reading the config is answered at
+  without a word otherwise. For it, reading the config is answered at
   once, four times per question at most. A change is tried against the config's
   rules before it is shown. A command with invisible characters is refused.
-- **Nothing is done without `/approve`,** in a dry run not even then.
+- **Nothing is done without a yes** unless `[ask] approve` is `auto`, in a dry run
+  not even then.
 - **`config::write_key`** changes one key and nothing else in the file.
 - **`chat.json`** beside `notifications.json` is written with every question and
   every end; proposals are not in it. `/save` writes to `chats/`.
@@ -2380,19 +2381,64 @@ ask say of its look and of `/save`.
   sent what stood in the field below. The key path alone acts.
 - **A quad under a plate:** the rule in the list of models is a `Plate`, as a filled
   container was not seen.
-- **`run` on a block** (sh, bash, zsh, fish) only makes a proposal; the
+- **`run` on a block** (sh, bash, zsh, fish) only makes a proposal, unless `approve`
+  is `auto`; the
   same block twice makes one. It is started as `bash -c` after a yes, and has no
   `always`. What the assistant asks for is a list of arguments, started without a shell.
 - **`always`** is kept for the path of the program, until the shell ends, and is not
   offered for a program that starts others (`find`, `env`, `sudo`, shells).
 - **Chats:** one `.jsonl` for each in `[ask] chats`. A dry run has no folder under the
   user's home. Opening one does not write it.
-- **Tools:** with Claude, or an Ollama that is not on this machine, the button says
-  `no tools` whatever is switched on. `web` and `screen` are switches with nothing behind
-  them: `not yet`.
+- **Tools:** with an Ollama that is not on this machine the button says `no tools`
+  whatever is switched on. `screen` is a switch with nothing behind it, and so is `web`
+  for an Ollama: `not yet`.
 - **Escape** closes the list first, then the panel. A list of models or tools takes the
   arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
 - **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
+
+## Marking text in ask: facts verified (2026-12-29)
+
+On H1 and at scale 1.25, day and night, dragged with `wlpointer`, read with `wl-paste`.
+
+- **`passage.rs`:** `Passage` is a text that can be marked (paragraph, bubble, code,
+  cell of a table), `Marker` lies around the thread and owns the mark, which goes over
+  as many of them as the pointer does. A double click takes a word. Ctrl+c is a widget
+  operation (`passage::marked`), so the text is only put together then.
+- **No crate:** `iced_selection` 0.5 marks inside one widget only and takes the presses
+  that the links and buttons need.
+- **The field keeps the keyboard.** A key that is for the field, or a press elsewhere,
+  ends the mark (`main::copies`, `App::unmark`).
+- **Cost:** at 200 pieces a second 187 to 210 ms of CPU per second for the whole shell,
+  against 185 to 187 of the build before; open at rest 24 against 22.
+
+## Claude's tools: facts verified (2026-12-29)
+
+The real program was asked three times from a dry run on the bench (sonnet): it
+searched the web for a year, read a file of the bench after `/approve`, and refused to
+write a program. The second and third went on with `--resume`. Everything else ran
+against the real program with a stand-in for the service on loopback
+(`ANTHROPIC_BASE_URL`), or a script. **No command that an assistant wanted ever ran.**
+
+- **`door.rs`:** `claude` starts `hyprshellctl tools <socket>`, which carries lines
+  to a socket of that one question; MCP is answered in the shell. It is not the socket
+  of the commands: it lies in the 0700 folder, goes with the question, and the kernel
+  names the process at the other end, which must descend from that `claude`. A call can
+  only wish. Nothing on any socket can say yes, so no program can approve for the user.
+  What a process of the user could do before, it can do now, and no more.
+- **`--safe-mode` drops `--mcp-config` without a word.** `--restricted` with
+  `--strict-mcp-config` and an empty `--setting-sources` keeps the user's files out as
+  well: a CLAUDE.md in the folder was not in the request.
+- **A tool may wait for hours:** `CLAUDE_CODE_MCP_TOOL_IDLE_TIMEOUT=0`, or the program
+  gives up after 30 minutes. `alwaysLoad` spares it a search for the tools.
+- **One question, one `claude`:** it stays pending while a permit stands. `stop`, a
+  new chat or its end drop what it waits for, and the process and socket are gone.
+- **`[ask] approve = "ask"`:** `Tool::asks` says what waits. For Claude also a file and
+  the config, because they go to Anthropic; the web never. `"auto"`: nothing waits but
+  what names `sudo`, `sudoedit`, `doas`, `su`, `pkexec` or `run0` anywhere, and
+  `tools::LATER`, the keys that start a program or send something later.
+- **Refused in both:** characters nobody can see, `ask.tools` and `ask.approve`.
+- **`INSTRUCTION`** is told to both backends: this system and general questions, short,
+  no coding from here. A file in `[ask] prompt` takes its place, that line included.
 
 ## The bar's music and weather readouts: facts verified (2026-12-29)
 
@@ -2419,7 +2465,7 @@ monitors, and Open-Meteo itself was never asked.
   two decimals. The answer is kept in the state folder and shown with its time
   for a day. A dry run asks only a server on loopback.
 - **Not seen on a screen:** a pin, Esc and the click elsewhere, the readout going
-  after 180 ms, a cover picture, several players, a title that is cut, a failed
+  after 180 ms, several players, a title that is cut, a failed
   request, the answer read from the disk, scale 1.25, and the cost. The core's
   tests hold the rules of opening, pinning and leaving.
 
