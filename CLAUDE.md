@@ -1161,6 +1161,16 @@ never read. Not run on his session.
   one inside GTK 4, plus Quickshell's few that are not single emoji. Names have
   only signs that Slate Grid has: `&`, brackets, `*`, `#` and accents leave a
   hole or another font's glyph.
+- **`::` looks among the glyphs of a Nerd Font** (`apps/nerd.rs`, 2026-12-29): the rows
+  of emoji, `Row::Emoji { nerd: true }`, with Nerd Fonts' own name as the note.
+  `home`, `md home`, `md-home` and `nf-md-home` all find `md-home`. The key of the emoji
+  closes run there too. `apps/nerd.tsv` has 10995 names for 10617 glyphs, written by
+  `tools/nerd.py` from the `glyphnames.json` of 3.5.1, the version installed here: take
+  the new one when the font moves on. One search takes under 2 ms, all rows made.
+- **Their tile names its font** (`NERD` in `hyprshell/src/run.rs`): `Symbols Nerd Font`, else
+  another installed Nerd Font. cosmic-text's own choice for a private codepoint is any
+  font that has it, and Material Symbols has other pictures there. Without a Nerd Font
+  the rows are there and copy, the pictures are not to be trusted (not tried).
 - **Emoji show in color, 192 of 1924 do not.** cosmic-text falls back to DejaVu
   Sans Bold first, which has the smileys and the old symbols in black and white;
   the rest comes from Twemoji. Naming a font for the tile would change that:

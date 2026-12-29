@@ -143,7 +143,7 @@ up and down; nothing shows it.
 - **Ready:** `Run::page()`, `top_row`, `rows` in `hyprshell-core/src/run.rs`.
   `MatchesView` in `view.rs` needs two more numbers.
 
-**One kind only, and the empty row.** With `:`, `;`, `>`, `=`, `$` or `?` typed
+**One kind only, and the empty row.** With `:`, `::`, `;`, `>`, `=`, `$` or `?` typed
 first, run looks in one place only. When it has nothing it shows a row like
 `command` and `web`.
 

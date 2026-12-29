@@ -344,7 +344,7 @@ such a section differs from this one, it counts. The other 17 are in `docs/to-de
 
 ### What works today
 
-- **Run:** `:` emoji, `;` clipboard history, `>` `=` `$` `?` for one kind only,
+- **Run:** `:` emoji, `::` Nerd Font glyphs, `;` clipboard history, `>` `=` `$` `?` for one kind only,
   `/` actions and your own scripts, units and functions through `qalc`,
   sub-actions of apps, a web search without some sites, a click on a window goes to it
   and the middle button closes it.

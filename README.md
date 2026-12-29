@@ -9,7 +9,7 @@ The Hyprcustom widget and shell system
 | Command | Does |
 |---|---|
 | `run` | opens or closes run: apps, commands, sums, units, web search, `/` actions, previews of the workspaces |
-| `emoji`, `clipboard` | run on the emoji, or on the clipboard history |
+| `emoji`, `clipboard` | run on the emoji (a second `:` for the glyphs of a Nerd Font), or on the clipboard history |
 | `ask` | opens or closes the panel on the left: a chat with a local Ollama, or with Claude through the `claude` program; `/` lists what can be typed |
 | `control` | opens or closes the panel on the right: sliders, buttons, notifications, agenda, color menu |
 | `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel |
