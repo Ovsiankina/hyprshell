@@ -27,7 +27,7 @@ use hyprshell_core::sysbus::Stop;
 use hyprshell_core::osk::touch::Touches;
 use hyprshell_core::polkit;
 use hyprshell_core::tray;
-use hyprshell_core::updates::Updates;
+use hyprshell_core::updates::{self, Updates};
 use hyprshell_core::vitals::{Sampler, Vital};
 use hyprshell_core::inks;
 use hyprshell_core::wall;
@@ -41,7 +41,7 @@ use std::hash::{Hash, Hasher};
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -749,15 +749,34 @@ pub fn beat(at: SystemTime) -> Subscription<Message> {
     })
 }
 
-/// Pending updates, counted on a long timer and never at start.
+/// Pending updates: a moment after the start, then on a long timer, and once
+/// pacman has been quiet for a moment, whoever started it.
 pub fn updates(minutes: u32) -> Subscription<Message> {
+    /// For the whole process: the bar shown again, or a config read again,
+    /// starts this stream anew and must not count anew.
+    static LAST: Mutex<Option<(Instant, Updates)>> = Mutex::new(None);
+    fn last() -> MutexGuard<'static, Option<(Instant, Updates)>> {
+        LAST.lock().unwrap_or_else(PoisonError::into_inner)
+    }
     Subscription::run_with(minutes, |minutes| {
         let every = Duration::from_secs(u64::from(*minutes) * 60);
         stream::channel(1, async move |mut out| {
+            let lock = session::pacman_lock();
+            let (tx, mut changes) = mpsc::channel(1);
+            // Without pacman there is no such folder, and nothing to wait for.
+            let _watcher = watch_file(&lock, None, tx.clone()).map_err(|e| tracing::debug!("cannot watch {}: {e}", lock.display()));
+            let mut due = updates::next(*last(), every, Instant::now());
             loop {
-                tokio::time::sleep(every).await;
-                let Ok(updates) = tokio::task::spawn_blocking(Updates::check).await else { return };
-                if out.send(Message::Updates(updates)).await.is_err() {
+                if tokio::time::timeout_at(due.into(), changes.next()).await.is_ok() {
+                    // The lock comes and goes several times in one upgrade.
+                    due = Instant::now() + if lock.exists() { every } else { updates::SOON };
+                    continue;
+                }
+                let Ok(found) = tokio::task::spawn_blocking(Updates::check).await else { return };
+                tracing::info!("updates: {found:?}");
+                *last() = Some((Instant::now(), found));
+                due = updates::next(*last(), every, Instant::now());
+                if out.send(Message::Updates(found)).await.is_err() {
                     return;
                 }
             }

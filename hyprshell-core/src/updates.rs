@@ -1,9 +1,26 @@
 //! Pending package updates for the bar: two counts, pacman and aur, never a
 //! sum. `checkupdates` (pacman-contrib) and `yay -Qua` print one package per
 //! line. Both fetch from the network, so the shell runs [`Updates::check`] on
-//! a long timer and on a worker thread, never at start.
+//! a worker thread when [`next`] says: a moment after the start, then on a long
+//! timer, and after pacman changed something.
 
+use crate::control::stand_in;
 use std::process::{Command, Stdio};
+use std::time::{Duration, Instant};
+
+/// After the start of the shell, and after pacman's last change.
+pub const SOON: Duration = Duration::from_secs(10);
+/// When neither count came, as before the network is up.
+const AGAIN: Duration = Duration::from_secs(300);
+
+/// When to count next, from when it was last done and what came of it.
+pub fn next(last: Option<(Instant, Updates)>, every: Duration, now: Instant) -> Instant {
+    match last {
+        None => now + SOON,
+        Some((at, Updates { pacman: None, aur: None })) => at + every.min(AGAIN),
+        Some((at, _)) => at + every,
+    }
+}
 
 /// `None` means not known: the program is missing or it failed. Never shown
 /// as zero.
@@ -43,8 +60,9 @@ pub fn aur_count(code: Option<i32>, stdout: &str, stderr: &str) -> Option<u32> {
 /// could not be started.
 fn run(program: &str, args: &[&str]) -> Option<(Option<i32>, String, String)> {
     // `timeout` ends a download that hangs (exit 124, which counts as no
-    // answer), so one dead network does not stop the counter for good.
-    match Command::new("timeout").arg("300").arg(program).args(args).stdin(Stdio::null()).output() {
+    // answer), so one dead network does not stop the counter for good. Nobody
+    // waits for the number: everything else goes first.
+    match Command::new("nice").args(["-n", "19", "timeout", "300", &stand_in(program)?]).args(args).stdin(Stdio::null()).output() {
         Ok(out) => Some((
             out.status.code(),
             String::from_utf8_lossy(&out.stdout).into_owned(),
@@ -130,8 +148,19 @@ mod tests {
     }
 
     #[test]
+    fn it_counts_soon_after_the_start_and_then_once_a_period() {
+        let (now, hour) = (Instant::now(), Duration::from_secs(3600));
+        let known = Updates { pacman: Some(0), aur: None };
+        assert_eq!(next(None, hour, now), now + SOON);
+        // The bar shown again or a config read again does not count anew.
+        assert_eq!(next(Some((now, known)), hour, now + SOON), now + hour);
+        assert_eq!(next(Some((now, Updates::default())), hour, now), now + AGAIN, "the network was not up yet");
+        assert_eq!(next(Some((now, Updates::default())), SOON, now), now + SOON);
+    }
+
+    #[test]
     fn a_missing_program_is_unknown() {
-        // `timeout` reports 127 for it; neither counter reads that as a number.
+        // `timeout` reports 127 for it, and `nice` passes that on; neither counter reads that as a number.
         let (code, out, err) = run("hyprshell-test-no-such-program", &[]).unwrap();
         assert_eq!((pacman_count(code, &out), aur_count(code, &out, &err)), (None, None));
     }

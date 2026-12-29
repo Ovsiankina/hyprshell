@@ -366,7 +366,7 @@ pub struct Bar {
     pub swirl: bool,
     /// How many numbered dots the workspaces cell has.
     pub workspaces: u32,
-    /// How often pending updates are counted. Never at start.
+    /// How often pending updates are counted, from ten seconds after the start.
     pub updates_minutes: u32,
     /// The bar is only there while the pointer is at the bottom edge or a
     /// menu is open, and then lies over the windows.

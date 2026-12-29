@@ -420,8 +420,13 @@ inside the nested compositor without moving David's pointer.
   (it needs two samples). At 100% load the cpu cell turned red; at 74 degrees
   the temp cell turned `swirl-3`.
 - **Media** is a blocking MPRIS reader on its own thread (zbus 5, blocking
-  API). **Updates** run `checkupdates` and `yay -Qua` every
-  `bar.updates_minutes`, never at start, so the cell is absent until then.
+  API). **Updates** run `checkupdates` and `yay -Qua` ten seconds after the start and
+  then every `bar.updates_minutes`, with `nice`, once for the process: a hide and show
+  or a config reload counts nothing anew. Ten seconds after pacman's lock went for the
+  last time they are counted again (inotify), whoever ran the upgrade; the terminal of
+  the click cannot be waited for, `kitty -1` hands over and ends. With neither count,
+  as without a network, it tries again after five minutes. A dry run counts only
+  with stand-ins for both, because the real ones ask the network.
 - **The weather cell is off** until `[weather] at` names a place; see
   "The bar's readout, status and weather".
 - **With `swirl = still`** the bar on H1 submitted 161 frames in 10 s: 15 per

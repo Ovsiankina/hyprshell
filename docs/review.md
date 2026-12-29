@@ -1815,3 +1815,13 @@ Quickshell's `hoverRegionWidth`, 2 pixels.
   one word in the config, or the control menu's tile
 - Between your two monitors the pointer passes over the upper one's strip without
   stopping. A fast pass does not bring its bar, in Quickshell neither
+
+### Pending updates
+
+The first count came an hour after the start. It comes after ten seconds now.
+
+- **Ruling:** the design says never at start. David's words win. Cost: one download of
+  pacman's lists at every login, with the lowest priority
+- An upgrade made while the shell is hidden is noticed at the next count only
+- The cell stays with `0` and `0` when everything is up to date, and has one icon when
+  only one count is known
