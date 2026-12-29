@@ -1,5 +1,5 @@
-//! The mark that flashes in the middle of a window that gets the focus: one of
-//! ten needles, another one every time.
+//! The star that flashes in the middle of a window that gets the focus: three,
+//! four or five needles, another one every time.
 
 use crate::color::Rgba;
 use crate::hypr;
@@ -9,49 +9,14 @@ use std::time::Duration;
 
 /// From tip to tip, in logical pixels.
 pub const SIZE: u32 = 96;
-/// The most corners a shape has.
-pub const MAX_CORNERS: usize = 16;
-/// The corners of a shape around its middle, y down: 1 is half of [`SIZE`].
-pub type Corners = &'static [[f32; 2]];
-
-/// Shapes of the password field (`shapes.rs`) with every corner a point.
-const SHAPES: [Corners; 10] = [
-    // star
-    &[[0.0, -1.0], [0.15, -0.15], [1.0, 0.0], [0.15, 0.15], [0.0, 1.0], [-0.15, 0.15], [-1.0, 0.0], [-0.15, -0.15]],
-    // tri
-    &[[0.0, -1.0], [0.18, -0.1], [0.87, 0.5], [0.0, 0.21], [-0.87, 0.5], [-0.18, -0.1]],
-    // kite
-    &[[0.0, -1.0], [0.3, 0.0], [0.0, 1.0], [-0.3, 0.0]],
-    // hex
-    &[
-        [0.0, -1.0], [0.13, -0.225], [0.87, -0.5], [0.26, 0.0], [0.87, 0.5], [0.13, 0.225],
-        [0.0, 1.0], [-0.13, 0.225], [-0.87, 0.5], [-0.26, 0.0], [-0.87, -0.5], [-0.13, -0.225],
-    ],
-    // burst
-    &[
-        [0.0, -1.0], [0.1, -0.24], [0.42, -0.42], [0.24, -0.1], [1.0, 0.0], [0.24, 0.1], [0.42, 0.42], [0.1, 0.24],
-        [0.0, 1.0], [-0.1, 0.24], [-0.42, 0.42], [-0.24, 0.1], [-1.0, 0.0], [-0.24, -0.1], [-0.42, -0.42], [-0.1, -0.24],
-    ],
-    // cross
-    &[[0.7, -0.7], [0.21, 0.0], [0.7, 0.7], [0.0, 0.21], [-0.7, 0.7], [-0.21, 0.0], [-0.7, -0.7], [0.0, -0.21]],
-    // leaf
-    &[[0.7, -0.7], [0.3, 0.1], [-0.7, 0.7], [-0.1, -0.3]],
-    // step
-    &[[0.25, -1.0], [-0.42, 0.14], [-0.05, 0.08], [-0.25, 1.0], [0.42, -0.14], [0.05, -0.08]],
-    // splat
-    &[[-0.15, -1.0], [0.1, -0.28], [0.8, -0.6], [0.3, -0.08], [0.95, 0.3], [0.22, 0.2], [0.1, 0.95], [-0.1, 0.25], [-0.9, 0.45], [-0.22, -0.12]],
-    // drip
-    &[[0.0, -0.7], [0.14, -0.32], [0.6, -0.3], [0.18, -0.06], [0.0, 1.0], [-0.18, -0.06], [-0.6, -0.3], [-0.14, -0.32]],
-];
+/// How many branches, and whether it stands on its head: half a branch further.
+const SHAPES: [(u8, bool); 6] = [(3, false), (3, true), (4, false), (4, true), (5, false), (5, true)];
 
 /// The line around it is white in both modes, as David wants it.
 const LINE: Rgba = Rgba::new(1.0, 1.0, 1.0, 1.0);
-/// It comes out of its dither, stands whole, and goes back into it.
-const COME: Duration = Duration::from_millis(30);
-const HOLD: Duration = Duration::from_millis(70);
-const GO: Duration = Duration::from_millis(120);
-/// How much of it is missing in its first frame.
-const FIRST: f32 = 0.5;
+/// It is whole at once, to be seen, and then the dither takes it.
+const HOLD: Duration = Duration::from_millis(50);
+const GO: Duration = Duration::from_millis(80);
 /// Hyprland slides a workspace in: a mark during that is not seen.
 // shortcut: the speed of `workspaces` in the user's Hyprland config, ask Hyprland for it when that changes often
 const LAND: Duration = Duration::from_millis(420);
@@ -80,7 +45,9 @@ pub struct StarView {
     pub output: String,
     /// See [`Flash::at`].
     pub at: (i32, i32),
-    pub corners: Corners,
+    pub branches: u8,
+    /// Half a branch further.
+    pub turned: bool,
     /// How much of it the dither has taken: 0 is whole, 1 is nothing.
     pub gone: f32,
     pub fill: Rgba,
@@ -125,12 +92,9 @@ impl State {
         let f = self.star.flash.as_ref().filter(|f| self.stars() && self.monitors.contains_key(&f.output))?;
         let pace = self.config.motion.pace().decor;
         let since = self.now.checked_sub(f.from)?;
-        let [come, hold, go] = [COME, HOLD, GO].map(|d| d.mul_f32(pace));
-        let gone = match since.checked_sub(come) {
-            None => FIRST * (1.0 - since.div_duration_f32(come)),
-            Some(stands) => stands.saturating_sub(hold).div_duration_f32(go),
-        };
-        (gone < 1.0).then(|| StarView { output: f.output.clone(), at: f.at, corners: SHAPES[self.star.shape], gone, fill, line: LINE })
+        let gone = since.saturating_sub(HOLD.mul_f32(pace)).div_duration_f32(GO.mul_f32(pace));
+        let (branches, turned) = SHAPES[self.star.shape];
+        (gone < 1.0).then(|| StarView { output: f.output.clone(), at: f.at, branches, turned, gone, fill, line: LINE })
     }
 
     /// When it comes, if it waits.
@@ -178,32 +142,29 @@ mod tests {
         assert!(s.star_focus(Some("0x1".into())));
         put(&mut s, 0);
         let v = view(&s).unwrap();
-        assert_eq!((v.output.as_str(), v.at, v.gone), ("DP-2", (7 + 500 - 48, 7 + 300 - 48), FIRST));
+        assert_eq!((v.output.as_str(), v.at, v.gone), ("DP-2", (7 + 500 - 48, 7 + 300 - 48), 0.0));
         let ink = Rgba::new(0.1, 0.2, 0.3, 1.0);
         let inked = s.star_view(ink).unwrap();
         assert_eq!((inked.fill, inked.line), (ink, LINE));
         assert!(s.view_model().motion);
-        s.advance(ms(9030));
+        s.advance(ms(9050));
         assert_eq!(view(&s).unwrap().gone, 0.0, "whole");
-        s.advance(ms(9160));
+        s.advance(ms(9090));
         assert!((0.1..0.9).contains(&view(&s).unwrap().gone));
-        s.advance(ms(9220));
+        s.advance(ms(9130));
         assert_eq!(view(&s), None);
         assert!(!s.view_model().motion, "nothing runs after it");
     }
 
     #[test]
-    fn no_shape_comes_twice_in_a_row_and_all_fit() {
+    fn no_shape_comes_twice_in_a_row() {
         let mut s = state();
         let mut last = None;
         for _ in 0..200 {
             put(&mut s, 0);
-            let corners = view(&s).unwrap().corners;
-            assert_ne!(last.replace(corners), Some(corners));
-        }
-        for corners in SHAPES {
-            assert!(corners.len() <= MAX_CORNERS);
-            assert!(corners.iter().flatten().all(|v| v.abs() <= 1.0));
+            let v = view(&s).unwrap();
+            let shape = (v.branches, v.turned);
+            assert_ne!(last.replace(shape), Some(shape));
         }
     }
 
@@ -226,7 +187,7 @@ mod tests {
         assert_eq!((vm.star, vm.motion), (None, false), "no frames while it waits");
         assert!(vm.wake.is_some_and(|w| w <= ms(9420)));
         s.advance(ms(9420));
-        assert_eq!(view(&s).unwrap().gone, FIRST);
+        assert_eq!(view(&s).unwrap().gone, 0.0);
     }
 
     #[test]

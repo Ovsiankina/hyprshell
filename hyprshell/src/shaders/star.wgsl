@@ -12,7 +12,7 @@ struct Uniforms {
     // physical px, how much is gone: 0 is whole, 1 is nothing.
     info: vec4<f32>,
     // x, y around the middle, 1 = half the surface.
-    corners: array<vec4<f32>, 16>,
+    corners: array<vec4<f32>, 10>,
 };
 
 @group(0) @binding(0) var<uniform> u: Uniforms;

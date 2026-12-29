@@ -1,14 +1,19 @@
-//! The mark on a window that gets the focus (`hyprshell_core::star` has the
-//! shapes and the times): one quad, the shape and its dither in the shader.
+//! The star on a window that gets the focus (`hyprshell_core::star` has the
+//! times): one quad, the shape and its dither in the shader.
 
 use crate::swirl::{pipeline, slot};
-use hyprshell_core::star::{MAX_CORNERS, StarView};
+use hyprshell_core::star::StarView;
 use iced::widget::shader::{self, Viewport};
 use iced::{Element, Length, Rectangle, mouse, wgpu};
+use std::f32::consts::PI;
 
 /// The white line, and a cell of the dither, in logical pixels.
-const LINE: f32 = 1.25;
+const LINE: f32 = 1.0;
 const CELL: f32 = 2.0;
+/// Half the width of a branch at its foot: 1 is its length.
+const THIN: f32 = 0.07;
+/// A tip and a waist for each of five branches.
+const MAX_CORNERS: usize = 10;
 
 #[derive(Debug, Clone)]
 pub struct Needles(StarView);
@@ -57,14 +62,17 @@ impl shader::Primitive for Needles {
         let s = viewport.scale_factor();
         let v = &self.0;
         let mut corners = [[0.0; 4]; MAX_CORNERS];
-        for (to, [x, y]) in corners.iter_mut().zip(v.corners) {
-            *to = [*x, *y, 0.0, 0.0];
+        let step = PI / f32::from(v.branches);
+        for (i, to) in corners.iter_mut().take(2 * usize::from(v.branches)).enumerate() {
+            let far = if i % 2 == 0 { 1.0 } else { THIN / step.sin() };
+            let (x, y) = (step * (i as f32 + f32::from(v.turned))).sin_cos();
+            *to = [x * far, -y * far, 0.0, 0.0];
         }
         let uniforms = Uniforms {
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],
             fill: v.fill.premultiplied(),
             line: v.line.premultiplied(),
-            info: [v.corners.len() as f32, LINE * s, (CELL * s).round().max(1.0), v.gone],
+            info: [2.0 * f32::from(v.branches), LINE * s, (CELL * s).round().max(1.0), v.gone],
             corners,
         };
         queue.write_buffer(&p.slot.0, 0, bytemuck::bytes_of(&uniforms));
