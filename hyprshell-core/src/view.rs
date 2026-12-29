@@ -244,15 +244,17 @@ pub struct QuitView {
     /// Logical size of the output.
     pub size: (u32, u32),
     pub parts: Parts<f32>,
+    pub entries: Vec<crate::session::Action>,
     /// How far each entry still is above its place.
     pub rows: Vec<f32>,
     pub selected: usize,
     /// False once it was told to close: it is still on screen, leaving, and
     /// must hold neither the keyboard nor the pointer.
     pub open: bool,
-    /// What speaks against ending the session now. The menu itself does not
-    /// show it yet; a card beside it does.
-    pub warnings: Vec<crate::session::Warning>,
+    /// The program that would stop halfway if the session ended now.
+    pub busy: Option<String>,
+    /// The selected entry asks `sure?`.
+    pub sure: bool,
 }
 
 /// Snip or record on one monitor.
@@ -714,10 +716,12 @@ impl ViewModel {
                 phase,
                 size: state.monitors.get(&q.output)?.size,
                 parts: q.parts_at(now),
+                entries: q.entries.clone(),
                 rows: q.rows.iter().map(|r| r.value(now)).collect(),
                 selected: q.selected,
                 open: q.open,
-                warnings: q.warnings.clone(),
+                busy: q.busy(state.recording()).map(String::from),
+                sure: q.sure(state.recording()),
             })
         });
         let game = state.game.as_ref().filter(|_| state.visible).and_then(|g| game_view(state, g, &palette, &time)).map(Arc::new);
@@ -2109,13 +2113,13 @@ mod tests {
         let vm = s.view_model();
         let quit = vm.quit.as_ref().unwrap();
         assert_eq!((quit.output.as_str(), quit.size, quit.selected, quit.open), ("DP-3", (3440, 1440), 0, true));
-        assert_eq!(quit.rows, vec![1.0; 5]);
+        assert_eq!((quit.rows.clone(), quit.entries.clone()), (vec![1.0; 7], Action::ALL.to_vec()));
         assert!(vm.motion);
 
         s.open_quit_mut().unwrap().step(1);
         s.open_quit_mut().unwrap().step(1);
         assert_eq!(s.view_model().quit.unwrap().selected, 2);
-        assert_eq!(s.quit_pick(), Some(Action::LogOut));
+        assert_eq!(s.quit_pick(), Some(Action::Hibernate));
         assert!(!s.quit_open());
         assert_eq!(s.quit_pick(), None, "a leaving menu takes no input");
         assert!(!s.view_model().quit.unwrap().open);
@@ -2125,21 +2129,28 @@ mod tests {
     }
 
     #[test]
-    fn warnings_are_a_card_for_as_long_as_the_quit_menu_is_open() {
-        use crate::session::Warning::*;
+    fn the_quit_menu_has_what_the_machine_can_do_and_asks_once_more() {
+        use crate::session::{Action, Running};
         let mut s = state();
-        assert_eq!(s.quit_warned(vec![Download]), None, "it was closed meanwhile");
+        s.can = vec![Action::Lock, Action::ShutDown];
+        s.quit_found(Running { package: Some("yay".into()), download: None });
+        assert!(s.quit.is_none(), "it was closed meanwhile");
         s.open_quit("DP-3");
-        assert_eq!(s.quit_warned(vec![]), None);
-        let note = s.quit_warned(vec![PackageManager, Download]).unwrap();
-        assert_eq!((note.title.as_str(), note.body.as_str(), note.transient), (PackageManager.text(), Download.text(), true));
-        assert_eq!(s.view_model().quit.unwrap().warnings, [PackageManager, Download]);
-        let _ = s.note_arrived(note, Some("DP-3".into()));
-        s.end_quit_warning();
-        assert_eq!(s.notes.history().len(), 1);
-        s.close_quit();
-        s.end_quit_warning();
-        assert!(s.notes.history().is_empty());
+        let seen = |s: &State| s.view_model().quit.map(|q| (q.entries.len(), q.busy, q.sure)).unwrap();
+        assert_eq!(seen(&s), (2, None, false));
+        s.quit_found(Running { package: Some("yay".into()), download: None });
+        assert_eq!(seen(&s), (2, Some("yay".into()), false));
+        s.open_quit_mut().unwrap().step(1);
+        assert_eq!(s.quit_pick(), None);
+        assert!(s.quit_open());
+        assert_eq!(seen(&s), (2, Some("yay".into()), true));
+        // It ended by itself: the word comes back, and one enter does it.
+        s.quit_found(Running::default());
+        assert_eq!(seen(&s), (2, None, false));
+        s.quit_held(vec!["backup".into()]);
+        assert_eq!(seen(&s).1, Some("backup".into()));
+        s.quit_held(vec![]);
+        assert_eq!(s.quit_pick(), Some(Action::ShutDown));
     }
 
     #[test]

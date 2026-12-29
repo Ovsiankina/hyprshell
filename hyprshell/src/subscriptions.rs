@@ -15,11 +15,13 @@ use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, light};
 use hyprshell_core::ctl::{self, Command};
 use hyprshell_core::hypr;
+use hyprshell_core::logind::Logind;
 use hyprshell_core::media::{MediaReader, cover};
 use hyprshell_core::net::NetReader;
 use hyprshell_core::system as machine;
 use hyprshell_core::pictures;
 use hyprshell_core::notify::{Event, Server};
+use hyprshell_core::session;
 use hyprshell_core::snip;
 use hyprshell_core::sysbus::Stop;
 use hyprshell_core::polkit;
@@ -366,6 +368,39 @@ pub fn battery(file: PathBuf) -> Subscription<Message> {
             Ok((reader, stop))
         };
         reader("battery", connect, Message::Battery)
+    })
+}
+
+/// The programs that block the shutdown, as logind says.
+pub fn blockers() -> Subscription<Message> {
+    Subscription::run(|| {
+        let connect = || {
+            let mut logind = Logind::connect().map_err(|e| e.to_string())?;
+            let stop = logind.stop().ok_or("it has no end")?;
+            Ok((logind, stop))
+        };
+        reader("logind", connect, |held| Message::QuitHeld(held.unwrap_or_default()))
+    })
+}
+
+/// What runs, looked for again whenever pacman starts or ends a change.
+pub fn package_lock() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let lock = session::pacman_lock();
+            let Some(dir) = lock.parent().filter(|dir| dir.is_dir()).map(Path::to_path_buf) else { return };
+            let (tx, mut rx) = mpsc::channel(1);
+            let _watcher = match watch_config(&lock, None, tx) {
+                Ok(watcher) => watcher,
+                Err(e) => return tracing::warn!("cannot watch {}: {e}", dir.display()),
+            };
+            while rx.next().await.is_some() {
+                let Ok(found) = tokio::task::spawn_blocking(session::running).await else { return };
+                if out.send(Message::QuitFound(found)).await.is_err() {
+                    return;
+                }
+            }
+        })
     })
 }
 

@@ -1,6 +1,7 @@
 //! Words on the sheet: the design's faces and sizes, how wide a text is, and
 //! the small shapes that go with them.
 
+use crate::face::Face;
 use crate::plate::Plate;
 use hyprshell_core::Rgba;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -37,6 +38,14 @@ pub fn code<'a>(words: String, color: Color) -> iced::widget::Text<'a> {
         .line_height(LineHeight::Absolute(type_::CODE.1.into()))
         .wrapping(Wrapping::None)
         .color(color)
+}
+
+/// A small tab on `swirl-3`: uppercase, the letters a little apart. iced has no
+/// letter spacing, so each is a widget.
+pub fn caption<'a, Message: Clone + 'a>(text: &str, slot: u32, p: &Palette) -> Element<'a, Message> {
+    let letters = text.to_uppercase().chars().map(|c| words(c.to_string(), type_::TEXT, type_::CAPTION, ink(p.on_swirl_3)).into()).collect::<Vec<_>>();
+    let line = container(iced::widget::Row::with_children(letters).spacing(0.6)).padding(iced::Padding::from([1.0, 12.0]));
+    Face::new(line).plate(chip(slot, p.swirl[2])).into()
 }
 
 pub const OUTLINE: f32 = 4.0;

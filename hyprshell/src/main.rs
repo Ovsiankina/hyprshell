@@ -50,6 +50,7 @@ use hyprshell_core::control::{Audio, Awake, Light, Night, Power, Write, Writer, 
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
 use hyprshell_core::controls::{Field, Known, Order, Tile};
 use hyprshell_core::jotter;
+use hyprshell_core::logind::Logind;
 use hyprshell_core::ctl::Command;
 use hyprshell_core::game::{Around, Ask, Extent, Game, Kept, Spot};
 use hyprshell_core::apps::Slash;
@@ -234,10 +235,13 @@ pub enum Message {
     Pressed(window::Id),
     /// A key went down or up on a surface, or the keyboard came or left.
     Key(window::Id, iced::Event),
-    /// The focused monitor, asked for when the quit menu is to open.
-    QuitAt(Option<String>),
-    /// What speaks against ending the session, looked for as the menu opened.
-    QuitWarned(Vec<session::Warning>),
+    /// The focused monitor when the quit menu is to open, what the machine
+    /// can do, and what runs.
+    QuitAt(Option<String>, Option<(Vec<session::Action>, Vec<String>)>, session::Running),
+    /// What runs has changed while the quit menu is open.
+    QuitFound(session::Running),
+    /// Who blocks the shutdown.
+    QuitHeld(Vec<String>),
     /// An arrow on a surface that holds the keyboard: down for 1, up for -1.
     Arrow(window::Id, isize),
     /// Tab, left or right on a surface that holds the keyboard: 1 or -1.
@@ -369,6 +373,8 @@ const KEEP_NOTES: Duration = Duration::from_secs(5);
 
 /// How long the programs get to end before the session does.
 const END_PROGRAMS: Duration = Duration::from_secs(5);
+/// How long the session may take to be locked before the machine sleeps.
+const LOCKED_WITHIN: Duration = Duration::from_secs(6);
 
 /// Three frames: what left the screen is off the next picture of it.
 const LEFT: Duration = Duration::from_millis(50);
@@ -469,8 +475,9 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((name.clone(), Role::Wall), place)
     });
     let quit = vm.quit.iter().map(|q| {
-        let margin = Margin { top: quit::top(q.size.1), ..Margin::default() };
-        ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(quit::SIZE.0, quit::SIZE.1), anchor: Anchor::Top, margin, zone: 0 })
+        let (w, h) = quit::size(q.entries.len());
+        let margin = Margin { top: quit::top(q.size.1, h), ..Margin::default() };
+        ((q.output.clone(), Role::Quit), Place { size: LayerSize::px(w, h), anchor: Anchor::Top, margin, zone: 0 })
     });
     let game = vm.game.iter().map(|g| {
         let place = Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 };
@@ -1060,7 +1067,7 @@ impl App {
                 let there = self.windows.keys().any(|(_, role)| *role == Role::Run);
                 Task::batch([self.reconcile(), if there { self.focus_run() } else { Task::none() }, self.read_clips()])
             }
-            Message::RunAt(_, None) | Message::SideAt(_, None) | Message::QuitAt(None) | Message::GameAt(None) => Task::none(),
+            Message::RunAt(_, None) | Message::SideAt(_, None) | Message::QuitAt(None, ..) | Message::GameAt(None) => Task::none(),
             Message::RunPicture(id, picture) => {
                 self.state.run_picture(&id);
                 self.pictures.insert(id, picture);
@@ -1113,26 +1120,43 @@ impl App {
                     self.state.close_quit();
                     self.reconcile()
                 } else {
-                    focused_monitor(Message::QuitAt)
+                    // Asked before it opens: a list that changes under the
+                    // hand would be picked from wrongly.
+                    worker(|| {
+                        let start = Instant::now();
+                        let output = hypr::ask_focused_monitor();
+                        let asked = Logind::connect().and_then(|logind| Ok((logind.can(), logind.blockers()?)));
+                        let asked = asked.map_err(|e| tracing::warn!("logind: {e}")).ok();
+                        let found = session::running();
+                        tracing::debug!("quit menu: asked for {:?}", start.elapsed());
+                        Some(Message::QuitAt(output, asked, found))
+                    })
                 }
             }
-            Message::QuitAt(Some(name)) => {
-                self.state.open_quit(&name);
-                Task::batch([self.reconcile(), blocking(session::warnings).map(Message::QuitWarned)])
-            }
-            Message::QuitWarned(warnings) => {
-                let output = self.state.quit.as_ref().map(|q| q.output.clone());
-                match self.state.quit_warned(warnings) {
-                    Some(mut note) => {
-                        toasts::cut(&mut note);
-                        self.update(Message::NoteArrived(note, output))
+            Message::QuitAt(Some(name), asked, found) => {
+                let held = match asked {
+                    Some((can, held)) => {
+                        self.state.can = can;
+                        held
                     }
-                    None => Task::none(),
-                }
+                    None => Vec::new(),
+                };
+                self.state.open_quit(&name);
+                self.state.quit_found(found);
+                self.state.quit_held(held);
+                self.reconcile()
+            }
+            Message::QuitFound(found) => {
+                self.state.quit_found(found);
+                self.reconcile()
+            }
+            Message::QuitHeld(held) => {
+                self.state.quit_held(held);
+                self.reconcile()
             }
             Message::Ctl(Command::Session(action)) => {
                 tracing::info!("hyprshellctl session: {}", action.name());
-                self.session(action)
+                self.session(action, false)
             }
             Message::Key(id, event) => {
                 let event = self.down.mark(event);
@@ -1143,6 +1167,7 @@ impl App {
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
+                    Some((_, Role::Quit)) => quit_key(event, id),
                     Some(_) => menu_key(event, id),
                     None => None,
                 };
@@ -1833,18 +1858,39 @@ impl App {
     fn quit_pick(&mut self) -> Task<Message> {
         if let Some(action) = self.state.quit_pick() {
             tracing::info!("quit menu: {}", action.name());
-            return Task::batch([self.reconcile(), self.session(action)]);
+            return Task::batch([self.reconcile(), self.session(action, false)]);
         }
         self.reconcile()
     }
 
     /// Do it to the session. When that ends it, what is not in a file yet
-    /// goes there first, then the programs end, then the session.
-    fn session(&self, action: session::Action) -> Task<Message> {
+    /// goes there first, then the programs end, then the session. A machine
+    /// that cannot be locked does not go to sleep, unless it `must`.
+    fn session(&self, action: session::Action, must: bool) -> Task<Message> {
         let provider = self.state.provider;
         let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
         let chat = self.chat_read.then(|| self.state.ask.chat());
         let run = move || {
+            let failed = |title: &str, e: String| {
+                tracing::error!("{}: {title}: {e}", action.name());
+                let note = Note { id: u32::MAX - 4, ..own_note("session", title.into(), &e, None) };
+                Some(Message::Tell(note, hypr::ask_focused_monitor()?, None))
+            };
+            if action.locks_first() {
+                let locked = || hypr::request("locked").is_ok_and(|reply| reply.trim() == "true");
+                // Nothing locks in a dry run.
+                let at_most = if dry_run() { Duration::ZERO } else { LOCKED_WITHIN };
+                let open = match session::lock_first(locked, at_most, apps::spawn) {
+                    Ok(true) => None,
+                    Ok(false) => Some("the lock screen did not come".to_string()),
+                    Err(e) => Some(e.to_string()),
+                };
+                match open {
+                    Some(e) if !must && !dry_run() => return failed("still awake", e),
+                    Some(e) => tracing::warn!("{}: {e}", action.name()),
+                    None => {}
+                }
+            }
             if action.ends() {
                 if let (Some(chat), Some(path)) = (chat, Chat::path()) {
                     keep_chat(&path, &chat);
@@ -1863,11 +1909,9 @@ impl App {
                     Err(e) => tracing::warn!("{}: {e}", action.name()),
                 }
             }
-            if let Err(e) = action.run(provider, apps::spawn) {
-                tracing::error!("{}: {e}", action.name());
-            }
+            action.run(provider, apps::spawn).err().and_then(|e| failed("not done", e.to_string()))
         };
-        blocking(run).discard()
+        worker(run)
     }
 
     /// One of the commands of snip: open it, turn it into this kind, close it,
@@ -2028,7 +2072,7 @@ impl App {
         let sleep = match said.suspend {
             true => {
                 tracing::warn!("battery: {}% left, the machine goes to sleep", battery.percent);
-                self.session(session::Action::Sleep)
+                self.session(session::Action::Sleep, true)
             }
             false => Task::none(),
         };
@@ -2379,7 +2423,6 @@ impl App {
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
             self.frozen.clear();
         }
-        self.state.end_quit_warning();
         self.state.settle_bars();
         let mut new = self.state.view_model();
         // An agent that may show no card is none: polkit hears a dismissal
@@ -2662,6 +2705,10 @@ impl App {
                 Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
                 None => Subscription::none(),
             },
+            match self.vm.quit.as_ref().is_some_and(|q| q.open) {
+                true => Subscription::batch([subscriptions::blockers(), subscriptions::package_lock()]),
+                false => Subscription::none(),
+            },
             match self.vm.wake {
                 Some(at) => subscriptions::wake(self.epoch, at),
                 None => Subscription::none(),
@@ -2754,6 +2801,16 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
         Key::Character("j") if modifiers.control() => Some(Message::Arrow(id, 1)),
         Key::Character("k") if modifiers.control() => Some(Message::Arrow(id, -1)),
         _ => None,
+    }
+}
+
+/// The quit menu has no field, so `j` and `k` need no ctrl there.
+fn quit_key(event: iced::Event, id: window::Id) -> Option<Message> {
+    use iced::keyboard::{Event::KeyPressed, Key};
+    match &event {
+        iced::Event::Keyboard(KeyPressed { key: Key::Character(c), modifiers, .. }) if modifiers.is_empty() && c == "j" => Some(Message::Arrow(id, 1)),
+        iced::Event::Keyboard(KeyPressed { key: Key::Character(c), modifiers, .. }) if modifiers.is_empty() && c == "k" => Some(Message::Arrow(id, -1)),
+        _ => menu_key(event, id),
     }
 }
 
@@ -3147,6 +3204,11 @@ mod tests {
         for k in [ArrowUp, ArrowDown, ArrowLeft, ArrowRight].map(named) {
             assert!(game(k.clone(), true) && menu(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
+        for (k, by) in [("j", 1), ("k", -1)] {
+            assert!(matches!(quit_key(key(letter(k), true), id), Some(Message::Arrow(_, to)) if to == by), "quit {k}");
+            assert!(!menu(letter(k), false), "a letter that run types");
+        }
+        assert!(quit_key(key(named(Enter), true), id).is_none());
         for k in ["h", "j", "k", "l"].map(letter) {
             assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
