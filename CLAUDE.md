@@ -2511,7 +2511,8 @@ pictures were drawn for it. None of David's was opened.
   overdue change waits for a moment from now.
 - **The change was tried with a mark of an earlier period** in
   `$XDG_STATE_HOME/hyprshell/wallpaper` before a start: hour, day and login each brought
-  one new picture, a second start in the same login none. @@HOUR@@
+  one new picture, a second start in the same login none. A real hour
+  was watched too: the next picture was uploaded at 05:00:00.119, and none after it.
 - **Its join is `run::join`,** the strip and `quads::flare`, which has no seams at 1.25.
 - **Game mode in a dry run is real for the bench:** a click that missed turned it on, and
   a killed shell leaves it on. Undo it with a reload, then H1's mode and `no_anim`.
