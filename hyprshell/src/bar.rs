@@ -145,7 +145,7 @@ pub fn view<'a, Message: Clone + 'a>(
         let shown = row![count(u.pacman, icons::PACMAN), (u.pacman.is_some() && u.aur.is_some()).then_some(rule), count(u.aur, icons::ARCH)]
             .spacing(GAP)
             .align_y(Vertical::Center);
-        stack![mouse_area(lifts(p, shown, on_upgrade(true))).on_right_press(on_upgrade(false)), Hit]
+        mouse_area(lifts(p, shown, on_upgrade(true))).on_right_press(on_upgrade(false))
     });
     let count = v.notes.map(|(n, urgent)| {
         let (fill, on) = if urgent { (p.swirl[2], p.on_swirl_3) } else { (p.swirl[1], p.on_swirl_2) };
@@ -169,7 +169,9 @@ pub fn view<'a, Message: Clone + 'a>(
     let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
     let bell = row![icon(if v.quiet { BELL_QUIET } else { BELL }, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
-    let status = stack![lifts(p, bell, on_status.clone()), Hit];
+    let status = lifts(p, bell, on_status.clone());
+    // A click that no cell took is one elsewhere.
+    let elsewhere = on_tray(Hand::Close);
     let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
 
     // The cells are there from the first frame and gone at once; only the
@@ -213,7 +215,7 @@ pub fn view<'a, Message: Clone + 'a>(
     // The wheel works over a whole side, and a leaving bar takes no pointer.
     let side = |part: Part, cells_of: Element<'a, Message>| -> Element<'a, Message> {
         let on_wheel = on_wheel.clone();
-        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(part, notches(delta)));
+        let area = mouse_area(cells_of).on_scroll(move |delta| on_wheel(part, notches(delta))).on_press(elsewhere.clone());
         stack![area, cells.then_some(Hit)].width(Length::FillPortion(1)).height(Length::Fill).into()
     };
     let bar = stack![
@@ -291,11 +293,12 @@ fn cell<'a, Message: 'a>(fill: Rgba, content: impl Into<Element<'a, Message>>) -
 /// A cell to press, which lifts under the pointer.
 fn lifts<'a, Message: Clone + 'a>(p: &Palette, content: impl Into<Element<'a, Message>>, on_press: Message) -> Element<'a, Message> {
     let content = container(content).align_y(Vertical::Center).height(size::CELL_HEIGHT);
-    container(lift(p.ground, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill).into()
+    let cell = container(lift(p.ground, p.plate_hi, size::CELL.into(), content, on_press).padding([0.0, PAD])).center_y(Length::Fill);
+    stack![cell, Hit].into()
 }
 
 /// Something to press with one fill at rest and another under the pointer.
-pub fn lift<'a, Message: Clone + 'a>(
+fn lift<'a, Message: Clone + 'a>(
     rest: Rgba,
     over: Rgba,
     radius: border::Radius,
@@ -327,19 +330,19 @@ fn tray<'a, Message: Clone + 'a>(p: &Palette, v: &TrayView, on: impl Fn(Hand) ->
             .on_right_press(hand(Hand::Press, Button::Right))
             .on_middle_press(hand(Hand::Press, Button::Middle))
             .on_scroll(move |delta| scrolled(Hand::Scroll(key.clone(), notches(delta))));
-        container(area).center_y(size::CELL_HEIGHT).into()
+        container(stack![area, Hit]).center_y(size::CELL_HEIGHT).into()
     };
     let arrow = container(icon(icons::UP, p.accent)).center(TRAY);
     let arrow = lift(if v.all { p.plate_hi } else { none }, p.plate_hi, size::CELL.into(), arrow, on(Hand::All));
     let ground = ink(p.ground);
-    let row = iced::widget::Row::with_children(v.cells.iter().map(program)).push(arrow);
+    let row = iced::widget::Row::with_children(v.cells.iter().map(program)).push(stack![arrow, Hit]);
     let cell = container(row).padding([0.0, TRAY_PAD]).height(size::CELL_HEIGHT).style(move |_| container::Style {
         background: Some(Background::Color(ground)),
         border: border::rounded(size::CELL),
         ..Default::default()
     });
     let area = mouse_area(cell).on_exit(on(Hand::Leave));
-    container(stack![area, Hit]).height(Length::Fill).align_y(Vertical::Center).into()
+    container(area).height(Length::Fill).align_y(Vertical::Center).into()
 }
 
 /// One row of equal cells cut by gaps, with cell corners only at its ends.

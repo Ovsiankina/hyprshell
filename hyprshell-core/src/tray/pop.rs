@@ -111,7 +111,8 @@ impl State {
             Hand::Row(id) => Some(Order::Click(id)),
             Hand::Back if self.tray.menu.as_ref().is_some_and(|m| !m.path.is_empty()) => Some(Order::Back),
             Hand::Back | Hand::Close => {
-                (self.tray_pop, self.tray_asked) = (None, None);
+                self.tray_asked = None;
+                self.close_pops(|_| true);
                 None
             }
         }

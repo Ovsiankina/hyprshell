@@ -9,7 +9,7 @@ design from him first, and where the new design and the code differ, is in
 
 ## State
 
-- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
+- 987 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -205,7 +205,7 @@ end of a pomodoro, anti-flash, a click on the bar's name.
   asked to end before the session does.
 - **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
   that proposes changes and waits for your `/approve`.
-- **Also:** `song`, `keys`, `tray` (prints; the bar draws it since "The bar and the tray"), and a card when the config
+- **Also:** `song`, `keys`, `tray` (prints; the bar draws it, see "The bar and the tray"), and a card when the config
   cannot be used.
 
 ### What is built, not drawn, and off
@@ -758,6 +758,29 @@ alone). The game menu's sliders at scale 1.25 (covered
 by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.
+
+## The bar and the tray
+
+The bar is as designed on 2026-12-29: updates as two counts with their icons, the
+battery as a number, a paused song in the quiet ink, a stroke through the bell when
+quiet, and the tray. Its icons are in one ink. The arrow lists every program; the pin
+writes `[bar] tray`.
+
+**Try it:** next to Quickshell both show the same icons. Point at one, press left,
+right, middle, turn the wheel; press the arrow, pin one, look at `hyprshell.toml`.
+
+**Rulings**
+
+- A hidden bar (`autohide`) keeps the tray's host. Cost if wrong: one function, `view::hosts_tray`
+- The menu's rows, checks, radios and submenus are made of parts the design has elsewhere; it shows only plain rows. Submenus replace the rows, with the way back on top. Cost if wrong: `option` in `tray.rs`
+- The list and a menu take the keyboard, so that esc works. The window has it back when they close
+- They lie over an open control menu; the design does not say. Cost if wrong: one layer
+- The arrow is lit only while its list is open; the prototype lights it for a name too, as a side effect
+- `[bar] tray` starts empty: a program has no place until you pin it, but one that wants something always shows
+- A clock, weather or swirl click still opens the control menu; the window's name and the left swirl open nothing any more
+
+**Not seen:** a real program of yours (Discord, Nextcloud, Steam), two real monitors. No
+click landed on a row of a menu that had been rolled.
 
 ## Left unfixed, all minor
 

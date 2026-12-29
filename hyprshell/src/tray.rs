@@ -2,7 +2,8 @@
 //! the list of every program, or the menu of one of them. The list and the
 //! menus end at the top in a thin strip of paint, each with a cut of its own.
 
-use crate::bar::{self, ink, lift};
+use crate::bar::{self, ink};
+use crate::plate::Plate;
 use crate::face::Face;
 use crate::hit::Hit;
 use crate::icons;
@@ -163,7 +164,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, bar: &BarView, on: impl Fn
     let inside: Element<'a, Message> = match &v.sheet {
         TraySheet::Name { name, says } => container(head(name, says)).padding(Padding { top: TOP, left: SIDES, right: SIDES, bottom: 0.0 }).into(),
         TraySheet::All(rows) => {
-            let rows = rows.iter().enumerate().map(|(i, r)| program(p, i as u32, r, on));
+            let rows = rows.iter().enumerate().map(|(i, r)| program(p, 2 * i as u32, r, on));
             let list = container(Column::with_children(rows)).padding([0.0, SIDES - OUT]);
             container(rolled(list, height - BELOW - BOTTOM)).padding(below).into()
         }
@@ -171,9 +172,9 @@ pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, bar: &BarView, on: impl Fn
             let up = back.as_ref().map(|label| {
                 let label = cut(&label.to_lowercase(), type_::TEXT, type_::OPTION.0, width - 2.0 * (ROW_OUT + ROW_PAD) - ICON - ROWS_TOP, "\u{2026}");
                 let back = row![lettering::icon(PREV, ICON, ink(p.accent)), words(label, type_::TEXT, type_::OPTION, ink(p.ink_2))];
-                pressed(p, back.spacing(ROWS_TOP), width, on(Hand::Back))
+                pressed(p, 0, back.spacing(ROWS_TOP), width, on(Hand::Back))
             });
-            let list = Column::new().push(up).extend(rows.iter().map(|r| option(p, r, width, on)));
+            let list = Column::new().push(up).extend(rows.iter().enumerate().map(|(i, r)| option(p, 1 + i as u32, r, width, on)));
             let list = container(list).padding([0.0, ROW_OUT]);
             let used = BELOW + type_::HEAD.1 + said(says, width).len() as f32 * type_::SMALL.1 + ROWS_TOP;
             let head = container(head(name, says)).padding(Padding { left: SIDES, right: SIDES, bottom: ROWS_TOP, top: 0.0 });
@@ -247,23 +248,28 @@ fn program<'a, Message: Clone + 'a>(p: &Palette, slot: u32, r: &TrayRow, on: imp
     let shown = container(icon(r.ink.as_ref(), r.letter, p.ink)).center_x(ICON);
     let shown = row![shown, column![name, says]].spacing(12.0).align_y(Vertical::Center).padding([0.0, OUT]).width(wide).height(PROGRAM);
     let press = |button| on(Hand::Press(r.key.clone(), button));
-    let main = lift(Rgba { a: 0.0, ..p.plate }, p.plate_hi, size::CELL.into(), shown, press(Button::Left));
-    let main = mouse_area(main).on_right_press(press(Button::Right)).on_middle_press(press(Button::Middle));
+    let main = Face::new(shown).hover(square(p, slot)).on_press(Some(press(Button::Left))).on_right_press(Some(press(Button::Right)));
+    let main = mouse_area(main).on_middle_press(press(Button::Middle));
     let pin = lettering::icon(if r.pinned { PINNED } else { PINS }, ICON, ink(p.accent));
-    let pin = Face::new(container(pin).center(PIN)).hover(chip(slot, p.plate_hi)).on_press(Some(on(Hand::Pin(r.key.clone()))));
+    let pin = Face::new(container(pin).center(PIN)).hover(chip(slot + 1, p.plate_hi)).on_press(Some(on(Hand::Pin(r.key.clone()))));
     row![main, pin].align_y(Vertical::Center).into()
 }
 
 const PINS: &[u8] = include_bytes!("../assets/icons/pin.svg");
 const PINNED: &[u8] = include_bytes!("../assets/icons/pinned.svg");
 
-/// A row to press: 32 high, with the small square's corners.
-fn pressed<'a, Message: Clone + 'a>(p: &Palette, content: iced::widget::Row<'a, Message>, plate: f32, message: Message) -> Element<'a, Message> {
-    let row = content.align_y(Vertical::Center).padding([0.0, ROW_PAD]).width(plate - 2.0 * ROW_OUT).height(ROW);
-    lift(Rgba { a: 0.0, ..p.plate }, p.plate_hi, size::CELL.into(), row, message).into()
+/// What lies under a row while the pointer is on it.
+fn square(p: &Palette, slot: u32) -> Plate {
+    Plate { radii: [[size::CELL; 2]; 4], ..chip(slot, p.plate_hi) }
 }
 
-fn option<'a, Message: Clone + 'a>(p: &Palette, r: &Row, plate: f32, on: impl Fn(Hand) -> Message) -> Element<'a, Message> {
+/// A row to press: 32 high.
+fn pressed<'a, Message: Clone + 'a>(p: &Palette, slot: u32, content: iced::widget::Row<'a, Message>, plate: f32, message: Message) -> Element<'a, Message> {
+    let row = content.align_y(Vertical::Center).padding([0.0, ROW_PAD]).width(plate - 2.0 * ROW_OUT).height(ROW);
+    Face::new(row).hover(square(p, slot)).on_press(Some(message)).into()
+}
+
+fn option<'a, Message: Clone + 'a>(p: &Palette, slot: u32, r: &Row, plate: f32, on: impl Fn(Hand) -> Message) -> Element<'a, Message> {
     if r.separator {
         let color = ink(p.slit);
         let rule = container(Space::new()).width(Length::Fill).height(1.0).style(move |_| container::Style { background: Some(color.into()), ..Default::default() });
@@ -281,7 +287,7 @@ fn option<'a, Message: Clone + 'a>(p: &Palette, r: &Row, plate: f32, on: impl Fn
     };
     let content = row![words(label, type_::TEXT, type_::OPTION, shown(p.ink)), Space::new().width(Length::Fill), mark];
     match r.enabled {
-        true => pressed(p, content, plate, on(Hand::Row(r.id))),
+        true => pressed(p, slot, content, plate, on(Hand::Row(r.id))),
         false => content.align_y(Vertical::Center).padding([0.0, ROW_PAD]).width(plate - 2.0 * ROW_OUT).height(ROW).into(),
     }
 }

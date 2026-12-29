@@ -2464,8 +2464,9 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) | Role::Away | Role::Tray(_) => Layer::Top,
-                                Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
+                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
+                                // The tray's sheets lie where the control menu may be, and over it.
+                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),

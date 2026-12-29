@@ -1225,7 +1225,7 @@ new is drawn: every row is one of run's, every note one of the shell's cards.
 
 ## The system tray, without its pixels: facts verified (2026-12-28)
 
-Everything of a tray but what is drawn: David designs that. Tested against a
+Everything of a tray but what is drawn, which is "The bar and the tray". Tested against a
 stand-in program on a private session bus, in unit tests and once in a shell
 on the bench. Nothing was ever registered with, or asked of, a program on
 David's own bus; one property of Quickshell's watcher was read there.
@@ -1234,19 +1234,13 @@ David's own bus; one property of Quickshell's watcher was read there.
   `Item`, `Icon`, `Order`) and reads an item from its properties; `menu.rs`
   reads a `com.canonical.dbusmenu` layout into rows; `host.rs` is the D-Bus
   end. The top comment of `mod.rs` says how a widget is wired.
-- **The shell is no host yet.** `view::hosts_tray` returns `false`, so
-  `ViewModel::tray` is false and `subscriptions::tray()` never runs: seen on
-  the bench, no `StatusNotifier` name on the bus and no thread. A host that
-  registers makes programs believe their icon is in sight, and some then
-  close their window to it. To turn it on, make that one function return
-  "a bar is on screen".
-- **With it on** (a build that was not committed, the function reading an
-  environment variable): the shell owned `org.kde.StatusNotifierWatcher` on a
+- **The host** (on since "The bar and the tray"; seen first in a build that was
+  not committed): the shell owned `org.kde.StatusNotifierWatcher` on a
   bus where it was free, the stand-in's two items were in `State::tray`
   within a moment, hiding the shell gave both names back and ended the
   threads it brings (`tray`, `tray-bus`, and by the count one of zbus),
   showing it brought them and the items back. At rest `tray` woke 0 times in
-  5 s, `tray-bus` and each zbus thread 0 or 1. The bar looked as before: nothing draws `State::tray`.
+  5 s, `tray-bus` and each zbus thread 0 or 1.
 - **The watcher's name is asked for with flags 0, in a `RequestName` of the
   shell's own.** zbus has no way to pass no flag, and
   `BitFlags::<RequestNameFlags>::default()` is allow-replacement, replace and
@@ -1294,7 +1288,8 @@ David's own bus; one property of Quickshell's watcher was read there.
   protocol names no sign; the one in `host.rs` is Qt's.
 - **`HYPRSHELL_DRY_RUN`:** orders that act on a program (activate, secondary,
   context menu of its own, scroll, a click on a row) are only logged. Reading
-  items and menus, and `AboutToShow`, still happen.
+  items and menus, and `AboutToShow`, still happen. On a bus outside `/run/`
+  (the bench's) they are sent.
 - **`hyprshellctl tray`** prints the items and every menu as text. It is
   answered by `hyprshellctl` itself (`tray::snapshot`), which reads the
   watcher's list and asks for no name, registers no host and sends no
@@ -1307,9 +1302,6 @@ David's own bus; one property of Quickshell's watcher was read there.
   `hyprshellctl tray` without a shell. `a_host_for_the_bench` is a host that
   acts for real on the item named in `HYPRSHELL_TEST_ITEM`. A GTK program on
   a private bus wants `NO_AT_BRIDGE=1`, or it starts the accessibility bus.
-- **Not built:** which icons are shown and which wait behind a button
-  (Quickshell's pins), leaving out passive ones, and anything drawn. `Item::id`
-  is what a list in the config would name.
 
 ## Snip reads, searches and records sound: facts verified (2026-12-28)
 
@@ -1937,7 +1929,7 @@ Never on his session. No finger ever touched a key: nothing draws one.
 - **Cost, everything closed,** both builds in the same quarter of an hour: 9 and
   11 ms of CPU per second in `still`, 25 and 26 in `panel`, the same threads. The
   main thread woke 0 times in 30 s while hidden.
-- **What waits is off:** no name for a tray, no polkit call and no thread for either;
+- **What waits is off:** no polkit call and no thread for it (the tray is on since);
   nothing in the log of a keyboard, a layout or the longer weather.
 - **What a dry run does for real** is listed in `docs/review.md`, "The second wave".
 - **A bench script that starts stand-ins with `&`** gives them an ignored SIGINT:
@@ -2127,6 +2119,62 @@ light and gamma. Not run on David's own monitors.
   stand-in's change is never noticed.
 - **The rows keep their order** (light, volume, gamma). The reference has volume
   first now; the control menu's layout is another piece of work.
+
+## The bar and the tray: facts verified (2026-12-29)
+
+The bar as designed on 2026-12-29, and the tray in it. Seen on H1 beside
+`desktop-day.png`, `desktop-night.png`, `bar-tray-day.png` and `-night`, on a private
+session bus with the stand-in item and four `AyatanaAppIndicator3` programs, clicked
+with `wlpointer`. Not run on David's own bus or monitors.
+
+- **Files:** `hyprshell-core/src/tray/pop.rs` is what hangs over the cells (`Pop`, a
+  `Hand`, `State::tray_hand`), `tray/ink.rs` an icon in one ink, `hyprshell/src/tray.rs`
+  the sheets. The cells are `bar::tray`. A hand is `Message::TrayHand(output, hand)`.
+- **Where the reference has them, to the pixel:** updates, tray, status, the list
+  (1603, 724) and its rows. The app's name and the rest of a title are 3px narrower
+  than in the browser.
+- **The shell is a host while it is not hidden,** also with a bar that hides by
+  itself: a program whose icon comes and goes may close for good. `toggle` gives
+  both names back and takes them again.
+- **`[bar] tray`** names programs by id, title or name, whatever the case. Chromium's
+  `chrome_status_icon_1` counts for nobody, so such a program is known by its name.
+  The pin writes the key through `write_look`, as the color menu does: `diff` showed
+  that one line change, and the file as before after the second click.
+- **One ink:** a picture of one lightness is its alpha, any other its lightness times
+  its alpha. What then fills more than 75% of its box is a blob and becomes the first
+  letter in Slate Grid; a slim one, such as `!`, never is.
+- **One at a time:** `State::close_pops` takes the readout and the tray's sheet. A name
+  takes no pointer and no key. The list and a menu have the keyboard
+  (`Keys::Tray`): esc goes a level up, then closes.
+- **A click elsewhere** closes them: `Role::Away` is a surface over the whole output
+  without its bar, on every output, mapped before the sheet; a press on the bar that
+  no cell took does the same.
+- **They are on `overlay`,** over the control menu, which lies where they do.
+- **A pinned sheet's surface is as high as the output** and the plate stands at its
+  lower end: a surface that changes its size under a resting pointer tells nobody
+  that the pointer is somewhere else now.
+- **iced's `button` forgets its status with every message** (the tree is built anew,
+  the status is a field of the widget), so under the pointer it asks for no frame.
+  On a surface that nothing else redraws it never lifted. `Hit` asks for one when
+  the pointer comes or goes: lay one over each `button`. In a list use `Face`.
+- **A menu of a program** has the rows of the readout: 32 high, a rule for a
+  separator, `>` for a submenu, the two dots of the to do list for a check, a check
+  mark for the radio that is on. Seen: three levels, a click on a row, on a check and
+  on a radio in the program's own output, attention, a program that quits with its
+  menu open.
+- **At 1.25,** and a menu of 48 rows on an output 864 high: it ends 24px below the
+  top and its rows roll under the wheel, the head stays.
+- **A bar that hides stays 350 ms** after the last thing that kept it
+  (`edges::LINGERS`), and as long as the tray's list is open.
+- **The surge** when the workspace changes was there since step 2; recorded with
+  `panel`, the paint runs for half a second. In `still` there is none.
+- **The battery** of `HYPRSHELL_FAKES` reaches the bar's cell now too.
+- **Cost,** `still`, closed, 12 s, five tray programs: 17 ms of CPU per second against
+  14 of the build before it, 88 wakeups of the main thread against 93, three more
+  threads (`tray`, `tray-bus`, one of zbus) that woke 0 times. A hidden bar: 0
+  wakeups of the main thread. The open list costs no frame at rest in `still`.
+- **For the readouts to come:** `State::close_pops` and `Role::Away` are not only the
+  tray's; `bar::tray_middle` is how a sheet finds its cell from the right end.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
