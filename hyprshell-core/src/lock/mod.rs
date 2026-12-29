@@ -19,60 +19,24 @@ pub mod readings;
 #[cfg(test)]
 mod tests;
 
+pub use crate::shapes::{Glitch, SHAPES, ShapeView};
 pub use auth::{Authenticator, Password, Verdict};
 
 use crate::config::{Colors, Mode};
 use crate::mark::{Mark, MarkView, Which};
 use crate::motion::{EASE, FAST, LINEAR, OUT, Pace, SHUT, SLOW, Tween};
+use crate::shapes::Row;
 use crate::view::{PAINT_PERIOD, PAINT_SPEED};
 use std::time::Duration;
-
-/// The shapes of `docs/design/lock/shapes/`.
-pub const SHAPES: [&str; 20] = [
-    "blob", "splat", "puddle", "drip", "bean", "pair", "trio", "clover", "petal", "slab", "leaf", "tri", "kite", "hex", "star",
-    "burst", "arch", "pill", "step", "cross",
-];
-/// From one shape to the next.
-pub const PITCH: f32 = 48.0;
-/// A shape is not one of the last so many.
-const APART: usize = 8;
 
 /// The ground is flat after this.
 const SHEET_MS: u64 = 640;
 /// The last part has left after this.
 const EXIT_MS: u64 = 500;
-const SHIVER_MS: u64 = 420;
 /// When date, clock and readings begin to come, and what is on the plates:
 /// `lock` in `motion.json`, one cascade over all of them.
 const TOP_MS: [u64; 6] = [440, 454, 468, 482, 495, 509];
 const CONTENT_MS: [u64; 5] = [411, 425, 439, 452, 466];
-const BREAK_MS: u64 = 120;
-
-const WHOLE: Glitch = Glitch::WHOLE;
-const fn torn(red: f32, cyan: f32, top: f32, bottom: f32) -> Glitch {
-    Glitch { red, cyan, top, bottom }
-}
-/// Held frames: from when, and how the shape is drawn from then on.
-const ARRIVE: [(u64, Glitch); 5] =
-    [(0, torn(-9.0, 8.0, 0.10, 0.58)), (52, torn(-6.0, 7.0, 0.34, 0.0)), (100, torn(-4.0, 4.0, 0.0, 0.0)), (152, torn(-2.0, 2.0, 0.0, 0.0)), (200, WHOLE)];
-const SHIVER: [(u64, Glitch); 3] = [(0, torn(-2.0, 2.0, 0.0, 0.0)), (139, torn(2.0, -3.0, 0.0, 0.0)), (277, torn(-3.0, 1.0, 0.0, 0.0))];
-const BREAK: [(u64, Glitch); 3] = [(0, torn(-6.0, 6.0, 0.0, 0.38)), (41, torn(9.0, -9.0, 0.52, 0.12)), (80, torn(-12.0, 12.0, 0.22, 0.66))];
-
-/// How a shape is drawn in one held frame: itself, a copy in `glitch-red`
-/// moved by `red` px and one in `glitch-cyan` moved by `cyan`, all three cut
-/// to a band: `top` and `bottom` are the parts of its height that are cut off.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub struct Glitch {
-    pub red: f32,
-    pub cyan: f32,
-    pub top: f32,
-    pub bottom: f32,
-}
-
-impl Glitch {
-    pub const WHOLE: Glitch = torn(0.0, 0.0, 0.0, 0.0);
-}
-
 /// A key, as far as the lock tells keys apart.
 #[derive(Clone, Copy)]
 pub enum Key<'a> {
@@ -90,19 +54,6 @@ impl std::fmt::Debug for Key<'_> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("Key")
     }
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-struct Shape {
-    name: &'static str,
-    born: Duration,
-}
-
-/// Shapes that break up where they stood.
-#[derive(Clone, PartialEq, Debug)]
-struct Broken {
-    shapes: Vec<&'static str>,
-    since: Duration,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -157,22 +108,13 @@ pub enum Sheet {
     Flat,
 }
 
-#[derive(Clone, PartialEq, Debug)]
-pub struct ShapeView {
-    /// One of [`SHAPES`].
-    pub name: &'static str,
-    /// From the first place of the row, px, before the row is shifted.
-    pub x: f32,
-    pub glitch: Glitch,
-}
-
 /// What a lock surface draws. The same on every output.
 #[derive(Clone, PartialEq, Debug)]
 pub struct LockView {
     pub sheet: Sheet,
     pub parts: Parts,
-    /// The row. How many fit depends on the output: [`place::shift`] says
-    /// how far the row is moved, [`place::caret`] where the caret stands.
+    /// The row. How many fit depends on the output: [`crate::shapes::shift`] says
+    /// how far the row is moved, [`crate::shapes::caret`] where the caret stands.
     pub shapes: Vec<ShapeView>,
     /// Shapes that break up, in a layer nothing moves: the whole row as it was.
     pub broken: Vec<ShapeView>,
@@ -227,15 +169,9 @@ pub struct Lock {
     /// The compositor said `locked`.
     locked: bool,
     password: Password,
-    shapes: Vec<Shape>,
-    seed: u64,
-    /// The shapes a letter can become.
-    set: Vec<&'static str>,
+    row: Row,
     /// A check is under way since then.
     asked: Option<Duration>,
-    /// The shapes on screen are those of the password that is being checked.
-    held: bool,
-    broken: Option<Broken>,
     warn: Warn,
     caps: bool,
     paint: Paint,
@@ -286,13 +222,8 @@ impl Lock {
             began: now,
             locked: false,
             password: Password::default(),
-            shapes: Vec::new(),
-            // xorshift does not leave zero.
-            seed: seed | 1,
-            set: SHAPES.to_vec(),
+            row: Row::new(pace, seed, SHAPES.to_vec()),
             asked: None,
-            held: false,
-            broken: None,
             warn: Warn::None,
             caps: false,
             paint: Paint { phase: 0.0, boost: 0.0, since: now },
@@ -306,7 +237,7 @@ impl Lock {
 
     /// Only these stand for letters. One is enough; none is not.
     pub fn with_shapes(mut self, set: Vec<&'static str>) -> Lock {
-        self.set = set;
+        self.row.set = set;
         self
     }
 
@@ -317,7 +248,7 @@ impl Lock {
         if self.left.is_some() {
             return;
         }
-        let fresh = Lock::new(now, self.pace, self.seed);
+        let fresh = Lock::new(now, self.pace, 1);
         self.began = fresh.began;
         self.paint = fresh.paint;
         self.parts = fresh.parts;
@@ -369,31 +300,30 @@ impl Lock {
         match key {
             Key::Text(text) => {
                 for letter in text.chars().filter(|c| !c.is_control()) {
-                    if self.held {
-                        self.wipe(now);
+                    if self.row.held() {
+                        self.row.wipe(now);
                     }
                     if !self.password.push(letter.encode_utf8(&mut [0; 4])) {
                         break;
                     }
-                    let name = self.pick();
-                    self.shapes.push(Shape { name, born: now });
+                    self.row.push(now);
                     if self.asked.is_none() {
                         self.warn = Warn::None;
                     }
                     self.paint.push(BOOST_LETTER, now);
                 }
             }
-            Key::Backspace if !self.held => {
+            Key::Backspace if !self.row.held() => {
                 self.password.pop();
-                self.shapes.pop();
+                self.row.pop();
             }
-            Key::Clear if !self.held => {
-                self.wipe(now);
+            Key::Clear if !self.row.held() => {
+                self.row.wipe(now);
                 self.password.wipe();
             }
             Key::Enter if self.locked && self.asked.is_none() && !self.password.is_empty() => {
                 self.asked = Some(now);
-                self.held = true;
+                self.row.hold(now);
                 self.warn = Warn::None;
                 return Some(std::mem::take(&mut self.password));
             }
@@ -415,8 +345,8 @@ impl Lock {
             return true;
         }
         self.asked = None;
-        if self.held || matches!(verdict, Verdict::LockedOut { .. }) {
-            self.wipe(now);
+        if self.row.held() || matches!(verdict, Verdict::LockedOut { .. }) {
+            self.row.wipe(now);
             self.password.wipe();
         }
         self.paint.push(BOOST_WRONG, now);
@@ -437,7 +367,7 @@ impl Lock {
         if !self.right || self.left.is_some() {
             return;
         }
-        self.wipe(now);
+        self.row.wipe(now);
         self.asked = None;
         self.paint.push(BOOST_RIGHT, now);
         self.left = Some(now);
@@ -461,31 +391,6 @@ impl Lock {
         }
     }
 
-    /// The shapes break up where they stand.
-    fn wipe(&mut self, now: Duration) {
-        let shapes: Vec<_> = self.shapes.drain(..).map(|s| s.name).collect();
-        self.held = false;
-        if !shapes.is_empty() && self.pace.decor(BREAK_MS) > 0 {
-            self.broken = Some(Broken { shapes, since: now });
-        }
-    }
-
-    /// Any shape but the last eight. The key has no part in it.
-    fn pick(&mut self) -> &'static str {
-        // Of a short list as many as leave a choice.
-        let apart = APART.min(self.set.len().saturating_sub(1));
-        loop {
-            self.seed ^= self.seed << 13;
-            self.seed ^= self.seed >> 7;
-            self.seed ^= self.seed << 17;
-            let name = self.set[(self.seed >> 32) as usize % self.set.len()];
-            let recent = &self.shapes[self.shapes.len().saturating_sub(apart)..];
-            if recent.iter().all(|s| s.name != name) {
-                return name;
-            }
-        }
-    }
-
     /// Call with every message, before anything else.
     pub fn advance(&mut self, now: Duration) {
         self.emblem.advance(now);
@@ -493,9 +398,7 @@ impl Lock {
             self.emblem_again = false;
             self.emblem.arrive(now, 0, self.pace);
         }
-        if self.broken.as_ref().is_some_and(|b| now >= b.since + self.ms(BREAK_MS)) {
-            self.broken = None;
-        }
+        self.row.advance(now);
         if matches!(self.warn, Warn::Wait(until) if now >= until) {
             self.warn = Warn::None;
         }
@@ -519,39 +422,9 @@ impl Lock {
         Duration::from_millis(self.pace.decor(ms))
     }
 
-    /// The frame of `frames` that holds `since` after its start, and when
-    /// the next one comes.
-    fn frame(&self, frames: &[(u64, Glitch)], since: Duration) -> (Glitch, Option<Duration>) {
-        let now = frames.iter().rposition(|(from, _)| since >= self.ms(*from)).unwrap_or(0);
-        (frames[now].1, frames.get(now + 1).map(|(from, _)| self.ms(*from)))
-    }
-
-    fn glitch(&self, shape: &Shape, now: Duration) -> (Glitch, Option<Duration>) {
-        if self.pace.decor == 0.0 {
-            return (WHOLE, None);
-        }
-        if let (true, Some(asked)) = (self.held, self.asked) {
-            // Not stretched by the pace: the design's loop has one length.
-            let since = now.saturating_sub(asked);
-            let turn = Duration::from_millis(SHIVER_MS);
-            let turns = (since.as_millis() / turn.as_millis()) as u32;
-            let into = since - turn * turns;
-            let at = SHIVER.iter().rposition(|(from, _)| into >= Duration::from_millis(*from)).unwrap_or(0);
-            let next = SHIVER.get(at + 1).map_or(turn, |(from, _)| Duration::from_millis(*from));
-            return (SHIVER[at].1, Some(asked + turn * turns + next));
-        }
-        let (glitch, next) = self.frame(&ARRIVE, now.saturating_sub(shape.born));
-        (glitch, next.map(|at| shape.born + at))
-    }
-
     /// When the picture changes next without a tween running: a held frame
     /// of a shape, a second of the countdown, a beat of the emblem.
     pub fn wake(&self, now: Duration) -> Option<Duration> {
-        let shapes = self.shapes.iter().filter_map(|s| self.glitch(s, now).1);
-        let broken = self.broken.as_ref().map(|b| {
-            let next = self.frame(&BREAK, now.saturating_sub(b.since)).1.unwrap_or(self.ms(BREAK_MS));
-            b.since + next
-        });
         let second = match self.warn {
             Warn::Wait(until) if now < until => {
                 let left = until - now;
@@ -560,7 +433,7 @@ impl Lock {
             }
             _ => None,
         };
-        shapes.chain(broken).chain(second).chain(self.emblem.next_deadline()).min()
+        self.row.wake(now).into_iter().chain(second).chain(self.emblem.next_deadline()).min()
     }
 
     /// Something moves from frame to frame.
@@ -602,7 +475,6 @@ impl Lock {
         let p = &self.parts;
         let at = |t: &Tween| t.value(now);
         let waiting = self.waiting(now);
-        let broken = self.broken.as_ref().filter(|b| now < b.since + self.ms(BREAK_MS));
         LockView {
             sheet: self.sheet(now),
             parts: Parts {
@@ -618,13 +490,10 @@ impl Lock {
                 title: at(&p.title),
                 fade: at(&p.fade),
             },
-            shapes: self.shapes.iter().enumerate().map(|(i, s)| ShapeView { name: s.name, x: i as f32 * PITCH, glitch: self.glitch(s, now).0 }).collect(),
-            broken: broken.map_or_else(Vec::new, |b| {
-                let glitch = self.frame(&BREAK, now.saturating_sub(b.since)).0;
-                b.shapes.iter().enumerate().map(|(i, &name)| ShapeView { name, x: i as f32 * PITCH, glitch }).collect()
-            }),
-            caret: !(self.held || waiting || self.unlocked()),
-            placeholder: match (self.held || self.unlocked(), waiting) {
+            shapes: self.row.view(now),
+            broken: self.row.broken(now),
+            caret: !(self.row.held() || waiting || self.unlocked()),
+            placeholder: match (self.row.held() || self.unlocked(), waiting) {
                 (true, _) => "",
                 (false, true) => "wait",
                 (false, false) => "password",

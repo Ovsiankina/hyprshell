@@ -140,6 +140,7 @@ impl State {
             || self.quit.as_ref().is_some_and(|q| q.open && q.output == name)
             || self.game.as_ref().is_some_and(|g| g.open && g.output == name)
             || self.readout.as_ref().is_some_and(|r| r.output == name)
+            || self.clock_pop.as_ref().is_some_and(|p| p.output == name)
             || self.tray_pop.as_ref().is_some_and(|p| p.output == name);
         let possible = self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen);
         (possible, pointed || menu || self.peek_at.is_some_and(|at| self.now >= at))
@@ -191,7 +192,7 @@ impl State {
         // Also while it leaves: a pointer that rests there comes to the corner
         // when the panel's surface goes.
         let there = self.sides.get(&panel).is_some_and(|p| !p.gone(self.now) && p.output == name);
-        let busy = self.game.as_ref().is_some_and(|g| g.open) || self.snip.as_ref().is_some_and(|s| s.is_picking()) || self.polkit.view().is_some();
+        let busy = self.game.as_ref().is_some_and(|g| g.open) || self.snip.as_ref().is_some_and(|s| s.is_picking()) || self.auth_open();
         (!there && !busy && self.corners().any(|c| c == (&name.to_string(), side))).then_some(panel)
     }
 

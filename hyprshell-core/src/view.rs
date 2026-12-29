@@ -9,14 +9,15 @@ use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::{Opens, Starts, SwirlMode};
-use crate::agenda::{Page, Tab, Timer};
+use crate::agenda::Page;
+use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
 use crate::edges::Corner;
-use crate::notify::{Action, Alarm, CardParts, DEFAULT_ACTION, Note};
+use crate::notify::{Alarm, CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
-use crate::polkit::PolkitView;
+use crate::polkit::AuthView;
 use crate::osd::{Osd, Value, What};
 use crate::quit::Parts;
 use crate::readout::{Cell, Fact, Readout, Shows};
@@ -29,12 +30,13 @@ use crate::updates::Updates;
 use crate::vitals::trace::Trace;
 use crate::vitals::{Level, Vital};
 use crate::weather;
-use crate::wall::{self, Arrival, Wallpaper};
+use crate::wall::{self, Arrival, Base, Coming};
+use crate::wall_menu::WallMenuView;
 use crate::window::FocusedWindow;
 use crate::workspaces::{self, WorkspaceDot};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct ViewModel {
@@ -50,8 +52,14 @@ pub struct ViewModel {
     pub bars: BTreeMap<String, BarView>,
     /// The wallpaper, by monitor name. Empty while hidden.
     pub walls: BTreeMap<String, WallView>,
-    /// The picture they show, to be decoded once.
-    pub picture: Option<wall::Want>,
+    /// The pictures they show, each to be decoded once.
+    pub pictures: Vec<wall::Want>,
+    /// When another picture is to come.
+    pub wall_change: Option<SystemTime>,
+    /// The wallpaper menu, on one monitor, until it has left, and the folder
+    /// it lists.
+    pub wall_menu: Option<WallMenuView>,
+    pub wall_folder: Option<PathBuf>,
     /// The quit menu, on one monitor, until it has left.
     pub quit: Option<QuitView>,
     /// The game menu, on one monitor, until it has left and nothing is pinned.
@@ -60,6 +68,8 @@ pub struct ViewModel {
     pub game: Option<Arc<GameView>>,
     /// The readout above a cell of the bar, on one monitor.
     pub readout: Option<ReadoutView>,
+    /// The agenda's clock over a bar, on one monitor.
+    pub clock_pop: Option<ClockPopView>,
     /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
     /// The mixer is on screen: the apps' volumes count too.
@@ -86,11 +96,9 @@ pub struct ViewModel {
     pub colors: bool,
     /// A little menu looks for networks or devices.
     pub scanning: bool,
-    /// The agenda's timer while it runs, and whether its face is on screen:
-    /// that changes every second, else only the end matters.
-    pub countdown: Option<(Timer, bool)>,
-    /// The same for the pomodoro.
-    pub pomodoro: Option<(Timer, bool)>,
+    /// When a clock of the agenda next needs the shell: a number in sight
+    /// changes, or a round is over. `None` while neither can happen.
+    pub beat: Option<SystemTime>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -115,26 +123,14 @@ pub struct ViewModel {
     pub away: BTreeSet<String>,
     /// The address of a cover to fetch, for the open readout.
     pub cover: Option<String>,
-    /// The shell is the polkit agent of the session. See [`answers_polkit`].
-    pub polkit: bool,
-    /// The request polkit waits for an answer to, for its card. `None`
-    /// while nothing asks.
-    pub auth: Option<PolkitView>,
+    /// The permission card, on one monitor, until it has left.
+    pub auth: Option<AuthView>,
     /// The on-screen keyboard, on one monitor. `None` until something draws
     /// it: see [`crate::osk::shown`].
     pub osk: Option<OskView>,
     /// An answer came while the ask panel was closed. Nothing on the bar
     /// shows it yet.
     pub answered: bool,
-}
-
-/// Whether the shell registers as the polkit agent of its session. An agent
-/// takes every request for root in the session, and one that shows no card
-/// answers none: the program that asked would wait for good. So not before
-/// a widget draws [`ViewModel::auth`]: nothing does, the card waits for its
-/// design. With one, this is `true`, and that is all it takes.
-fn answers_polkit() -> bool {
-    false
 }
 
 /// Whether the shell is a host for the icons of other programs: while it has
@@ -153,6 +149,14 @@ pub struct VitalView {
     pub text: String,
     pub level: Level,
     pub trace: Trace,
+}
+
+/// The agenda's clock above its cell in a bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ClockPopView {
+    pub output: String,
+    pub palette: Palette,
+    pub clock: ClockView,
 }
 
 /// The readout above a cell of the bar.
@@ -296,6 +300,8 @@ pub struct BarView {
     pub tray: Option<TrayView>,
     /// How long a recording has been running.
     pub recording: Option<String>,
+    /// A clock of the agenda is under way.
+    pub timer: Option<TimerCell>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -322,15 +328,17 @@ pub struct BarView {
 pub struct WallView {
     pub palette: Palette,
     pub swirl: SwirlMode,
-    pub mode: Wallpaper,
+    /// What covers the output, and the pictures that are coming over it.
+    pub base: Base,
+    pub coming: Vec<Coming>,
     /// Paint time times speed. It stands still while a fullscreen window
     /// covers the monitor.
     pub phase: f32,
     /// Logical size of the output, and its pixels once they are known.
     pub output: (u32, u32),
     pub pixels: Option<(u32, u32)>,
-    /// Empty over a picture, as the other two.
     /// `monday` and `28 december`, the two lines in the column's notch.
+    /// Empty without a column, as the time.
     pub day: String,
     pub date: String,
     /// `11:39`, for the ghost clock.
@@ -458,8 +466,6 @@ pub struct ToastsView {
     pub phase: f32,
     /// Logical size of the output.
     pub size: (u32, u32),
-    /// How many there can be: the surface has room for all of them.
-    pub max: u32,
     pub cards: Vec<ToastView>,
 }
 
@@ -469,6 +475,7 @@ pub struct ToastView {
     pub id: u32,
     /// Its own among the cards on screen, for as long as it is there.
     pub slot: usize,
+    pub nth: u32,
     pub y: f32,
     pub height: f32,
     pub app: String,
@@ -476,14 +483,14 @@ pub struct ToastView {
     pub when: String,
     pub title: String,
     pub body: Vec<String>,
-    /// The one action a card has room for, with the label cut to fit.
-    pub action: Option<Action>,
-    /// The one beside it, on a warning of the battery.
-    pub second: Option<Action>,
+    /// The labels of its buttons, as [`Note::buttons`] counts them.
+    pub actions: Vec<String>,
     pub urgent: bool,
     /// How the battery warns, and the heartbeat of the one that counts.
     pub alarm: Option<Alarm>,
     pub trace: Option<Trace>,
+    /// How many notes of its program are in it.
+    pub count: usize,
     /// How many dots of its time are left. `None` for one that stays.
     pub dots: Option<u32>,
     pub parts: CardParts,
@@ -898,6 +905,7 @@ impl ViewModel {
                         tray: state.tray_view(name),
                         notes,
                         recording: recording.clone(),
+                        timer: state.timer_cell(name).filter(|_| !monitor.fullscreen),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         weather: state.weather.as_ref().map(|r| (r.icon, format!("{} °C", r.degrees))),
@@ -913,30 +921,33 @@ impl ViewModel {
         }
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
-        let kind = state.wall_kind();
-        let slate = kind != Wallpaper::Picture;
-        // Nothing of this is on a picture: its view does not change with it.
-        let word = |text: String| if slate { text.to_lowercase() } else { String::new() };
-        if state.visible {
-            for (name, monitor) in &state.monitors {
-                walls.insert(
-                    name.clone(),
-                    WallView {
-                        palette: palette.clone(),
-                        swirl: state.swirl_mode(),
-                        mode: kind,
-                        // Nobody sees a covered wallpaper: its paint stands still.
-                        phase: if monitor.fullscreen || !slate { 0.0 } else { phase },
-                        output: monitor.size,
-                        pixels: state.pixels(name),
-                        day: word(state.date.format("%A").to_string()),
-                        date: word(state.date.format("%-d %B").to_string()),
-                        time: word(time.clone()),
-                        arrival: if slate { state.wall.at(now) } else { Arrival::HOME },
-                    },
-                );
-            }
+        let (mut wall_paints, mut wall_ticks) = (false, false);
+        for (name, scene) in state.scenes.iter().filter(|_| state.visible) {
+            let Some(monitor) = state.monitors.get(name) else { continue };
+            let (base, coming) = scene.at(now, state.config.motion.pace());
+            // Nothing of this is on a picture: its view does not change with it.
+            let word = |text: String| if base.has_column() { text.to_lowercase() } else { String::new() };
+            wall_paints |= base.paints() && !monitor.fullscreen;
+            wall_ticks |= base.has_column();
+            walls.insert(
+                name.clone(),
+                WallView {
+                    palette: palette.clone(),
+                    swirl: state.swirl_mode(),
+                    // Nobody sees a covered wallpaper: its paint stands still.
+                    phase: if monitor.fullscreen || !base.paints() { 0.0 } else { phase },
+                    output: monitor.size,
+                    pixels: state.pixels(name),
+                    day: word(state.date.format("%A").to_string()),
+                    date: word(state.date.format("%-d %B").to_string()),
+                    time: word(time.clone()),
+                    arrival: scene.arrival(now),
+                    base,
+                    coming,
+                },
+            );
         }
+        let wall_menu = state.wall_menu_view(&palette, phase);
         let quit = state.quit.as_ref().filter(|q| !q.gone(now)).and_then(|q| {
             Some(QuitView {
                 output: q.output.clone(),
@@ -961,7 +972,6 @@ impl ViewModel {
             swirl: state.swirl_mode(),
             phase,
             size: monitor.size,
-            max: state.config.notifications.max,
             cards: state
                 .notes
                 .places(now)
@@ -969,21 +979,22 @@ impl ViewModel {
                     let note = &popup.note;
                     // shortcut: the minute is noticed when something else
                     // changes the view, at the latest on the next tick.
-                    let fresh = now.saturating_sub(popup.since) < Duration::from_secs(60);
+                    let fresh = now.saturating_sub(popup.said) < Duration::from_secs(60);
                     ToastView {
                         id: note.id,
                         slot: popup.slot,
+                        nth: popup.nth,
                         y,
                         height: note.card_height(),
                         app: note.card.app.clone(),
                         when: if fresh { "now".into() } else { note.time.format("%H:%M").to_string() },
                         title: note.card.title.clone(),
                         body: note.card.body.clone(),
-                        action: note.button().map(|a| Action { key: a.key.clone(), label: note.card.action.clone() }),
-                        second: note.second().map(|a| Action { key: a.key.clone(), label: note.card.second.clone() }),
+                        actions: note.card.actions.clone(),
                         urgent: note.urgent,
                         alarm: note.alarm,
                         trace: state.watch.count.as_ref().filter(|_| note.counts()).map(|c| c.trace.clone()),
+                        count: popup.count(),
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
                         pulled: state.notes.pulled(note.id, now),
@@ -1098,17 +1109,24 @@ impl ViewModel {
             })
         });
         let osd = state.osd.as_ref().and_then(|osd| LevelView::of(state, osd, &palette));
-        let wake = [state.notes.next_deadline(now), state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
+        // Also while the shell is hidden: the program that asked waits.
+        let auth = state.auth.as_ref().filter(|c| !c.gone(now));
+        let auth_wakes = auth.and_then(|c| c.wake(now));
+        let auth = auth.and_then(|c| Some(c.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&c.output)?.size, now)));
+        let wake = [state.notes.next_deadline(now), auth_wakes, state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
             || run.is_some()
+            || wall_menu.is_some()
             || toasts.is_some()
             || corner.is_some()
             || quit.is_some()
+            || auth.is_some()
             || menu
             || readout.as_ref().is_some_and(|r| matches!(&r.shows, Shown::Music(m) if m.moves))
             || state.snip.as_ref().is_some_and(|s| s.painted())
-            || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
+            || wall_paints
+            || bars.values().any(|b| b.swirl.is_some()) && state.monitors.values().any(|m| !m.fullscreen);
         let paint = match state.swirl_mode() {
             _ if !painted => None,
             SwirlMode::Panel => Some(fps),
@@ -1116,13 +1134,15 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
-        let tick = !bars.is_empty() || !walls.is_empty() && slate;
+        let tick = !bars.is_empty() || wall_ticks;
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
+            || state.scenes.values().any(|scene| scene.running(now))
+            || state.wall_menu.as_ref().is_some_and(|m| m.running(now))
             || state.ask_over.as_ref().is_some_and(|o| o.running(now))
-            || (!walls.is_empty() && slate && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
+            || state.auth.as_ref().is_some_and(|c| c.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
@@ -1136,6 +1156,8 @@ impl ViewModel {
         let trace = beats || seen && state.vitals.iter().any(|r| r.value.is_some());
         let marks = state.sides.values().flat_map(Panel::marks).filter_map(Mark::next_deadline);
         let wake = wake.into_iter().chain(marks).min();
+        let clock_pop = state.clock_pop.as_ref().map(|p| ClockPopView { output: p.output.clone(), palette: palette.clone(), clock: state.clock_view() });
+        let wake = wake.into_iter().chain(state.clock_leaves()).min();
         let (machine, audio) = (state.game_shows(Tool::System) || readout.as_ref().is_some_and(|r| matches!(r.shows, Shown::Vital(_))), state.game_shows(Tool::Mixer));
         let wake = wake.into_iter().chain(state.weather_at()).min();
         let links = state.visible && !bars.is_empty();
@@ -1147,13 +1169,7 @@ impl ViewModel {
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
-        let timer = &state.agenda.timer;
-        let countdown = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Timer));
-        let timer = &state.agenda.pomodoro.timer;
-        let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
-        let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(state);
-        let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let osk = state.osk.as_ref().map(|k| k.view());
         let cover = state.cover_wanted();
         let wake = wake.into_iter().chain(state.media_next()).chain(state.readout.as_ref().and_then(Readout::leaves)).min();
@@ -1166,7 +1182,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, side)| (name.clone(), side)).collect();
-        Self { hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, picture: state.picture_wanted(), quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, tray_pop, away, cover, polkit, auth, osk, answered: state.answered }
+        Self { hears: state.visible, osd, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 
@@ -1186,7 +1202,7 @@ fn note_view(state: &State, n: &Note) -> NoteView {
         when,
         title: n.title.clone(),
         body: n.body.clone(),
-        action: n.button().map(|_| n.card.action.clone()),
+        action: n.card.actions.first().cloned(),
         urgent: n.urgent,
         counts: n.counts(),
         opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
@@ -1216,7 +1232,7 @@ fn control(state: &State, output: &str) -> ControlView {
         count: state.notes.history().len(),
         notes: note_groups(state),
         page: state.page(),
-        little: c.little_view(output, state.now, &state.config),
+        little: c.little_view(output, state.now, &state.config).filter(|_| !state.programs_there()),
     }
 }
 
@@ -1303,18 +1319,6 @@ mod tests {
         s.monitor_added("DP-2", (2560, 1440));
         s.monitor_added("DP-3", (3440, 1440));
         s
-    }
-
-    #[test]
-    fn the_shell_is_no_polkit_agent_while_no_card_shows_what_is_asked() {
-        let mut s = state();
-        assert_eq!((s.view_model().polkit, s.view_model().auth), (false, None));
-        // What a card will draw is ready all the same.
-        let ada = crate::polkit::Identity { uid: 1000, name: "ada".into() };
-        s.polkit.begin(crate::polkit::Request { message: "Do it?".into(), identities: vec![ada], ..Default::default() });
-        let vm = s.view_model();
-        assert_eq!(vm.auth.map(|a| (a.message, a.identities)), Some(("Do it?".into(), vec!["ada".to_string()])));
-        assert!(!vm.polkit);
     }
 
     #[test]
@@ -2354,7 +2358,7 @@ mod tests {
         let a = s.view_model();
         let wall = &a.walls["DP-3"];
         assert_eq!((wall.day.as_str(), wall.date.as_str(), wall.time.as_str()), ("monday", "28 december", "10:09"));
-        assert_eq!((wall.mode, wall.output), (Wallpaper::Slate, (3440, 1440)));
+        assert_eq!((&wall.base, wall.output), (&Base::Slate, (3440, 1440)));
         assert_eq!(wall.arrival.bottom, 0.0, "it has arrived");
         assert!(!a.motion);
         s.tick(ClockTime::hms(10, 9, 31));
@@ -2392,17 +2396,16 @@ mod tests {
     fn the_other_wallpaper_arrives_from_the_start() {
         let mut s = state();
         s.now = Duration::from_secs(5);
-        s.switch_wallpaper();
+        s.choose(wall::Show::Swirl, None);
         let vm = s.view_model();
-        assert_eq!(vm.walls["DP-2"].mode, Wallpaper::Swirl);
-        assert_eq!(vm.walls["DP-2"].arrival.full, 1.0);
+        assert_eq!((&vm.walls["DP-2"].base, vm.walls["DP-2"].arrival.full), (&Base::Swirl, 1.0));
         assert!(vm.motion);
         s.now = Duration::from_secs(7);
         let vm = s.view_model();
         assert_eq!(vm.walls["DP-2"].arrival.full, 0.0);
         assert!(!vm.motion);
-        s.switch_wallpaper();
-        assert_eq!(s.view_model().walls["DP-2"].mode, Wallpaper::Slate);
+        s.choose(wall::Show::Slate, None);
+        assert_eq!(s.view_model().walls["DP-2"].base, Base::Slate);
     }
 
     fn snipping(kind: crate::snip::Kind) -> State {
@@ -2607,7 +2610,7 @@ mod tests {
         let _ = s.note_arrived(urgent(2), Some("DP-2".into()));
         let vm = s.view_model();
         let toasts = vm.toasts.unwrap();
-        assert_eq!((toasts.output.as_str(), toasts.size, toasts.max), ("DP-3", (3440, 1440), 3));
+        assert_eq!((toasts.output.as_str(), toasts.size), ("DP-3", (3440, 1440)));
         assert_eq!((toasts.cards[0].dots, toasts.cards[1].dots), (Some(42), None));
         assert_eq!((toasts.cards[0].when.as_str(), toasts.cards[1].y), ("now", 102.0));
         assert!(vm.motion);
@@ -2729,7 +2732,7 @@ mod tests {
         config.notifications = crate::config::Notifications { life_ms: 1000, max: 1, ..Default::default() };
         s.set_config(Ok(config));
         let _ = s.note_arrived(note(1), None);
-        let _ = s.note_arrived(note(2), None);
+        let _ = s.note_arrived(Note { app: "mail".into(), ..note(2) }, None);
         assert_eq!(cards(&s), [1]);
         s.advance(ms(1000));
         assert!(cards(&s).is_empty());
@@ -2844,7 +2847,7 @@ mod tests {
         let vm = s.view_model();
         assert!(vm.bars.is_empty() && vm.walls.is_empty() && vm.sides.is_empty() && vm.snips.is_empty());
         assert_eq!((vm.run, vm.quit, vm.game, vm.toasts), (None, None, None, None));
-        assert_eq!((vm.paint, vm.wake, vm.sample, vm.countdown), (None, None, None, None));
+        assert_eq!((vm.paint, vm.wake, vm.sample, vm.beat), (None, None, None, None));
         assert_eq!([vm.tick, vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 8]);
     }
 
@@ -2862,18 +2865,5 @@ mod tests {
         assert_eq!((wall.time.as_str(), wall.day.as_str()), ("07:30", "tuesday"));
         // A clock that is put back counts too.
         assert!(s.set_clock(at(28, 23, 10, 5)));
-    }
-
-    #[test]
-    fn the_end_of_the_timer_is_a_card_also_in_quiet() {
-        let mut s = state();
-        s.notes.set_quiet(true);
-        s.agenda.timer.start(s.unix);
-        assert_eq!(s.ring(), None);
-        s.unix += Duration::from_secs(25 * 60);
-        let over = s.ring().expect("it rings");
-        let _ = s.note_arrived(over, None);
-        assert_eq!(s.view_model().toasts.unwrap().cards.len(), 1);
-        assert_eq!(s.ring(), None, "once");
     }
 }

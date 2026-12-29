@@ -14,7 +14,7 @@ pub enum Slash {
     /// Paste this many of the last entries of the clipboard history.
     Paste { count: usize, images: bool },
     Todo(String),
-    /// The other of the two wallpapers.
+    /// The wallpaper menu.
     Wallpaper,
     WipeClipboard,
     Script { path: PathBuf, args: Vec<String> },

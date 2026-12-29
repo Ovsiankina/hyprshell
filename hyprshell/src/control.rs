@@ -11,7 +11,7 @@ use crate::mark;
 use crate::options::slider;
 use crate::plate::Plate;
 use crate::toasts::Click;
-use hyprshell_core::agenda::Hand as Paper;
+use hyprshell_core::agenda::{Hand as Paper, Page};
 use hyprshell_core::color_menu;
 use hyprshell_core::controls::{Slider, Tile, TileView};
 use hyprshell_core::little::Hand;
@@ -68,6 +68,8 @@ const HEAD: f32 = 52.0;
 const HEAD_QUIET: f32 = 60.0;
 const HEAD_TOP: f32 = 12.0;
 const AGENDA: f32 = 284.0;
+/// Its tabs alone.
+const FOLDED: f32 = 50.0;
 const CROSS: f32 = 30.0;
 /// Lines of a note.
 const TITLE: (f32, f32) = (type_::OPTION.0, 24.0);
@@ -125,7 +127,8 @@ pub fn plates<'a, Message: Clone + 'a>(
 
     let (head, head_h) = head(p, c.count, width, drop(2, 0), on_touch);
     let list_top = top + SLIDERS + GAP + BUTTONS + head_h;
-    let agenda_top = body - top - AGENDA;
+    let agenda_h = if c.page == Page::Folded { FOLDED } else { AGENDA };
+    let agenda_top = body - top - agenda_h;
     let list_h = (agenda_top - GAP - list_top).max(0.0);
     let mut card = 0;
     let notes = c.notes.iter().flat_map(|g| {
@@ -150,7 +153,7 @@ pub fn plates<'a, Message: Clone + 'a>(
 
     let page = agenda::view(p, &c.page, &v.plates[5].rows, move |hand| on_touch(Touch::Agenda(hand)));
     let pad = Padding { top: 10.0, bottom: 10.0, ..pad };
-    let agenda = Face::new(container(page).padding(pad).width(width).height(AGENDA)).plate(plate(5));
+    let agenda = Face::new(container(page).padding(pad).width(width).height(agenda_h)).plate(plate(5));
 
     [
         (top, sliders.into()),
@@ -227,21 +230,28 @@ fn head<'a, Message: Clone + 'a>(
     (container(line).padding(pad).width(width).height(HEAD).into(), HEAD)
 }
 
+pub fn count_width(n: usize) -> f32 {
+    (known_width(&n.to_string(), type_::TEXT, COUNT_TEXT.0) + 2.0 * COUNT_PAD).ceil().max(COUNT)
+}
+
+/// How many notes of one app there are, in a chip of that height.
+pub fn count<'a, Message: Clone + 'a>(p: &Palette, slot: u32, n: usize, height: f32) -> Element<'a, Message> {
+    let bold = Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT };
+    let number = words(n.to_string(), type_::TEXT, COUNT_TEXT, ink(p.on_swirl_2)).font(bold);
+    let number = container(number).center_x(count_width(n)).center_y(height);
+    Face::new(number).plate(Plate { radii: [[COUNT_CORNER; 2]; 4], ..chip(slot, p.swirl[1]) }).into()
+}
+
 /// Whose it is, how many of them there are and since when, for the first card
 /// of an app.
 fn from<'a, Message: Clone + 'a>(p: &Palette, slot: u32, g: &GroupView, when: Element<'a, Message>, when_w: f32, on_touch: fn(Touch) -> Message) -> Element<'a, Message> {
     let many = g.notes.len() > 1;
-    let count = g.notes.len().to_string();
-    let count_w = (known_width(&count, type_::TEXT, COUNT_TEXT.0) + 2.0 * COUNT_PAD).ceil().max(COUNT);
+    let count_w = count_width(g.notes.len());
     let taken = when_w + GAP + if many { count_w + FOLD + 2.0 * GAP } else { 0.0 };
     // Slate Grid has no `…`.
     let app = fit(&g.app, INNER - CROSS - TEXT - taken, 1, "...", |s| known_width(s, type_::LETTERING, type_::HEAD.0)).pop();
     let app = app.map(|app| words(app, type_::LETTERING, type_::HEAD, ink(p.ink)));
-    let bold = Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT };
-    let chips = many.then(|| {
-        let count = container(words(count, type_::TEXT, COUNT_TEXT, ink(p.on_swirl_2)).font(bold)).center_x(count_w).center_y(COUNT);
-        Face::new(count).plate(Plate { radii: [[COUNT_CORNER; 2]; 4], ..chip(slot + 4, p.swirl[1]) })
-    });
+    let chips = many.then(|| count(p, slot + 4, g.notes.len(), COUNT));
     let fold = many.then(|| {
         let turn = if g.open { std::f32::consts::PI } else { 0.0 };
         let arrow = icon(include_bytes!("../assets/icons/down.svg"), FOLD_ICON, ink(p.accent)).rotation(Radians(turn));
@@ -288,7 +298,7 @@ fn note<'a, Message: Clone + 'a>(
     let body = (!n.body.is_empty()).then(|| container(wrapped(&n.body, type_::SMALL, p.ink)).padding(Padding::ZERO.left(TEXT)));
     let action = n.action.clone().map(|label| {
         let label = container(words(label, type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding(Padding::ZERO.top(3.0));
-        let face = Face::new(label).hover(chip(slot + 1, p.plate_hi)).on_press(click(Click::Action));
+        let face = Face::new(label).hover(chip(slot + 1, p.plate_hi)).on_press(click(Click::Action(0)));
         container(face).padding(Padding::ZERO.left(TEXT)).max_width(INNER - CROSS).clip(true)
     });
     let cross = container(icon(lettering::CROSS, CROSS_SIZE, ink(p.accent))).center(CROSS);

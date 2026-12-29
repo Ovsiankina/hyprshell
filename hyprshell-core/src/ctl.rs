@@ -1,7 +1,7 @@
 //! The `hyprshellctl` wire protocol: one line in, one line out, over a Unix
 //! socket next to Hyprland's own sockets.
 
-use crate::agenda::Go;
+use crate::clocks::{Clock, Do as Timed};
 use crate::media::Do;
 use crate::osd::{Press, Turn};
 use crate::session::Action;
@@ -35,7 +35,7 @@ pub enum Command {
     Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
-    /// The next kind of wallpaper: slate, swirl, and the picture if there is one.
+    /// Open or close the wallpaper menu.
     Wallpaper,
     /// Another picture out of the folder in the config.
     WallpaperRandom,
@@ -62,9 +62,8 @@ pub enum Command {
     GameMode,
     /// Darken the screen the more, the brighter what is on it; or not.
     Flashbang,
-    Pomodoro(Go),
-    Stopwatch(Go),
-    Lap,
+    /// To a clock of the agenda, or to the one the bar shows.
+    Timer(Option<Clock>, Timed),
     /// Find out what song is playing, or stop listening.
     Song,
     /// Lock the session: start `hyprshell lock`. `hyprshellctl` does that
@@ -123,13 +122,15 @@ impl Command {
         Command::Profile(Some("performance")),
         Command::GameMode,
         Command::Flashbang,
-        Command::Pomodoro(Go::Start),
-        Command::Pomodoro(Go::Stop),
-        Command::Pomodoro(Go::Reset),
-        Command::Stopwatch(Go::Start),
-        Command::Lap,
-        Command::Stopwatch(Go::Stop),
-        Command::Stopwatch(Go::Reset),
+        Command::Timer(None, Timed::Toggle),
+        Command::Timer(Some(Clock::Pomodoro), Timed::Start),
+        Command::Timer(Some(Clock::Pomodoro), Timed::Stop),
+        Command::Timer(Some(Clock::Pomodoro), Timed::Skip),
+        Command::Timer(Some(Clock::Pomodoro), Timed::Reset),
+        Command::Timer(Some(Clock::Stopwatch), Timed::Start),
+        Command::Timer(Some(Clock::Stopwatch), Timed::Lap),
+        Command::Timer(Some(Clock::Stopwatch), Timed::Stop),
+        Command::Timer(Some(Clock::Stopwatch), Timed::Reset),
         Command::Song,
         Command::Lock,
         Command::Media(Do::PlayPause),
@@ -184,13 +185,15 @@ impl Command {
             Command::Profile(Some(_)) => "profile performance",
             Command::GameMode => "gamemode",
             Command::Flashbang => "flashbang",
-            Command::Pomodoro(Go::Start) => "pomodoro start",
-            Command::Pomodoro(Go::Stop) => "pomodoro stop",
-            Command::Pomodoro(Go::Reset) => "pomodoro reset",
-            Command::Stopwatch(Go::Start) => "stopwatch start",
-            Command::Lap => "stopwatch lap",
-            Command::Stopwatch(Go::Stop) => "stopwatch stop",
-            Command::Stopwatch(Go::Reset) => "stopwatch reset",
+            Command::Timer(Some(Clock::Pomodoro), Timed::Start) => "pomodoro start",
+            Command::Timer(Some(Clock::Pomodoro), Timed::Stop) => "pomodoro stop",
+            Command::Timer(Some(Clock::Pomodoro), Timed::Skip) => "pomodoro skip",
+            Command::Timer(Some(Clock::Pomodoro), Timed::Reset) => "pomodoro reset",
+            Command::Timer(Some(Clock::Stopwatch), Timed::Start) => "stopwatch start",
+            Command::Timer(Some(Clock::Stopwatch), Timed::Lap) => "stopwatch lap",
+            Command::Timer(Some(Clock::Stopwatch), Timed::Stop) => "stopwatch stop",
+            Command::Timer(Some(Clock::Stopwatch), Timed::Reset) => "stopwatch reset",
+            Command::Timer(..) => "timer",
             Command::Song => "song",
             Command::Lock => "lock",
             Command::Media(Do::Next) => "media next",
@@ -274,7 +277,8 @@ mod tests {
         assert!("media".parse::<Command>().is_err());
         assert!("sound".parse::<Command>().is_err());
         assert!("hide".parse::<Command>().is_err());
-        assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Pomodoro(Go::Stop));
+        assert_eq!("pomodoro  stop\n".parse::<Command>().unwrap(), Command::Timer(Some(Clock::Pomodoro), Timed::Stop));
+        assert_eq!("timer".parse::<Command>().unwrap(), Command::Timer(None, Timed::Toggle));
         assert_eq!("session hibernate".parse::<Command>().unwrap(), Command::Session(Action::Hibernate));
         assert!("session".parse::<Command>().is_err());
         assert!("pomodoro".parse::<Command>().is_err() && "profile turbo".parse::<Command>().is_err());

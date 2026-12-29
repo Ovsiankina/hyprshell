@@ -11,6 +11,7 @@ use crate::controls::{Controls, Field, Line, Order, Slider, Tile, strength};
 use crate::game_mode::Turn;
 use crate::motion::{EASE, FAST, OUT, Pace, Tween, cascade};
 use crate::net::{self, Net};
+use crate::programs::Program;
 use crate::state::State;
 use crate::sysbus::{Call, Join, Row};
 use std::time::Duration;
@@ -77,6 +78,9 @@ pub enum Hand {
     Starts,
     /// Anti-flash by day too.
     Always(bool),
+    /// Whether this program has the shell's colors.
+    Follow(Program),
+    EditorsDark,
     /// Done, the cross, or a click outside.
     Back,
 }
@@ -184,6 +188,8 @@ pub struct LittleView {
     pub groups: Vec<(Option<&'static str>, Vec<RowView>)>,
     /// Rows of a name and a value, below those.
     pub options: Vec<OptionView>,
+    /// A sentence under those.
+    pub small: Option<&'static str>,
     /// The network in use is an open one: it may have a page to visit first.
     pub portal: bool,
     /// Said in the place of the rows when there is none.
@@ -205,6 +211,8 @@ pub enum Choice {
     /// Two dots that join, and `on` or `off`. `narrow` leaves more room for
     /// the name.
     Switch { on: bool, narrow: bool },
+    /// The same dots and a word that stays: when it happens.
+    Says { on: bool, word: &'static str },
     Word(&'static str),
 }
 
@@ -353,7 +361,7 @@ impl Controls {
             _ => None,
         };
         Some(LittleView {
-            title: menu.tile.name(),
+            title: if menu.tile == Tile::Colors { "programs" } else { menu.tile.name() },
             slide: menu.slide.value(now),
             dim: menu.dim.value(now),
             drops: menu.drops.iter().map(|t| t.value(now)).collect(),
@@ -365,6 +373,7 @@ impl Controls {
             },
             groups,
             options: self.options(menu.tile, config),
+            small: (menu.tile == Tile::Colors).then_some("kitty and vs code keep their dark ground by day."),
             portal: menu.tile == Tile::Internet && self.net.as_ref().is_some_and(Net::open),
             quiet,
         })
@@ -377,6 +386,15 @@ impl Controls {
                 let below = config.battery.saver_below;
                 let name = format!("saver below {}%", if below > 0 { below } else { SAVER_BELOW });
                 vec![OptionView { name, value: Choice::Switch { on: below > 0, narrow: false }, apart: true, press: Hand::Saver }]
+            }
+            Tile::Colors => {
+                let row = |p: Program| {
+                    let value = Choice::Says { on: config.apps.follow.contains(&p), word: p.when() };
+                    OptionView { name: p.name().into(), value, apart: false, press: Hand::Follow(p) }
+                };
+                let value = Choice::Switch { on: config.apps.editors_dark, narrow: false };
+                let dark = OptionView { name: "editors stay dark".into(), value, apart: true, press: Hand::EditorsDark };
+                Program::ALL.into_iter().map(row).chain([dark]).collect()
             }
             Tile::GameMode => {
                 let mode = &config.game.mode;
@@ -418,7 +436,7 @@ impl Controls {
                 ];
                 return vec![(Some("when"), rows)];
             }
-            Tile::GameMode | Tile::NightLight => return Vec::new(),
+            Tile::GameMode | Tile::NightLight | Tile::Colors => return Vec::new(),
             _ => {}
         }
         if menu.tile == Tile::Audio {
@@ -470,6 +488,15 @@ impl State {
         if !tile.has_menu() || !self.side_open(crate::Side::Right) {
             return Order::Nothing;
         }
+        self.lay_over(tile)
+    }
+
+    /// The programs that follow the colors, over the color menu.
+    pub(crate) fn open_programs(&mut self) {
+        self.lay_over(Tile::Colors);
+    }
+
+    fn lay_over(&mut self, tile: Tile) -> Order {
         self.typing = false;
         let (now, pace) = (self.now, self.config.motion.pace());
         let c = &mut self.controls;
@@ -480,7 +507,7 @@ impl State {
         let v = c.little_view("", now, &self.config);
         let parts = v.map_or(0, |v| {
             let rows: usize = v.groups.iter().map(|(title, rows)| usize::from(title.is_some()) + rows.len()).sum();
-            1 + rows.min(20) + v.options.len() + usize::from(v.slider.is_some() || v.quiet.is_some()) + if v.scan.is_some() { 2 } else { 1 }
+            1 + rows.min(20) + v.options.len() + usize::from(v.slider.is_some() || v.quiet.is_some()) + usize::from(v.small.is_some()) + if v.scan.is_some() { 2 } else { 1 }
         });
         c.menu = Some(Little::opening(tile, parts, now, pace));
         c.scan(now)
@@ -568,6 +595,14 @@ impl State {
             Hand::Always(always) if self.config.flash.always == always => Order::Nothing,
             Hand::Always(always) => {
                 self.config.flash.always = always;
+                Order::Save
+            }
+            Hand::Follow(program) => {
+                self.config.apps.turn(program);
+                Order::Save
+            }
+            Hand::EditorsDark => {
+                self.config.apps.editors_dark ^= true;
                 Order::Save
             }
             Hand::Details | Hand::Portal => {

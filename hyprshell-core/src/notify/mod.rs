@@ -20,7 +20,7 @@
 //!   sleep, nothing is due. Between deadlines only the motion of a card needs
 //!   frames: it comes from `Popup::since` and leaves from `Popup::leaving`.
 //! - **User actions:** the cross is [`Notes::dismiss`], a click on the title
-//!   [`Notes::act`] with [`DEFAULT_ACTION`], the button (`Note::button`)
+//!   [`Notes::act`] with [`DEFAULT_ACTION`], a button (`Note::buttons`)
 //!   [`Notes::act`] with its key, the pointer over the cards [`Notes::point`],
 //!   "clear" [`Notes::clear`], the quiet button [`Notes::set_quiet`], opening
 //!   and closing the control menu [`Notes::set_menu_open`].
@@ -46,7 +46,7 @@ use std::time::Duration;
 use chrono::{DateTime, Local};
 
 pub use card::{CardParts, CardText, fit};
-pub use model::{DOTS, DRAG_OUT, EXTRA, Group, Limits, Notes, Popup};
+pub use model::{DOTS, DRAG_OUT, Group, Limits, Notes, Popup};
 pub use server::{Event, Events, NotifyError, Server, next_id};
 
 /// The key of the action a click on the note itself stands for.
@@ -101,15 +101,10 @@ impl Note {
         self.alarm.is_some_and(Alarm::counts)
     }
 
-    /// The one action a card has room for: the first that is not the click
-    /// on the note itself.
-    pub fn button(&self) -> Option<&Action> {
-        self.actions.iter().find(|a| a.key != DEFAULT_ACTION)
-    }
-
-    /// The one beside it. Only an alarm has two.
-    pub fn second(&self) -> Option<&Action> {
-        self.actions.get(1).filter(|_| self.alarm.is_some())
+    /// The actions with a button of their own: all but the click on the note
+    /// itself. A card shows as many as fit next to each other.
+    pub fn buttons(&self) -> impl Iterator<Item = &Action> {
+        self.actions.iter().filter(|a| a.key != DEFAULT_ACTION)
     }
 
     fn firm(&self) -> bool {

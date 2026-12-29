@@ -822,7 +822,7 @@ impl App {
             self.shell_events.listen().map(Message::Shell),
             window::open_events().map(Message::Opened),
             window::close_events().map(Message::Closed),
-            iced::event::listen_with(stroke),
+            iced::event::listen_with(pressed),
             if self.asleep { iced::event::listen_with(stir) } else { Subscription::none() },
             match self.moving {
                 true => iced::time::every(MOTION_FRAME).map(|_| Message::Frame),
@@ -849,11 +849,15 @@ impl App {
     }
 }
 
-/// A key press as the lock takes it. Runs before any widget: the lock has
-/// no text field, and no widget of iced ever holds a letter.
-fn stroke(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> Option<Message> {
+fn pressed(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> Option<Message> {
+    stroke(event).map(Message::Stroke)
+}
+
+/// A key press as a field for a password takes it. Runs before any widget:
+/// no widget of iced ever holds a letter.
+pub fn stroke(event: iced::Event) -> Option<Stroke> {
     use iced::keyboard::{Event as K, Key as Pressed, key::Named};
-    let stroke = match event {
+    Some(match event {
         iced::Event::Keyboard(K::KeyPressed { key, text, modifiers, .. }) => match key.as_ref() {
             Pressed::Named(Named::Enter) => Stroke::Enter,
             Pressed::Named(Named::Backspace) => Stroke::Backspace,
@@ -865,8 +869,7 @@ fn stroke(event: iced::Event, _status: iced::event::Status, _id: window::Id) -> 
         },
         iced::Event::Keyboard(K::KeyReleased { key: Pressed::Named(Named::CapsLock), .. }) => Stroke::Caps,
         _ => return None,
-    };
-    Some(Message::Stroke(stroke))
+    })
 }
 
 /// The readings, once a second, off the loop: files and NVML block.
@@ -1005,7 +1008,7 @@ mod tests {
     fn press(key: Pressed, text: Option<&str>, modifiers: Modifiers) -> Option<Message> {
         let physical_key = key::Physical::Unidentified(key::NativeCode::Unidentified);
         let event = K::KeyPressed { modified_key: key.clone(), key, physical_key, location: Location::Standard, modifiers, text: text.map(Into::into), repeat: false };
-        stroke(iced::Event::Keyboard(event), iced::event::Status::Ignored, window::Id::unique())
+        pressed(iced::Event::Keyboard(event), iced::event::Status::Ignored, window::Id::unique())
     }
 
     fn letter(c: &str) -> Pressed {

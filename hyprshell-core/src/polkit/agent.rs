@@ -10,6 +10,7 @@
 use super::helper::{Helper, Line, Way};
 use super::{Identity, Order, Outcome, Request};
 use crate::little::Secret;
+use crate::lock::faillock;
 use crate::sysbus::{PROPERTIES, Stop, builder, hang_up};
 use std::collections::HashMap;
 use std::os::unix::net::UnixStream;
@@ -45,7 +46,7 @@ pub enum AgentError {
     Thread(#[from] std::io::Error),
 }
 
-/// What polkit or a helper said. Give it to [`super::Polkit::take`].
+/// What polkit or a helper said. Give it to `State::polkit_take`.
 #[derive(Clone, Debug)]
 pub enum Event {
     Begin(Request),
@@ -53,6 +54,8 @@ pub enum Event {
     Withdrawn(Secret),
     /// A line of the helper that was started with this round.
     Said(u32, Line),
+    /// What pam_faillock leaves this helper's user, just before its `FAILURE`.
+    Left(u32, u32),
 }
 
 /// Blocks until polkit or a helper says something. Ends when the [`Door`]
@@ -155,9 +158,13 @@ impl Inner {
         let events = self.events.clone();
         let lines = Helper::start(&self.way, user, cookie).and_then(|(helper, lines)| {
             let said = events.clone();
+            let user = user.to_string();
             // It ends with the helper, and the helper with `self.helper`.
             std::thread::Builder::new().name("polkit-helper".into()).spawn(move || {
                 for line in lines {
+                    if let (Line::Failure, Some(left)) = (&line, faillock::left(&user)) {
+                        let _ = said.send(Event::Left(round, left));
+                    }
                     if said.send(Event::Said(round, line)).is_err() {
                         return;
                     }
@@ -200,7 +207,7 @@ fn answer(conn: &Connection, call: &Message, how: Outcome) {
     let sent = match how {
         Outcome::Done => conn.reply(&header, &()),
         Outcome::Cancelled => conn.reply_error(&header, CANCELLED, &("dismissed",)),
-        Outcome::Failed => conn.reply_error(&header, FAILED, &("the helper gave no verdict",)),
+        Outcome::Failed => conn.reply_error(&header, FAILED, &("not authorized",)),
     };
     if let Err(e) = sent {
         tracing::warn!("polkit: cannot answer: {e}");
@@ -235,8 +242,8 @@ type Begin = (String, String, String, HashMap<String, String>, String, Vec<(Stri
 
 /// polkit lists users and groups; like its own agents, this one asks users
 /// only, and only those it has a name for.
-fn request(call: Begin, users: &HashMap<u32, Arc<str>>, me: u32, comm: impl Fn(u32) -> Option<String>) -> Request {
-    let (action, message, icon, details, cookie, identities) = call;
+fn request(call: Begin, users: &HashMap<u32, Arc<str>>, me: u32, stat: impl Fn(u32) -> Option<(String, u32)>) -> Request {
+    let (action, message, _icon, details, cookie, identities) = call;
     let user = |(kind, details): &(String, HashMap<String, OwnedValue>)| {
         let uid = details.get("uid").filter(|_| kind == "unix-user")?.downcast_ref::<u32>().ok()?;
         Some(Identity { uid, name: users.get(&uid)?.to_string() })
@@ -244,8 +251,18 @@ fn request(call: Begin, users: &HashMap<u32, Arc<str>>, me: u32, comm: impl Fn(u
     let identities: Vec<Identity> = identities.iter().filter_map(user).collect();
     let first = identities.iter().position(|i| i.uid == me).unwrap_or(0);
     // The only thing polkit 128 says about who asks.
-    let program = details.get("polkit.subject-pid").and_then(|pid| pid.parse().ok()).and_then(comm);
-    Request { cookie: Secret(cookie), action, message, icon, program, identities, first }
+    let program = details.get("polkit.subject-pid").and_then(|pid| pid.parse().ok()).and_then(&stat);
+    // The first process of all starts everything: it is nobody's name.
+    let parent = program.as_ref().filter(|(_, parent)| *parent > 1).and_then(|(_, parent)| stat(*parent)).map(|(name, _)| name);
+    Request { cookie: Secret(cookie), action, message, program: program.map(|(name, _)| name), parent, identities, first }
+}
+
+/// From `/proc/<pid>/stat`: `77 (a name) S 12 ...`. The name may hold brackets
+/// and spaces itself, so it ends at the last one.
+fn name_and_parent(stat: &str) -> Option<(String, u32)> {
+    let (start, rest) = stat.rsplit_once(") ")?;
+    let (_, name) = start.split_once('(')?;
+    Some((name.into(), rest.split(' ').nth(1)?.parse().ok()?))
 }
 
 struct Reader {
@@ -271,8 +288,8 @@ impl Reader {
                         continue;
                     };
                     let users = crate::system::process::parse_passwd(&std::fs::read_to_string("/etc/passwd").unwrap_or_default());
-                    let comm = |pid: u32| Some(std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?.trim().to_string());
-                    let request = request(call, &users, rustix::process::getuid().as_raw(), comm);
+                    let stat = |pid: u32| name_and_parent(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?);
+                    let request = request(call, &users, rustix::process::getuid().as_raw(), stat);
                     if request.identities.is_empty() {
                         refuse(FAILED, "no user among the identities");
                         continue;
@@ -425,7 +442,7 @@ mod tests {
     }
 
     fn asked(state: &Polkit) -> bool {
-        state.view().is_some_and(|v| v.prompt.is_some() && !v.busy)
+        state.asks()
     }
 
     fn gone(state: &Polkit) -> bool {
@@ -433,7 +450,7 @@ mod tests {
     }
 
     fn answer(door: &Door, state: &mut Polkit, text: &str) {
-        door.obey(state.hand(Hand::Type(Secret(text.into()))));
+        door.obey(state.hand(Hand::Text(Secret(text.into()))));
         door.obey(state.hand(Hand::Submit));
     }
 
@@ -460,9 +477,9 @@ mod tests {
         let mut state = Polkit::default();
         run(&door, &events, &mut state, asked);
         let view = state.view().unwrap();
-        assert_eq!((view.message.as_str(), view.action.as_str(), view.identities.join(" ")), ("Authentication is needed", "org.example.act", "root".into()));
+        assert_eq!((view.want.as_str(), view.action.as_str(), view.user.as_str()), ("authentication is needed", "org.example.act", "root"));
         // This test's own process asked, by the name the kernel has for it.
-        assert_eq!(view.program, std::fs::read_to_string("/proc/self/comm").ok().map(|c| c.trim().to_string()));
+        assert_eq!(view.from, format!("from {}", std::fs::read_to_string("/proc/self/comm").unwrap().trim().to_lowercase()));
         answer(&door, &mut state, "right");
         run(&door, &events, &mut state, gone);
         assert_eq!(call.join().unwrap(), Ok(()));
@@ -478,8 +495,8 @@ mod tests {
         let mut state = Polkit::default();
         run(&door, &events, &mut state, asked);
         answer(&door, &mut state, "wrong");
-        run(&door, &events, &mut state, |s| asked(s) && !s.view().unwrap().error.is_empty());
-        assert_eq!(state.view().unwrap().error, "authentication failed");
+        run(&door, &events, &mut state, |s| asked(s) && !s.view().unwrap().warn.is_empty());
+        assert_eq!(state.view().unwrap().warn, "wrong password, 2 tries left");
         assert!(!call.is_finished());
         answer(&door, &mut state, "right");
         run(&door, &events, &mut state, gone);
@@ -499,7 +516,7 @@ mod tests {
         let call = bench.begin(&door, "cookie-1");
         let mut state = Polkit::default();
         run(&door, &events, &mut state, asked);
-        door.obey(state.hand(Hand::Type(Secret("half".into()))));
+        door.obey(state.hand(Hand::Text(Secret("half".into()))));
         door.obey(state.hand(Hand::Cancel));
         assert_eq!(call.join().unwrap(), Err(CANCELLED.into()));
         // The helper saw the end, and nothing of what was typed.
@@ -542,7 +559,7 @@ mod tests {
         let call = bench.begin(&door, "cookie-1");
         run(&door, &events, &mut state, asked);
         answer(&door, &mut state, "any");
-        run(&door, &events, &mut state, |s| asked(s) && s.view().unwrap().error == "authentication failed");
+        run(&door, &events, &mut state, |s| asked(s) && s.view().unwrap().warn == "wrong password, 2 tries left");
         door.obey(state.hand(Hand::Cancel));
         assert_eq!(call.join().unwrap(), Err(CANCELLED.into()));
         drop(door);
@@ -610,11 +627,19 @@ mod tests {
         let identities = vec![gid, uid("unix-user", 0), uid("unix-user", 4242), uid("unix-user", 1000), uid("unix-group", 1000)];
         let details = HashMap::from([("polkit.subject-pid".to_string(), "77".to_string()), ("polkit.caller-pid".to_string(), "1".to_string())]);
         let call = ("org.example.act".into(), "Do it?".into(), "drive-harddisk".into(), details, "cookie".into(), identities);
-        let comm = |pid: u32| (pid == 77).then(|| "gparted".to_string());
-        let r = request(call, &users, 1000, comm);
+        let stat = |pid: u32| name_and_parent(match pid {
+            77 => "77 (gparted (gui)) S 12 77 77",
+            12 => "12 (sway) S 1 12 12",
+            _ => return None,
+        });
+        let r = request(call, &users, 1000, stat);
         let names: Vec<_> = r.identities.iter().map(|i| (i.uid, i.name.as_str())).collect();
         assert_eq!((names, r.first), (vec![(0, "root"), (1000, "ada")], 1));
-        assert_eq!((r.program.as_deref(), r.icon.as_str(), r.cookie), (Some("gparted"), "drive-harddisk", Secret("cookie".into())));
+        assert_eq!((r.program.as_deref(), r.parent.as_deref(), r.cookie), (Some("gparted (gui)"), Some("sway"), Secret("cookie".into())));
+        // One that the first process of all started has no parent to name.
+        let details = HashMap::from([("polkit.subject-pid".to_string(), "12".to_string())]);
+        let call = (String::new(), String::new(), String::new(), details, String::new(), vec![uid("unix-user", 0)]);
+        assert_eq!(request(call, &users, 1000, stat).parent, None);
         // Somebody else's session, or nobody known: the first, or none.
         let call = (String::new(), String::new(), String::new(), HashMap::new(), String::new(), vec![uid("unix-user", 0)]);
         assert_eq!(request(call, &users, 1000, |_| None).first, 0);

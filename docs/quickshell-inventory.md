@@ -16,9 +16,9 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: popup of the clock (date, uptime, five tasks) | core | `clock::ClockCard` |
 | bar: weather, ask again; its popup | works | `weather.rs` in both crates |
 | bar: sign of an answer | core | `ViewModel::answered` |
-| bar: muted speaker and mic | no | the values are in `State::controls` while `pactl` is listened to; a sign needs a place and that listener |
+| bar: muted speaker and mic | works | a level when it changes; no sign, by design |
 | bar: network and bluetooth | works | connected or not; strength is in `net.rs`, not drawn |
-| bar: keyboard layout | core | `layout.rs`; David has one layout |
+| bar: keyboard layout | works | `layout.rs`: a level when it changes, no cell; David has one layout |
 | bar: tray | works | `tray/`; the arrow lists every program, the pin gives it a place |
 | run: apps, sub-actions, sums, units, commands, web, clipboard, emoji, `/` actions, scripts | works | `run.rs`, `apps/` |
 | run: preview of a clipboard image, hidden on public networks | core | `Clip::hidden`; the picture is listed by its size |
@@ -26,17 +26,18 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | run: buttons for image search and music | core | `hyprshellctl snip search`, `song` |
 | overview: previews, click, close; drag to another workspace | works; core | `run.rs` (`Do::Grab`) |
 | notifications: server, cards, actions, history over a restart, clear, quiet | works | `notify/` |
-| notifications: groups, swipe, copy | core | `view::note_groups`, `Notes::grab`, `Note::copy` |
+| notifications: groups | works | `Notes::groups`, one card per program |
+| notifications: swipe, copy | core | `Notes::grab`, `Note::copy` |
 | notifications: pictures and links in the text | no | the design's card has none |
 | control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
 | control: power profile, game mode, anti-flashbang buttons | works | |
 | control: captive portal, details | core | `little::Hand::Portal`, `Details` |
 | control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
 | control: reorder and resize the buttons | no | the design's order is fixed |
-| calendar, tasks, timer | works | `agenda.rs` |
-| pomodoro, stopwatch | works; pages core | `hyprshellctl pomodoro`, `stopwatch` |
+| calendar, tasks | works | `agenda.rs` |
+| pomodoro, stopwatch | works, with a cell in the bar | `clocks.rs`, `hyprshellctl timer`, `pomodoro`, `stopwatch` |
 | notes | core | `jotter.rs` |
-| colors for GTK, Qt, terminals, VS Code | works, off | `[colors] apply`, `docs/colors.md` |
+| colors for GTK, Qt, terminals, VS Code | works | `programs.rs`, `docs/colors.md`; more with `[colors] apply` |
 | settings app, welcome app | no | by decision. 12-hour time and other languages have no other home |
 | ask: chat, models, prompts, saved chats, tools with approval | works | `ask/` |
 | ask: markdown, code to copy or save, LaTeX, edit, again, delete | no | wait for a design |
@@ -47,18 +48,18 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | record: region, screen, sound | works | `snip/video.rs` |
 | game menu: crosshair, recorder, mixer, graphs | works | `game/`; the crosshair has shapes of its own, not Valorant codes |
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
-| wallpaper: pictures, random; picker | works; core | `picker.rs` |
+| wallpaper: pictures, random; picker | works | `hyprshellctl wallpaper` |
 | wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
 | desktop: clock to drag, weather | no | the design has its own clock; `weather::Report` has the data |
 | lock screen | in work | `lock/`, designed by David |
 | session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
-| popup of volume and light | core | `osd.rs`; the keys work |
+| popup of volume and light | works | `osd.rs`, `levels.rs`: the bar bulges |
 | on-screen keyboard | core | `osk/` |
 | cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
-| media popup | core | `media/view.rs`; no sound waves (`cava`) |
-| polkit dialog | core | `polkit/` |
-| corners | works | `[corners]`, one pixel |
-| battery warnings, suspend, sounds | works | `battery.rs`; never seen with a real battery |
+| media popup | works | the readout, `music.rs`; no sound waves (`cava`) |
+| polkit dialog | works | `polkit/`, `permission.rs`; never with the real polkit |
+| corners | works | `[corners]`, `corner.rs`: held for 220 ms |
+| battery warnings, suspend, sounds | works | `battery.rs`: hibernates after a countdown; never seen with a real battery |
 | offer to kill other daemons | no | the log says who has the name of the notifications |
 | errors in the config | works | a card |
 | click outside closes a panel | no | the spec does not have it; Esc, the cross and the command close |
@@ -88,7 +89,7 @@ Most used first, as far as the keybinds tell.
 | Function in Quickshell | Nearest place in slate | Note |
 |---|---|---|
 | lock screen (PAM, fingerprint), called by hypridle | quit menu's `lock` | the design only names the word. A session lock is security code: `hyprlock` is already installed and is the safe default |
-| polkit agent (`pkexec` prompts) | none | without one, programs that ask for root silently fail. Built without its card (`hyprshell-core/src/polkit`), off until the card is designed |
+| polkit agent (`pkexec` prompts) | none | without one, programs that ask for root silently fail. Built since: the permission card |
 | clipboard history (Super+V), emoji (Super+E) | run, as two more kinds of result | capture stays with `wl-paste` and `cliphist` |
 | OCR, OCR and translate, image search (Super+Shift+T, U, A) | snip, as more actions on a box | image search uploads the picture to a public host |
 | volume and brightness popup (OSD), brightness keys | none | the keys would call `hyprshellctl` |
@@ -96,12 +97,12 @@ Most used first, as far as the keybinds tell.
 | weather | the bar has the cell, no source | Quickshell asks `wttr.in` for Lausanne every 30 min |
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |
-| colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | the design recolors the shell only |
+| colors pushed to GTK, Qt, kitty, VS Code (matugen) | color menu | `other programs`, designed 2026-12-29, built |
 | keybind cheatsheet, on-screen keyboard, settings app, welcome app | none | the first two are built without their look; the config is one TOML file by decision |
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |
 | power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |
-| pomodoro with sound, stopwatch with laps, notes | control's timer; game menu | the design has one timer |
+| pomodoro with sound, stopwatch with laps, notes | control's timer; game menu | one tab for both clocks; notes have no design |
 | bar: hide by itself, scroll for brightness and volume, hover popups, keyboard layout, click on updates to upgrade | bar | |
 | hot corners that open the panels | none | |
 | the assistant's tools: read and change the shell config, run commands after approval | ask | which assistant is still open |

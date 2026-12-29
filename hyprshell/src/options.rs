@@ -54,7 +54,12 @@ pub fn slider<'a, Message: Clone + 'a>(
 
 /// The value of a row that is on or off.
 pub fn switch<'a, Message: 'a>(p: &Palette, on: bool) -> Element<'a, Message> {
-    let word = words(if on { "on" } else { "off" }.into(), type_::TEXT, type_::OPTION, ink(p.ink));
+    says(p, on, if on { "on" } else { "off" })
+}
+
+/// The same with a word of its own.
+pub fn says<'a, Message: 'a>(p: &Palette, on: bool, word: &'static str) -> Element<'a, Message> {
+    let word = words(word.into(), type_::TEXT, type_::OPTION, ink(p.ink));
     row![link(p, on), word].spacing(8.0).align_y(Vertical::Center).into()
 }
 

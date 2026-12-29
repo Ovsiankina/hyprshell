@@ -1,31 +1,21 @@
-//! The bottom of the control menu: a month, a to do list and one timer. To do
-//! and timer live in `agenda.toml` next to the config, and with them the
-//! [`crate::pomodoro`] and the [`crate::stopwatch`]; the month is only looked
-//! at.
+//! The bottom of the control menu: a month, a to do list and the timer, one at
+//! a time, or none of them. The tasks live in `agenda.toml` next to the config,
+//! and with them the [`crate::pomodoro`] and the [`crate::stopwatch`] of the
+//! timer; the month is only looked at.
 //!
-//! Wiring:
-//! - At start: `Agenda::load(&agenda::path())`, kept in the state for the life
-//!   of the shell. [`Month`] belongs to the open panel; a new one is today's.
-//! - Every call takes the time: today's date for the month, `SystemTime::now()`
-//!   for the timer. Nothing here reads a clock.
-//! - After every change to a task or the timer: [`Agenda::save`], on the
-//!   blocking pool, one at a time and in order (they replace one file).
-//! - The timer needs no ticking. While it runs, sleep for
-//!   [`Timer::next_change`] when its face is on screen, else for
-//!   [`Timer::left`], then call [`Timer::ring`]. When that says `true` the
-//!   countdown has just ended: notify, save. Do the same once after loading, so
-//!   a timer that ended while the shell was not running still says so. When it
-//!   does not run there is nothing to wait for.
-//! - The calendar needs one redraw at midnight while it is on screen.
+//! Every call takes the time: nothing here reads a clock. After every change:
+//! [`Agenda::save`], on the blocking pool, one at a time and in order (they
+//! replace one file).
 
-use crate::config::{Config, real, write_atomic};
+use crate::config::{Config, Rhythm, real, write_atomic};
 use crate::controls::{Field, Order};
 use crate::jotter;
 use crate::notify::{CardText, Note};
-use crate::pomodoro::{Pomodoro, PomodoroView};
+use crate::clocks::{self, Clock, ClockView, Do};
+use crate::pomodoro::Pomodoro;
 use crate::side::Side;
 use crate::state::State;
-use crate::stopwatch::{Stopwatch, StopwatchView};
+use crate::stopwatch::Stopwatch;
 use chrono::{Datelike, Days, NaiveDate};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -36,8 +26,9 @@ pub const WEEKDAYS: [&str; 7] = ["mo", "tu", "we", "th", "fr", "sa", "su"];
 const MONTHS: [&str; 12] = [
     "january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december",
 ];
-/// What the timer's length row offers, in minutes, in this order.
-pub const LENGTHS: [u32; 4] = [25, 5, 15, 50];
+/// On a screen lower than this only the tabs show at first, so that the
+/// notifications have room.
+const LOW: u32 = 1200;
 
 /// The month on show, counted from the current one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -109,7 +100,8 @@ pub struct Agenda {
     pub tab: Tab,
     /// Newest first.
     pub tasks: Vec<Task>,
-    pub timer: Timer,
+    /// The clock on the timer's page, and the one used last.
+    pub clock: Clock,
     pub pomodoro: Pomodoro,
     pub stopwatch: Stopwatch,
 }
@@ -157,8 +149,7 @@ impl Agenda {
             tracing::warn!("{}: {problem}; starting with an empty agenda", path.display());
             Self::default()
         });
-        agenda.timer.put_right();
-        agenda.pomodoro.timer.put_right();
+        agenda.pomodoro.put_right();
         if !Tab::ALL.contains(&agenda.tab) {
             agenda.tab = Tab::default();
         }
@@ -198,7 +189,7 @@ pub struct Timer {
 
 impl Default for Timer {
     fn default() -> Self {
-        let minutes = LENGTHS[0];
+        let minutes = 25;
         Self { minutes, left_ms: full(minutes), ends_ms: None }
     }
 }
@@ -216,6 +207,11 @@ impl Timer {
         self.minutes
     }
 
+    /// It has rung, and was not filled again.
+    pub fn over(&self) -> bool {
+        !self.running() && self.left_ms == 0
+    }
+
     pub fn running(&self) -> bool {
         self.ends_ms.is_some()
     }
@@ -228,7 +224,8 @@ impl Timer {
     /// Another length: stops, and is full. From a minute to a day.
     pub fn set(&mut self, minutes: u32) {
         self.minutes = minutes.clamp(1, 24 * 60);
-        self.reset();
+        self.left_ms = full(self.minutes);
+        self.ends_ms = None;
     }
 
     /// Goes on from where it was paused, or from the start after it ended.
@@ -251,45 +248,40 @@ impl Timer {
         }
     }
 
-    pub fn reset(&mut self) {
-        self.left_ms = full(self.minutes);
-        self.ends_ms = None;
-    }
-
-    pub fn left(&self, now: SystemTime) -> Duration {
-        Duration::from_millis(self.left_ms_at(now))
-    }
 
     fn left_ms_at(&self, now: SystemTime) -> u64 {
         // Never more than the length, also when the clock was set back.
         self.ends_ms.map_or(self.left_ms, |end| end.saturating_sub(unix_ms(now)).min(full(self.minutes)))
     }
 
-    /// `24:59`. A second that has begun counts.
+    /// What is left. A second that has begun counts.
+    pub fn seconds(&self, now: SystemTime) -> u64 {
+        self.left_ms_at(now).div_ceil(1000)
+    }
+
+    /// `24:59`.
     pub fn face(&self, now: SystemTime) -> String {
-        let s = self.left_ms_at(now).div_ceil(1000);
+        let s = self.seconds(now);
         format!("{:02}:{:02}", s / 60, s % 60)
     }
 
-    /// Until the face changes or the timer ends. `None` when it does not run.
-    pub fn next_change(&self, now: SystemTime) -> Option<Duration> {
-        self.ends_ms?;
-        let left = self.left_ms_at(now);
-        Some(Duration::from_millis(left - left.div_ceil(1000).saturating_sub(1) * 1000))
+    /// When it ends, or when the face changes if that is seen, in unix time.
+    /// `None` when it does not run.
+    pub(crate) fn next_change(&self, now: SystemTime, seen: bool) -> Option<u64> {
+        let end = self.ends_ms?;
+        Some(if seen { end - self.seconds(now).saturating_sub(1) * 1000 } else { end })
     }
 
-    /// `true` once, when the countdown is over.
-    pub fn ring(&mut self, now: SystemTime) -> bool {
-        let over = self.running() && self.left_ms_at(now) == 0;
-        if over {
-            self.left_ms = 0;
-            self.ends_ms = None;
-        }
-        over
+    /// When it ended, once: it has only just been noticed.
+    pub fn ring(&mut self, now: SystemTime) -> Option<SystemTime> {
+        let end = self.ends_ms.filter(|_| self.left_ms_at(now) == 0)?;
+        self.left_ms = 0;
+        self.ends_ms = None;
+        Some(UNIX_EPOCH + Duration::from_millis(end))
     }
 
     /// Bounds for what a hand-edited file may say.
-    fn put_right(&mut self) {
+    pub(crate) fn put_right(&mut self) {
         self.minutes = self.minutes.clamp(1, 24 * 60);
         self.left_ms = self.left_ms.min(full(self.minutes));
     }
@@ -300,26 +292,25 @@ impl Timer {
 #[serde(rename_all = "kebab-case")]
 pub enum Tab {
     #[default]
-    Calendar,
+    // What it was called in a file from before.
+    #[serde(alias = "calendar")]
+    Days,
     ToDo,
+    #[serde(alias = "pomodoro", alias = "stopwatch")]
     Timer,
-    Pomodoro,
-    Stopwatch,
     Notes,
 }
 
 impl Tab {
-    /// The ones with a tab. The other pages are ready and wait for their
-    /// design: nothing turns to them before they are here.
-    pub const ALL: &[Tab] = &[Tab::Calendar, Tab::ToDo, Tab::Timer];
+    /// The ones with a tab. The notes are ready and wait for their design:
+    /// nothing turns to them before they are here.
+    pub const ALL: &[Tab] = &[Tab::Days, Tab::ToDo, Tab::Timer];
 
     pub const fn name(self) -> &'static str {
         match self {
-            Tab::Calendar => "calendar",
+            Tab::Days => "days",
             Tab::ToDo => "to do",
             Tab::Timer => "timer",
-            Tab::Pomodoro => "pomodoro",
-            Tab::Stopwatch => "stopwatch",
             Tab::Notes => "notes",
         }
     }
@@ -328,6 +319,7 @@ impl Tab {
 /// What a hand did on the agenda. The numbers count tasks.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Hand {
+    /// To this page, or fold the plate when it is there already.
     Turn(Tab),
     Previous,
     Next,
@@ -340,29 +332,11 @@ pub enum Hand {
     Add,
     Tick(usize),
     Remove(usize),
-    /// The next of the [`LENGTHS`].
-    Length,
-    /// Start, or pause.
-    Run,
-    Reset,
-    Pomodoro(Go),
-    Stopwatch(Go),
-    Lap,
+    Clock(clocks::Hand),
     /// All of the notes, as they are now.
     Write(String),
     /// Copy this bullet of the notes, by its line.
     Copy(usize),
-}
-
-/// For the pomodoro and the stopwatch.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Go {
-    /// Or go on.
-    Start,
-    /// Where it is.
-    Stop,
-    /// Back to the start, and stand.
-    Reset,
 }
 
 /// A key on the control menu, while nothing is typed there.
@@ -384,24 +358,32 @@ pub enum Key {
 /// The page on show, with what is on it.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Page {
-    Calendar(MonthView),
+    /// None: the plate is folded to its tabs.
+    Folded,
+    Days(MonthView),
     ToDo { tasks: Vec<Task>, draft: String, typing: bool },
-    Timer { face: String, minutes: u32, running: bool },
-    Pomodoro(PomodoroView),
-    Stopwatch(StopwatchView),
+    Timer { clock: ClockView, rhythm: Rhythm },
     /// The text, and the bullets in it.
     Notes { text: String, bullets: Vec<(usize, String)> },
 }
 
 impl State {
+    /// The plate shows only its tabs. By the height of the screen, until a
+    /// press on a tab says otherwise.
+    pub fn agenda_folded(&self) -> bool {
+        self.agenda_folds.unwrap_or_else(|| {
+            let screen = self.sides.get(&Side::Right).and_then(|p| self.monitors.get(&p.output));
+            screen.is_some_and(|m| m.size.1 < LOW)
+        })
+    }
+
     pub fn page(&self) -> Page {
-        let (agenda, timer) = (&self.agenda, &self.agenda.timer);
+        let agenda = &self.agenda;
         match agenda.tab {
-            Tab::Calendar => Page::Calendar(self.month.view(self.date)),
+            _ if self.agenda_folded() => Page::Folded,
+            Tab::Days => Page::Days(self.month.view(self.date)),
             Tab::ToDo => Page::ToDo { tasks: agenda.tasks.clone(), draft: self.draft.clone(), typing: self.typing },
-            Tab::Timer => Page::Timer { face: timer.face(self.unix), minutes: timer.minutes(), running: timer.running() },
-            Tab::Pomodoro => Page::Pomodoro(agenda.pomodoro.view(self.unix, &self.config.pomodoro)),
-            Tab::Stopwatch => Page::Stopwatch(agenda.stopwatch.view(self.unix)),
+            Tab::Timer => Page::Timer { clock: self.clock_view(), rhythm: self.config.timer.rhythm },
             Tab::Notes => Page::Notes {
                 text: self.jotter.clone(),
                 bullets: jotter::bullets(&self.jotter).into_iter().map(|(i, text)| (i, text.into())).collect(),
@@ -413,12 +395,14 @@ impl State {
         if !self.side_open(Side::Right) {
             return Order::Nothing;
         }
-        let (agenda, now) = (&mut self.agenda, self.unix);
+        let folded = self.agenda_folded();
+        let agenda = &mut self.agenda;
         // A press on anything else takes the keyboard from the field.
         let stays = matches!(hand, Hand::Type | Hand::Draft(_) | Hand::Add);
         self.typing &= stays;
         match hand {
             Hand::Turn(tab) => {
+                self.agenda_folds = Some(!folded && agenda.tab == tab);
                 agenda.tab = tab;
                 return Order::Keep;
             }
@@ -449,35 +433,7 @@ impl State {
                 agenda.remove(task);
                 return Order::Keep;
             }
-            Hand::Length => {
-                let at = LENGTHS.iter().position(|l| *l == agenda.timer.minutes());
-                agenda.timer.set(LENGTHS[at.map_or(0, |at| (at + 1) % LENGTHS.len())]);
-                return Order::Keep;
-            }
-            Hand::Run => {
-                match agenda.timer.running() {
-                    true => agenda.timer.pause(now),
-                    false => agenda.timer.start(now),
-                }
-                return Order::Keep;
-            }
-            Hand::Reset => {
-                agenda.timer.reset();
-                return Order::Keep;
-            }
-            // Its face is on screen: nothing has to be said.
-            Hand::Pomodoro(go) => {
-                self.pomodoro(go);
-                return Order::Keep;
-            }
-            Hand::Stopwatch(go) => {
-                self.stopwatch(go);
-                return Order::Keep;
-            }
-            Hand::Lap => {
-                self.lap();
-                return Order::Keep;
-            }
+            Hand::Clock(hand) => return self.clock_hand(hand),
             Hand::Write(text) => {
                 self.jotter = text;
                 return Order::Keep;
@@ -493,7 +449,7 @@ impl State {
     /// What the file had, at start.
     pub fn load_agenda(&mut self, agenda: Agenda) {
         self.agenda = agenda;
-        self.agenda.pomodoro.tune(&self.config.pomodoro);
+        self.agenda.pomodoro.tune(self.config.timer.rhythm);
     }
 
     /// A key on the control menu. It is the page's, unless something over it
@@ -503,39 +459,25 @@ impl State {
             return Order::Nothing;
         }
         let tab = self.agenda.tab;
+        let folded = self.agenda_folded();
+        let clock = |what| Hand::Clock(clocks::Hand::Do(what));
         let hand = match (key, tab) {
-            (Key::Page(by), Tab::Calendar) => if by < 0 { Hand::Previous } else { Hand::Next },
+            (Key::Tab(_), _) if folded => Hand::Turn(tab),
             (Key::Tab(by), _) => {
                 let at = Tab::ALL.iter().position(|t| *t == tab).unwrap_or(0) as i32;
                 Hand::Turn(Tab::ALL[(at + by).rem_euclid(Tab::ALL.len() as i32) as usize])
             }
+            _ if folded => return Order::Nothing,
+            (Key::Page(by), Tab::Days) => if by < 0 { Hand::Previous } else { Hand::Next },
             (Key::New, Tab::ToDo) => Hand::Type,
-            (Key::Run, Tab::Timer) => Hand::Run,
-            (Key::Reset, Tab::Timer) => Hand::Reset,
-            (Key::Run, Tab::Pomodoro) => Hand::Pomodoro(if self.agenda.pomodoro.timer.running() { Go::Stop } else { Go::Start }),
-            (Key::Reset, Tab::Pomodoro) => Hand::Pomodoro(Go::Reset),
-            (Key::Run, Tab::Stopwatch) => Hand::Stopwatch(if self.agenda.stopwatch.running() { Go::Stop } else { Go::Start }),
-            (Key::Reset, Tab::Stopwatch) => Hand::Stopwatch(Go::Reset),
-            (Key::Lap, Tab::Stopwatch) => Hand::Lap,
+            (Key::Run, Tab::Timer) => clock(Do::Toggle),
+            (Key::Reset, Tab::Timer) => clock(Do::Reset),
+            (Key::Lap, Tab::Timer) if self.agenda.clock == Clock::Stopwatch => clock(Do::Lap),
             _ => return Order::Nothing,
         };
         self.agenda(hand)
     }
 
-    /// The countdown has just ended: what to say. It goes the way of every
-    /// other notification, as an urgent one: it stays until it is dismissed,
-    /// also when the shell is quiet.
-    pub fn ring(&mut self) -> Option<Note> {
-        self.agenda.timer.ring(self.unix).then(|| {
-            let title = match self.agenda.timer.minutes() {
-                1 => "a minute is over".into(),
-                minutes => format!("{minutes} minutes are over"),
-            };
-            // The server counts up from 1, and a second ring takes the place
-            // of the first.
-            Note { urgent: true, ..own_note("timer", u32::MAX, title, String::new(), self.unix) }
-        })
-    }
 }
 
 /// A note of the shell's own.
@@ -633,26 +575,27 @@ pub(crate) mod tests {
     #[test]
     fn the_timer_counts_down_and_rings_once() {
         let mut t = Timer::default();
-        assert_eq!((t.face(at(0)).as_str(), t.running(), t.next_change(at(0))), ("25:00", false, None));
+        assert_eq!((t.face(at(0)).as_str(), t.running(), t.next_change(at(0), true)), ("25:00", false, None));
         t.set(5);
         t.start(at(0));
         assert_eq!(t.face(at(0)), "05:00");
-        assert_eq!(t.next_change(at(0)), Some(Duration::from_secs(1)));
-        assert_eq!(t.next_change(at(300)), Some(Duration::from_millis(700)));
+        let next = |t: &Timer, now, seen| t.next_change(at(now), seen).map(|ms| ms - unix_ms(at(0)));
+        assert_eq!((next(&t, 0, true), next(&t, 300, true), next(&t, 1000, true)), (Some(1000), Some(1000), Some(2000)));
+        assert_eq!(next(&t, 300, false), Some(5 * MIN), "only the end matters");
         assert_eq!(t.face(at(1000)), "04:59");
         assert_eq!(t.face(at(5 * MIN - 1)), "00:01");
-        assert!(!t.ring(at(5 * MIN - 1)) && t.running());
-        assert_eq!(t.left(at(9 * MIN)), Duration::ZERO);
-        assert!(t.ring(at(9 * MIN)));
-        assert!(!t.ring(at(9 * MIN)) && !t.running());
-        assert_eq!((t.face(at(10 * MIN)).as_str(), t.next_change(at(10 * MIN))), ("00:00", None));
+        assert_eq!(t.ring(at(5 * MIN - 1)), None);
+        assert!(t.running());
+        assert_eq!(t.ring(at(9 * MIN)), Some(at(5 * MIN)), "it says when that was");
+        assert!(t.ring(at(9 * MIN)).is_none() && t.over());
+        assert_eq!((t.face(at(10 * MIN)).as_str(), next(&t, 10 * MIN, true)), ("00:00", None));
         // Starting an ended timer runs its whole length again.
         t.start(at(10 * MIN));
         assert_eq!(t.face(at(10 * MIN)), "05:00");
     }
 
     #[test]
-    fn the_timer_pauses_and_resets() {
+    fn the_timer_pauses_and_is_set_anew() {
         let mut t = Timer::default();
         t.start(at(0));
         t.start(at(MIN));
@@ -663,9 +606,6 @@ pub(crate) mod tests {
         t.pause(at(70 * MIN));
         t.start(at(60 * MIN));
         assert_eq!(t.face(at(61 * MIN)), "23:00");
-        t.reset();
-        assert_eq!((t.running(), t.face(at(61 * MIN)).as_str()), (false, "25:00"));
-        t.start(at(0));
         t.set(50);
         assert_eq!((t.running(), t.minutes(), t.face(at(0)).as_str()), (false, 50, "50:00"));
     }
@@ -675,7 +615,7 @@ pub(crate) mod tests {
         let mut t = Timer::default();
         t.start(at(0));
         t.pause(at(26 * MIN));
-        assert!(t.ring(at(26 * MIN)));
+        assert!(t.ring(at(26 * MIN)).is_some());
     }
 
     #[test]
@@ -687,7 +627,7 @@ pub(crate) mod tests {
 
     pub fn state() -> State {
         let mut s = State::new(Config::default(), crate::clock::ClockTime::hms(10, 9, 30), day(2026, 12, 28));
-        s.monitor_added("DP-2", (1920, 1080));
+        s.monitor_added("DP-2", (2560, 1440));
         s.open_side(Side::Right, "DP-2");
         s.unix = at(0);
         s
@@ -719,39 +659,33 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn only_a_running_countdown_keeps_a_timer_and_it_rings_once() {
+    fn a_second_press_folds_it_and_a_low_screen_starts_so() {
         let mut s = state();
+        assert!(matches!(s.page(), Page::Days(_)));
+        s.agenda(Hand::Turn(Tab::Days));
+        assert_eq!(s.page(), Page::Folded);
+        assert_eq!((s.agenda_key(Key::Page(1)), s.agenda_key(Key::Run)), (Order::Nothing, Order::Nothing), "what is not there takes no keys");
+        s.agenda_key(Key::Tab(1));
+        assert!(matches!(s.page(), Page::Days(_)), "the keys open it too");
         s.agenda(Hand::Turn(Tab::Timer));
-        s.agenda(Hand::Length);
-        let page = |s: &State| match s.page() {
-            Page::Timer { face, minutes, running } => (face, minutes, running),
-            other => panic!("{other:?}"),
-        };
-        assert_eq!(page(&s), ("05:00".into(), 5, false));
-        assert_eq!(s.view_model().countdown, None);
-        assert_eq!(s.agenda(Hand::Run), Order::Keep);
-        assert!(matches!(s.view_model().countdown, Some((_, true))), "its face is on screen");
-        s.agenda(Hand::Turn(Tab::Calendar));
-        assert!(matches!(s.view_model().countdown, Some((_, false))), "only its end matters");
+        assert!(matches!(s.page(), Page::Timer { .. }));
+
+        s.agenda_folds = None;
+        s.monitor_added("HDMI-9", (1920, 1080));
+        s.open_side(Side::Right, "HDMI-9");
+        assert_eq!(s.page(), Page::Folded);
         s.agenda(Hand::Turn(Tab::Timer));
-        s.unix = at(2 * MIN);
-        s.agenda(Hand::Run);
-        assert_eq!((page(&s), s.view_model().countdown), (("03:00".into(), 5, false), None));
-        s.agenda(Hand::Run);
+        assert!(matches!(s.page(), Page::Timer { .. }), "one press opens it");
         s.close_side(Side::Right);
-        assert!(matches!(s.view_model().countdown, Some((_, false))));
-        assert_eq!(s.ring(), None);
-        s.unix = at(5 * MIN);
-        let note = s.ring().expect("it is over");
-        assert_eq!((note.title.as_str(), note.urgent), ("5 minutes are over", true));
-        assert_eq!((s.ring(), s.view_model().countdown), (None, None));
+        s.open_side(Side::Right, "HDMI-9");
+        assert!(matches!(s.page(), Page::Timer { .. }), "and that holds");
     }
 
     #[test]
     fn keys_turn_the_pages_and_do_what_the_page_is_for() {
         let mut s = state();
         let title = |s: &State| match s.page() {
-            Page::Calendar(month) => month.title,
+            Page::Days(month) => month.title,
             other => panic!("{other:?}"),
         };
         s.agenda_key(Key::Page(1));
@@ -769,9 +703,9 @@ pub(crate) mod tests {
         s.agenda_key(Key::Tab(-1));
         assert_eq!(s.agenda.tab, Tab::Timer, "round and round");
         assert_eq!(s.agenda_key(Key::Run), Order::Keep);
-        assert!(s.agenda.timer.running());
+        assert!(s.agenda.pomodoro.timer.running());
         s.agenda_key(Key::Reset);
-        assert!(!s.agenda.timer.running());
+        assert!(!s.agenda.pomodoro.timer.running());
         s.agenda_key(Key::Tab(-1));
         assert_eq!(s.agenda_key(Key::New), Order::Type(Field::Task));
         assert_eq!((s.agenda_key(Key::Tab(1)), s.agenda.tab), (Order::Nothing, Tab::ToDo), "the letters are the field's");
@@ -781,25 +715,12 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_pages_without_a_tab_work_and_are_not_turned_to() {
+    fn the_notes_work_without_a_tab_and_are_not_turned_to() {
         let mut s = state();
         for _ in 0..Tab::ALL.len() {
             s.agenda_key(Key::Tab(1));
             assert!(Tab::ALL.contains(&s.agenda.tab));
         }
-        s.advance(Duration::from_secs(9));
-        s.agenda(Hand::Turn(Tab::Stopwatch));
-        assert!(!s.view_model().motion);
-        s.agenda_key(Key::Run);
-        assert!(s.view_model().motion, "its hundredths are on screen");
-        s.unix = at(1_500);
-        assert_eq!(s.agenda_key(Key::Lap), Order::Keep);
-        assert!(matches!(s.page(), Page::Stopwatch(v) if v.laps[0].at == "00:01.50" && v.running));
-        s.agenda(Hand::Turn(Tab::Pomodoro));
-        assert!(!s.view_model().motion);
-        s.agenda_key(Key::Run);
-        assert!(matches!(s.view_model().pomodoro, Some((_, true))));
-        assert!(matches!(s.page(), Page::Pomodoro(v) if v.face == "25:00" && v.left == 1.0));
         s.agenda(Hand::Turn(Tab::Notes));
         assert_eq!(s.agenda(Hand::Write("buy\n- milk".into())), Order::Keep);
         assert!(matches!(s.page(), Page::Notes { bullets, .. } if bullets == [(1, "milk".to_string())]));
@@ -814,7 +735,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn the_file_keeps_tasks_and_a_running_timer() {
+    fn the_file_keeps_tasks_and_clocks_that_run() {
         let dir = folder("keeps");
         let file = dir.join("agenda.toml");
         assert_eq!(Agenda::load(&file), Agenda::default(), "no file yet");
@@ -823,18 +744,15 @@ pub(crate) mod tests {
         a.tick(0);
         a.save(&file).unwrap();
         assert_eq!(Agenda::load(&file), a, "a stopped timer");
-        a.timer.set(15);
-        a.timer.start(at(0));
         a.tab = Tab::Timer;
-        let mut s = state();
-        s.pomodoro(Go::Start);
-        s.stopwatch(Go::Start);
-        s.lap();
-        (a.pomodoro, a.stopwatch) = (s.agenda.pomodoro, s.agenda.stopwatch);
+        a.clock = Clock::Stopwatch;
+        a.pomodoro.start(at(0), Rhythm::Usual);
+        a.stopwatch.start(at(0));
+        a.stopwatch.lap(at(MIN));
         a.save(&file).unwrap();
         let back = Agenda::load(&file);
         assert_eq!(back, a);
-        assert_eq!(back.timer.face(at(5 * MIN)), "10:00");
+        assert_eq!(back.pomodoro.timer.face(at(5 * MIN)), "20:00");
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1, "no temporary file stays");
         std::fs::remove_dir_all(&dir).unwrap();
     }
@@ -874,15 +792,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_file_from_before_the_rounds_keeps_its_tasks() {
+        let dir = folder("before");
+        let file = dir.join("agenda.toml");
+        let old = "tab = \"calendar\"\n[[tasks]]\ntext = \"a\"\ndone = true\n[timer]\nminutes = 5\nleft_ms = 300000\n[pomodoro]\non_break = false\nround = 2\n[pomodoro.timer]\nminutes = 25\nleft_ms = 1500000\n[stopwatch]\nbefore_ms = 0\nlaps = []\n";
+        std::fs::write(&file, old).unwrap();
+        let a = Agenda::load(&file);
+        assert_eq!((a.tab, a.tasks.len(), a.pomodoro.live()), (Tab::Days, 1, false));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn missing_and_senseless_values_are_put_right() {
         let dir = folder("sense");
         let file = dir.join("agenda.toml");
-        std::fs::write(&file, "[[tasks]]\ntext = \"a\"\n[timer]\nminutes = 0\nleft_ms = 99999999999\n").unwrap();
+        std::fs::write(&file, "[[tasks]]\ntext = \"a\"\n[pomodoro]\nstep = 11\n[pomodoro.timer]\nminutes = 0\nleft_ms = 99999999999\n").unwrap();
         let a = Agenda::load(&file);
-        assert_eq!((a.tasks[0].done, a.timer.minutes()), (false, 1));
-        assert_eq!(a.timer.face(at(0)), "01:00");
-        std::fs::write(&file, "tab = \"pomodoro\"\n").unwrap();
-        assert_eq!(Agenda::load(&file).tab, Tab::Calendar, "it has no tab to leave it by");
+        assert_eq!((a.tasks[0].done, a.pomodoro.timer.minutes(), a.pomodoro.round()), (false, 1, 1));
+        assert_eq!(a.pomodoro.timer.face(at(0)), "01:00");
+        std::fs::write(&file, "tab = \"notes\"\n").unwrap();
+        assert_eq!(Agenda::load(&file).tab, Tab::Days, "it has no tab to leave it by");
         std::fs::remove_dir_all(&dir).unwrap();
     }
 }

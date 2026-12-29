@@ -146,6 +146,7 @@ impl State {
     pub fn close_pops(&mut self, on: impl Fn(&str) -> bool) {
         self.readout.take_if(|r| on(&r.output));
         self.tray_pop.take_if(|p| on(&p.output));
+        self.clock_pop.take_if(|p| on(&p.output));
     }
 
     pub(crate) fn tray_view(&self, output: &str) -> Option<TrayView> {
@@ -380,7 +381,8 @@ mod tests {
     fn the_strip_is_painted_and_a_name_is_not() {
         let mut s = state();
         s.config.bar.swirl = false;
-        s.set_wall(crate::config::Wall { kind: crate::wall::Wallpaper::Picture, picture: "/x.png".into(), ..Default::default() });
+        s.choose(crate::wall::Show::File("/x.png".into()), None);
+        s.scenes.clear();
         s.tray_hand("DP-2", Hand::Enter("chat".into()));
         assert_eq!(s.view_model().paint, None);
         s.tray_hand("DP-2", Hand::All);

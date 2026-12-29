@@ -4,12 +4,14 @@
 //! are `Option<T>`; they are resolved in the view-model, never here.
 
 use crate::color::Rgba;
+use crate::programs::Apps;
 use crate::snip;
 use crate::lock::SHAPES;
 use crate::lock::readings::Info;
 use crate::vitals::Vital;
-use crate::wall::Wallpaper;
+use crate::wall::{Change, Fit, Show};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Environment variable that overrides the config path (useful while the
@@ -33,7 +35,7 @@ pub struct Config {
     /// Who answers in the ask panel.
     pub ask: crate::ask::Settings,
     pub control: Control,
-    pub pomodoro: Pomodoro,
+    pub timer: Timer,
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
@@ -42,33 +44,44 @@ pub struct Config {
     pub song: Song,
     pub lock: Lock,
     pub flash: Flash,
+    /// Other programs with the shell's colors.
+    pub apps: Apps,
 }
 
-/// The wallpaper. The shell writes the first two.
+/// The wallpaper. The shell writes all of it but the folder.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Wall {
-    pub kind: Wallpaper,
-    /// The image file of the kind `picture`.
-    pub picture: String,
-    /// Where `hyprshellctl wallpaper random` and the picker look.
+    pub show: Show,
+    /// Where the wallpaper menu and `hyprshellctl wallpaper random` look.
     pub folder: String,
+    pub fit: Fit,
+    /// When another picture of the folder comes by itself.
+    pub change: Change,
+    /// What an output of this name shows in place of `show`.
+    pub on: BTreeMap<String, Show>,
 }
 
 impl Default for Wall {
     fn default() -> Self {
-        Self { kind: Wallpaper::Slate, picture: String::new(), folder: "~/Pictures/Wallpapers".into() }
+        Self { show: Show::Slate, folder: "~/Pictures/Wallpapers".into(), fit: Fit::default(), change: Change::default(), on: BTreeMap::new() }
     }
 }
 
 impl Wall {
-    pub fn path(&self) -> PathBuf {
-        snip::folder(&self.picture, &std::env::home_dir().unwrap_or_default())
+    pub fn folder(&self) -> PathBuf {
+        home(&self.folder)
     }
 
-    pub fn folder(&self) -> PathBuf {
-        snip::folder(&self.folder, &std::env::home_dir().unwrap_or_default())
+    /// Every wallpaper there is, the one of most outputs first.
+    pub fn all(&self) -> impl Iterator<Item = &Show> {
+        std::iter::once(&self.show).chain(self.on.values())
     }
+}
+
+/// `path` with the home folder in the place of its `~`.
+pub fn home(path: &str) -> PathBuf {
+    snip::folder(path, &std::env::home_dir().unwrap_or_default())
 }
 
 /// The lock screen, `hyprshell lock`.
@@ -160,21 +173,51 @@ impl Default for Control {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+/// The pomodoro of the agenda.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Pomodoro {
-    pub focus_minutes: u32,
-    pub break_minutes: u32,
-    pub long_break_minutes: u32,
-    /// The break of the last round is the long one.
-    pub cycles: u32,
-    /// At the end of each part.
+pub struct Timer {
+    pub rhythm: Rhythm,
+    /// At the end of each round.
     pub sound: bool,
 }
 
-impl Default for Pomodoro {
-    fn default() -> Self {
-        Self { focus_minutes: 25, break_minutes: 5, long_break_minutes: 15, cycles: 4, sound: false }
+/// Minutes of focus and of break. After the last round the break is longer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Rhythm {
+    #[default]
+    #[serde(rename = "25 / 5")]
+    Usual,
+    #[serde(rename = "50 / 10")]
+    Long,
+    #[serde(rename = "15 / 3")]
+    Short,
+}
+
+impl Rhythm {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Rhythm::Usual => "25 / 5",
+            Rhythm::Long => "50 / 10",
+            Rhythm::Short => "15 / 3",
+        }
+    }
+
+    /// Focus, break, and the long break.
+    pub const fn minutes(self) -> [u32; 3] {
+        match self {
+            Rhythm::Usual => [25, 5, 15],
+            Rhythm::Long => [50, 10, 30],
+            Rhythm::Short => [15, 3, 10],
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Rhythm::Usual => Rhythm::Long,
+            Rhythm::Long => Rhythm::Short,
+            Rhythm::Short => Rhythm::Usual,
+        }
     }
 }
 
@@ -473,6 +516,9 @@ pub struct Colors {
     pub swirl: Option<[Rgba; 4]>,
     pub text: Option<Rgba>,
     pub accent: Option<Rgba>,
+    /// `swirl` and `accent` are those of the picture on the wallpaper, and
+    /// the next picture brings its own.
+    pub from_picture: bool,
     /// Kept by the color menu, renamed and deleted in the file only.
     pub preset: Vec<Preset>,
     /// A command that colors other programs, see [`crate::apply`]. Empty: none.
@@ -542,6 +588,27 @@ pub enum SwirlMode {
     Screen,
     /// One frame, then nothing.
     Still,
+}
+
+impl SwirlMode {
+    pub const ALL: [Self; 3] = [Self::Panel, Self::Screen, Self::Still];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Panel => "panel",
+            Self::Screen => "screen",
+            Self::Still => "still",
+        }
+    }
+
+    /// For the row in the color menu.
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Panel => "per panel",
+            Self::Screen => "per screen",
+            Self::Still => "still",
+        }
+    }
 }
 
 impl Default for Swirl {
@@ -646,14 +713,9 @@ impl Config {
                 p.push(format!("motion.{name} must be at most {max}, got {value}"));
             }
         }
-        let w = &self.wallpaper;
-        for (name, path) in [("picture", &w.picture), ("folder", &w.folder)] {
-            if !path.starts_with('/') && !path.starts_with("~/") && !(name == "picture" && path.is_empty()) {
-                p.push(format!("wallpaper.{name} must start with / or ~/, got {path:?}"));
-            }
-        }
-        if w.kind == Wallpaper::Picture && w.picture.is_empty() {
-            p.push("wallpaper.kind is picture, but wallpaper.picture names none".to_string());
+        let folder = &self.wallpaper.folder;
+        if !folder.starts_with('/') && !folder.starts_with("~/") {
+            p.push(format!("wallpaper.folder must start with / or ~/, got {folder:?}"));
         }
         if let Some(e) = Some(&self.colors.apply).filter(|a| !a.is_empty()).and_then(|a| crate::apps::exec::argv(a).err()) {
             p.push(format!("colors.apply: {e}"));
@@ -736,21 +798,13 @@ impl Config {
             p.push(format!("game.mode.does lists {} twice", twice.key()));
         }
         p.extend(self.ask.problems());
+        p.extend(self.apps.problems());
         let w = &self.weather;
         if w.url.strip_prefix("https://").or(w.url.strip_prefix("http://")).is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// or https:// address, got {}", w.url));
         }
         if !(-90.0..=90.0).contains(&w.at[0]) || !(-180.0..=180.0).contains(&w.at[1]) {
             p.push(format!("weather.at must be a latitude between -90 and 90 and a longitude between -180 and 180, got {:?}", w.at));
-        }
-        let r = &self.pomodoro;
-        for (name, minutes) in [("focus", r.focus_minutes), ("break", r.break_minutes), ("long_break", r.long_break_minutes)] {
-            if !(1..=180).contains(&minutes) {
-                p.push(format!("pomodoro.{name}_minutes must be between 1 and 180, got {minutes}"));
-            }
-        }
-        if !(1..=12).contains(&r.cycles) {
-            p.push(format!("pomodoro.cycles must be between 1 and 12, got {}", r.cycles));
         }
         let s = &self.snip;
         if s.tip_ms > 60_000 {
@@ -856,6 +910,9 @@ pub struct Look {
     pub saver_below: u32,
     pub game_mode: GameMode,
     pub flash: Flash,
+    pub rhythm: Rhythm,
+    pub swirl_mode: SwirlMode,
+    pub apps: Apps,
 }
 
 impl Look {
@@ -868,18 +925,23 @@ impl Look {
             saver_below: config.battery.saver_below,
             game_mode: config.game.mode.clone(),
             flash: config.flash,
+            rhythm: config.timer.rhythm,
+            swirl_mode: config.swirl.mode,
+            apps: config.apps.clone(),
         }
     }
 
     pub fn put(self, config: &mut Config) {
         config.colors = self.colors;
-        config.wallpaper.kind = self.wallpaper.kind;
-        config.wallpaper.picture = self.wallpaper.picture;
+        config.wallpaper = Wall { folder: std::mem::take(&mut config.wallpaper.folder), ..self.wallpaper };
         config.bar.tray = self.tray;
         config.bar.autohide = self.bar_hides;
         config.battery.saver_below = self.saver_below;
         config.game.mode = self.game_mode;
         config.flash = self.flash;
+        config.timer.rhythm = self.rhythm;
+        config.swirl.mode = self.swirl_mode;
+        config.apps = self.apps;
     }
 }
 
@@ -888,14 +950,15 @@ pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
 }
 
 /// What the pins of the tray, and the buttons and little menus of the control
-/// menu change.
+/// and the color menu change.
 fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
     // Two digits, not the tail of an `f32`.
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
+    let follow = look.apps.follow.iter().map(|p| p.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 8] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 12] = [
         (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
@@ -904,6 +967,10 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
         (now.flash.on != look.flash.on, "flash", "on", look.flash.on.into()),
         (now.flash.strength != look.flash.strength, "flash", "strength", strength.into()),
         (now.flash.always != look.flash.always, "flash", "always", look.flash.always.into()),
+        (now.rhythm != look.rhythm, "timer", "rhythm", look.rhythm.name().into()),
+        (now.swirl_mode != look.swirl_mode, "swirl", "mode", look.swirl_mode.key().into()),
+        (now.apps.follow != look.apps.follow, "apps", "follow", follow.into()),
+        (now.apps.editors_dark != look.apps.editors_dark, "apps", "editors_dark", look.apps.editors_dark.into()),
     ];
     all.into_iter().filter(|(new, ..)| *new).try_fold(text.to_string(), |text, (_, section, key, value)| put(&text, section, key, value))
 }
@@ -937,6 +1004,7 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
         ("swirl", colors.swirl.map(|s| s.iter().map(|c| c.hex()).collect())),
         ("text", colors.text.map(|c| c.hex().into())),
         ("accent", colors.accent.map(|c| c.hex().into())),
+        ("from_picture", Some(colors.from_picture.into())),
     ];
 
     // toml_edit drops the comment above a key together with the key, so a key
@@ -969,6 +1037,7 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
             "mode" => now.mode == colors.mode,
             "swirl" => now.swirl == colors.swirl,
             "text" => now.text == colors.text,
+            "from_picture" => now.from_picture == colors.from_picture,
             _ => now.accent == colors.accent,
         });
         if same {
@@ -1035,19 +1104,23 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
 fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
     let now = Config::parse(text).map_err(|e| e.to_string())?.wallpaper;
     let mut text = text.to_string();
-    // The picture first: the kind may need it.
-    if now.picture != wall.picture {
-        text = put(&text, "wallpaper", "picture", wall.picture.as_str().into())?;
+    if now.on.keys().any(|output| !wall.on.contains_key(output)) {
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+        let section = doc.get_mut("wallpaper").and_then(toml_edit::Item::as_table_like_mut).ok_or("wallpaper is not a table")?;
+        if wall.on.is_empty() {
+            section.remove("on");
+        } else if let Some(on) = section.get_mut("on").and_then(toml_edit::Item::as_table_like_mut) {
+            now.on.keys().filter(|output| !wall.on.contains_key(*output)).for_each(|output| drop(on.remove(output)));
+        }
+        text = doc.to_string();
     }
-    if now.kind != wall.kind {
-        let kind = match wall.kind {
-            Wallpaper::Slate => "slate",
-            Wallpaper::Swirl => "swirl",
-            Wallpaper::Picture => "picture",
-        };
-        text = put(&text, "wallpaper", "kind", kind.into())?;
-    }
-    Ok(text)
+    let own = wall.on.iter().map(|(output, show)| (now.on.get(output) != Some(show), "wallpaper.on", output.as_str(), show.to_string()));
+    let all = [
+        (now.show != wall.show, "wallpaper", "show", wall.show.to_string()),
+        (now.fit != wall.fit, "wallpaper", "fit", wall.fit.key().into()),
+        (now.change != wall.change, "wallpaper", "change", wall.change.key().into()),
+    ];
+    all.into_iter().chain(own).filter(|(new, ..)| *new).try_fold(text, |text, (_, section, key, value)| put(&text, section, key, value.into()))
 }
 
 /// The text with this value in the place of the old one, or as a new key.
@@ -1397,19 +1470,54 @@ mod tests {
     #[test]
     fn the_wallpaper_is_checked_and_written() {
         let problems = |text: &str| Config::parse(text).unwrap_err().to_string();
-        assert!(problems("[wallpaper]\nkind = \"picture\"\n").contains("names none"));
-        assert!(problems("[wallpaper]\npicture = \"a.png\"\n").contains("wallpaper.picture"));
+        assert!(problems("[wallpaper]\nshow = \"a.png\"\n").contains("slate, swirl or a file"));
+        assert!(problems("[wallpaper.on]\nDP-2 = \"a.png\"\n").contains("slate, swirl or a file"));
         assert!(problems("[wallpaper]\nfolder = \"\"\n").contains("wallpaper.folder"));
+        assert!(problems("[wallpaper]\nchange = \"minute\"\n").contains("change"));
         assert!(problems("[colors]\napply = \"sh -c 'x\"\n").contains("colors.apply"));
 
-        let file = "[wallpaper]\nkind = \"slate\"   # mine\nfolder = \"/w\"\n";
+        let file = "[wallpaper]\nshow = \"slate\"   # mine\nfolder = \"/w\"\n";
         let mut wall = Config::parse(file).unwrap().wallpaper;
         assert_eq!(edit_wall(file, &wall).unwrap(), file);
-        (wall.kind, wall.picture) = (Wallpaper::Picture, "/w/ü \"1\".png".into());
+        wall.show = Show::File("/w/ü \"1\".png".into());
+        (wall.fit, wall.change) = (Fit::Column, Change::Hour);
+        wall.on = [("DP-3".to_string(), Show::Swirl), ("DP-2".to_string(), Show::File("~/b.png".into()))].into();
         let new = edit_wall(file, &wall).unwrap();
-        assert!(new.starts_with("[wallpaper]\nkind = \"picture\"   # mine\nfolder = \"/w\"\npicture = "), "{new}");
+        assert!(new.contains("   # mine\nfolder = \"/w\"\nfit = \"column\"\nchange = \"hour\"\n"), "{new}");
         assert_eq!(Config::parse(&new).unwrap().wallpaper, wall);
-        assert_eq!(Config::parse(&edit_wall("", &wall).unwrap()).unwrap().wallpaper.picture, wall.picture);
+        // One output less, then none.
+        wall.on.remove("DP-3");
+        let less = edit_wall(&new, &wall).unwrap();
+        assert_eq!(Config::parse(&less).unwrap().wallpaper, wall);
+        wall.on.clear();
+        let none = edit_wall(&less, &wall).unwrap();
+        assert!(!none.contains("on]") && Config::parse(&none).unwrap().wallpaper == wall, "{none}");
+        assert_eq!(edit_wall("", &wall).and_then(|t| Config::parse(&t).map_err(|e| e.to_string())).unwrap().wallpaper.show, wall.show);
+    }
+
+    #[test]
+    fn what_the_color_menu_switches_is_written() {
+        use crate::programs::Program;
+        let file = "[swirl]\nmode = \"panel\" # mine\nfps = 12\n\n[apps]\nfollow = [\"gtk\"]\n";
+        let mut config = Config::parse(file).unwrap();
+        assert_eq!(edit_switches(file, &Look::of(&config)).unwrap(), file);
+        config.swirl.mode = SwirlMode::Still;
+        config.apps = Apps { follow: vec![Program::Kitty, Program::Vscode], editors_dark: false };
+        let new = edit_switches(file, &Look::of(&config)).unwrap();
+        assert_eq!(new, "[swirl]\nmode = \"still\" # mine\nfps = 12\n\n[apps]\nfollow = [\"kitty\", \"vscode\"]\neditors_dark = false\n");
+        assert_eq!(Config::parse(&new).unwrap(), config);
+        assert!(Config::parse("[apps]\nfollow = [\"qt\", \"qt\"]\n").unwrap_err().to_string().contains("qt twice"));
+        assert!(Config::parse("[apps]\nfollow = [\"emacs\"]\n").is_err());
+    }
+
+    #[test]
+    fn colors_from_the_picture_are_said_and_taken_back() {
+        let mut colors = Colors { from_picture: true, ..Colors::default() };
+        let on = edit_colors("[colors]\nmode = \"day\"\n", &colors).unwrap();
+        assert!(on.contains("from_picture = true"), "{on}");
+        colors.from_picture = false;
+        assert!(!Config::parse(&edit_colors(&on, &colors).unwrap()).unwrap().colors.from_picture);
+        assert_eq!(edit_colors("", &colors).unwrap(), "", "the default is not written");
     }
 
     #[test]
@@ -1418,11 +1526,12 @@ mod tests {
     }
 
     #[test]
-    fn a_pomodoro_has_a_length_and_rounds() {
-        let ParseError::Invalid(problems) = Config::parse("[pomodoro]\nfocus_minutes = 0\nbreak_minutes = 181\ncycles = 0\n").unwrap_err() else {
-            panic!("it parses")
-        };
-        assert_eq!(problems.len(), 3, "{problems:?}");
+    fn a_rhythm_is_one_of_three_and_says_so_in_the_file() {
+        for rhythm in [Rhythm::Usual, Rhythm::Long, Rhythm::Short] {
+            let config = Config::parse(&format!("[timer]\nrhythm = \"{}\"\n", rhythm.name())).unwrap();
+            assert_eq!(config.timer.rhythm, rhythm);
+        }
+        assert!(Config::parse("[timer]\nrhythm = \"20 / 5\"\n").unwrap_err().to_string().contains("25 / 5"));
     }
 
     #[test]
@@ -1505,9 +1614,10 @@ mod tests {
         c.game.mode = GameMode { starts: Starts::ByHand, does: vec![Does::Paint, Does::Bar] };
         c.flash = Flash { strength: 0.35, always: true, ..c.flash };
         c.battery.saver_below = 0;
+        c.timer.rhythm = Rhythm::Long;
         let new = edit_switches(text, &Look::of(&c)).unwrap();
         assert_eq!(Config::parse(&new).unwrap(), c);
-        for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0"] {
+        for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0", "rhythm = \"50 / 10\""] {
             assert!(new.lines().any(|l| l == line), "{line}\n{new}");
         }
         // Into a file without any of it.

@@ -8,7 +8,7 @@
 use crate::hit::Hit;
 use crate::options::NOTCH;
 use crate::plate::Plate;
-use crate::quads::{Quads, Shape};
+use crate::quads::{Quads, Shape, flare};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
@@ -33,8 +33,8 @@ pub const SIZE: (u32, u32) = (1040, (BAR_H + LIST_MAX) as u32);
 pub const ID: &str = "run";
 
 const W: f32 = 1040.0;
-const BAR_W: f32 = size::RUN_WIDTH;
-const BAR_H: f32 = 56.0;
+pub const BAR_W: f32 = size::RUN_WIDTH;
+pub const BAR_H: f32 = 56.0;
 const BAR_X: f32 = (W - BAR_W) / 2.0;
 const PAD: f32 = size::SPACE_3;
 /// A swirl window, and the field between the two.
@@ -44,7 +44,7 @@ const FIELD_W: f32 = BAR_W - 2.0 * (PAD + WINDOW.0);
 const DROP: f32 = 14.0;
 /// The curve that ties the previews to the bar, and the strip of plate
 /// behind the bar's round corners: one corner high.
-const JOIN: f32 = size::CORNER_Y;
+pub const JOIN: f32 = size::CORNER_Y;
 /// From one cell to the next: a fifth of the row, gaps of 8 between.
 const CELL_STEP: f32 = (W - 2.0 * PAD + 8.0) / 5.0;
 /// The design's 196.8 x 110.7 (16:9), on whole pixels: the ring, the
@@ -108,7 +108,20 @@ pub fn view<'a, Message: Clone + 'a>(v: &RunView, pictures: &Pictures, on_input:
     // with no `Hit` at all keeps the region it had.
     let none = (!v.open).then(|| pin(hit(0.0, 0.0)));
     // What hangs under the bar passes behind it: the bar is drawn last.
-    stack![held(previews), held(matches), pin(bar(v, on_input)).x(BAR_X).y(-v.top * BAR_H), none].width(Length::Fill).height(Length::Fill).into()
+    let bar = Bar {
+        palette: &v.palette,
+        swirl: v.swirl,
+        phase: v.phase,
+        output: v.size,
+        surface: W,
+        paint: [(64.0, Kind::Slash), (71.0, Kind::Slash)],
+        shutter: v.shutter,
+        away: v.field,
+        ring: None,
+        open: v.open,
+    };
+    let bar = bar.view(ID, &v.text, "run anything", on_input);
+    stack![held(previews), held(matches), pin(bar).x(BAR_X).y(-v.top * BAR_H), none].width(Length::Fill).height(Length::Fill).into()
 }
 
 /// Where the previews and the list are on the surface, on their way or home.
@@ -135,86 +148,111 @@ pub fn boxes(v: &RunView) -> impl Iterator<Item = (&'static str, Rect)> {
     row.into_iter().chain(list).chain([bar])
 }
 
-/// The search bar: the field between two windows onto the paint.
-fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) -> Element<'a, Message> {
-    let p = &v.palette;
-    let big = [size::CORNER_X, size::CORNER_Y];
-    let radii = [[0.0; 2], [0.0; 2], big, big];
-    let screen = v.swirl == SwirlMode::Screen;
-    let (out_w, out_h) = (v.size.0 as f32, v.size.1 as f32);
-    let window = |slot, eye: [f32; 2], seed, end| {
-        shader(Swirl {
-            slot,
-            phase: v.phase + if screen { 31.0 } else { seed },
-            origin: if screen { [(out_w - W) / 2.0, 0.0] } else { [0.0; 2] },
-            eye: if screen { [out_w / 2.0, out_h / 2.0] } else { [BAR_X + BAR_W * eye[0], BAR_H * eye[1]] },
-            diagonal: out_w.hypot(out_h),
-            units: UNITS,
-            radii,
-            inset: [0.0, 0.0, v.shutter * WINDOW.1, 0.0],
-            inks: p.swirl,
-            dim: p.swirl_dim,
-            half: screen,
-        }
-        .cut(Kind::Slash, end))
-        .width(WINDOW.0)
-        .height(WINDOW.1)
-    };
-    let shown = (1.0 - v.field).clamp(0.0, 1.0);
-    let (value, selection) = (ink(p.ink, shown), ink(p.accent_fill, 0.3 * shown));
-    let field = text_input("", &v.text)
-        .id(ID)
-        .on_input(on_input)
-        .font(Font::with_name(type_::TEXT))
-        .size(22.0)
-        .line_height(LineHeight::Absolute(type_::OPTION.1.into()))
-        .padding(Padding::from([(WINDOW.1 - type_::OPTION.1) / 2.0, size::SPACE_4]))
-        .width(FIELD_W)
-        // The plate shows through. iced draws the caret in the text's color
-        // and has no color for selected text, so the selection is a tint.
-        .style(move |_, _| text_input::Style {
-            background: Background::Color(Color::TRANSPARENT),
-            border: Border::default(),
-            icon: value,
-            placeholder: value,
-            value,
-            selection,
+/// The search bar: the field between two windows onto the paint. The wallpaper
+/// menu has one too.
+pub struct Bar<'p> {
+    pub palette: &'p Palette,
+    pub swirl: SwirlMode,
+    pub phase: f32,
+    pub output: (u32, u32),
+    /// How wide the surface is; the bar is in its middle.
+    pub surface: f32,
+    /// The seed and the cut of the left window and of the right one.
+    pub paint: [(f32, Kind); 2],
+    /// How far the windows are shut, and how far away the field is, 1 to 0.
+    pub shutter: f32,
+    pub away: f32,
+    /// The slot of the plate that frames the field.
+    pub ring: Option<u32>,
+    pub open: bool,
+}
+
+impl Bar<'_> {
+    /// It uses plate 0 and swirls 0 and 1.
+    pub fn view<'a, Message: Clone + 'a>(&self, id: &'static str, text: &str, quiet: &'static str, on_input: fn(String) -> Message) -> Element<'a, Message> {
+        let (v, p) = (self, self.palette);
+        let bar_x = (v.surface - BAR_W) / 2.0;
+        let big = [size::CORNER_X, size::CORNER_Y];
+        let radii = [[0.0; 2], [0.0; 2], big, big];
+        let screen = v.swirl == SwirlMode::Screen;
+        let (out_w, out_h) = (v.output.0 as f32, v.output.1 as f32);
+        let window = |slot: u32, eye: [f32; 2], end| {
+            let (seed, cut) = v.paint[slot as usize];
+            shader(Swirl {
+                slot,
+                phase: v.phase + if screen { 31.0 } else { seed },
+                origin: if screen { [(out_w - v.surface) / 2.0, 0.0] } else { [0.0; 2] },
+                eye: if screen { [out_w / 2.0, out_h / 2.0] } else { [bar_x + BAR_W * eye[0], BAR_H * eye[1]] },
+                diagonal: out_w.hypot(out_h),
+                units: UNITS,
+                radii,
+                inset: [0.0, 0.0, v.shutter * WINDOW.1, 0.0],
+                inks: p.swirl,
+                dim: p.swirl_dim,
+                half: screen,
+            }
+            .cut(cut, end))
+            .width(WINDOW.0)
+            .height(WINDOW.1)
+        };
+        let shown = (1.0 - v.away).clamp(0.0, 1.0);
+        let (value, selection) = (ink(p.ink, shown), ink(p.accent_fill, 0.3 * shown));
+        let field = text_input("", text)
+            .id(id)
+            .on_input(on_input)
+            .font(Font::with_name(type_::TEXT))
+            .size(22.0)
+            .line_height(LineHeight::Absolute(type_::OPTION.1.into()))
+            .padding(Padding::from([(WINDOW.1 - type_::OPTION.1) / 2.0, size::SPACE_4]))
+            .width(FIELD_W)
+            // The plate shows through. iced draws the caret in the text's color
+            // and has no color for selected text, so the selection is a tint.
+            .style(move |_, _| text_input::Style {
+                background: Background::Color(Color::TRANSPARENT),
+                border: Border::default(),
+                icon: value,
+                placeholder: value,
+                value,
+                selection,
+            });
+        // The field has one font for its text and its placeholder; the design
+        // has two, so the quiet words are a text of their own under it.
+        let quiet = text.is_empty().then(|| {
+            container(line(quiet, Font::with_name(type_::DOTS), (type_::QUIET.0, WINDOW.1), ink(p.ink_2, shown)))
+                .padding(Padding::ZERO.left(size::SPACE_4).top(2.0))
         });
-    // The field has one font for its text and its placeholder; the design
-    // has two, so the quiet words are a text of their own under it.
-    let quiet = v.text.is_empty().then(|| {
-        container(line("run anything", Font::with_name(type_::DOTS), (type_::QUIET.0, WINDOW.1), ink(p.ink_2, shown)))
-            .padding(Padding::ZERO.left(size::SPACE_4).top(2.0))
-    });
-    stack![
-        shader(plate(0, p.plate, radii)).width(BAR_W).height(BAR_H),
-        pin(window(0, [0.06, 0.2], 64.0, End::Right)).x(PAD),
-        pin(window(1, [0.94, 0.8], 71.0, End::Left)).x(BAR_W - PAD - WINDOW.0),
-        pin(stack![Space::new().width(FIELD_W).height(WINDOW.1), held(quiet), field]).x(PAD + WINDOW.0).y(-DROP * v.field),
-        v.open.then(|| pin(hit(BAR_W, BAR_H))),
-    ]
-    .into()
+        let ring = v.ring.map(|slot| {
+            let color = Rgba { a: shown, ..p.accent };
+            shader(Plate { ring: RING, ..plate(slot, color, [[size::CORNER_SM_X, size::CORNER_SM_Y]; 4]) }).width(FIELD_W).height(WINDOW.1)
+        });
+        stack![
+            shader(plate(0, p.plate, radii)).width(BAR_W).height(BAR_H),
+            pin(window(0, [0.06, 0.2], End::Right)).x(PAD),
+            pin(window(1, [0.94, 0.8], End::Left)).x(BAR_W - PAD - WINDOW.0),
+            pin(stack![Space::new().width(FIELD_W).height(WINDOW.1), held(quiet), field, held(ring)]).x(PAD + WINDOW.0).y(-DROP * v.away),
+            v.open.then(|| pin(hit(BAR_W, BAR_H))),
+        ]
+        .into()
+    }
+}
+
+/// The bar flares out into the plate under it: a strip as wide as the bar at
+/// `x`, and a hollow corner on each side of it.
+pub fn join(color: Rgba, x: f32) -> Vec<Shape> {
+    let color = ink(color, 1.0);
+    let mut join: Vec<Shape> = vec![(Rectangle { x, y: 0.0, width: BAR_W, height: JOIN + 1.0 }, 0.0, color)];
+    join.extend(flare(x, x + BAR_W, JOIN + 1.0, color));
+    join
 }
 
 /// The five workspaces on their plate, with the curve that joins it to the bar.
 fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, pictures: &Pictures, on: fn(Do) -> Message) -> Element<'a, Message> {
     let p = &v.palette;
     let big = [size::CORNER_X, size::CORNER_Y];
-    // The bar flares out into the plate: a strip as wide as the bar, and a
-    // hollow corner on each side of it, one column of pixels at a time.
-    let (rx, ry) = (size::CORNER_X, size::CORNER_Y);
-    let mut join: Vec<Shape> = vec![(Rectangle { x: BAR_X, y: 0.0, width: BAR_W, height: JOIN + 1.0 }, 0.0, ink(p.plate, 1.0))];
-    for step in 0..rx as usize {
-        let x = step as f32 + 0.5;
-        let hollow = ry * (1.0 - (x / rx).powi(2)).sqrt();
-        for left in [BAR_X - rx + step as f32, BAR_X + BAR_W + rx - 1.0 - step as f32] {
-            join.push((Rectangle { x: left, y: hollow, width: 1.0, height: JOIN + 1.0 - hollow }, 0.0, ink(p.plate, 1.0)));
-        }
-    }
     let mut layers = stack![
         Space::new().width(W).height(JOIN + ROW_H),
         pin(shader(plate(1, p.plate, [big; 4])).width(W).height(ROW_H)).y(JOIN),
-        Quads { size: Size::new(W, JOIN + 1.0), shapes: join },
+        Quads { size: Size::new(W, JOIN + 1.0), shapes: join(p.plate, BAR_X) },
     ];
     for (i, c) in r.cells.iter().enumerate() {
         // How much of the ring is on this cell: its windows give way to it.
@@ -377,7 +415,7 @@ fn list<'a, Message: Clone + 'a>(v: &RunView, m: &MatchesView, tall: f32, on: fn
 }
 
 /// Down is positive.
-fn notches(delta: ScrollDelta) -> f32 {
+pub fn notches(delta: ScrollDelta) -> f32 {
     match delta {
         ScrollDelta::Lines { y, .. } => -y,
         ScrollDelta::Pixels { y, .. } => -y / NOTCH,
@@ -490,16 +528,16 @@ fn tile<'a, Message: 'a>(p: &Palette, icon: Option<&Path>, letter: Option<String
 /// stack drops a `None`, the parts after it move up one place, and the
 /// state of their widgets goes with the place: the field after a part that
 /// came or went would lose its focus.
-fn held<'a, Message: 'a>(part: Option<impl Into<Element<'a, Message>>>) -> Element<'a, Message> {
+pub fn held<'a, Message: 'a>(part: Option<impl Into<Element<'a, Message>>>) -> Element<'a, Message> {
     part.map_or_else(|| Space::new().into(), Into::into)
 }
 
-fn plate(slot: u32, color: Rgba, radii: [[f32; 2]; 4]) -> Plate {
+pub fn plate(slot: u32, color: Rgba, radii: [[f32; 2]; 4]) -> Plate {
     Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }
 }
 
 /// A piece of the surface that takes the pointer.
-fn hit<'a, Message: 'a>(w: f32, h: f32) -> Element<'a, Message> {
+pub fn hit<'a, Message: 'a>(w: f32, h: f32) -> Element<'a, Message> {
     container(Hit).width(w).height(h).into()
 }
 

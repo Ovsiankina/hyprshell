@@ -10,7 +10,7 @@ use crate::hit::Hit;
 use crate::lettering::{icon, ink, small, width_in, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
-use crate::{bar, game, quit, run, side, toasts};
+use crate::{bar, game, quit, run, side, toasts, wall_menu};
 use hyprshell_core::Rgba;
 use hyprshell_core::Side as Edge;
 use hyprshell_core::config::SwirlMode;
@@ -109,11 +109,14 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
         all.push((edge.title(), Rect { x, y: 0, w: wide, h: h - bar::HEIGHT as i32 }));
     }
     for t in vm.toasts.iter().filter(|t| t.output == name) {
-        let wide = toasts::size(t.max).0 as i32;
+        let wide = toasts::WIDTH as i32;
         all.extend(t.cards.iter().map(|c| ("notification", Rect { x: w - wide, y: c.y as i32, w: wide, h: c.height as i32 })));
     }
     for r in vm.run.iter().filter(|r| r.output == name) {
         all.extend(run::boxes(r).map(|(name, b)| (name, Rect { x: b.x + (w - run::SIZE.0 as i32) / 2, ..b })));
+    }
+    for m in vm.wall_menu.iter().filter(|m| m.output == name) {
+        all.extend(wall_menu::boxes(m).map(|(name, b)| (name, Rect { x: b.x + (w - m.width as i32) / 2, ..b })));
     }
     if let Some(q) = vm.quit.as_ref().filter(|q| q.output == name) {
         let (wide, tall) = quit::size(q.entries.len());

@@ -152,7 +152,7 @@ impl State {
         if let (Shows::Vital(new), Some(Shows::Vital(old))) = (&mut shows, self.readout.take().map(|r| r.shows)) {
             new.sample = old.sample;
         }
-        self.tray_pop = None;
+        self.close_pops(|_| true);
         let pinned = touch == Touch::Press;
         if pinned {
             self.take_keyboard(Keys::Pop);

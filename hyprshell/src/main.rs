@@ -23,13 +23,16 @@ mod mark;
 mod options;
 mod plate;
 mod quads;
+mod permission;
 mod quit;
 mod music;
 mod readout;
 mod wall;
 mod weather;
+mod wall_menu;
 mod tray;
 mod bar;
+mod clocks;
 mod game;
 mod grain;
 mod graph;
@@ -37,6 +40,8 @@ mod hit;
 mod icons;
 mod run;
 mod sheet;
+mod slats;
+mod shapes;
 mod side;
 mod snip;
 mod subscriptions;
@@ -50,7 +55,8 @@ use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList};
 use hyprshell_core::apply::Told;
-use hyprshell_core::config::{self, Boxes, Config, Does, Look};
+use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
+use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::Turn;
 use hyprshell_core::battery::{self, Handover};
 use hyprshell_core::edges;
@@ -71,12 +77,16 @@ use hyprshell_core::notify::{self, Note, Signal, history};
 use hyprshell_core::session;
 use hyprshell_core::osk;
 use hyprshell_core::polkit;
-use hyprshell_core::tray::{self as programs, Hand as TrayHand};
+use hyprshell_core::tray::{self as tray_core, Hand as TrayHand};
 use hyprshell_core::snip::{self as shots, Act, How, Job, Kind, Screen, SnipError, Video};
 use hyprshell_core::state::{Keys, State};
 use hyprshell_core::view::{CornerView, ViewModel};
+use hyprshell_core::inks::Inks;
+use hyprshell_core::wall::{Show, Want};
+use hyprshell_core::wall_menu::{self as wall_small, Button as WallButton, Hand as WallHand};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
+use hyprshell_core::clocks::{Clock, Do as Timed, Over};
 use hyprshell_core::readout::{Cell, Hand as ReadoutHand, Touch};
 use hyprshell_core::vitals::trace;
 use hyprshell_core::weather::{self as outside, Report};
@@ -103,6 +113,10 @@ fn main() -> iced_exwlshell::Result {
                 .unwrap_or_else(|_| EnvFilter::new("hyprshell=info,hyprshell_core=info")),
         )
         .init();
+    // A picture of a screen has many megabytes. By itself glibc begins to keep
+    // such blocks once it has seen one go, 64 MB for each thread that decodes.
+    // SAFETY: a number in the allocator, set before any other thread runs.
+    unsafe { libc::mallopt(libc::M_MMAP_THRESHOLD, 1 << 20) };
 
     // A build with the stand-in for PAM starts only on its bench.
     if lock::guard() {
@@ -191,7 +205,7 @@ pub enum Message {
     /// The file of a cover on the web, `None` when it did not come.
     Cover(String, Option<PathBuf>),
     /// From the tray's host; `None` when it has ended.
-    Tray(Option<programs::Update>),
+    Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
     TrayHand(String, TrayHand),
     Updates(hyprshell_core::updates::Updates),
@@ -208,13 +222,24 @@ pub enum Message {
     RunAt(Option<char>, Option<(Vec<hypr::Monitor>, Vec<hypr::Client>, Vec<apps::slash::Script>)>),
     RunInput(String),
     /// The wallpaper's picture, or why there is none.
-    WallPicture(hyprshell_core::wall::Want, Result<wall::Pictures, String>),
-    /// Another picture out of the folder.
-    WallChosen(PathBuf),
+    WallPicture(Want, Result<(wall::Cuts, Inks), String>),
+    /// The wallpaper menu: the monitor to open it on, a hand on it, the
+    /// pictures in its folder, and a small one.
+    WallsAt(Option<String>),
+    Walls(WallHand),
+    WallFiles(Vec<PathBuf>),
+    WallSmall(PathBuf, Result<(wall_small::Small, iced::widget::image::Handle), String>),
+    /// Another picture out of the folder, for one screen or for all.
+    WallRandom(Option<String>, PathBuf),
+    /// It is time for another one, and there it is.
+    WallChange,
+    WallChanged(Option<String>, PathBuf),
     /// Why this file, or none in this folder, is the wallpaper.
     NoPicture(PathBuf, String),
-    /// The other programs have the colors.
+    /// The command of `[colors] apply` has run.
     Applied,
+    /// The programs of `[apps]` have the colors.
+    Dressed,
     /// A window as it is now, by its id.
     RunPicture(String, iced::widget::image::Handle),
     /// The clipboard history, read when run is to list it.
@@ -250,7 +275,7 @@ pub enum Message {
     /// A click that no widget of this surface took.
     Pressed(window::Id),
     /// A key went down or up on a surface, or the keyboard came or left.
-    Key(window::Id, iced::Event),
+    Key(window::Id, Pressed),
     /// The focused monitor when the quit menu is to open, what the machine
     /// can do, and what runs.
     QuitAt(Option<String>, Option<(Vec<session::Action>, Vec<String>)>, session::Running),
@@ -292,8 +317,9 @@ pub enum Message {
     Capture(Kind, Extent),
     /// The shell is the polkit agent of the session, or `None`: no more.
     PolkitDoor(Option<polkit::Door>),
-    /// From polkit or from the helper that asks PAM.
-    Polkit(polkit::Event),
+    /// From polkit or from the helper that asks PAM, and for a new request the
+    /// monitor in use.
+    Polkit(polkit::Event, Option<String>),
     /// A hand on the card that asks for a password.
     #[allow(dead_code)] // No widget sends it: the card waits for its design.
     PolkitHand(polkit::Hand),
@@ -366,8 +392,11 @@ pub enum Message {
     AwakeHeld(Option<Arc<Awake>>),
     /// An attempt to connect this row of a little menu has ended.
     Joined(String, bool),
-    /// The agenda's timer: its face changes, or it is over.
-    Countdown,
+    /// A clock of the agenda: its face changes, or a round is over.
+    Beat,
+    /// The pointer on its cell in this monitor's bar, or on the clock over it.
+    TimerTouch(String, Touch),
+    Clock(hyprshell_core::clocks::Hand),
     /// The agenda's file is written.
     AgendaKept,
     /// The config file has this look now, or could not be written.
@@ -392,6 +421,8 @@ pub enum Own {
     Song { page: Option<String>, video: String },
     /// A warning of the battery.
     Battery,
+    /// Begin the next round.
+    Round,
 }
 
 /// The list of notifications is written this long after it changed, with all
@@ -422,6 +453,8 @@ pub struct Captured {
 enum Role {
     Side(Side),
     Run,
+    /// The wallpaper menu.
+    Walls,
     /// The strip that brings a hidden bar back. It is there before the bar,
     /// which comes up over it.
     Edge,
@@ -433,6 +466,8 @@ enum Role {
     Tray(bool),
     /// Above one cell of the bar. Another cell is another surface.
     Readout(Cell),
+    /// The agenda's clock, above its cell in the bar.
+    Clock,
     Wall,
     Quit,
     Game,
@@ -449,6 +484,8 @@ enum Role {
     Level,
     /// A top corner that opens a panel.
     Corner(Side),
+    /// The permission card. The last of them: see [`App::regrab`].
+    Auth,
 }
 
 /// Output name and role.
@@ -484,6 +521,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let place = Place { size: LayerSize::px(run::SIZE.0, run::SIZE.1), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
         ((r.output.clone(), Role::Run), place)
     });
+    let wall_menu = vm.wall_menu.iter().map(|m| {
+        let place = Place { size: LayerSize::px(m.width as u32, wall_menu::HEIGHT as u32), anchor: Anchor::Top, margin: Margin::default(), zone: 0 };
+        ((m.output.clone(), Role::Walls), place)
+    });
     let bars = vm.bars.keys().map(|name| {
         let place = Place {
             size: LayerSize::fill_width(bar::HEIGHT),
@@ -498,6 +539,18 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let ((width, height), left) = readout::place(r, vm.bars.get(&r.output)?.output.0);
         let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom | Anchor::Left, margin: Margin { left, ..lift }, zone: 0 };
         Some(((r.output.clone(), Role::Readout(r.cell)), place))
+    });
+    let clock = vm.clock_pop.iter().filter_map(|c| {
+        let bar = vm.bars.get(&c.output).filter(|b| b.timer.is_some())?;
+        let right = bar.output.0 as f32 - clocks::POP_WIDTH;
+        let left = (bar::timer_middle(bar) - clocks::POP_WIDTH / 2.0).min(right).max(0.0).round() as i32;
+        let place = Place {
+            size: LayerSize::px(clocks::POP_WIDTH as u32, clocks::pop_height(c)),
+            anchor: Anchor::Bottom | Anchor::Left,
+            margin: Margin { left, ..lift },
+            zone: 0,
+        };
+        Some(((c.output.clone(), Role::Clock), place))
     });
     let tray = vm.tray_pop.iter().filter_map(|t| {
         let ((width, height), left) = tray::place(t, vm.bars.get(&t.output)?);
@@ -521,8 +574,8 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         ((g.output.clone(), Role::Game), place)
     });
     let toasts = vm.toasts.iter().map(|t| {
-        let (width, height) = toasts::size(t.max);
-        let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Top | Anchor::Right, margin: Margin::default(), zone: 0 };
+        // As high as the screen: nothing says how many urgent ones there are.
+        let place = Place { size: LayerSize::fill_height(toasts::WIDTH as u32), anchor: Anchor::Top | Anchor::Bottom | Anchor::Right, margin: Margin::default(), zone: 0 };
         ((t.output.clone(), Role::Toasts(vm.sides.contains_key(&(t.output.clone(), Side::Right)))), place)
     });
     let snips = vm.snips.iter().map(|(name, v)| {
@@ -547,17 +600,23 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         let place = Place { size: LayerSize::px(levels::SIZE.0, levels::SIZE.1), anchor: Anchor::Bottom, margin: Margin::default(), zone: -1 };
         ((l.output.clone(), Role::Level), place)
     });
-    edges.chain(corners).chain(level).chain(sides).chain(run).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    let auth = vm.auth.iter().map(|a| {
+        ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
+    });
+    edges.chain(corners).chain(level).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
     match role {
         Role::Side(side) => a.sides.get(&(name.clone(), *side)) == b.sides.get(&(name.clone(), *side)),
         Role::Run => a.run == b.run,
+        Role::Walls => a.wall_menu == b.wall_menu,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Readout(_) => a.readout == b.readout,
+        Role::Clock => a.clock_pop == b.clock_pop,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
+        Role::Auth => a.auth == b.auth,
         Role::Game => a.game == b.game,
         Role::Toasts(_) => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
@@ -584,7 +643,11 @@ fn hole(vm: &ViewModel, name: &str) -> Option<(f32, f32, f32)> {
 /// How a surface that takes input wants the keyboard. A leaving one lets go
 /// of it, and of the pointer.
 fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
+    // A card that asks for a password shares the keyboard with nothing.
+    let asks = vm.auth.as_ref().is_some_and(|a| a.open);
     let open = match role {
+        Role::Auth => asks,
+        Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Tray(_) if asks => false,
         Role::Side(side) => {
             let v = vm.sides.get(&(name.clone(), *side))?;
             if v.open && v.typing {
@@ -593,6 +656,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
             v.open
         }
         Role::Run => vm.run.as_ref()?.open,
+        Role::Walls => vm.wall_menu.as_ref()?.open,
         Role::Quit => vm.quit.as_ref()?.open,
         Role::Game => vm.game.as_ref()?.open,
         Role::Tray(pinned) => *pinned,
@@ -631,7 +695,7 @@ struct App {
     chat_kept: u64,
     chat_keeping: bool,
     /// The way to the tray's host, while it runs.
-    tray: Option<programs::Orders>,
+    tray: Option<tray_core::Orders>,
     /// The polkit agent, while the shell is one.
     polkit: Option<polkit::Door>,
     /// Counts the tries to become it.
@@ -642,13 +706,21 @@ struct App {
     frozen: BTreeMap<String, Arc<freeze::Frozen>>,
     /// The windows in run's row, while run is there.
     pictures: run::Pictures,
-    /// The wallpaper's, while a picture is it.
+    /// The wallpaper's, for as long as the state holds them.
     wall_pictures: wall::Pictures,
+    /// The small ones of the wallpaper menu.
+    small: wall_menu::Small,
+    /// When the wallpaper last changed by itself, as the file has it.
+    change_kept: Option<String>,
     /// What the other programs were told last, and whether they are being told.
     told: Told,
     telling: bool,
     /// What the file says since it was last written.
     news: Told,
+    /// The colors for the programs of `[apps]` that are still to be written,
+    /// and whether some are being written.
+    wear: Option<(Apps, Colors)>,
+    dressing: bool,
     /// The shell's own notes that have a button.
     own_notes: BTreeMap<u32, Own>,
     /// What the game menu wants captured, once it is off the screen.
@@ -706,6 +778,8 @@ impl App {
         if let Some(report) = outside::path().and_then(|path| outside::load(&path, &state.config.weather)) {
             state.weather_was(report);
         }
+        let mark = change_file().and_then(|path| std::fs::read_to_string(path).ok());
+        state.restore_change(mark.clone(), std::env::var("HYPRLAND_INSTANCE_SIGNATURE").unwrap_or_default());
         let vm = state.view_model();
         let epoch = state.epoch;
         let told = Told::of(&Look::of(&state.config));
@@ -734,9 +808,13 @@ impl App {
             frozen: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
+            small: wall_menu::Small::new(),
+            change_kept: mark,
             news: told.clone(),
             told,
             telling: false,
+            wear: None,
+            dressing: false,
             own_notes: BTreeMap::new(),
             asked: None,
             unfrozen: Default::default(),
@@ -772,7 +850,12 @@ impl App {
         .map(|(file, drain)| Message::BatteryFound(file, drain));
         // Known before the menu opens: without it there is no button.
         let power = blocking(Power::read).map(Message::PowerRead);
-        (app, Task::batch([hypr_start(), awake, power, battery]))
+        // Not with the defaults a broken file leaves.
+        let dress = match app.state.config_error {
+            None => app.dress_apps(app.state.config.apps.clone(), app.state.config.colors.clone()),
+            Some(_) => Task::none(),
+        };
+        (app, Task::batch([hypr_start(), awake, power, battery, dress]))
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -782,16 +865,13 @@ impl App {
         if self.state.set_clock(std::time::SystemTime::now()) && !matches!(message, Message::Tick) {
             return Task::batch([self.reconcile(), self.update(message)]);
         }
-        // So is the end of the countdown.
-        if let Some(mut note) = self.state.ring() {
-            toasts::cut(&mut note);
-            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
-        }
-        if let Some((mut note, sound)) = self.state.pomodoro_over() {
+        // So is the end of a round.
+        if let Some(Over { mut note, sound }) = self.state.clock_over() {
             toasts::cut(&mut note);
             if let Some(Err(e)) = sound.map(|argv| apps::spawn(&argv)) {
-                tracing::warn!("pomodoro: {e}");
+                tracing::warn!("timer: {e}");
             }
+            self.own_notes.insert(note.id, Own::Round);
             return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
         if let Some((side, output)) = self.state.corner_fired() {
@@ -870,7 +950,12 @@ impl App {
                     Ok(_) => tracing::info!("config reloaded from {}", self.config_path.display()),
                     Err(e) => tracing::error!("{e}"),
                 }
-                self.set_config(result)
+                // The file's colors, not those of a dot in the hand.
+                let dress = match &result {
+                    Ok(config) => self.dress_apps(config.apps.clone(), config.colors.clone()),
+                    Err(_) => Task::none(),
+                };
+                Task::batch([self.set_config(result), dress])
             }
             Message::Hypr(event) => match event {
                 hypr::Event::Workspace { .. } => {
@@ -1075,14 +1160,9 @@ impl App {
                 let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
                 self.obey(order)
             }
-            Message::Ctl(command @ (Command::Pomodoro(_) | Command::Stopwatch(_) | Command::Lap)) => {
-                let mut note = match command {
-                    Command::Pomodoro(go) => self.state.pomodoro(go),
-                    Command::Stopwatch(go) => self.state.stopwatch(go),
-                    _ => self.state.lap(),
-                };
-                toasts::cut(&mut note);
-                Task::batch([self.reconcile(), self.keep_agenda(), say(note)])
+            Message::Ctl(Command::Timer(clock, what)) => {
+                let order = self.state.clock(clock, what);
+                self.obey(order)
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
@@ -1103,6 +1183,14 @@ impl App {
                     }
                 });
                 Task::batch([self.reconcile(), told.unwrap_or_else(Task::none)])
+            }
+            Message::TimerTouch(output, touch) => {
+                self.state.touch_timer(&output, touch);
+                self.reconcile()
+            }
+            Message::Clock(hand) => {
+                let order = self.state.clock_hand(hand);
+                self.obey(order)
             }
             Message::Weather(asked, answer) => {
                 self.state.weather_came(&asked, answer);
@@ -1128,14 +1216,14 @@ impl App {
             }
             Message::Tray(update) => {
                 match update {
-                    Some(programs::Update::Ready(orders)) => self.tray = Some(orders),
-                    Some(programs::Update::Now(tray)) => {
+                    Some(tray_core::Update::Ready(orders)) => self.tray = Some(orders),
+                    Some(tray_core::Update::Now(tray)) => {
                         tracing::debug!("tray: {} items, menu {}", tray.items.len(), tray.menu.is_some());
                         self.state.set_tray(tray);
                     }
                     None => {
                         self.tray = None;
-                        self.state.set_tray(programs::Tray::default());
+                        self.state.set_tray(tray_core::Tray::default());
                     }
                 }
                 self.reconcile()
@@ -1163,7 +1251,7 @@ impl App {
                 if let Err(e) = &result {
                     tracing::error!("{e}");
                 }
-                self.state.read_picture_again();
+                self.state.read_all_again();
                 if self.notes_server.is_none() {
                     self.notes_attempt += 1;
                 }
@@ -1305,8 +1393,11 @@ impl App {
                 tracing::info!("hyprshellctl session: {}", action.name());
                 self.session(action, false)
             }
-            Message::Key(id, event) => {
+            Message::Key(id, Pressed(event)) => {
                 let event = self.down.mark(event);
+                if let Some((_, Role::Auth)) = self.names.get(&id) {
+                    return auth_key(event).map_or_else(Task::none, |hand| self.update(Message::PolkitHand(hand)));
+                }
                 if let (Some((_, Role::Side(Side::Right))), Some(key)) = (self.names.get(&id), agenda_key(&event)) {
                     let order = self.state.agenda_key(key);
                     return self.obey(order);
@@ -1318,6 +1409,10 @@ impl App {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
                     Some((_, Role::Quit)) => quit_key(event, id),
+                    Some((_, Role::Walls)) => {
+                        let empty = self.state.wall_menu.as_ref().is_some_and(|m| m.text.is_empty());
+                        wall_key(&event, empty).map(Message::Walls).or_else(|| menu_key(event, id))
+                    }
                     Some(_) => menu_key(event, id),
                     None => None,
                 };
@@ -1486,20 +1581,78 @@ impl App {
             // `hyprshellctl` answers this one by itself.
             Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Ctl(Command::Wallpaper) => {
-                self.state.switch_wallpaper();
-                Task::batch([self.reconcile(), self.keep_look()])
+                if self.state.wall_menu_open() {
+                    self.state.close_wall_menu();
+                    self.reconcile()
+                } else {
+                    focused_monitor(Message::WallsAt)
+                }
             }
-            Message::Ctl(Command::WallpaperRandom) => {
-                let (folder, current) = (self.state.config.wallpaper.folder(), self.state.config.wallpaper.path());
-                worker(move || match hyprshell_core::pictures::random(&folder, &current) {
-                    Ok(picture) => Some(Message::WallChosen(picture)),
-                    Err(e) => Some(Message::NoPicture(folder, e)),
-                })
+            Message::WallsAt(name) => {
+                if let Some(name) = name {
+                    self.state.open_wall_menu(&name);
+                }
+                self.reconcile()
+            }
+            Message::Walls(hand) => {
+                // The pointer takes the keyboard from the field.
+                let pressed = matches!(hand, WallHand::Press | WallHand::Button(_));
+                let random = match self.state.walls_do(hand) {
+                    true => self.random_wall(self.state.wall_target(), self.state.wall_menu.as_ref().map(|m| m.output.clone())),
+                    false => Task::none(),
+                };
+                let focus = if pressed && self.state.wall_menu_open() { focus_walls() } else { Task::none() };
+                Task::batch([self.reconcile(), random, focus])
+            }
+            Message::WallFiles(files) => {
+                self.state.walls_found(files);
+                self.reconcile()
+            }
+            Message::WallSmall(path, made) => {
+                let small = made.map(|(small, picture)| {
+                    self.small.insert(path.clone(), picture);
+                    small
+                });
+                if let Err(e) = &small {
+                    tracing::warn!("wallpaper: {}: {e}", path.display());
+                }
+                self.state.small_came(path, small);
+                self.reconcile()
+            }
+            Message::Ctl(Command::WallpaperRandom) => self.random_wall(None, None),
+            Message::WallRandom(target, path) => {
+                let Some(show) = path.to_str().map(|path| Show::File(path.into())) else { return Task::none() };
+                self.state.random_came(show, target.as_deref());
+                self.reconcile()
+            }
+            Message::WallChange => {
+                let folder = self.state.config.wallpaper.folder();
+                let due = self.state.change_due().into_iter().map(|(output, current)| {
+                    let folder = folder.clone();
+                    worker(move || match hyprshell_core::pictures::random(&folder, &current) {
+                        Ok(path) => Some(Message::WallChanged(output, path)),
+                        Err(e) => {
+                            tracing::error!("wallpaper: {}: {e}", folder.display());
+                            None
+                        }
+                    })
+                });
+                let due = Task::batch(due.collect::<Vec<_>>());
+                Task::batch([self.reconcile(), due])
+            }
+            Message::WallChanged(output, path) => {
+                // Not over what was chosen meanwhile.
+                let now = output.as_deref().map_or(&self.state.config.wallpaper.show, |o| self.state.wall(o)).clone();
+                if let (Some(path), Show::File(_)) = (path.to_str(), now) {
+                    self.state.change_wall(Show::File(path.into()), output.as_deref());
+                }
+                self.reconcile()
             }
             // Relative to what, or no text: the config could not hold it.
-            Message::Ctl(Command::WallpaperPicture(path)) | Message::WallChosen(path) => match path.to_str().filter(|_| path.is_absolute()) {
-                Some(path) => {
-                    self.state.choose_picture(path);
+            Message::Ctl(Command::WallpaperPicture(path)) => match path.to_str().filter(|_| path.is_absolute()) {
+                Some(name) => {
+                    self.state.read_again(path.clone());
+                    self.state.choose(Show::File(name.into()), None);
                     Task::batch([self.reconcile(), self.keep_look()])
                 }
                 None => {
@@ -1515,18 +1668,21 @@ impl App {
             }
             Message::WallPicture(want, made) => {
                 // Another one was chosen meanwhile.
-                if self.vm.picture.as_ref() != Some(&want) {
+                if !self.vm.pictures.contains(&want) {
                     return Task::none();
                 }
                 match made {
-                    Ok(pictures) => {
-                        self.wall_pictures = pictures;
+                    Ok((cuts, inks)) => {
+                        self.wall_pictures.insert(want.pic.clone(), cuts);
+                        self.state.picture_ready(want, inks);
+                        // One that only came in another size is no other view.
                         let walls = self.windows.iter().filter(|((_, role), _)| *role == Role::Wall);
-                        Task::batch(walls.map(|(_, id)| Task::done(Message::Redraw(*id))))
+                        let walls = Task::batch(walls.map(|(_, id)| Task::done(Message::Redraw(*id))).collect::<Vec<_>>());
+                        Task::batch([self.reconcile(), walls])
                     }
                     Err(e) => {
-                        self.state.picture_unreadable();
-                        Task::batch([self.reconcile(), Task::done(Message::NoPicture(want.path, e))])
+                        self.state.picture_unreadable(want.pic.clone());
+                        Task::batch([self.reconcile(), Task::done(Message::NoPicture(want.pic.path, e))])
                     }
                 }
             }
@@ -1609,17 +1765,17 @@ impl App {
             }
             Message::PolkitDoor(door) => {
                 if door.is_none() {
-                    self.state.polkit.lost();
+                    self.state.polkit_lost();
                 }
                 self.polkit = door;
                 self.reconcile()
             }
-            Message::Polkit(event) => {
-                let orders = self.state.polkit.take(event);
+            Message::Polkit(event, focused) => {
+                let orders = self.state.polkit_take(event, focused.as_deref());
                 self.polkit_obey(orders)
             }
             Message::PolkitHand(hand) => {
-                let orders = self.state.polkit.hand(hand);
+                let orders = self.state.polkit_hand(hand);
                 self.polkit_obey(orders)
             }
             Message::NotesServer(server) => {
@@ -1653,11 +1809,10 @@ impl App {
             }
             Message::NoteClick(id, click) => {
                 let (now, notes) = (self.state.now, &mut self.state.notes);
-                let action = |n: &Note| if click == toasts::Click::Second { n.second() } else { n.button() }.map(|a| a.key.clone());
                 let signals = match click {
                     toasts::Click::Dismiss => notes.dismiss(id, now),
                     toasts::Click::Open => notes.act(id, notify::DEFAULT_ACTION, now),
-                    toasts::Click::Action | toasts::Click::Second => match notes.history().iter().find(|n| n.id == id).and_then(action) {
+                    toasts::Click::Action(nth) => match notes.history().iter().find(|n| n.id == id).and_then(|n| n.buttons().nth(nth)).map(|a| a.key.clone()) {
                         Some(key) => notes.act(id, &key, now),
                         None => Vec::new(),
                     },
@@ -1745,7 +1900,7 @@ impl App {
             }
             Message::Tell(note, output, own) => {
                 tracing::info!("{}: {}, {}", note.app, note.title, note.body);
-                if let Some(own) = own.filter(|_| note.button().is_some()) {
+                if let Some(own) = own.filter(|_| note.buttons().next().is_some()) {
                     self.own_notes.insert(note.id, own);
                 }
                 let signals = self.state.note_arrived(note, Some(output));
@@ -1840,9 +1995,13 @@ impl App {
                 Some(newer) if newer != look => self.save(newer),
                 _ => {
                     self.news = Told::of(&look);
-                    self.tell_others()
+                    Task::batch([self.dress_apps(look.apps, look.colors), self.tell_others()])
                 }
             },
+            Message::Dressed => {
+                self.dressing = false;
+                self.dress_next()
+            }
             Message::Applied => {
                 self.telling = false;
                 self.tell_others()
@@ -1851,6 +2010,7 @@ impl App {
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
+                    Some((_, Role::Walls)) => self.state.close_wall_menu(),
                     Some((_, Role::Side(Side::Right))) if self.state.back() => {}
                     Some((_, Role::Side(side))) => self.state.close_side(*side),
                     Some((_, Role::Quit)) => self.state.close_quit(),
@@ -1878,6 +2038,7 @@ impl App {
             }
             Message::Opened(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.focus_run(),
+                Some((_, Role::Walls)) => focus_walls(),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1885,7 +2046,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Tick | Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
+            Message::Tick | Message::Motion | Message::Wake | Message::Beat => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -1983,10 +2144,7 @@ impl App {
                 self.state.agenda.add(&text);
                 self.keep_agenda()
             }
-            Slash::Wallpaper => {
-                self.state.switch_wallpaper();
-                self.keep_look()
-            }
+            Slash::Wallpaper => focused_monitor(Message::WallsAt),
             Slash::WipeClipboard => worker(move || failed("clipboard", "not wiped", apps::clip::wipe(shots::runner()).err()?.to_string())),
             Slash::Script { path, args } => {
                 let argv: Vec<_> = std::iter::once(path.to_string_lossy().into_owned()).chain(args).collect();
@@ -2249,7 +2407,7 @@ impl App {
     fn battery_read(&mut self, battery: &hyprshell_core::vitals::sysfs::Battery) -> Task<Message> {
         let orders = self.state.set_battery(battery.clone());
         if let (Some(text), Some(path)) = (self.state.controls.drain.news(), Drain::path()) {
-            keep_drain(path, text);
+            keep_text(path, text);
         }
         let power = self.obey_all(orders);
         let said = self.state.battery_said(battery);
@@ -2400,7 +2558,8 @@ impl App {
             }
             Order::Save => {
                 let orders = self.state.follow_game_mode();
-                Task::batch([self.keep_look(), self.obey_all(orders)])
+                // Another rhythm changes a round that stands.
+                Task::batch([self.keep_look(), self.keep_agenda(), self.obey_all(orders)])
             }
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
@@ -2458,6 +2617,18 @@ impl App {
         matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) && self.state.color_open()
     }
 
+    /// Another picture of the folder than the one that is there, for one screen
+    /// or for all.
+    fn random_wall(&self, target: Option<String>, seen: Option<String>) -> Task<Message> {
+        let wall = &self.state.config.wallpaper;
+        let current = seen.as_deref().map_or(&wall.show, |output| self.state.wall(output)).path().unwrap_or_default();
+        let folder = wall.folder();
+        worker(move || match hyprshell_core::pictures::random(&folder, &current) {
+            Ok(picture) => Some(Message::WallRandom(target, picture)),
+            Err(e) => Some(Message::NoPicture(folder, e)),
+        })
+    }
+
     fn keep_look(&mut self) -> Task<Message> {
         let look = Look::of(&self.state.config);
         match self.saving.replace(look.clone()) {
@@ -2477,6 +2648,27 @@ impl App {
             look
         };
         blocking(write).map(Message::Saved)
+    }
+
+    /// The programs of `[apps]` get these colors: one writing at a time, and
+    /// the last colors always. Files that are right already are left alone.
+    fn dress_apps(&mut self, apps: Apps, colors: Colors) -> Task<Message> {
+        self.wear = Some((apps, colors));
+        self.dress_next()
+    }
+
+    fn dress_next(&mut self) -> Task<Message> {
+        let Some((apps, colors)) = self.wear.take_if(|_| !self.dressing) else { return Task::none() };
+        self.dressing = true;
+        blocking(move || match programs::Home::find() {
+            Some(home) => {
+                for problem in programs::follow(&home, &apps, &colors, &*runner()) {
+                    tracing::error!("colors: {problem}");
+                }
+            }
+            None => tracing::info!("dry run: no colors for other programs"),
+        })
+        .map(|()| Message::Dressed)
     }
 
     /// Hand what the file says now to the command of the config, if it is
@@ -2611,6 +2803,10 @@ impl App {
                             tracing::error!("song: {e}");
                         }
                     }
+                    Some(Own::Round) => {
+                        self.state.clock(Some(Clock::Pomodoro), Timed::Start);
+                        tasks.push(self.keep_agenda());
+                    }
                     Some(Own::Battery) if key == battery::SAVE => {
                         tasks.push(self.obey(battery::saver()));
                     }
@@ -2669,8 +2865,6 @@ impl App {
             .fold(Task::none(), Task::chain)
     }
 
-    /// Re-derive the view-model and turn the difference into surface actions:
-    /// open, close, re-layout, or redraw exactly the surfaces that changed.
     /// The helper and polkit hear what the state decided.
     fn polkit_obey(&mut self, orders: Vec<polkit::Order>) -> Task<Message> {
         if let Some(door) = &self.polkit {
@@ -2679,6 +2873,8 @@ impl App {
         self.reconcile()
     }
 
+    /// Re-derive the view-model and turn the difference into surface actions:
+    /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
         // Their pictures are freed with them.
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
@@ -2687,15 +2883,9 @@ impl App {
         self.state.settle_bars();
         self.state.settle_corners();
         if self.state.stray_menu() && let Some(orders) = &self.tray {
-            orders.send(programs::Order::Close);
+            orders.send(tray_core::Order::Close);
         }
         let mut new = self.state.view_model();
-        // An agent that may show no card is none: polkit hears a dismissal
-        // for what waits, and the next agent of the session gets the rest.
-        if !new.polkit && self.polkit.take().is_some() {
-            self.state.polkit.lost();
-            new.auth = None;
-        }
         // What was down goes up with it.
         if new.osk.is_none() {
             self.osk = None;
@@ -2703,15 +2893,25 @@ impl App {
         if new.run.is_none() {
             self.pictures.clear();
         }
-        if new.picture.is_none() {
-            self.wall_pictures.clear();
-        }
+        self.wall_pictures.retain(|pic, _| self.state.picture_held(pic));
+        self.small.retain(|path, _| self.state.small_kept(path));
         if new.game == self.vm.game {
             new.game = self.vm.game.clone();
         }
         let wanted = places(&new);
         let before = places(&self.vm);
         let mut tasks = Vec::new();
+        if self.state.look_news() {
+            tasks.push(self.keep_look());
+        }
+        while let Some(path) = self.state.next_small() {
+            tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
+        }
+        let mark = self.state.change_mark().map(String::from);
+        if mark.is_some() && mark != self.change_kept && let (Some(path), Some(text)) = (change_file(), mark.clone()) {
+            self.change_kept = mark;
+            keep_text(path, text);
+        }
 
         for (key, id) in self.windows.clone() {
             if !wanted.contains_key(&key) {
@@ -2740,9 +2940,9 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar => Layer::Top,
+                                Role::Edge | Role::Bar | Role::Clock => Layer::Top,
                                 // What hangs over the bar lies where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) => Layer::Overlay,
+                                Role::Away | Role::Tray(_) | Role::Readout(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts(_) | Role::Snip | Role::Snipped | Role::Level | Role::Corner(_) | Role::Auth => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -2752,7 +2952,7 @@ impl App {
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop. The bar
                             // and run take it where they hold a `Hit`.
-                            events_transparent: !matches!(key.1, Role::Side(_) | Role::Quit),
+                            events_transparent: !matches!(key.1, Role::Side(_) | Role::Quit | Role::Auth),
                             namespace: Some(NAMESPACE.to_string()),
                             ..Default::default()
                         },
@@ -2774,7 +2974,7 @@ impl App {
                         let (was, is) = (was != gone, is != gone);
                         // Run and the game menu tell their own region; see
                         // `run::view` and `game::view`.
-                        if was != is && matches!(key.1, Role::Side(_) | Role::Quit) {
+                        if was != is && matches!(key.1, Role::Side(_) | Role::Quit | Role::Auth) {
                             let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
                                 if is {
                                     let _ = region.add(0, 0, i32::MAX, i32::MAX);
@@ -2848,9 +3048,11 @@ impl App {
         let view = self.names.get(&id).and_then(|(name, role)| match role {
             Role::Side(side) => self.vm.sides.get(&(name.clone(), *side)).map(|v| side::view(v, Message::SideClose(*side), Message::Ask, Message::Touch)),
             Role::Run => self.vm.run.as_ref().map(|v| run::view(v, &self.pictures, Message::RunInput, Message::RunDo)),
+            Role::Walls => self.vm.wall_menu.as_ref().map(|m| wall_menu::view(m, &self.small, Message::Walls)),
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_cell = |cell, touch| Message::Cell(name.clone(), cell, touch);
                 let on_media = |what| Message::MediaDo(None, what);
+                let on_timer = |touch| Message::TimerTouch(name.clone(), touch);
                 let on_wheel = {
                     let name = name.clone();
                     move |part, up| match part {
@@ -2863,7 +3065,7 @@ impl App {
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_cell, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, Message::Workspace, on_cell, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2884,6 +3086,7 @@ impl App {
                 let v = self.vm.readout.as_ref();
                 v.zip(self.vm.bars.get(name)).map(|(v, bar)| readout::view(v, bar.output, Message::Readout))
             }
+            Role::Clock => self.vm.clock_pop.as_ref().map(|c| clocks::pop(c, Message::Clock, |touch| Message::TimerTouch(name.clone(), touch))),
             Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close), hole(&self.vm, name))),
             Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
                 let output = name.as_str();
@@ -2891,6 +3094,7 @@ impl App {
             }),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts(_) => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
@@ -2916,7 +3120,7 @@ impl App {
             iced::event::listen_with(|event, _, id| {
                 use iced::{Event, keyboard::Event as K, window::Event as W};
                 matches!(event, Event::Keyboard(K::KeyPressed { .. } | K::KeyReleased { .. }) | Event::Window(W::Focused | W::Unfocused))
-                    .then_some(Message::Key(id, event))
+                    .then_some(Message::Key(id, Pressed(event)))
             }),
             match self.state.side_open(Side::Left) {
                 true => iced::event::listen_with(|event, status, id| match event {
@@ -2949,7 +3153,9 @@ impl App {
                 false => Subscription::none(),
             },
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),
-            self.vm.picture.clone().map_or_else(Subscription::none, subscriptions::wallpaper),
+            Subscription::batch(self.vm.pictures.iter().cloned().map(subscriptions::wallpaper)),
+            self.vm.wall_folder.clone().map_or_else(Subscription::none, subscriptions::wall_folder),
+            self.vm.wall_change.map_or_else(Subscription::none, subscriptions::wall_change),
             subscriptions::apps(),
             subscriptions::config_file(self.config_path.clone()),
             subscriptions::ctl_server(),
@@ -2974,10 +3180,7 @@ impl App {
                 true => subscriptions::tray(),
                 false => Subscription::none(),
             },
-            match self.vm.polkit {
-                true => subscriptions::polkit(self.polkit_attempt),
-                false => Subscription::none(),
-            },
+            subscriptions::polkit(self.polkit_attempt),
             Subscription::batch(self.vm.cover.iter().cloned().map(subscriptions::cover)),
             match self.vm.power {
                 true => subscriptions::power(),
@@ -2993,12 +3196,8 @@ impl App {
                 true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
                 false => Subscription::none(),
             },
-            match &self.vm.countdown {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
-                None => Subscription::none(),
-            },
-            match &self.vm.pomodoro {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+            match self.vm.beat {
+                Some(at) => subscriptions::beat(at),
                 None => Subscription::none(),
             },
             match self.vm.quit.as_ref().is_some_and(|q| q.open) {
@@ -3052,9 +3251,38 @@ const COPIED: Duration = Duration::from_millis(1200);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Readout(_) => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Walls | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Readout(_) | Role::Auth => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
+    }
+}
+
+/// A key or a change of focus. Not printed: it may be a letter of a password.
+#[derive(Clone)]
+pub struct Pressed(iced::Event);
+
+impl std::fmt::Debug for Pressed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pressed")
+    }
+}
+
+/// The keys of the permission card. A held key goes on typing, but only a new
+/// press sends or cancels.
+fn auth_key(event: iced::Event) -> Option<polkit::Hand> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    if let iced::Event::Keyboard(KeyPressed { key: Key::Named(named @ (Named::Escape | Named::Enter | Named::Tab)), repeat, .. }) = &event {
+        return (!repeat).then_some(match named {
+            Named::Escape => polkit::Hand::Cancel,
+            Named::Enter => polkit::Hand::Submit,
+            _ => polkit::Hand::Next,
+        });
+    }
+    match lock::stroke(event)? {
+        lock::Stroke::Text(text) => Some(polkit::Hand::Text(text)),
+        lock::Stroke::Backspace => Some(polkit::Hand::Backspace),
+        lock::Stroke::Clear => Some(polkit::Hand::Clear),
+        lock::Stroke::Enter | lock::Stroke::Caps => None,
     }
 }
 
@@ -3103,6 +3331,25 @@ fn menu_key(event: iced::Event, id: window::Id) -> Option<Message> {
     }
 }
 
+/// Keys of the wallpaper menu that no other has. Held down, a key flies
+/// through the folder, and uses nothing.
+fn wall_key(event: &iced::Event, empty: bool) -> Option<WallHand> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    let iced::Event::Keyboard(KeyPressed { key, modifiers, repeat, .. }) = event else { return None };
+    match key.as_ref() {
+        Key::Named(Named::ArrowRight | Named::ArrowDown) => Some(WallHand::Step(1)),
+        Key::Named(Named::ArrowLeft | Named::ArrowUp) => Some(WallHand::Step(-1)),
+        Key::Named(Named::Tab) => Some(WallHand::Step(if modifiers.shift() { -1 } else { 1 })),
+        Key::Named(Named::Home) if empty => Some(WallHand::Home),
+        Key::Named(Named::End) if empty => Some(WallHand::End),
+        Key::Named(Named::Enter) if !repeat => Some(if modifiers.shift() { WallHand::Keep } else { WallHand::Use }),
+        Key::Character("l") if modifiers.control() => Some(WallHand::Step(1)),
+        Key::Character("h") if modifiers.control() => Some(WallHand::Step(-1)),
+        Key::Character("r") if modifiers.control() && !repeat => Some(WallHand::Button(WallButton::Random)),
+        _ => None,
+    }
+}
+
 /// The quit menu has no field, so `j` and `k` need no ctrl there.
 fn quit_key(event: iced::Event, id: window::Id) -> Option<Message> {
     use iced::keyboard::{Event::KeyPressed, Key};
@@ -3140,7 +3387,7 @@ fn keep_notes_soon(at: u64) -> Task<Message> {
 }
 
 /// It says nothing when it is done: nobody waits.
-fn keep_drain(path: PathBuf, text: String) {
+fn keep_text(path: PathBuf, text: String) {
     std::thread::spawn(move || {
         let done = path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text));
         if let Err(e) = done {
@@ -3362,6 +3609,22 @@ fn run_at(place: Option<char>) -> Task<Message> {
     )
 }
 
+/// When the wallpaper last changed by itself.
+fn change_file() -> Option<PathBuf> {
+    Some(config::state_dir()?.join("wallpaper"))
+}
+
+/// Blocking.
+fn small_picture(path: &std::path::Path) -> Result<(wall_small::Small, iced::widget::image::Handle), String> {
+    let (picture, size) = hyprshell_core::pictures::small(path, wall_small::SLAT, config::cache_dir().as_deref())?;
+    let inks = hyprshell_core::inks::of(&picture);
+    Ok((wall_small::Small { size, inks }, iced::widget::image::Handle::from_rgba(picture.width(), picture.height(), picture.into_raw())))
+}
+
+fn focus_walls() -> Task<Message> {
+    iced::widget::operation::focus(wall_menu::ID)
+}
+
 fn ask_hand(hand: AskHand) -> Message {
     Message::Ask(ask::Touch::Hand(hand))
 }
@@ -3505,6 +3768,28 @@ mod tests {
     }
 
     #[test]
+    fn a_letter_for_the_permission_card_is_in_no_printout() {
+        use iced::{Event, keyboard};
+        let typed = |letter: &str| match key(Key::Character(letter.into()), false) {
+            Event::Keyboard(KeyPressed { key, modified_key, physical_key, location, modifiers, repeat, .. }) => {
+                Event::Keyboard(KeyPressed { key, modified_key, physical_key, location, modifiers, repeat, text: Some(letter.into()) })
+            }
+            other => other,
+        };
+        let hand = auth_key(typed("ß")).unwrap();
+        assert!(matches!(&hand, polkit::Hand::Text(text) if text.0 == "ß"));
+        let printed = format!("{:?} {:?}", Message::Key(window::Id::unique(), Pressed(typed("ß"))), Message::PolkitHand(hand));
+        assert!(!printed.contains('ß'), "{printed}");
+        // Held down, enter and esc act once; ctrl u is no letter.
+        let named = |name, repeat| auth_key(key(Key::Named(name), repeat));
+        assert_eq!(named(keyboard::key::Named::Escape, false), Some(polkit::Hand::Cancel));
+        assert_eq!(named(keyboard::key::Named::Enter, false), Some(polkit::Hand::Submit));
+        assert_eq!(named(keyboard::key::Named::Tab, false), Some(polkit::Hand::Next));
+        assert_eq!((named(keyboard::key::Named::Escape, true), named(keyboard::key::Named::Enter, true)), (None, None));
+        assert_eq!(named(keyboard::key::Named::Backspace, true), Some(polkit::Hand::Backspace));
+    }
+
+    #[test]
     fn a_held_key_moves_but_never_acts() {
         use key::Named::*;
         let id = window::Id::unique();
@@ -3533,6 +3818,28 @@ mod tests {
         for k in ["h", "j", "k", "l"].map(letter) {
             assert!(game(k.clone(), true) && snip(k.clone(), true), "{k:?}");
         }
+    }
+
+    #[test]
+    fn a_held_key_flies_through_the_wallpapers_and_uses_none() {
+        use key::Named::*;
+        let hand = |key: Key, modifiers, repeat, empty| {
+            let iced::Event::Keyboard(KeyPressed { physical_key, location, .. }) = super::tests::key(key.clone(), false) else { panic!() };
+            let event = KeyPressed { modified_key: key.clone(), key, physical_key, location, modifiers, text: None, repeat };
+            wall_key(&iced::Event::Keyboard(event), empty)
+        };
+        let (none, ctrl, shift) = (Modifiers::empty(), Modifiers::CTRL, Modifiers::SHIFT);
+        let letter = |c: &str| Key::Character(c.into());
+        assert_eq!(hand(Key::Named(ArrowRight), none, true, true), Some(WallHand::Step(1)));
+        assert_eq!(hand(letter("h"), ctrl, true, true), Some(WallHand::Step(-1)));
+        assert_eq!(hand(letter("h"), none, false, true), None, "a letter to look for");
+        assert_eq!(hand(Key::Named(Enter), none, true, true), None);
+        assert_eq!(hand(Key::Named(Enter), none, false, true), Some(WallHand::Use));
+        assert_eq!(hand(Key::Named(Enter), shift, false, true), Some(WallHand::Keep));
+        assert_eq!(hand(letter("r"), ctrl, true, true), None);
+        assert_eq!(hand(letter("r"), ctrl, false, true), Some(WallHand::Button(WallButton::Random)));
+        // With text in the field they move its caret.
+        assert_eq!((hand(Key::Named(Home), none, false, false), hand(Key::Named(Home), none, false, true)), (None, Some(WallHand::Home)));
     }
 
     #[test]

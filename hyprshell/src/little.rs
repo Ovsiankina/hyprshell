@@ -1,4 +1,4 @@
-//! A little menu of the control menu: a plate over the panel with a header, a
+//! A little menu of the control or the color menu: a plate over the panel with a header, a
 //! list whose rows open to their actions, and the buttons that end it.
 
 use crate::face::Face;
@@ -42,8 +42,9 @@ const LINE: (f32, f32) = (16.0, 18.0);
 /// The second line of a row that is on.
 const LINE_ON: f32 = 0.86;
 const RING_ON: f32 = 3.0;
-/// The room for the name of an option, and for one that has a narrow value.
-const NAMES: (f32, f32) = (162.0, 222.0);
+/// The room for the name of an option, for one that has a narrow value, and for
+/// one whose value is a sentence.
+const NAMES: (f32, f32, f32) = (162.0, 222.0, 84.0);
 const APART: f32 = 12.0;
 const ACT: (f32, f32) = (20.0, 30.0);
 
@@ -108,6 +109,10 @@ pub fn view<'a, Message: Clone + 'a>(
         }
         body.push(self::option(p, OPTION_SLOT + i as u32, option, on).drop(next()).into());
     }
+    if let Some(small) = v.small {
+        let small = words(small.into(), type_::TEXT, type_::SMALL, ink(p.ink_2));
+        body.push(Face::new(container(small).padding(Padding { top: 8.0, right: TEXT, bottom: 2.0, left: TEXT })).drop(next()).into());
+    }
     let fixed = PAD.top + HEADER + FOOTER + PAD.bottom + if v.scan.is_some() { SCAN.1 + SCAN_BELOW } else { 0.0 };
     let body = scrollable(Column::with_children(body)).direction(Direction::Vertical(Scrollbar::hidden())).width(WIDTH);
     let body = container(body).max_height((height - LEAVES - fixed).max(0.0));
@@ -156,6 +161,7 @@ fn option<'a, Message: Clone + 'a>(p: &Palette, slot: u32, o: &OptionView, on: i
     let word = |word: String| words(word, type_::TEXT, type_::OPTION, ink(p.ink));
     let (names, value): (_, Element<'a, Message>) = match o.value {
         Choice::Switch { on, narrow } => (if narrow { NAMES.1 } else { NAMES.0 }, options::switch(p, on)),
+        Choice::Says { on, word } => (NAMES.2, options::says(p, on, word)),
         Choice::Word(value) => (NAMES.0, word(value.into()).into()),
     };
     let row = row![container(word(o.name.clone())).width(names), value].padding([0.0, TEXT]).width(WIDTH).height(options::ROW).align_y(Vertical::Center);

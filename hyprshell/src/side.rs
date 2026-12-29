@@ -193,7 +193,7 @@ fn panel<'a, Message: Clone + 'a>(
     let frame = pin(slab(p.plate, FRAME, below)).x(frame_x).y(BELOW + f.frame * below);
 
     // A little menu slides out from behind the column too, over the plates.
-    let little = v.control.as_ref().and_then(|c| c.little.as_ref()).map(|m| {
+    let little = v.control.as_ref().and_then(|c| c.little.as_ref()).or(v.color.as_ref().and_then(|c| c.little.as_ref())).map(|m| {
         let hand = move |hand| on_control(Touch::Little(hand));
         let slider = move |which, slides, by| on_control(if slides { Touch::Slide(which, by) } else { Touch::Step(which, by) });
         let menu = little::view(p, m, control::hung(p, 0, plate_w), h, hand, slider);
@@ -215,19 +215,24 @@ fn panel<'a, Message: Clone + 'a>(
         (to - from >= mark_h).then(|| pin(mark::view(m, p)).x(x - MARGIN).y((middle - mark_h / 2.0).round() - MARGIN))
     });
 
+    // The brain of the color menu.
+    let brain = (|| {
+        let m = v.color.as_ref()?.mark.as_ref()?;
+        let (mark_w, mark_h) = m.which.size();
+        let y = h - BODY_PAD - 2.0 - mark_h;
+        let words = BELOW + BODY_PAD + color::height(v.color.as_ref()?.picture);
+        // Under the last word, or beside it where the output is too low.
+        let x = if y >= words { FRAME } else { color::RIGHT - mark_w };
+        (y >= words - color::WORD).then(|| pin(mark::view(m, p)).x(plate_x + x - MARGIN).y(y - MARGIN))
+    })();
+
     // The lists of the ask panel lie over it, and over the plates.
     let lists = v.ask.as_ref().map(|a| ask_lists::view(p, a, (body_w, plate_w, body_h), (plate_x, BELOW + BODY_PAD), on_ask));
     // Always there: what is after it must keep its place among the others.
-    let little = stack![Space::new(), ask::held(fixture), ask::held(little), ask::held(lists)].width(Length::Fill).height(Length::Fill);
-
-    let fixture = (|| {
-        let m = v.color.as_ref()?.mark.as_ref()?;
-        let y = h - BODY_PAD - 2.0 - m.which.size().1;
-        (y >= BELOW + BODY_PAD + color::HEIGHT).then(|| pin(mark::view(m, p)).x(plate_x + FRAME - MARGIN).y(y - MARGIN))
-    })();
+    let little = stack![Space::new(), ask::held(fixture.or(brain)), ask::held(little), ask::held(lists)].width(Length::Fill).height(Length::Fill);
 
     // What hangs off the frame passes under it: the frame is drawn last.
-    stack![ground, body, little, top, notch, column, frame, fixture].width(Length::Fill).height(Length::Fill).into()
+    stack![ground, body, little, top, notch, column, frame].width(Length::Fill).height(Length::Fill).into()
 }
 
 fn slab<'a, Message: 'a>(color: Rgba, w: f32, h: f32) -> Element<'a, Message> {

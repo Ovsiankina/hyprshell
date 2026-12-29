@@ -70,6 +70,9 @@ pub fn view<'a, Message: Clone + 'a>(
     // The pointer on a cell with a readout.
     on_cell: impl Fn(Cell, Touch) -> Message,
     on_media: impl Fn(Do) -> Message,
+    // The pointer on the timer, and the middle button.
+    on_timer: impl Fn(Touch) -> Message,
+    on_pause: Message,
     on_stop: Message,
     on_status: Message,
     on_upgrade: impl Fn(bool) -> Message,
@@ -136,6 +139,17 @@ pub fn view<'a, Message: Clone + 'a>(
         let words = row![icon(crate::snip::CAMERA, on), line(time, bold(), type_::BAR, on)].spacing(GAP).align_y(Vertical::Center);
         stack![mouse_area(cell(p.swirl[2], words)).on_press(on_stop), Hit]
     });
+    let timer = v.timer.clone().map(|t| {
+        let (fill, on) = match (t.over, t.open) {
+            (true, _) => (p.swirl[2], p.on_swirl_3),
+            (false, open) => (if open { p.plate_hi } else { p.ground }, if t.running { p.ink } else { p.ink_2 }),
+        };
+        let over = if t.over { fill } else { p.plate_hi };
+        let shown = container(row![icon(icons::HOUR, on), line(t.text, bold(), type_::BAR, on)].spacing(GAP).align_y(Vertical::Center));
+        let shown = lift(fill, over, size::CELL.into(), shown.align_y(Vertical::Center).height(size::CELL_HEIGHT), on_timer(Touch::Press));
+        let area = mouse_area(shown.padding([0.0, PAD])).on_enter(on_timer(Touch::Enter)).on_exit(on_timer(Touch::Leave)).on_middle_press(on_pause);
+        container(stack![area, Hit].height(size::CELL_HEIGHT)).center_y(Length::Fill)
+    });
     let updates = v.updates.map(|u| {
         let count = |n: Option<u32>, of: &'static [u8]| {
             n.map(|n| row![icon(of, p.ink), line(n.to_string(), bold(), type_::BAR, p.ink)].spacing(size::SPACE_2).align_y(Vertical::Center))
@@ -189,6 +203,7 @@ pub fn view<'a, Message: Clone + 'a>(
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
         recording.filter(|_| cells),
+        timer.filter(|_| cells),
         cells.then(|| mouse_area(clock).on_press(on_status.clone())),
         weather.filter(|_| cells),
         mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_status.clone()),
@@ -263,10 +278,11 @@ pub fn readout_left(v: &BarView, cell: Cell) -> f32 {
             side - row - with_icon(plain(v.media.as_deref().unwrap_or_default()).min(MEDIA_TEXT))
         }
         Cell::Weather => {
-            let recording = v.recording.as_ref().map_or(0.0, |time| with_icon(width_in(time, bold(), type_::BAR.0)) + size::SPACE_2);
+            let counts = |text: &String| with_icon(width_in(text, bold(), type_::BAR.0)) + size::SPACE_2;
+            let before = v.recording.as_ref().map_or(0.0, counts) + v.timer.as_ref().map_or(0.0, |t| counts(&t.text));
             let clock = 2.0 * PAD + width_in(&v.time, Font::with_name(type_::LETTERING), type_::MENU_XS.0) + GAP + plain(&v.date) + size::SPACE_2;
             let cell = with_icon(plain(v.weather.as_ref().map_or("", |(_, text)| text)));
-            v.output.0 as f32 - side + recording + clock + (cell - crate::readout::WIDE) / 2.0
+            v.output.0 as f32 - side + before + clock + (cell - crate::readout::WIDE) / 2.0
         }
     }
 }
@@ -285,6 +301,14 @@ pub fn tray_middle(v: &BarView, index: Option<usize>) -> f32 {
         Some((i, cell)) => left + TRAY_PAD + cells[..i].iter().map(|c| wide(c.wants)).sum::<f32>() + wide(cell.wants) / 2.0,
         None => left + all / 2.0,
     }
+}
+
+/// The middle of the timer's cell, from the left edge of the output.
+pub fn timer_middle(v: &BarView) -> f32 {
+    let wide = |text: &str| 2.0 * PAD + ICON + GAP + width_in(text, bold(), type_::BAR.0);
+    let before = v.recording.as_ref().map_or(0.0, |time| wide(time) + size::SPACE_2);
+    let own = v.timer.as_ref().map_or(0.0, |t| wide(&t.text));
+    (v.output.0 as f32 + centre_width(v)) / 2.0 + size::SPACE_2 + before + own / 2.0
 }
 
 /// How wide the focused window's name may be.
