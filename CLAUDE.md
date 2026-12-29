@@ -2481,9 +2481,7 @@ history: `answers_polkit` is gone, the subscription always runs.
   it open, 164 without, all of them the bars' heartbeats (`still`).
 - **For the bench:** `examples/polkit_bench.rs` also takes `as UID...`, `pid PID` and
   `action ID`. It keeps the first agent: say `free` before a second shell starts.
-- **For the on-screen keyboard:** the card dims whatever was mapped before it. Map
-  the keyboard after the card (`Role::Auth` comes and goes with `vm.auth`), and
-  let its keys arrive as ordinary key events.
+- **The on-screen keyboard** is raised over the card and its dim (`App::raise_osk`).
 
 ## The wallpaper menu: facts verified (2026-12-29)
 
