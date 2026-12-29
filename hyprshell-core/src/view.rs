@@ -14,7 +14,7 @@ use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
-use crate::notify::{Action, CardParts, DEFAULT_ACTION, Note};
+use crate::notify::{CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
 use crate::polkit::AuthView;
 use crate::osd::Osd;
@@ -439,8 +439,6 @@ pub struct ToastsView {
     pub phase: f32,
     /// Logical size of the output.
     pub size: (u32, u32),
-    /// How many there can be: the surface has room for all of them.
-    pub max: u32,
     pub cards: Vec<ToastView>,
 }
 
@@ -450,6 +448,7 @@ pub struct ToastView {
     pub id: u32,
     /// Its own among the cards on screen, for as long as it is there.
     pub slot: usize,
+    pub nth: u32,
     pub y: f32,
     pub height: f32,
     pub app: String,
@@ -457,9 +456,13 @@ pub struct ToastView {
     pub when: String,
     pub title: String,
     pub body: Vec<String>,
-    /// The one action a card has room for, with the label cut to fit.
-    pub action: Option<Action>,
+    /// The labels of its buttons, as [`Note::buttons`] counts them.
+    pub actions: Vec<String>,
     pub urgent: bool,
+    /// On red.
+    pub critical: bool,
+    /// How many notes of its program are in it.
+    pub count: usize,
     /// How many dots of its time are left. `None` for one that stays.
     pub dots: Option<u32>,
     pub parts: CardParts,
@@ -891,7 +894,6 @@ impl ViewModel {
             swirl: state.swirl_mode(),
             phase,
             size: monitor.size,
-            max: state.config.notifications.max,
             cards: state
                 .notes
                 .places(now)
@@ -899,18 +901,21 @@ impl ViewModel {
                     let note = &popup.note;
                     // shortcut: the minute is noticed when something else
                     // changes the view, at the latest on the next tick.
-                    let fresh = now.saturating_sub(popup.since) < Duration::from_secs(60);
+                    let fresh = now.saturating_sub(popup.said) < Duration::from_secs(60);
                     ToastView {
                         id: note.id,
                         slot: popup.slot,
+                        nth: popup.nth,
                         y,
                         height: note.card_height(),
                         app: note.card.app.clone(),
                         when: if fresh { "now".into() } else { note.time.format("%H:%M").to_string() },
                         title: note.card.title.clone(),
                         body: note.card.body.clone(),
-                        action: note.button().map(|a| Action { key: a.key.clone(), label: note.card.action.clone() }),
+                        actions: note.card.actions.clone(),
                         urgent: note.urgent,
+                        critical: note.critical,
+                        count: popup.count(),
                         dots: popup.dots(now),
                         parts: popup.parts(now, pace),
                         pulled: state.notes.pulled(note.id, now),
@@ -1108,7 +1113,7 @@ fn note_view(state: &State, n: &Note) -> NoteView {
         when,
         title: n.title.clone(),
         body: n.body.clone(),
-        action: n.button().map(|_| n.card.action.clone()),
+        action: n.card.actions.first().cloned(),
         urgent: n.urgent,
         opens: n.actions.iter().any(|a| a.key == DEFAULT_ACTION),
         pulled: state.notes.pulled(n.id, state.now),
@@ -1137,7 +1142,7 @@ fn control(state: &State, output: &str) -> ControlView {
         count: state.notes.history().len(),
         notes: note_groups(state),
         page: state.page(),
-        little: c.little_view(output, state.now, &state.config),
+        little: c.little_view(output, state.now, &state.config).filter(|_| !state.programs_there()),
     }
 }
 
@@ -2453,6 +2458,7 @@ mod tests {
             body: "0 errors".into(),
             urgent: false,
             actions: vec![],
+            critical: false,
             resident: false,
             transient: false,
             timeout: None,
@@ -2479,7 +2485,7 @@ mod tests {
         let _ = s.note_arrived(urgent(2), Some("DP-2".into()));
         let vm = s.view_model();
         let toasts = vm.toasts.unwrap();
-        assert_eq!((toasts.output.as_str(), toasts.size, toasts.max), ("DP-3", (3440, 1440), 3));
+        assert_eq!((toasts.output.as_str(), toasts.size), ("DP-3", (3440, 1440)));
         assert_eq!((toasts.cards[0].dots, toasts.cards[1].dots), (Some(42), None));
         assert_eq!((toasts.cards[0].when.as_str(), toasts.cards[1].y), ("now", 102.0));
         assert!(vm.motion);
@@ -2601,7 +2607,7 @@ mod tests {
         config.notifications = crate::config::Notifications { life_ms: 1000, max: 1, ..Default::default() };
         s.set_config(Ok(config));
         let _ = s.note_arrived(note(1), None);
-        let _ = s.note_arrived(note(2), None);
+        let _ = s.note_arrived(Note { app: "mail".into(), ..note(2) }, None);
         assert_eq!(cards(&s), [1]);
         s.advance(ms(1000));
         assert!(cards(&s).is_empty());

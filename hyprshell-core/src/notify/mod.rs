@@ -20,7 +20,7 @@
 //!   sleep, nothing is due. Between deadlines only the motion of a card needs
 //!   frames: it comes from `Popup::since` and leaves from `Popup::leaving`.
 //! - **User actions:** the cross is [`Notes::dismiss`], a click on the title
-//!   [`Notes::act`] with [`DEFAULT_ACTION`], the button (`Note::button`)
+//!   [`Notes::act`] with [`DEFAULT_ACTION`], a button (`Note::buttons`)
 //!   [`Notes::act`] with its key, the pointer over the cards [`Notes::point`],
 //!   "clear" [`Notes::clear`], the quiet button [`Notes::set_quiet`], opening
 //!   and closing the control menu [`Notes::set_menu_open`].
@@ -61,6 +61,9 @@ pub struct Note {
     pub title: String,
     pub body: String,
     pub urgent: bool,
+    /// Of the shell's own, and always urgent too: the last warning of the
+    /// battery. It comes over everything and stands on red.
+    pub critical: bool,
     pub actions: Vec<Action>,
     /// Stays on the list after one of its actions was picked.
     pub resident: bool,
@@ -77,10 +80,10 @@ pub struct Note {
 }
 
 impl Note {
-    /// The one action a card has room for: the first that is not the click
-    /// on the note itself.
-    pub fn button(&self) -> Option<&Action> {
-        self.actions.iter().find(|a| a.key != DEFAULT_ACTION)
+    /// The actions with a button of their own: all but the click on the note
+    /// itself. A card shows as many as fit next to each other.
+    pub fn buttons(&self) -> impl Iterator<Item = &Action> {
+        self.actions.iter().filter(|a| a.key != DEFAULT_ACTION)
     }
 
     /// Its text for the clipboard, or its title when it has no text.

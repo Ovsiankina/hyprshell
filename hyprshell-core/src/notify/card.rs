@@ -17,9 +17,6 @@ pub const ACTION_GAP: f32 = 3.0;
 const PAD_BOTTOM: f32 = 13.0;
 const LEAST: f32 = 76.0;
 pub const BODY_LINES: usize = 2;
-/// The tallest one there can be.
-pub const TALLEST: f32 =
-    PAD_TOP + FROM + TITLE + BODY_LINES as f32 * BODY + ACTION_GAP + ACTION + PAD_BOTTOM;
 /// Above the first card, and between two.
 pub const TOP: f32 = 16.0;
 pub const GAP: f32 = 10.0;
@@ -32,13 +29,13 @@ pub struct CardText {
     pub title: String,
     /// At most [`BODY_LINES`].
     pub body: Vec<String>,
-    /// The label of [`Note::button`].
-    pub action: String,
+    /// The labels of [`Note::buttons`], as many as fit.
+    pub actions: Vec<String>,
 }
 
 impl Note {
     pub fn card_height(&self) -> f32 {
-        let action = if self.button().is_some() { ACTION_GAP + ACTION } else { 0.0 };
+        let action = if self.buttons().next().is_some() { ACTION_GAP + ACTION } else { 0.0 };
         (PAD_TOP + FROM + TITLE + self.card.body.len() as f32 * BODY + action + PAD_BOTTOM).max(LEAST)
     }
 }
@@ -89,7 +86,7 @@ impl Popup {
             t.retarget(0.0, self.since, delay, duration, ease);
             t
         };
-        let count = 3 + usize::from(!self.note.card.body.is_empty()) + usize::from(self.note.button().is_some());
+        let count = 3 + usize::from(!self.note.card.body.is_empty()) + usize::from(self.note.buttons().next().is_some());
         let rows = (0..count).map(|i| to_home(pace.control(cascade(i, count)), pace.control(90), FAST)).collect();
         let mut text = to_home(0, pace.control(130), FAST);
         let mut frame = to_home(0, pace.decor(280), SLOW);

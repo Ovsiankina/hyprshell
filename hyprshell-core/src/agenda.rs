@@ -489,6 +489,7 @@ pub(crate) fn own_note(app: &str, id: u32, title: String, body: String, now: Sys
         title,
         body,
         urgent: false,
+        critical: false,
         actions: Vec::new(),
         resident: false,
         transient: false,

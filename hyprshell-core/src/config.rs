@@ -4,6 +4,7 @@
 //! are `Option<T>`; they are resolved in the view-model, never here.
 
 use crate::color::Rgba;
+use crate::programs::Apps;
 use crate::snip;
 use crate::lock::SHAPES;
 use crate::lock::readings::Info;
@@ -42,6 +43,8 @@ pub struct Config {
     pub song: Song,
     pub lock: Lock,
     pub flash: Flash,
+    /// Other programs with the shell's colors.
+    pub apps: Apps,
 }
 
 /// The wallpaper. The shell writes all of it but the folder.
@@ -559,6 +562,27 @@ pub enum SwirlMode {
     Still,
 }
 
+impl SwirlMode {
+    pub const ALL: [Self; 3] = [Self::Panel, Self::Screen, Self::Still];
+
+    fn key(self) -> &'static str {
+        match self {
+            Self::Panel => "panel",
+            Self::Screen => "screen",
+            Self::Still => "still",
+        }
+    }
+
+    /// For the row in the color menu.
+    pub fn says(self) -> &'static str {
+        match self {
+            Self::Panel => "per panel",
+            Self::Screen => "per screen",
+            Self::Still => "still",
+        }
+    }
+}
+
 impl Default for Swirl {
     fn default() -> Self {
         Self { mode: SwirlMode::Panel, fps: 24 }
@@ -721,6 +745,7 @@ impl Config {
             p.push(format!("game.mode.does lists {} twice", twice.key()));
         }
         p.extend(self.ask.problems());
+        p.extend(self.apps.problems());
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
         }
@@ -829,6 +854,8 @@ pub struct Look {
     pub game_mode: GameMode,
     pub flash: Flash,
     pub rhythm: Rhythm,
+    pub swirl_mode: SwirlMode,
+    pub apps: Apps,
 }
 
 impl Look {
@@ -842,6 +869,8 @@ impl Look {
             game_mode: config.game.mode.clone(),
             flash: config.flash,
             rhythm: config.timer.rhythm,
+            swirl_mode: config.swirl.mode,
+            apps: config.apps.clone(),
         }
     }
 
@@ -854,6 +883,8 @@ impl Look {
         config.game.mode = self.game_mode;
         config.flash = self.flash;
         config.timer.rhythm = self.rhythm;
+        config.swirl.mode = self.swirl_mode;
+        config.apps = self.apps;
     }
 }
 
@@ -862,14 +893,15 @@ pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
 }
 
 /// What the pins of the tray, and the buttons and little menus of the control
-/// menu change.
+/// and the color menu change.
 fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
     // Two digits, not the tail of an `f32`.
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
+    let follow = look.apps.follow.iter().map(|p| p.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 9] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 12] = [
         (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
@@ -879,6 +911,9 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
         (now.flash.strength != look.flash.strength, "flash", "strength", strength.into()),
         (now.flash.always != look.flash.always, "flash", "always", look.flash.always.into()),
         (now.rhythm != look.rhythm, "timer", "rhythm", look.rhythm.name().into()),
+        (now.swirl_mode != look.swirl_mode, "swirl", "mode", look.swirl_mode.key().into()),
+        (now.apps.follow != look.apps.follow, "apps", "follow", follow.into()),
+        (now.apps.editors_dark != look.apps.editors_dark, "apps", "editors_dark", look.apps.editors_dark.into()),
     ];
     all.into_iter().filter(|(new, ..)| *new).try_fold(text.to_string(), |text, (_, section, key, value)| put(&text, section, key, value))
 }
@@ -1385,6 +1420,21 @@ mod tests {
         let none = edit_wall(&less, &wall).unwrap();
         assert!(!none.contains("on]") && Config::parse(&none).unwrap().wallpaper == wall, "{none}");
         assert_eq!(edit_wall("", &wall).and_then(|t| Config::parse(&t).map_err(|e| e.to_string())).unwrap().wallpaper.show, wall.show);
+    }
+
+    #[test]
+    fn what_the_color_menu_switches_is_written() {
+        use crate::programs::Program;
+        let file = "[swirl]\nmode = \"panel\" # mine\nfps = 12\n\n[apps]\nfollow = [\"gtk\"]\n";
+        let mut config = Config::parse(file).unwrap();
+        assert_eq!(edit_switches(file, &Look::of(&config)).unwrap(), file);
+        config.swirl.mode = SwirlMode::Still;
+        config.apps = Apps { follow: vec![Program::Kitty, Program::Vscode], editors_dark: false };
+        let new = edit_switches(file, &Look::of(&config)).unwrap();
+        assert_eq!(new, "[swirl]\nmode = \"still\" # mine\nfps = 12\n\n[apps]\nfollow = [\"kitty\", \"vscode\"]\neditors_dark = false\n");
+        assert_eq!(Config::parse(&new).unwrap(), config);
+        assert!(Config::parse("[apps]\nfollow = [\"qt\", \"qt\"]\n").unwrap_err().to_string().contains("qt twice"));
+        assert!(Config::parse("[apps]\nfollow = [\"emacs\"]\n").is_err());
     }
 
     #[test]

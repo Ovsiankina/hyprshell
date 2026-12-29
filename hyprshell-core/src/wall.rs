@@ -416,6 +416,11 @@ impl State {
         }
     }
 
+    /// There is a picture to take the colors of.
+    pub fn picture_shows(&self) -> bool {
+        self.monitors.keys().any(|name| matches!(self.look(name), Base::Picture(pic, _) if self.ready.contains_key(&pic)))
+    }
+
     fn take_inks(&mut self, pic: &Pic) {
         let Some(inks) = self.ready.get(pic).map(|r| r.inks) else { return };
         let colors = &mut self.config.colors;

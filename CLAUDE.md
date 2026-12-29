@@ -2519,6 +2519,61 @@ pictures were drawn for it. None of David's was opened.
 - **A bench config from before a merge** may have keys that are gone; the shell then
   starts with the defaults, folder included. Look for `parse error` in its log.
 
+## The cards, the color menu and other programs' colors as designed: facts verified (2026-12-29)
+
+Seen on the bench's H1 (1920 x 1080), day and night, beside `notifications-*`, `color-*`
+and `color-programs-*`; clicked and dragged with `wlpointer`, typed at with `wtype`, once
+six times slower. `gsettings` and `pkill` were stand-ins that write down what they were
+told, and the programs' files lay in a folder of the bench. **No real GTK, Qt, kitty or
+VS Code took these colors on a screen, and no file of David's was written.**
+
+- **One card per program** (`notify/model.rs`). A note joins the card of the same program
+  and urgency, which keeps its place and its paint (`Popup::nth`) and starts its life anew;
+  the chip counts them. A click on the title or the cross acts on all of them, a button on
+  the newest. Urgent notes never wait, so there can be more cards than `max`.
+- **The surface of the cards is as high as the output,** or urgent ones past the third
+  would be cut. The input region is still the cards only.
+- **`Note::critical` is red** and only the shell sets it, for the last battery warning.
+  Seen at 10% with a written `uevent`.
+- **Buttons stand side by side** while there is room in the 302px. The rest are left out:
+  of `reply`, `mark read`, `mute` two were shown.
+- **Against the reference:** every control within 1px. Slate Grid sits 1px lower.
+- **The brain of the color menu** stands beside `back`, not under it, where the output is
+  too low for two more lines (`preset`, `save as preset`), as 1080 is. With `take the
+  picture's` there is no room for it at 1080 and it is not drawn.
+- **A mark is drawn under the little menu's dimming,** so before it in the `stack!`.
+- **`other programs`** opens as a little menu (`Tile::Colors` in `controls.menu`). Esc,
+  `done`, the cross and a click beside it close it. Closed before `done` had arrived, it
+  turned around from where it was.
+- **`programs.rs` writes the files.** `follow()` runs off the loop at the start, with
+  every config that is read and after every save of the look. It writes a file only when
+  its text changes: a temporary one beside it, then a rename, through a link.
+- **What each gets,** all under `~/.config`:
+
+  | program | file of the shell | what changes in yours |
+  |---|---|---|
+  | GTK | `gtk-3.0/hyprshell.css`, `gtk-4.0/hyprshell.css` | an `@import` as the last line of `gtk.css`, and `color-scheme` in `org.gnome.desktop.interface` |
+  | Qt | `qt6ct/colors/hyprshell.conf` | `custom_palette` and `color_scheme_path` in `qt6ct.conf` |
+  | kitty | `kitty/hyprshell.conf` | `include hyprshell.conf` as the last line of `kitty.conf`, then `SIGUSR1` |
+  | VS Code | none | `workbench.colorCustomizations` and `editor.tokenColorCustomizations` in `settings.json` of `Code`, `Code - OSS`, `VSCodium` |
+
+- **The `@import` is the last line** because the last definition of a color wins. GTK 3
+  and GTK 4 were asked with their own CSS parsers: both take it there, against the CSS rule.
+- **Off takes back only what the shell wrote.** On the bench all four files were the same
+  as before, byte for byte. The first copy of each is in
+  `$XDG_STATE_HOME/hyprshell/apps`, named `...~` after the program was turned off.
+- **A program without its folder gets nothing.** David has no `qt6ct` folder and no
+  folder of VS Code today, so `all 4` writes GTK and kitty there.
+- **A dry run writes only below `$HYPRSHELL_APPS_HOME`,** refuses a path in the real home,
+  also through a link, and without the variable writes nothing.
+- **At rest** the color menu and the list draw no frame of their own (`still`, 3 s: 98
+  lines on `hyprshell::gpu` before, 96 and 92 open), and the threads are 64 before and after.
+- **A bench left in game mode** shows only urgent cards and says `swirl moves still`.
+  Look at `hyprctl getoption animations:enabled` before blaming the shell.
+- **A bench script that fails to load its environment talks to David's session.** It
+  happened: four test notes went to his real bus. Check that
+  `DBUS_SESSION_BUS_ADDRESS` is not under `/run/` before the first `notify-send`.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

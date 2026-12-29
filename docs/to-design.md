@@ -470,8 +470,8 @@ Nothing of this is drawn yet.
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
 
-**Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`). The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
+**Built since:** the colors for GTK, Qt, kitty and VS Code, the cards and the color menu:
+CLAUDE.md, "The cards, the color menu and other programs' colors as designed". The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
 wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
