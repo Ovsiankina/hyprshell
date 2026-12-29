@@ -9,9 +9,11 @@
 //! tool is pinned. [`Kept`] is what outlives it.
 
 mod kept;
+mod log;
 mod panel;
 
 pub use kept::{Kept, Shape, path};
+pub use log::{COLUMNS, LINES, Log, LogView};
 pub use panel::{BarRow, CPU_DOTS, DOWN_DOTS, DetailView, Dots, GPU_DOTS, MEMORY_DOTS, Panel, ROWS, RowView, SystemView, ThreadView, UP_DOTS};
 
 use crate::control::{Audio, Channel, Node};
@@ -30,10 +32,12 @@ pub enum Tool {
     System,
     /// The keys of the shell, see [`crate::keys::tagged`].
     Keys,
+    /// What happens on the desktop, see [`crate::feed::History`].
+    Log,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System, Tool::Keys];
+    pub const ALL: [Tool; 6] = [Tool::Crosshair, Tool::Recorder, Tool::Mixer, Tool::System, Tool::Keys, Tool::Log];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -42,6 +46,7 @@ impl Tool {
             Tool::Mixer => "mixer",
             Tool::System => "system",
             Tool::Keys => "keys",
+            Tool::Log => "log",
         }
     }
 
@@ -49,6 +54,7 @@ impl Tool {
         match self {
             Tool::System => 1376.0,
             Tool::Keys => 460.0,
+            Tool::Log => 1000.0,
             _ => 380.0,
         }
     }
@@ -61,6 +67,8 @@ impl Tool {
             Tool::Mixer => (40.0, 348.0),
             Tool::System => ((output.0 as f32 - 1436.0).max(460.0), 104.0),
             Tool::Keys => (440.0, 104.0),
+            // Its last line is the one to see: at the bottom right, whole.
+            Tool::Log => ((output.0 as f32 - 1060.0).max(440.0), (output.1 as f32 - 560.0).max(104.0)),
         }
     }
 
@@ -72,6 +80,7 @@ impl Tool {
             Tool::Mixer => 8,
             Tool::System => 6,
             Tool::Keys => 8,
+            Tool::Log => 1,
         }
     }
 }
@@ -106,6 +115,8 @@ pub enum Spot {
     App(usize),
     Column(Column),
     Process(i32),
+    /// The lines of the log.
+    Log,
     /// Tree, per core, reverse.
     Switch(usize),
     Filter,
@@ -123,6 +134,7 @@ impl Spot {
             Spot::Shape | Spot::Size => Some(Tool::Crosshair),
             Spot::Capture(..) | Spot::Recordings => Some(Tool::Recorder),
             Spot::Inputs(_) | Spot::Device | Spot::App(_) => Some(Tool::Mixer),
+            Spot::Log => Some(Tool::Log),
             _ => Some(Tool::System),
         }
     }
@@ -278,6 +290,7 @@ pub struct Game {
     /// until when it counts.
     moved: Option<(String, f32, Duration)>,
     pub panel: Panel,
+    pub log: Log,
     /// Paint time that passed while the menu was closed, and when it closed:
     /// a pinned card's swirl stands still and goes on from there.
     skipped: Duration,
@@ -316,6 +329,7 @@ impl Game {
             inputs: false,
             moved: None,
             panel: Panel::default(),
+            log: Log::default(),
             skipped: Duration::ZERO,
             stopped: None,
         }
@@ -381,6 +395,11 @@ impl Game {
             match on && (self.open || card.pinned && card.tool != Tool::Crosshair) {
                 true => card.show(a.now, a.pace),
                 false => card.hide(a.now, a.pace),
+            }
+            // It opens at its end.
+            if card.tool == Tool::Log && card.shown && !was {
+                self.log = Log::default();
+                self.log.refresh();
             }
             if card.tool != Tool::System || was == card.shown {
                 continue;
@@ -529,6 +548,10 @@ impl Game {
                 self.panel.refresh(a.now);
                 None
             }
+            Spot::Log => {
+                self.log.scroll(if up > 0.0 { -3 } else { 3 });
+                None
+            }
             _ => None,
         }
     }
@@ -644,7 +667,7 @@ impl Game {
                 None
             }
             Spot::Send => self.panel.send().map(Ask::Order),
-            Spot::Header(_) | Spot::Card(_) | Spot::Size | Spot::App(_) => None,
+            Spot::Header(_) | Spot::Card(_) | Spot::Size | Spot::App(_) | Spot::Log => None,
         };
         if spot.tool() == Some(Tool::System) {
             self.panel.refresh(a.now);
@@ -664,9 +687,10 @@ impl Game {
                 [Spot::Inputs(false), Spot::Inputs(true), Spot::Device].into_iter().chain(apps).collect()
             }
             Tool::Crosshair => vec![Spot::Shape, Spot::Size],
+            Tool::Log => vec![Spot::Log],
             Tool::System | Tool::Keys => Vec::new(),
         };
-        [Tool::Recorder, Tool::Mixer, Tool::Crosshair].into_iter().filter(|t| self.shows(*t)).flat_map(of).collect()
+        [Tool::Recorder, Tool::Mixer, Tool::Crosshair, Tool::Log].into_iter().filter(|t| self.shows(*t)).flat_map(of).collect()
     }
 
     pub fn key(&mut self, key: Key, a: &mut Around) -> Option<Ask> {
@@ -685,6 +709,20 @@ impl Game {
             self.panel.typing = false;
             self.panel.refresh(a.now);
             return None;
+        }
+        // The arrows are the log's when tab chose it, or without the list.
+        if self.focus == Some(Spot::Log) || self.focus.is_none() && !list && self.shows(Tool::Log) {
+            let by = match key {
+                Key::Up | Key::Char('k') => -1,
+                Key::Down | Key::Char('j') => 1,
+                Key::Char('g') => isize::MIN,
+                Key::Char('G') => isize::MAX,
+                _ => 0,
+            };
+            if by != 0 {
+                self.log.scroll(by);
+                return None;
+            }
         }
         match (key, self.focus) {
             (Key::Escape, _) => {

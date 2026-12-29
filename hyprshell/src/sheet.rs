@@ -463,16 +463,14 @@ fn paragraph(words: &str, (font, (size, height)): Type) -> Paragraph {
 thread_local! {
     /// Widths and cuts that were asked before. A view asks for the same ones
     /// with every frame.
-    static WIDTHS: RefCell<HashMap<(String, u32, bool), f32>> = RefCell::default();
+    static WIDTHS: RefCell<HashMap<(String, u32, Font), f32>> = RefCell::default();
     static CUTS: RefCell<HashMap<(String, u32, u32), String>> = RefCell::default();
 }
 const REMEMBERED: usize = 2000;
 
 /// How wide words are.
 pub fn width(words: &str, font: Type) -> f32 {
-    // Of the families, only the plain one comes in two weights and shares
-    // its sizes with the lettering.
-    let key = (words.to_string(), font.1.0.to_bits() ^ u32::from(font.0 == LETTERING) << 31, font.0 == BOLD);
+    let key = (words.to_string(), font.1.0.to_bits(), font.0);
     WIDTHS.with_borrow_mut(|known| {
         if known.len() > REMEMBERED {
             known.clear();

@@ -14,7 +14,8 @@ use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use crate::grain::Grain;
 use hyprshell_core::cut::{End, Kind as Cut};
-use hyprshell_core::game::{DASH, DOTS, Extent, Shape, Spot, Tool};
+use hyprshell_core::feed;
+use hyprshell_core::game::{DASH, DOTS, Extent, LINES, LogView, Shape, Spot, Tool};
 use hyprshell_core::grain::Grid;
 use hyprshell_core::snip::Kind;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -22,7 +23,7 @@ use hyprshell_core::view::{Body, CardView, GameFrame, GameView, RecorderView};
 use iced::mouse::Interaction;
 use std::sync::Arc;
 use iced::widget::{pin, stack, text_input};
-use iced::{Background, Border, Color, Element, Rectangle, Vector};
+use iced::{Background, Border, Color, Element, Font, Rectangle, Vector};
 
 /// The filter of the process list, while it has the keyboard.
 pub const FILTER: &str = "game-filter";
@@ -31,6 +32,8 @@ pub const FILTER: &str = "game-filter";
 const STRIP: (f32, f32) = (960.0, 26.0);
 const TAB: f32 = 46.0;
 const TAB_PAD: f32 = 18.0;
+/// What is left of it when they are many, before the strip gets longer.
+const TAB_PAD_LEAST: f32 = 11.0;
 const TAB_GAP: f32 = 8.0;
 /// How far up the row of tabs leaves: 180% of itself.
 const OUT: f32 = 1.8 * TAB;
@@ -56,6 +59,8 @@ pub const SMALL: Type = (TEXT, type_::SMALL);
 pub const SMALL_BOLD: Type = (BOLD, type_::SMALL);
 const TITLE: Type = (LETTERING, type_::TITLE);
 const WORD: Type = (LETTERING, type_::MENU_SM);
+/// The lines of the log, as on the wallpaper.
+const CODE: Type = (Font::MONOSPACE, (feed::SIZE, feed::LINE));
 /// The same words on a tab and under the process list.
 pub const WORD_22: Type = (LETTERING, (22.0, 30.0));
 
@@ -190,6 +195,7 @@ fn draw(v: &GameView) -> Drawing<Spot> {
             Body::Recorder(r) => recorder(&pen, part, &mut sheets, r),
             Body::Mixer { inputs, device, apps } => mixer(&pen, part, &mut sheets, *inputs, device, apps),
             Body::Keys(all) => keys(&pen, part, &mut sheets, all),
+            Body::Log(view) => log(&pen, part, &mut sheets, view),
             Body::System(view, joins) => system::panel(&pen, part, &mut sheets, view, *joins, v.typing),
         }
         piles.push(Pile { clip, sheets });
@@ -204,7 +210,7 @@ fn draw(v: &GameView) -> Drawing<Spot> {
 
 fn cursor(spot: Spot) -> Interaction {
     match spot {
-        Spot::Scrim | Spot::Card(_) => Interaction::Idle,
+        Spot::Scrim | Spot::Card(_) | Spot::Log => Interaction::Idle,
         Spot::Header(_) => Interaction::Grab,
         Spot::Filter => Interaction::Text,
         Spot::Size | Spot::App(_) => Interaction::ResizingHorizontally,
@@ -225,14 +231,21 @@ pub fn height(card: &CardView) -> f32 {
             Body::Mixer { apps, .. } => 72.0 + ROW * apps.len().max(1) as f32,
             Body::System(..) => system::HEIGHT,
             Body::Keys(all) => LINE * all.len().max(1) as f32,
+            Body::Log(_) => feed::LINE * LINES as f32,
         }
 }
 
 /// The strip of paint, and the tabs that hang from it.
 fn tabs(v: &GameView, f: &GameFrame) -> Page {
     let p = &v.palette;
-    let (strip_w, strip_h) = STRIP;
-    let mut page = Page::new(1, Vector::new((v.size.0 as f32 - strip_w) / 2.0, 0.0));
+    let time: Type = (LETTERING, type_::MENU_XS);
+    let last = width("game menu", TITLE) + 14.0 + width(&f.time, time);
+    let words: Vec<f32> = f.tabs.iter().map(|(tool, ..)| width(tool.name(), WORD_22)).chain([last]).collect();
+    let n = words.len() as f32;
+    let needs = words.iter().sum::<f32>() + 2.0 * TAB_PAD * n + TAB_GAP * (n - 1.0);
+    let least = needs - 2.0 * (TAB_PAD - TAB_PAD_LEAST) * n;
+    let (strip_w, strip_h) = (STRIP.0.max(least.ceil()), STRIP.1);
+    let mut page = Page::new(1, Vector::new(((v.size.0 as f32 - strip_w) / 2.0).round(), 0.0));
     let end = [size::CORNER_X, size::CORNER_Y];
     let hanging = |slot, color| Plate { slot, color, radii: [[0.0; 2], [0.0; 2], end, end], inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
     let up = -OUT * f.out;
@@ -240,12 +253,8 @@ fn tabs(v: &GameView, f: &GameFrame) -> Page {
     page.plates.push((rect((0.0, up, strip_w, strip_h + 1.0)), Plate { radii: [[0.0; 2]; 4], ..hanging(1, p.plate) }));
     page.spots.push((rect((0.0, 0.0, strip_w, strip_h)), None));
 
-    let time: Type = (LETTERING, type_::MENU_XS);
-    let last = width("game menu", TITLE) + 14.0 + width(&f.time, time);
-    let words: Vec<f32> = f.tabs.iter().map(|(tool, ..)| width(tool.name(), WORD_22)).chain([last]).collect();
     // Each grows by the same share of what is left.
-    let n = words.len() as f32;
-    let spare = (strip_w - TAB_GAP * (n - 1.0) - words.iter().sum::<f32>() - 2.0 * TAB_PAD * n) / n;
+    let spare = (strip_w - needs) / n;
     let mut x = 0.0;
     for (i, word) in words.iter().enumerate() {
         let wide = word + 2.0 * TAB_PAD + spare;
@@ -304,7 +313,8 @@ fn swirl(v: &GameView, slot: u32, (w, h): (f32, f32), eye: [f32; 2], seed: f32, 
 fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Page {
     let (p, tool, w) = (pen.p, card.tool, card.tool.width());
     let mut page = Page::new(key(tool, 0), at);
-    let slot = 8 + 4 * tool as u32;
+    // After those of the tabs.
+    let slot = 12 + 4 * tool as u32;
     let round = |by: f32| [[size::CORNER_X + by, size::CORNER_Y + by]; 4];
     let plate = |slot, color, radii| Plate { slot, color, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 };
     page.plates.push((rect((-FRAME, -FRAME, w + 2.0 * FRAME, tall + 2.0 * FRAME)), plate(slot, p.ground, round(FRAME))));
@@ -331,6 +341,7 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         Tool::Mixer => Cut::Arrow,
         Tool::System => Cut::Tally,
         Tool::Keys => Cut::Rake,
+        Tool::Log => Cut::Gap,
     };
     page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint.cut(kind, End::Right)));
 
@@ -463,6 +474,30 @@ fn keys(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<P
             page
         }));
     }
+}
+
+/// What happened on the desktop, to be read: the end of it, or where somebody
+/// scrolled to.
+fn log(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec<Page>, v: &LogView) {
+    let p = pen.p;
+    sheets.extend(part(0, 0.0).map(|mut page| {
+        let (wide, tall) = (Tool::Log.width() - 2.0 * PAD, feed::LINE * LINES as f32);
+        page.spot((0.0, 0.0, wide, tall), Spot::Log);
+        if pen.focus == Some(Spot::Log) {
+            page.plates.push((rect((0.0, 0.0, wide, tall)), small(LIFTS.1, p.plate_hi)));
+        }
+        let letter = width("0", CODE);
+        for (i, (time, words)) in v.rows.iter().enumerate() {
+            let y = feed::LINE * i as f32;
+            page.left(PAD, y, time.as_str(), CODE, p.accent);
+            page.left(PAD + letter * time.len() as f32, y, words.as_str(), CODE, p.ink);
+        }
+        if let Some((from, share)) = v.thumb {
+            let high = (share * tall).max(12.0);
+            page.block((wide - 4.0, from / (1.0 - share) * (tall - high), 4.0, high), 2.0, p.slit);
+        }
+        page
+    }));
 }
 
 /// A small rounded plate: under a row, around a button.

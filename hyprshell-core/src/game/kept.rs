@@ -34,7 +34,7 @@ pub struct Kept {
     pub shape: Shape,
     /// 0 to 1.
     pub size: f32,
-    /// The tools that are switched on.
+    /// The tools that are switched on. At first not those that lie over others.
     pub on: Vec<Tool>,
     /// The top left corner of each tool that was dragged.
     pub at: BTreeMap<Tool, (f32, f32)>,
@@ -42,7 +42,7 @@ pub struct Kept {
 
 impl Default for Kept {
     fn default() -> Self {
-        Self { shape: Shape::default(), size: 0.4, on: Tool::ALL.into_iter().filter(|t| *t != Tool::Keys).collect(), at: BTreeMap::new() }
+        Self { shape: Shape::default(), size: 0.4, on: Tool::ALL.into_iter().filter(|t| !matches!(t, Tool::Keys | Tool::Log)).collect(), at: BTreeMap::new() }
     }
 }
 

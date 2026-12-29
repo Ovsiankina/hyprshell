@@ -15,7 +15,7 @@ use crate::agenda::Page;
 use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
-use crate::game::{Extent, Shape, Spot, SystemView, Tool};
+use crate::game::{Extent, LogView, Shape, Spot, SystemView, Tool};
 use crate::edges::{Corner, CornerAt};
 use crate::notify::{Alarm, CardParts, DEFAULT_ACTION, Note};
 use crate::osk::OskView;
@@ -59,6 +59,8 @@ pub struct ViewModel {
     pub walls: BTreeMap<String, WallView>,
     /// One of them has the feed in sight: listen to what happens.
     pub feed: bool,
+    /// The card `log` of the game menu is on screen: it follows the journal.
+    pub log: bool,
     /// The pictures they show, each to be decoded once.
     pub pictures: Vec<wall::Want>,
     /// When another picture is to come.
@@ -473,6 +475,7 @@ pub enum Body {
     System(Arc<SystemView>, [f32; 3]),
     /// Each key and what it does.
     Keys(Arc<Vec<(String, String)>>),
+    Log(Arc<LogView>),
 }
 
 /// The recorder: what is running, and for how long.
@@ -1234,7 +1237,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, feed: feeds, hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 
@@ -1315,6 +1318,7 @@ fn game_view(state: &State, g: &crate::game::Game, palette: &Palette, time: &str
         }
         Tool::System => Body::System(g.panel.view.clone(), g.panel.joins.map(|j| j.value(now))),
         Tool::Keys => Body::Keys(state.keys.clone()),
+        Tool::Log => Body::Log(g.log.view.clone()),
     };
     let cards = g.cards.iter().filter(|c| !c.gone(now)).map(|c| {
         let view = CardView {
@@ -2577,7 +2581,7 @@ mod tests {
     #[test]
     fn the_feed_is_heard_only_while_a_wallpaper_shows_it() {
         let mut s = state();
-        s.feed.push(vec![feed::Line { time: "23:06:32".into(), text: "hyprshellctl ask".into() }]);
+        s.feed.push(vec![feed::Line { at: chrono::DateTime::default(), time: "23:06:32".into(), text: "hyprshellctl ask".into() }]);
         let vm = s.view_model();
         assert!(vm.feed && vm.walls.values().all(|w| w.feed.len() == 1));
         s.set_fullscreen_monitors(&["DP-2".to_string()]);
@@ -2592,6 +2596,23 @@ mod tests {
         s.game_mode.on = false;
         s.toggle();
         assert!(!s.view_model().feed);
+    }
+
+    #[test]
+    fn the_log_goes_on_in_game_mode_while_its_card_is_in_sight() {
+        let mut s = state();
+        s.game_mode.on = true;
+        s.open_game("DP-2");
+        assert!(!s.view_model().log, "off until its tab is pressed");
+        let press = |s: &mut State, spot| s.with_game(|g, a| g.press(spot, (0.0, 0.0), (0.0, 0.0), a));
+        press(&mut s, Spot::Tab(Tool::Log));
+        press(&mut s, Spot::Pin(Tool::Log));
+        s.close_game();
+        s.now += Duration::from_secs(5);
+        let vm = s.view_model();
+        assert!(vm.log && !vm.feed && !vm.motion, "pinned");
+        press(&mut s, Spot::Close(Tool::Log));
+        assert!(!s.view_model().log);
     }
 
     #[test]

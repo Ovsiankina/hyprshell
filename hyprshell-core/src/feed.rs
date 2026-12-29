@@ -1,10 +1,12 @@
 //! The feed on the wallpaper: what happens on the desktop, line by line, as
 //! decoration. The lines are raw: Hyprland's events, what the shell does and
 //! logs, and what a few programs write to the journal. They are in memory only.
+//! The card `log` of the game menu shows the same ones to be read: [`History`].
 //!
 //! What could show something private is cut before it gets here: the titles of
 //! windows, the path in a command, the arguments of a program.
 
+use crate::config::home;
 use crate::hypr;
 use crate::sysbus::Stop;
 use crate::wall::Base;
@@ -12,6 +14,7 @@ use chrono::{DateTime, Local};
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufRead, BufReader};
 use std::os::unix::net::UnixStream;
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -36,10 +39,14 @@ const LONG: usize = 200;
 /// What the journal says again within this is no news: a service that fails
 /// and starts over would fill the feed.
 const AGAIN: Duration = Duration::from_secs(600);
+/// Lines of the [`History`], and how many of the journal's it begins with. A
+/// service that starts over every five seconds writes 3000 in an hour.
+const REMEMBERED: usize = 2000;
+const PAST: &str = "5000";
 
 /// Who is heard in the journal. A list of whom to hear and not of whom to
 /// leave out: `sudo` writes whole commands there.
-const PROGRAMS: [&str; 8] = [
+const PROGRAMS: [&str; 13] = [
     "systemd",
     "systemd-logind",
     "bluetoothd",
@@ -48,10 +55,22 @@ const PROGRAMS: [&str; 8] = [
     "dbus-broker-launch",
     "rtkit-daemon",
     "xdg-desktop-portal-hyprland",
+    "CROND",
+    "crond",
+    "cron",
+    "anacron",
+    "fcron",
+];
+
+/// Where the units of the user and of the system are.
+const UNITS: [&[&str]; 2] = [
+    &["~/.config/systemd/user", "~/.local/share/systemd/user", "/etc/systemd/user", "/run/systemd/user", "/usr/lib/systemd/user"],
+    &["/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system"],
 ];
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Line {
+    pub at: DateTime<Local>,
     /// `23:06:32`.
     pub time: Arc<str>,
     pub text: Arc<str>,
@@ -61,7 +80,7 @@ impl Line {
     fn new(at: DateTime<Local>, from: &str, text: &str) -> Self {
         let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
         let text: String = format!("{from} {text}").chars().filter(|c| !c.is_control()).take(LONG).collect();
-        Self { time: at.format("%H:%M:%S").to_string().into(), text: text.into() }
+        Self { at, time: at.format("%H:%M:%S").to_string().into(), text: text.into() }
     }
 }
 
@@ -78,6 +97,64 @@ impl Feed {
     pub fn last(&self, rows: usize) -> Vec<Line> {
         self.0.range(self.0.len().saturating_sub(rows)..).cloned().collect()
     }
+}
+
+/// Everything that was said, by its time, for the card `log`. Nothing is left
+/// out: what the journal says again within ten minutes is one line, with how
+/// often it was said and the last time. Then it is a new one, so that what
+/// comes from time to time shows when.
+#[derive(Default)]
+pub struct History(VecDeque<Entry>);
+
+pub struct Entry {
+    pub line: Line,
+    pub times: u32,
+    first: DateTime<Local>,
+    /// Of a line of the journal: what it says without its numbers.
+    words: Option<String>,
+}
+
+static HISTORY: Mutex<History> = Mutex::new(History(VecDeque::new()));
+
+pub fn history() -> MutexGuard<'static, History> {
+    HISTORY.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+impl History {
+    pub fn entries(&self) -> &VecDeque<Entry> {
+        &self.0
+    }
+
+    pub(crate) fn add(&mut self, line: Line, journal: bool) {
+        let words = journal.then(|| wordless(&line.text));
+        let same = |e: &Entry| e.words == words && (line.at - e.first).to_std().is_ok_and(|since| since < AGAIN);
+        let before = words.as_ref().and_then(|_| self.0.iter().rposition(same)).and_then(|i| self.0.remove(i));
+        let (times, first) = before.map_or((1, line.at), |e| (e.times + 1, e.first));
+        self.insert(Entry { line, times, first, words });
+        self.0.drain(..self.0.len().saturating_sub(REMEMBERED));
+    }
+
+    fn insert(&mut self, mut entry: Entry) {
+        let i = self.0.partition_point(|e| e.line.at <= entry.line.at);
+        // No two at one time: the card finds its place again by it.
+        if let Some(before) = i.checked_sub(1).map(|i| self.0[i].line.at).filter(|at| *at == entry.line.at) {
+            entry.line.at = before + Duration::from_nanos(1);
+        }
+        self.0.insert(i, entry);
+    }
+}
+
+/// Follows the journal into the [`History`], from its past on, and calls `on`
+/// after every line, until what this returns is dropped. What the shell and
+/// Hyprland say is there only from when [`listen`] heard it.
+pub fn remember(on: impl Fn() + Send + 'static) -> Option<Stop> {
+    // It is read again from the past on.
+    history().0.retain(|e| e.words.is_none());
+    let stop = follow(PAST, move |line| {
+        history().add(line, true);
+        on();
+    });
+    stop.map_err(|e| tracing::warn!("log: journalctl: {e}")).ok()
 }
 
 /// How much is left of the line with this many newer ones under it.
@@ -137,22 +214,29 @@ fn bare(text: &str, problem: bool) -> String {
 }
 
 /// Everything goes to `to`, from threads of their own, until what this returns
-/// is dropped.
-pub fn listen(to: impl Fn(Line) + Send + Sync + 'static) -> Vec<Stop> {
-    let to: Out = Arc::new(to);
+/// is dropped. Without `journal` only what the shell and Hyprland say.
+pub fn listen(with_journal: bool, to: impl Fn(Line) + Send + Sync + 'static) -> Vec<Stop> {
+    let journal_to: Out = Arc::new(to);
+    let own_to = journal_to.clone();
+    let to: Out = Arc::new(move |line: Line| {
+        history().add(line.clone(), false);
+        own_to(line);
+    });
     *out() = Some(to.clone());
     let own = to.clone();
     // A feed that ends late must not silence the one after it.
     let mut stops = vec![Stop::new(move || drop(out().take_if(|now| Arc::ptr_eq(now, &own))))];
     // shortcut: a source that ends stays silent until the feed is started
     // again; connect anew if that is ever seen.
-    match hyprland(to.clone()) {
+    match hyprland(to) {
         Ok(stop) => stops.push(stop),
         Err(e) => tracing::warn!("feed: hyprland: {e}"),
     }
-    match journal(to) {
-        Ok(stop) => stops.push(stop),
-        Err(e) => tracing::warn!("feed: journalctl: {e}"),
+    if with_journal {
+        match journal(journal_to) {
+            Ok(stop) => stops.push(stop),
+            Err(e) => tracing::warn!("feed: journalctl: {e}"),
+        }
     }
     stops
 }
@@ -196,19 +280,25 @@ fn journal(to: Out) -> std::io::Result<Stop> {
     /// The first time it begins with what was there already.
     static BEGUN: AtomicBool = AtomicBool::new(false);
     let before = if BEGUN.swap(true, Ordering::Relaxed) { "0" } else { "20" };
+    let mut said_at = HashMap::new();
+    follow(before, move |line| {
+        if news(&mut said_at, line.at, &line.text) {
+            to(line);
+        }
+    })
+}
+
+/// The last lines of the journal, then each new one.
+fn follow(before: &str, mut to: impl FnMut(Line) + Send + 'static) -> std::io::Result<Stop> {
     let mut command = Command::new("journalctl");
-    command.args(["--follow", "--quiet", "--output=json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER", "--lines", before]);
+    command.args(["--follow", "--quiet", "--output=json", "--output-fields=MESSAGE,SYSLOG_IDENTIFIER,UNIT,USER_UNIT", "--lines", before]);
     command.args(PROGRAMS.iter().flat_map(|name| ["-t", name]));
     let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn()?;
     let said = child.stdout.take().expect("stdout is piped");
     let end = Ended(child);
     std::thread::Builder::new().name("feed-journal".into()).spawn(move || {
-        let mut said_at = HashMap::new();
-        for (at, line) in BufReader::new(said).lines().map_while(Result::ok).filter_map(|line| entry(&line)) {
-            if news(&mut said_at, at, &line.text) {
-                to(line);
-            }
-        }
+        let units = UNITS.map(|all| all.iter().map(|folder| home(folder)).collect());
+        BufReader::new(said).lines().map_while(Result::ok).filter_map(|line| entry(&line, &units)).for_each(&mut to);
     })?;
     Ok(Stop::new(move || drop(end)))
 }
@@ -222,11 +312,15 @@ impl Drop for Ended {
     }
 }
 
-/// Whether this was not said lately. Numbers do not count: a restart counts up.
+/// Numbers do not count: a restart counts up.
+fn wordless(text: &str) -> String {
+    text.chars().filter(|c| !c.is_ascii_digit()).collect()
+}
+
+/// Whether this was not said lately.
 fn news(said_at: &mut HashMap<String, DateTime<Local>>, at: DateTime<Local>, text: &str) -> bool {
     said_at.retain(|_, before| (at - *before).to_std().is_ok_and(|since| since < AGAIN));
-    let words = text.chars().filter(|c| !c.is_ascii_digit()).collect();
-    match said_at.entry(words) {
+    match said_at.entry(wordless(text)) {
         std::collections::hash_map::Entry::Occupied(_) => false,
         std::collections::hash_map::Entry::Vacant(new) => {
             new.insert(at);
@@ -235,8 +329,38 @@ fn news(said_at: &mut HashMap<String, DateTime<Local>>, at: DateTime<Local>, tex
     }
 }
 
+/// The timer that starts this service: the one of its name, or of its template.
+// shortcut: a timer with another `Unit=` is not found; read the timers' files
+// when one of those is missed.
+fn timer<'a>(service: &'a str, folders: &[PathBuf]) -> Option<&'a str> {
+    let name = service.strip_suffix(".service").filter(|name| !name.contains('/'))?;
+    let template = name.split_once('@').map(|(template, _)| format!("{template}@.timer"));
+    let files = [Some(format!("{name}.timer")), template];
+    folders.iter().any(|folder| files.iter().flatten().any(|file| folder.join(file).is_file())).then_some(name)
+}
+
+/// What a cron says, with the program of a job and not its arguments, and
+/// without what the job wrote.
+fn cron(text: &str) -> String {
+    // `A=1 /usr/bin/a --key secret` to `a`.
+    let program = |command: &str| {
+        let word = command.split_whitespace().find(|word| !word.contains('=')).unwrap_or_default();
+        word.trim_matches(['"', '\'', ')']).rsplit('/').next().unwrap_or_default().to_string()
+    };
+    // `(root) CMD (a b)`; also CMDEND, and CMDOUT with a line of its output.
+    if let Some((before, rest)) = text.split_once(" (").filter(|(before, _)| before.contains(") CMD")) {
+        return if before.ends_with("CMDOUT") { before.into() } else { format!("{before} ({})", program(rest)) };
+    }
+    // fcron: `Job a b started for user root (pid 1)`.
+    match text.strip_prefix("Job ").and_then(|job| [" started for user ", " completed"].iter().find_map(|end| Some(job.split_at(job.rfind(end)?)))) {
+        Some((command, end)) => format!("Job {}{end}", program(command)),
+        None => text.into(),
+    }
+}
+
 /// One entry of the journal as json. A message that is not text is left out.
-fn entry(json: &str) -> Option<(DateTime<Local>, Line)> {
+/// `units` are the folders of the user's units and of the system's.
+fn entry(json: &str, units: &[Vec<PathBuf>; 2]) -> Option<Line> {
     let entry: serde_json::Value = serde_json::from_str(json).ok()?;
     let word = |key: &str| entry.get(key)?.as_str();
     let at = DateTime::from_timestamp_micros(word("__REALTIME_TIMESTAMP")?.parse().ok()?)?;
@@ -246,8 +370,16 @@ fn entry(json: &str) -> Option<(DateTime<Local>, Line)> {
         Some((before, command)) => format!("{before}{}", command.split_whitespace().next().unwrap_or_default()),
         None => text.lines().next()?.to_string(),
     };
-    let at = at.with_timezone(&Local);
-    Some((at, Line::new(at, word("SYSLOG_IDENTIFIER")?, &text)))
+    let from = word("SYSLOG_IDENTIFIER")?;
+    let (from, text) = match from {
+        "systemd" => {
+            let by = ["USER_UNIT", "UNIT"].iter().zip(units).find_map(|(key, folders)| timer(word(key)?, folders));
+            (by.map_or(from.into(), |name| format!("timer {name}")), text)
+        }
+        "CROND" | "crond" | "cron" | "anacron" | "fcron" => ("cron".into(), cron(&text)),
+        _ => (from.into(), text),
+    };
+    Some(Line::new(at.with_timezone(&Local), &from, &text))
 }
 
 #[cfg(test)]
@@ -275,11 +407,46 @@ mod tests {
 
     #[test]
     fn an_entry_keeps_no_arguments() {
-        let entry = |text: &str| entry(&serde_json::json!({ "__REALTIME_TIMESTAMP": "1798581992000000", "SYSLOG_IDENTIFIER": "systemd", "MESSAGE": text }).to_string());
-        assert_eq!(&*entry("Started [systemd-run] /usr/bin/a --key secret.").unwrap().1.text, "systemd Started /usr/bin/a");
-        assert_eq!(&*entry("Started \u{1b}[1mkitty\nsecond").unwrap().1.text, "systemd Started [1mkitty");
-        assert_eq!(super::entry(r#"{"MESSAGE":[1,2]}"#), None);
-        assert_eq!(super::entry("half"), None);
+        let entry = |text: &str| entry(&serde_json::json!({ "__REALTIME_TIMESTAMP": "1798581992000000", "SYSLOG_IDENTIFIER": "systemd", "MESSAGE": text }).to_string(), &Default::default());
+        assert_eq!(&*entry("Started [systemd-run] /usr/bin/a --key secret.").unwrap().text, "systemd Started /usr/bin/a");
+        assert_eq!(&*entry("Started \u{1b}[1mkitty\nsecond").unwrap().text, "systemd Started [1mkitty");
+        assert_eq!(super::entry(r#"{"MESSAGE":[1,2]}"#, &Default::default()), None);
+        assert_eq!(super::entry("half", &Default::default()), None);
+    }
+
+    #[test]
+    fn a_line_says_which_timer_or_cron_it_comes_from() {
+        let dir = std::env::temp_dir().join(format!("hyprshell-units-{}", std::process::id()));
+        let units = ["user", "system"].map(|name| vec![dir.join("none"), dir.join(name)]);
+        for (folder, file) in [("user", "loop.timer"), ("user", "one@a.timer"), ("system", "all@.timer")] {
+            std::fs::create_dir_all(dir.join(folder)).unwrap();
+            std::fs::write(dir.join(folder).join(file), "").unwrap();
+        }
+        let said = |from: &str, key: &str, unit: &str, text: &str| {
+            let json = serde_json::json!({ "__REALTIME_TIMESTAMP": "1798581992000000", "SYSLOG_IDENTIFIER": from, key: unit, "MESSAGE": text });
+            entry(&json.to_string(), &units).unwrap()
+        };
+        let from = |key: &str, unit: &str| said("systemd", key, unit, "Starting it").text.strip_suffix(" Starting it").unwrap().to_string();
+        assert_eq!(from("USER_UNIT", "loop.service"), "timer loop");
+        assert_eq!(from("UNIT", "loop.service"), "systemd", "the user's timer starts no unit of the system");
+        assert_eq!((from("USER_UNIT", "one@a.service"), from("USER_UNIT", "one@b.service")), ("timer one@a".into(), "systemd".into()));
+        assert_eq!(from("UNIT", "all@b.service"), "timer all@b");
+        for unit in ["other.service", "loop.timer", "loop", "../user/loop.service"] {
+            assert_eq!(from("USER_UNIT", unit), "systemd", "{unit}");
+        }
+        let mut said_at = HashMap::new();
+        let mut is_news = |line: Line| news(&mut said_at, line.at, &line.text);
+        assert!(is_news(said("systemd", "USER_UNIT", "loop.service", "run 1")) && !is_news(said("systemd", "USER_UNIT", "loop.service", "run 2")));
+        std::fs::remove_dir_all(&dir).unwrap();
+
+        let cron = |from: &str, text: &str| said(from, "UNIT", "loop.service", text).text.to_string();
+        assert_eq!(cron("CROND", "(root) CMD (/usr/bin/backup --key secret)"), "cron (root) CMD (backup)");
+        assert_eq!(cron("cron", "(me) CMDEND (KEY=secret backup a)"), "cron (me) CMDEND (backup)");
+        assert_eq!(cron("CROND", "(me) CMD (backup)"), "cron (me) CMD (backup)");
+        assert_eq!(cron("CROND", "(me) CMDOUT (my secret)"), "cron (me) CMDOUT");
+        assert_eq!(cron("fcron", "Job /usr/bin/backup --key secret started for user me (pid 7)"), "cron Job backup started for user me (pid 7)");
+        assert_eq!(cron("anacron", "Job `cron.daily' started"), "cron Job `cron.daily' started");
+        assert_eq!(cron("crond", "(CRON) INFO (running with inotify support)"), "cron (CRON) INFO (running with inotify support)");
     }
 
     #[test]
@@ -319,11 +486,33 @@ mod tests {
     #[test]
     fn the_newest_lines_stay_and_the_oldest_fade() {
         let mut feed = Feed::default();
-        let line = |i: usize| Line { time: "".into(), text: i.to_string().into() };
+        let line = |i: usize| Line { at: DateTime::default(), time: "".into(), text: i.to_string().into() };
         feed.push((0..100).map(line).collect());
         assert_eq!(feed.0.len(), KEPT);
         assert_eq!(feed.last(2), [line(98), line(99)]);
         assert_eq!([14, 13, 9, 8, 0].map(|newer| strength(newer, 15)), [1.0 / 7.0, 2.0 / 7.0, 6.0 / 7.0, 1.0, 1.0]);
+    }
+
+    #[test]
+    fn the_history_is_by_time_and_counts_what_the_journal_says_again() {
+        let start = Local::now();
+        let line = |seconds, text: &str| Line::new(start + Duration::from_secs(seconds), "a", text);
+        let mut all = History::default();
+        // An event was heard before the journal is read from its past on.
+        all.add(line(4, "event 1"), false);
+        all.add(line(4, "event 2"), false);
+        for (at, text) in [(0, "restart 1"), (0, "failed"), (5, "restart 2"), (5, "failed"), (400, "failed"), (700, "failed")] {
+            all.add(line(at, text), true);
+        }
+        let said = |all: &History| all.0.iter().map(|e| (e.line.text.to_string(), e.times)).collect::<Vec<_>>();
+        let want = [("a event 1", 1), ("a event 2", 1), ("a restart 2", 2), ("a failed", 3), ("a failed", 1)];
+        assert_eq!(said(&all), want.map(|(text, times)| (text.to_string(), times)));
+        assert!(all.0.iter().zip(all.0.iter().skip(1)).all(|(a, b)| a.line.at < b.line.at));
+
+        (0..3000).for_each(|i| all.add(line(1000 + i, "event"), false));
+        assert_eq!((all.0.len(), all.0[0].line.at), (REMEMBERED, line(2000, "").at), "the oldest go");
+        all.add(line(1, "older than all"), true);
+        assert_eq!((all.0.len(), all.0[0].line.at), (REMEMBERED, line(2000, "").at));
     }
 
     #[test]

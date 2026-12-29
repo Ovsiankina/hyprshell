@@ -185,6 +185,8 @@ pub enum Message {
     StarAt(Option<hypr::Client>, Vec<hypr::Monitor>),
     /// What happened, for the wallpaper.
     Feed(Vec<hyprshell_core::feed::Line>),
+    /// The history of the card `log` has new lines.
+    Logged,
     /// A fresh `j/monitors` and `j/workspaces`: the bar's dots and the
     /// fullscreen flags.
     HyprState(Option<(Vec<hypr::Monitor>, Vec<hypr::Workspace>, Vec<hypr::Client>)>),
@@ -1077,7 +1079,14 @@ impl App {
                 _ => Task::none(),
             },
             Message::Feed(lines) => {
-                self.state.feed.push(lines);
+                // Where the wallpaper's feed stands still they are for the log.
+                if self.vm.feed {
+                    self.state.feed.push(lines);
+                }
+                self.update(Message::Logged)
+            }
+            Message::Logged => {
+                self.state.with_game(|g, _| g.log.refresh());
                 self.reconcile()
             }
             Message::StarAt(window, monitors) => {
@@ -3561,8 +3570,12 @@ impl App {
                 }),
                 true => Subscription::none(),
             },
-            match self.vm.feed {
-                true => subscriptions::feed(),
+            match self.vm.feed || self.vm.log {
+                true => subscriptions::feed(self.vm.feed),
+                false => Subscription::none(),
+            },
+            match self.vm.log {
+                true => subscriptions::log(),
                 false => Subscription::none(),
             },
             match self.vm.machine {

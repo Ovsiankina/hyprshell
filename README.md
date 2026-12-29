@@ -12,7 +12,7 @@ The Hyprcustom widget and shell system
 | `emoji`, `clipboard` | run on the emoji (a second `:` for the glyphs of a Nerd Font), or on the clipboard history |
 | `ask` | opens or closes the panel on the left: a chat with a local Ollama, or with Claude through the `claude` program; `/` lists what can be typed |
 | `control` | opens or closes the panel on the right: sliders, buttons, notifications, agenda, color menu |
-| `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel, and the shell's keys: the lines of `[game] binds` that end in `-- [hyprshell]` |
+| `game` | opens or closes the game menu: crosshair, recorder, mixer, system panel, the shell's keys (the lines of `[game] binds` that end in `-- [hyprshell]`), and the log of what happens on the desktop |
 | `quit` | opens or closes the quit menu: lock, sleep, hibernate, log out, restart, firmware, shut down; what this machine cannot do is left out |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
 | `wallpaper` | opens or closes the wallpaper menu: slate, shelf, rails, pair, corner, swirl, the pictures of `[wallpaper] folder`. `wallpaper FILE` shows a picture, `wallpaper random` one out of the folder |

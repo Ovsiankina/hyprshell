@@ -20,10 +20,20 @@ What happens on the desktop, as raw lines at the bottom left. Decoration: it tak
 - **`hyprshell`**: the surfaces it opens, and what it logs from `info` up: a path keeps its last part, and of a warning or an error only its subject is said.
 - **the journal**: systemd, logind, bluetoothd, wireplumber, pipewire, dbus, rtkit and Hyprland's desktop portal. The list is in `feed.rs`. A line that comes again within ten minutes is left out.
 
+- **scheduled jobs**: a service that has a timer of its name says `timer backup-home` in place of `systemd`, whoever started it. What cron, anacron and fcron say comes from `cron`, with the program and without its arguments or output. A timer with another `Unit=` is not found.
+
 Never: titles of windows, what is asked or copied, the arguments of programs, `sudo`.
+
+## To be read: the card `log`
+
+The game menu shows the same lines in a card, as a tool: in `ink`, without a fade, up to 2000 of them. David asked for it on 2026-12-29, see Game.
+
+- **It begins with the past:** the last 5000 lines of the journal are read when the card opens. What the shell and Hyprland say is there from when a feed or the card listened: not from under a fullscreen window, and not from game mode without the card.
+- **Nothing is left out.** What the journal says again within ten minutes, numbers aside, is one line with `×476` and the last time; after that a new line, so what comes from time to time shows when.
+- A line of another day has its date. A long line goes on below.
 
 ## Cost
 
-Nothing polls. Lines within 250 ms are one frame. In game mode, where the lines stand still, under a fullscreen window and on a wallpaper without it nothing listens and `journalctl` does not run. The lines are in memory only.
+Nothing polls. Lines within 250 ms are one frame. In game mode, where the lines stand still, under a fullscreen window and on a wallpaper without it nothing listens and `journalctl` does not run. The lines are in memory only. The card `log` listens for itself while it is on screen, in game mode too, with a `journalctl` of its own.
 
 Approaches: a wrapper around `hyprctl` misses what Hyprland starts itself, a log file has to be cleaned up; so the shell listens itself.

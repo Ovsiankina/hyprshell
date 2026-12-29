@@ -255,12 +255,14 @@ pub fn hyprland_events() -> Subscription<Message> {
 }
 
 /// The wallpaper's feed. Lines that come together are one message, and one
-/// frame.
-pub fn feed() -> Subscription<Message> {
-    Subscription::run(|| {
+/// frame. Without the journal it is for the card `log`, which follows that by
+/// itself.
+pub fn feed(journal: bool) -> Subscription<Message> {
+    Subscription::run_with(journal, |journal| {
+        let journal = *journal;
         stream::channel(1, async move |mut out| {
             let (tx, mut rx) = mpsc::unbounded();
-            let _stops = feed::listen(move |line| drop(tx.unbounded_send(line)));
+            let _stops = feed::listen(journal, move |line| drop(tx.unbounded_send(line)));
             while let Some(first) = rx.next().await {
                 tokio::time::sleep(FEED_QUIET).await;
                 let mut lines = vec![first];
@@ -268,6 +270,24 @@ pub fn feed() -> Subscription<Message> {
                     lines.push(line);
                 }
                 if out.send(Message::Feed(lines)).await.is_err() {
+                    break;
+                }
+            }
+        })
+    })
+}
+
+/// The journal for the card `log`, from its past on. The lines are in
+/// [`feed::history`]; the message only says that there are new ones.
+pub fn log() -> Subscription<Message> {
+    Subscription::run(|| {
+        stream::channel(1, async move |mut out| {
+            let (tx, mut rx) = mpsc::unbounded();
+            let _stop = feed::remember(move || drop(tx.unbounded_send(())));
+            while rx.next().await.is_some() {
+                tokio::time::sleep(FEED_QUIET).await;
+                while rx.try_recv().is_ok() {}
+                if out.send(Message::Logged).await.is_err() {
                     break;
                 }
             }
