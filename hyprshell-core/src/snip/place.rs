@@ -85,6 +85,15 @@ pub fn tools_plate(b: Rect, (w, h): (i32, i32), screen: (i32, i32)) -> Rect {
     Rect { x, y: y.max(3), w, h }
 }
 
+/// The plate with the wheel: over or under the one with the tools, wherever
+/// there is room, its middle at `x`.
+pub fn wheel_plate(tools: Rect, x: i32, (w, h): (i32, i32), screen: (i32, i32)) -> Rect {
+    const OFF: i32 = 10;
+    let under = tools.bottom() + OFF;
+    let y = if under + h <= screen.1 { under } else { tools.y - OFF - h };
+    Rect { x: (x - w / 2).min(screen.0 - w - 3).max(3), y: y.max(3), w, h }
+}
+
 /// Which side of its box a plate hangs on. It decides the round corners.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Side {

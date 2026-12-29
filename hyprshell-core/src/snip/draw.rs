@@ -5,8 +5,9 @@
 
 use super::paint::bounds;
 use super::{How, Rect};
-use crate::color::Rgba;
+use crate::color::{Hsl, Rgba};
 use crate::theme::Palette;
+use crate::wheel;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tool {
@@ -44,12 +45,16 @@ impl Tool {
 pub const WIDTHS: [f32; 3] = [2.0, 4.0, 8.0];
 const LETTERS: [f32; 3] = [20.0, 32.0, 52.0];
 const MARKER: f32 = 5.0;
-pub const INKS: usize = 5;
+/// One step of lightness.
+const STEP: f64 = 0.02;
+pub const INKS: usize = 6;
+/// The last one is whatever the wheel says.
+pub const OWN: usize = INKS - 1;
 
 /// The inks of a drawing: they are kept in the picture, so they are those of
-/// the moment it was opened.
-pub fn inks(p: &Palette) -> [Rgba; INKS] {
-    [p.accent_fill, p.swirl[1], p.swirl[2], p.swirl[3], p.scrim_ink]
+/// the moment it was opened. `own` was picked on the wheel before.
+pub fn inks(p: &Palette, own: Option<Rgba>) -> [Rgba; INKS] {
+    [p.accent_fill, p.swirl[1], p.swirl[2], p.swirl[3], p.scrim_ink, own.unwrap_or(p.accent_fill)]
 }
 
 pub type Point = (f32, f32);
@@ -73,7 +78,13 @@ pub enum Hand {
     Moved((i32, i32)),
     Release,
     Tool(Tool),
+    /// The last one opens the wheel, and closes it again.
     Ink(usize),
+    /// A place on the wheel, from its middle, as [`wheel::place`] counts.
+    Mix(f64, f64),
+    /// The lightness of that color, 0 to 1, or steps of it.
+    Light(f64),
+    LightStep(f64),
     Width(usize),
     /// Letters for the text that is typed.
     Type(String),
@@ -101,6 +112,10 @@ pub struct Drawing {
     pub inks: [Rgba; INKS],
     pub tool: Tool,
     pub ink: usize,
+    /// The last ink as the wheel has it: a grey keeps its hue here.
+    own: Hsl,
+    /// The wheel is open.
+    pub mixing: bool,
     pub width: usize,
     shapes: Vec<Shape>,
     undone: Vec<Shape>,
@@ -121,6 +136,8 @@ impl Drawing {
             inks,
             tool: Tool::Pen,
             ink: 0,
+            own: inks[OWN].hsl(),
+            mixing: false,
             width: 1,
             shapes: Vec::new(),
             undone: Vec::new(),
@@ -129,6 +146,10 @@ impl Drawing {
             stale: None,
             changes: 0,
         }
+    }
+
+    pub fn own(&self) -> Hsl {
+        self.own
     }
 
     pub fn shapes(&self) -> &[Shape] {
@@ -163,10 +184,16 @@ impl Drawing {
                 self.tool = tool;
             }
             Hand::Ink(ink) if ink < INKS => {
+                self.mixing = ink == OWN && !(self.mixing && self.ink == OWN);
                 self.ink = ink;
-                let color = self.inks[ink];
-                self.change_text(|s| s.color = color);
+                self.dye();
             }
+            Hand::Mix(x, y) => {
+                let (h, s) = wheel::under(x, y);
+                self.mix(Hsl { h: h.rem_euclid(360.0), s: s.min(1.0), ..self.own });
+            }
+            Hand::Light(l) => self.mix(Hsl { l: l.clamp(0.0, 1.0), ..self.own }),
+            Hand::LightStep(by) => self.mix(Hsl { l: (self.own.l + by * STEP).clamp(0.0, 1.0), ..self.own }),
             Hand::Width(width) if width < WIDTHS.len() => {
                 self.width = width;
                 let size = self.thickness(Tool::Text);
@@ -179,6 +206,7 @@ impl Drawing {
             }),
             Hand::Enter if self.typing => self.end_text(),
             Hand::Enter => return self.take(How::Copy),
+            Hand::Escape if self.mixing => self.mixing = false,
             Hand::Escape if self.typing => self.end_text(),
             Hand::Escape => return Then::Close,
             // Not halfway through a stroke.
@@ -228,6 +256,7 @@ impl Drawing {
         self.release();
         self.end_text();
         self.undone.clear();
+        self.mixing = false;
         let shape = Shape { tool: self.tool, points: vec![at], words: String::new(), color: self.inks[self.ink], width: self.thickness(self.tool) };
         self.spoil(bounds(&shape));
         self.shapes.push(shape);
@@ -266,6 +295,19 @@ impl Drawing {
         if slip && let Some(shape) = self.shapes.pop() {
             self.spoil(bounds(&shape));
         }
+    }
+
+    fn mix(&mut self, own: Hsl) {
+        self.own = own;
+        self.inks[OWN] = own.rgba();
+        self.ink = OWN;
+        self.dye();
+    }
+
+    /// The text that is typed takes the ink.
+    fn dye(&mut self) {
+        let color = self.inks[self.ink];
+        self.change_text(|s| s.color = color);
     }
 
     fn change_text(&mut self, change: impl FnOnce(&mut Shape)) {

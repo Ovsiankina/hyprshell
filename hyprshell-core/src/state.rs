@@ -28,7 +28,8 @@ use crate::quit::Quit;
 use crate::clocks::ClockPop;
 use crate::readout::{Readout, Shows};
 use crate::session::{Action, Running};
-use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, Pins, Rect, Screen, Selection, Snip, Video, inks};
+use crate::color::Rgba;
+use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, OWN, Pins, Rect, Screen, Selection, Snip, Video, inks};
 use crate::updates::Updates;
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{Gauge, Reading, Vital};
@@ -107,6 +108,8 @@ pub struct State {
     pub snip: Option<Snip>,
     /// How many tips snip has shown: each time has another one.
     pub snip_tips: usize,
+    /// The color last picked on the wheel of a drawing, for the next one.
+    snip_own: Option<Rgba>,
     /// Pictures that float over the windows.
     pub pins: Pins,
     /// The game menu, while it is open, leaving, or has something pinned.
@@ -344,6 +347,7 @@ impl State {
             can: Action::ALL.to_vec(),
             snip: None,
             snip_tips: 0,
+            snip_own: None,
             pins: Pins::default(),
             game: None,
             kept: Kept::default(),
@@ -497,16 +501,21 @@ impl State {
             self.snip = None;
             return None;
         }
-        snip.follow(act, inks(&crate::theme::Palette::of(&self.config.colors)), now, pace)
+        snip.follow(act, inks(&crate::theme::Palette::of(&self.config.colors), self.snip_own), now, pace)
     }
 
     /// A hand or a key on a picture that is drawn on.
     pub fn snip_draw(&mut self, hand: Drawn) -> Option<Job> {
         let (now, pace) = (self.now, self.config.motion.pace());
-        self.snip.as_mut()?.draw(hand, now, pace).unwrap_or_else(|()| {
+        let mixes = matches!(hand, Drawn::Mix(..) | Drawn::Light(_) | Drawn::LightStep(_));
+        let job = self.snip.as_mut()?.draw(hand, now, pace).unwrap_or_else(|()| {
             self.snip = None;
             None
-        })
+        });
+        if mixes && let Some((_, _, drawing)) = self.snip.as_mut().and_then(|s| s.drawing()) {
+            self.snip_own = Some(drawing.inks[OWN]);
+        }
+        job
     }
 
     /// The page that scrolls came to its end, or was told to.

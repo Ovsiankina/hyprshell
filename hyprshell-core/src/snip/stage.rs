@@ -3,7 +3,7 @@
 
 use super::draw::{Drawing, Hand, INKS, Shape, Then, Tool};
 use super::{Act, FLASH_ALPHA, FLASH_MS, FOLD_MS, Halt, How, Kind, Look, Rect, Says, Screen, Selection, Video, cut};
-use crate::color::Rgba;
+use crate::color::{Hsl, Rgba};
 use crate::motion::{Ease, FAST, Pace, Tween};
 use std::time::Duration;
 
@@ -77,6 +77,8 @@ pub struct Desk {
     pub tool: Tool,
     pub inks: [Rgba; INKS],
     pub ink: usize,
+    /// The wheel is open, on this color.
+    pub wheel: Option<Hsl>,
     pub width: usize,
     pub undo: bool,
     pub redo: bool,
@@ -276,6 +278,7 @@ impl Snip {
                     tool: drawing.tool,
                     inks: drawing.inks,
                     ink: drawing.ink,
+                    wheel: drawing.mixing.then(|| drawing.own()),
                     width: drawing.width,
                     undo: drawing.can_undo(),
                     redo: drawing.can_redo(),

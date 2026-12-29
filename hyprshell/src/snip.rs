@@ -10,11 +10,14 @@ use crate::hit::Hit;
 use crate::lettering::{CROSS, CROSS_SIZE, icon, ink, small, width_in, width_of, words};
 use crate::plate::{Hover, Plate};
 use crate::swirl::Swirl;
-use crate::{bar, game, quit, run, side, toasts, wall_menu};
+use crate::grain::{self, Grain};
+use crate::quads::Quads;
+use crate::{bar, color, game, quit, run, side, toasts, wall_menu};
 use hyprshell_core::Rgba;
+use hyprshell_core::color::Hsl;
 use hyprshell_core::Side as Edge;
 use hyprshell_core::config::SwirlMode;
-use hyprshell_core::snip::{Border as Strips, Desk, Hand, How, INKS, Key, Kind, Look, Pick, Rect, Says, Side, Sight, Tool, WIDTHS, Way, cut, name_tab, tag_place, time_plate, tools_plate};
+use hyprshell_core::snip::{Border as Strips, Desk, Hand, How, Key, Kind, Look, OWN, Pick, Rect, Says, Side, Sight, Tool, WIDTHS, Way, cut, name_tab, tag_place, time_plate, tools_plate, wheel_plate};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{PinsView, SnipView, ViewModel};
 use iced::advanced::layout::{self, Layout};
@@ -54,8 +57,13 @@ const DESK_GAP: f32 = 12.0;
 const DESK_HIGH: f32 = 40.0;
 const DAB: f32 = 24.0;
 const DAB_INK: f32 = 14.0;
-/// The plates of its buttons, after the four of the rest.
-const DESK_SLOT: u32 = 4;
+/// The wheel over it, half as wide as the color menu's, the row of its
+/// lightness, and around and between them.
+const WHEEL: f32 = 126.0;
+const LIGHT: f32 = 24.0;
+const WHEEL_PAD: f32 = 10.0;
+/// The plates of its buttons, after the six of the rest.
+const DESK_SLOT: u32 = 6;
 /// The tab of a pin, as wide as the tab of a box is high.
 const PIN_TAB: i32 = 30;
 /// Field units across the output's diagonal: the border is thin.
@@ -177,7 +185,7 @@ pub fn view<'a, Message: Clone + 'a>(
     v: &SnipView,
     frozen: Option<&Arc<Frozen>>,
     on_stop: Message,
-    on_draw: impl Fn(Hand) -> Message,
+    on_draw: impl Fn(Hand) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
     let p = &v.palette;
     let screen = (v.size.0 as i32, v.size.1 as i32);
@@ -348,7 +356,7 @@ fn tag<'a, Message: 'a>(
 
 /// The tools of a drawing, in one row: tools, colors, widths, and what to do
 /// with it.
-fn desk<'a, Message: Clone + 'a>(p: &Palette, d: &Desk, rect: Rect, screen: (i32, i32), on: impl Fn(Hand) -> Message) -> Element<'a, Message> {
+fn desk<'a, Message: Clone + 'a>(p: &Palette, d: &Desk, rect: Rect, screen: (i32, i32), on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
     let (grid, style) = (type_::LETTERING, type_::MENU_SM);
     let mut wide = 0.0;
     let mut slot = DESK_SLOT;
@@ -376,14 +384,16 @@ fn desk<'a, Message: Clone + 'a>(p: &Palette, d: &Desk, rect: Rect, screen: (i32
     let back = vec![word("undo", faint(d.undo), false, Hand::Undo), word("redo", faint(d.redo), false, Hand::Redo)];
     let take = [("pin", How::Pin), ("save", How::Save), ("copy", How::Copy)];
     let take: Vec<_> = take.into_iter().map(|(name, how)| word(name, p.accent, false, Hand::Take(how))).collect();
+    let tools_w: f32 = Tool::ALL.iter().map(|t| width_of(t.name(), grid, style.0) + 2.0 * STOP_PAD.1).sum();
     let bar = |w: f32, h: f32, color: Rgba, line: Rgba| {
         let border = Border { color: ink(line), width: 1.0, radius: (h / 2.0).min(4.0).into() };
         let style = container::Style { background: Some(ink(color).into()), border, ..container::Style::default() };
         container(Space::new()).width(w).height(h).style(move |_| style)
     };
-    let inks: Vec<_> = (0..INKS)
+    let mut inks: Vec<_> = (0..OWN)
         .map(|i| button(DAB, bar(DAB_INK, DAB_INK, d.inks[i], if i == d.ink { p.ink } else { p.slit }).into(), i == d.ink, Hand::Ink(i)))
         .collect();
+    inks.push(button(DAB, any(d.inks[OWN]), d.ink == OWN, Hand::Ink(OWN)));
     let widths: Vec<_> = (0..WIDTHS.len())
         .map(|i| {
             let color = if i == d.width { p.accent } else { p.ink };
@@ -395,8 +405,35 @@ fn desk<'a, Message: Clone + 'a>(p: &Palette, d: &Desk, rect: Rect, screen: (i32
     let line = Row::with_children(groups.into_iter().map(|g| Row::with_children(g).into())).spacing(DESK_GAP).align_y(iced::Center);
     let place = tools_plate(rect, (wide, DESK_HIGH as i32), screen);
     // What misses a button is no stroke either.
-    let on = opaque(stack![container(line).center(Length::Fill), Hit]);
-    sheet(p, place, [[size::CORNER_X, size::CORNER_Y]; 4], on)
+    let row = opaque(stack![container(line).center(Length::Fill), Hit]);
+    let radii = [[size::CORNER_X, size::CORNER_Y]; 4];
+    let desk = sheet(p, place, radii, row);
+    let Some(own) = d.wheel else { return desk };
+    let x = place.x + (DESK_PAD + tools_w + DESK_GAP + (OWN as f32 + 0.5) * DAB) as i32;
+    let high = WHEEL + LIGHT + 3.0 * WHEEL_PAD;
+    let at = wheel_plate(place, x, ((WHEEL + 2.0 * WHEEL_PAD) as i32, high as i32), screen);
+    let light = Grain::new(p, 0, hyprshell_core::grain::Grid::row(WHEEL), own.l as f32, false);
+    let parts = iced::widget::column![
+        container(color::small(p, own, WHEEL, move |x, y| on(Hand::Mix(x, y)))).width(WHEEL).height(WHEEL),
+        grain::slider(light, LIGHT, move |l| on(Hand::Light(f64::from(l))), move |by| on(Hand::LightStep(f64::from(by)))),
+    ]
+    .spacing(WHEEL_PAD);
+    let wheel = sheet_on(4, p, at, radii, opaque(stack![container(parts).center(Length::Fill), Hit]));
+    stack![desk, wheel].into()
+}
+
+/// A color in a ring of all hues: this one is anything.
+fn any<'a, Message: 'a>(color: Rgba) -> Element<'a, Message> {
+    const HUES: usize = 10;
+    let dot = |x: f32, y: f32, r: f32, color: Rgba| (Rectangle { x: x - r, y: y - r, width: 2.0 * r, height: 2.0 * r }, r, ink(color));
+    let middle = DAB / 2.0;
+    let ring = (0..HUES).map(|i| {
+        let turn = i as f64 / HUES as f64 * 360.0;
+        let (sin, cos) = (turn as f32).to_radians().sin_cos();
+        dot(middle + 8.5 * cos, middle + 8.5 * sin, 1.8, Hsl { h: turn, s: 1.0, l: 0.56 }.rgba())
+    });
+    let shapes = ring.chain([dot(middle, middle, 5.0, color)]).collect();
+    Quads { size: Size::new(DAB, DAB), shapes }.into()
 }
 
 /// The pinned pictures of one output: each with a line around it and a tab to
@@ -473,11 +510,16 @@ fn plate_with_time<'a, Message: Clone + 'a>(
 
 /// A plate at `b` with a ring of sheet around it, and what lies on it.
 fn sheet<'a, Message: 'a>(p: &Palette, b: Rect, radii: [[f32; 2]; 4], on: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    sheet_on(1, p, b, radii, on)
+}
+
+/// The same with the plates `slot` and the one after it.
+fn sheet_on<'a, Message: 'a>(slot: u32, p: &Palette, b: Rect, radii: [[f32; 2]; 4], on: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     let around = radii.map(|r| r.map(|v| if v > 0.0 { v + RING } else { 0.0 }));
     let ring = RING as i32;
     stack![
-        at(shader(plate(1, p.ground, around)).width(Length::Fill).height(Length::Fill), Rect { x: b.x - ring, y: b.y - ring, w: b.w + 2 * ring, h: b.h + 2 * ring }),
-        at(shader(plate(2, p.plate, radii)).width(Length::Fill).height(Length::Fill), b),
+        at(shader(plate(slot, p.ground, around)).width(Length::Fill).height(Length::Fill), Rect { x: b.x - ring, y: b.y - ring, w: b.w + 2 * ring, h: b.h + 2 * ring }),
+        at(shader(plate(slot + 1, p.plate, radii)).width(Length::Fill).height(Length::Fill), b),
         at(on, b),
     ]
     .into()

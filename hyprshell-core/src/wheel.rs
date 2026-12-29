@@ -189,7 +189,8 @@ impl Wheel {
         if self.group == Group::Text && self.colors.text.is_none() {
             self.dots[0].l = if self.colors.mode == Mode::Night { 0.85 } else { 0.2 };
         }
-        self.turn(y.atan2(x).to_degrees(), x.hypot(y) / RADIUS);
+        let (hue, strength) = under(x, y);
+        self.turn(hue, strength);
     }
 
     pub fn nudge(&mut self, arrow: Arrow) {
@@ -354,9 +355,7 @@ impl Wheel {
     }
 
     fn place(&self, dot: usize) -> (f64, f64) {
-        let Hsl { h, s, .. } = self.dots[dot];
-        let (sin, cos) = h.to_radians().sin_cos();
-        (cos * s * RADIUS, sin * s * RADIUS)
+        place(self.dots[dot])
     }
 
     fn turn(&mut self, hue: f64, strength: f64) {
@@ -405,6 +404,17 @@ impl Wheel {
             Group::Accent => vec![p.accent_fill.hsl()],
         };
     }
+}
+
+/// Where a color lies on the wheel, from its middle.
+pub fn place(Hsl { h, s, .. }: Hsl) -> (f64, f64) {
+    let (sin, cos) = h.to_radians().sin_cos();
+    (cos * s * RADIUS, sin * s * RADIUS)
+}
+
+/// The hue and the strength at a place. The strength goes past 1 outside.
+pub fn under(x: f64, y: f64) -> (f64, f64) {
+    (y.atan2(x).to_degrees(), x.hypot(y) / RADIUS)
 }
 
 /// The 575 dots of the wheel itself: middle and color of each, drawn with a

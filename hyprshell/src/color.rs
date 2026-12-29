@@ -11,6 +11,7 @@ use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::sheet::{self, fit};
 use hyprshell_core::Rgba;
+use hyprshell_core::color::Hsl;
 use hyprshell_core::color_menu::{ColorView, Hand};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::wheel::{self, Group, Harmony};
@@ -228,6 +229,23 @@ fn disc<'a, Message: Clone + 'a>(p: &Palette, v: &ColorView, on: impl Fn(Hand) -
     }
     let pad = Pad { on: Box::new(move |down, x, y| on(if down { Hand::Press(x, y) } else { Hand::Drag(x, y) })) };
     container(all.push(Element::new(pad))).padding(Padding { top: OVER, bottom: UNDER, ..Padding::ZERO }).center_x(INNER).into()
+}
+
+/// The wheel alone, `side` wide, with one dot on it: for a drawing.
+pub fn small<'a, Message: 'a>(p: &Palette, color: Hsl, side: f32, on: impl Fn(f64, f64) -> Message + 'a) -> Element<'a, Message> {
+    let (middle, scale) = (side / 2.0, side / wheel::SIZE as f32);
+    let on_it = |x: f64, y: f64| (middle + x as f32 * scale, middle + y as f32 * scale);
+    let mut shapes: Vec<Shape> = wheel::matrix()
+        .map(|(x, y, c)| {
+            let (x, y) = on_it(x, y);
+            circle(x, y, DOT * scale, c)
+        })
+        .collect();
+    let (x, y) = wheel::place(color);
+    let (x, y) = on_it(x, y);
+    shapes.extend([(10.0, p.ink), (8.5, p.plate), (7.0, color.rgba())].map(|(radius, c)| circle(x, y, radius, c)));
+    let pad = Pad { on: Box::new(move |_, x, y| on(x / f64::from(scale), y / f64::from(scale))) };
+    stack![Quads { size: Size::new(side, side), shapes }, Element::new(pad)].into()
 }
 
 /// The four inks by their numbers. The ring of the chosen one reaches into
