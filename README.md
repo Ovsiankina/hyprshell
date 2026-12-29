@@ -58,7 +58,7 @@ every key with its default, and saving the file applies it.
 ## Architecture
 
 What is built is one process in three crates (`hyprshell-core`, `hyprshell`,
-`hyprshellctl`), on iced and wgpu; `CLAUDE.md` has the decisions. The ideas
+`hyprshellctl`), on iced and wgpu. The ideas
 below are older than that.
 
 Customizability, type safety, fast data structures are important.
