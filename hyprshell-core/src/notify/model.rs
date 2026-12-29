@@ -55,6 +55,9 @@ pub struct Popup {
     pub leaving: Option<Duration>,
     /// Its own among the cards on screen, for as long as it is there.
     pub slot: usize,
+    /// Which card it is, counted from 1. Its paint goes by it, not by what it
+    /// says.
+    pub nth: u32,
     /// How far it still is from its place, after a change above it.
     pub(super) shift: Tween,
     life: Option<Life>,
@@ -158,6 +161,8 @@ pub struct Notes {
     history: Vec<Note>,
     /// Oldest first, which is top to bottom on screen.
     popups: Vec<Popup>,
+    /// How many cards there were.
+    made: u32,
     /// Ids that wait for a slot, all of them in `history`.
     waiting: VecDeque<u32>,
     quiet: bool,
@@ -512,7 +517,8 @@ impl Notes {
                 let slot = (0..).find(|s| !self.popups.iter().any(|p| p.slot == *s)).unwrap_or_default();
                 // The card that was pulled away under this id is another one.
                 self.drag.take_if(|d| d.id == id && !d.held);
-                self.popups.push(Popup { note, ids: vec![id], said: now, since: now, leaving: None, slot, shift: Tween::still(0.0), life });
+                self.made += 1;
+                self.popups.push(Popup { note, nth: self.made, ids: vec![id], said: now, since: now, leaving: None, slot, shift: Tween::still(0.0), life });
             }
         }
         if self.popups.is_empty() {
@@ -767,6 +773,7 @@ mod tests {
         assert_eq!(n.popups()[0].left(ms(5000)), Some(1.0), "its time starts over");
         assert_eq!((n.popups()[0].since, n.popups()[0].said), (ms(0), ms(5000)));
         assert_eq!(list(&n), [3, 2, 1]);
+        assert_eq!(n.popups().iter().map(|p| p.nth).collect::<Vec<_>>(), [1, 2], "its paint stays what it was");
         // One of them again, by its id: another text, not another one.
         n.arrive(of("chat", 1), ms(5100));
         assert_eq!(counts(&n), [(1, 2), (2, 1)]);

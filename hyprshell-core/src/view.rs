@@ -460,6 +460,7 @@ pub struct ToastView {
     pub id: u32,
     /// Its own among the cards on screen, for as long as it is there.
     pub slot: usize,
+    pub nth: u32,
     pub y: f32,
     pub height: f32,
     pub app: String,
@@ -916,6 +917,7 @@ impl ViewModel {
                     ToastView {
                         id: note.id,
                         slot: popup.slot,
+                        nth: popup.nth,
                         y,
                         height: note.card_height(),
                         app: note.card.app.clone(),

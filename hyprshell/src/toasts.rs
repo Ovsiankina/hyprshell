@@ -205,7 +205,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
     let swirl = Swirl {
         slot: c.slot as u32,
         // Two cards that follow each other do not show the same piece.
-        phase: v.phase + if screen { 31.0 } else { 61.0 + (c.id % 32) as f32 * 7.0 },
+        phase: v.phase + if screen { 31.0 } else { 61.0 + (c.nth % 32) as f32 * 7.0 },
         // The pattern belongs to the card, or to the whole output.
         origin: if screen { [out_w - WIDTH, 0.0] } else { [0.0, -c.y] },
         eye: if screen { [out_w / 2.0, out_h / 2.0] } else { [WIDTH * 0.8, h * 0.4] },
@@ -218,7 +218,7 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         half: screen,
     };
     // Each card ends its paint in another way, in turn.
-    let kind = [Kind::Two, Kind::Slash, Kind::Ends, Kind::Arrow, Kind::Tally][c.id as usize % 5];
+    let kind = [Kind::Two, Kind::Slash, Kind::Ends, Kind::Arrow, Kind::Tally][c.nth as usize % 5];
     let frame = stack![
         shader(plate(1, [[0.0; 2]; 2])).width(FRAME_W).height(h),
         pin(shader(swirl.cut(kind, End::Down)).width(FRAME_W - SWIRL_X).height(swirl_h)).x(SWIRL_X).y(SWIRL_Y),
