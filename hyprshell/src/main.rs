@@ -3058,7 +3058,10 @@ impl App {
                     if let (Some(was), Some(is)) = (holds(&self.vm, key), holds(&new, key))
                         && was != is
                     {
-                        tasks.push(Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: is }));
+                        // Hyprland gives the focus away when a layer lets go of
+                        // it, so that comes before another one takes it.
+                        let at = if is == KeyboardInteractivity::None { 0 } else { tasks.len() };
+                        tasks.insert(at, Task::done(Message::KeyboardInteractivityChange { id, keyboard_interactivity: is }));
                         let gone = KeyboardInteractivity::None;
                         let (was, is) = (was != gone, is != gone);
                         // Run and the game menu tell their own region; see
