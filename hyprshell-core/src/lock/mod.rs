@@ -3,7 +3,8 @@
 //! shell's `lock` mode feeds it keys, verdicts and the time, and draws its
 //! [`LockView`], which holds the names of shapes and never a letter.
 //!
-//! The times are `docs/design/lock/HOWTO.md`, sections 2, 3 and 6. As
+//! The times are `docs/design/lock/HOWTO.md`, sections 2, 3 and 6, and `lock`
+//! in `docs/design/motion.json` where the two differ. As
 //! everywhere, a moving part is a number that is 1 away and 0 home, and it
 //! turns around from where it is. Keys count from the first moment.
 //!
@@ -22,7 +23,7 @@ pub use auth::{Authenticator, Password, Verdict};
 
 use crate::config::{Colors, Mode};
 use crate::mark::{Mark, MarkView, Which};
-use crate::motion::{FAST, LINEAR, OUT, Pace, SHUT, SLOW, Tween};
+use crate::motion::{EASE, FAST, LINEAR, OUT, Pace, SHUT, SLOW, Tween};
 use crate::view::{PAINT_PERIOD, PAINT_SPEED};
 use std::time::Duration;
 
@@ -41,6 +42,10 @@ const SHEET_MS: u64 = 640;
 /// The last part has left after this.
 const EXIT_MS: u64 = 500;
 const SHIVER_MS: u64 = 420;
+/// When date, clock and readings begin to come, and what is on the plates:
+/// `lock` in `motion.json`, one cascade over all of them.
+const TOP_MS: [u64; 6] = [440, 454, 468, 482, 495, 509];
+const CONTENT_MS: [u64; 5] = [411, 425, 439, 452, 466];
 const BREAK_MS: u64 = 120;
 
 const WHOLE: Glitch = Glitch::WHOLE;
@@ -117,6 +122,8 @@ pub struct Parts<T = f32> {
     /// The column, in heights of the screen above its place. It leaves a
     /// little further than it came from: 1.01.
     pub column: T,
+    /// The title in the column: 1 is unseen.
+    pub title: T,
     /// Password, player, day and night: in widths of the plate left of its
     /// place, under the rail. They leave to 1.3.
     pub plates: [T; 3],
@@ -132,8 +139,11 @@ pub struct Parts<T = f32> {
     /// The swirl below it, covered from its top edge down.
     pub swirl_bottom: T,
     /// On the way out: the ground's left and right edges close in, 1 is as
-    /// wide as the column. It then leaves with the column.
+    /// wide as the column.
     pub part: T,
+    /// On the way out: the ground, in heights of the screen above its place.
+    /// It leaves with the column, and stays home while that is still falling.
+    pub ground: T,
     /// On the way out: date, clock, readings and dot field, 1 is unseen.
     pub fade: T,
 }
@@ -219,6 +229,8 @@ pub struct Lock {
     password: Password,
     shapes: Vec<Shape>,
     seed: u64,
+    /// The shapes a letter can become.
+    set: Vec<&'static str>,
     /// A check is under way since then.
     asked: Option<Duration>,
     /// The shapes on screen are those of the password that is being checked.
@@ -251,18 +263,18 @@ impl Lock {
         let away = Tween::still(1.0);
         let home = Tween::still(0.0);
         let mut parts =
-            Parts { column: away, plates: [away; 3], top: [away; 6], content: [away; 5], field: away, swirl_top: away, swirl_bottom: away, part: home, fade: home };
+            Parts { column: away, plates: [away; 3], top: [away; 6], content: [away; 5], field: away, swirl_top: away, swirl_bottom: away, part: home, ground: home, fade: home, title: away };
         let (c, d) = (|ms| pace.control(ms), |ms| pace.decor(ms));
         parts.column.retarget(0.0, now, d(320), d(420), SLOW);
+        parts.title.retarget(0.0, now, d(260), d(320), EASE);
         for (i, plate) in parts.plates.iter_mut().enumerate() {
             plate.retarget(0.0, now, c(380 + 20 * i as u64), c(140), FAST);
         }
         for (i, unit) in parts.top.iter_mut().enumerate() {
-            unit.retarget(0.0, now, c(440 + 16 * i as u64), c(90), FAST);
+            unit.retarget(0.0, now, c(TOP_MS[i]), c(90), FAST);
         }
         for (i, unit) in parts.content.iter_mut().enumerate() {
-            // The ninth unit of the design's cascade: 300 ms and eight steps of 16.
-            unit.retarget(0.0, now, c(428 + 16 * i as u64), c(90), FAST);
+            unit.retarget(0.0, now, c(CONTENT_MS[i]), c(90), FAST);
         }
         parts.field.retarget(0.0, now, d(560), d(420), LINEAR);
         parts.swirl_top.retarget(0.0, now, d(640), d(460), SLOW);
@@ -277,6 +289,7 @@ impl Lock {
             shapes: Vec::new(),
             // xorshift does not leave zero.
             seed: seed | 1,
+            set: SHAPES.to_vec(),
             asked: None,
             held: false,
             broken: None,
@@ -289,6 +302,12 @@ impl Lock {
             right: false,
             left: None,
         }
+    }
+
+    /// Only these stand for letters. One is enough; none is not.
+    pub fn with_shapes(mut self, set: Vec<&'static str>) -> Lock {
+        self.set = set;
+        self
     }
 
     /// The first frame is on its way: the arrival counts from now. The first
@@ -435,8 +454,9 @@ impl Lock {
         p.swirl_top.retarget(1.0, now, 0, d(220), SHUT);
         p.swirl_bottom.retarget(1.0, now, 0, d(300), SHUT);
         p.column.retarget(1.01, now, d(200), d(300), SHUT);
+        p.ground.retarget(1.01, now, d(200), d(300), SHUT);
         // Whatever of the rest was still arriving stops where it is.
-        for unit in p.top.iter_mut().chain(&mut p.content).chain([&mut p.field]) {
+        for unit in p.top.iter_mut().chain(&mut p.content).chain([&mut p.field, &mut p.title]) {
             *unit = Tween::still(unit.value(now));
         }
     }
@@ -452,12 +472,14 @@ impl Lock {
 
     /// Any shape but the last eight. The key has no part in it.
     fn pick(&mut self) -> &'static str {
+        // Of a short list as many as leave a choice.
+        let apart = APART.min(self.set.len().saturating_sub(1));
         loop {
             self.seed ^= self.seed << 13;
             self.seed ^= self.seed >> 7;
             self.seed ^= self.seed << 17;
-            let name = SHAPES[(self.seed >> 32) as usize % SHAPES.len()];
-            let recent = &self.shapes[self.shapes.len().saturating_sub(APART)..];
+            let name = self.set[(self.seed >> 32) as usize % self.set.len()];
+            let recent = &self.shapes[self.shapes.len().saturating_sub(apart)..];
             if recent.iter().all(|s| s.name != name) {
                 return name;
             }
@@ -547,7 +569,7 @@ impl Lock {
             return now < left + self.exit();
         }
         let p = &self.parts;
-        let tweens = [p.column, p.field, p.swirl_top, p.swirl_bottom].into_iter().chain(p.plates).chain(p.top).chain(p.content);
+        let tweens = [p.column, p.title, p.field, p.swirl_top, p.swirl_bottom].into_iter().chain(p.plates).chain(p.top).chain(p.content);
         matches!(self.sheet(now), Sheet::Dots { .. }) || tweens.into_iter().any(|t| t.running(now))
     }
 
@@ -592,6 +614,8 @@ impl Lock {
                 swirl_top: at(&p.swirl_top),
                 swirl_bottom: at(&p.swirl_bottom),
                 part: at(&p.part),
+                ground: at(&p.ground),
+                title: at(&p.title),
                 fade: at(&p.fade),
             },
             shapes: self.shapes.iter().enumerate().map(|(i, s)| ShapeView { name: s.name, x: i as f32 * PITCH, glitch: self.glitch(s, now).0 }).collect(),
@@ -611,6 +635,18 @@ impl Lock {
             emblem: self.emblem.view(),
             leaving: self.left.is_some(),
         }
+    }
+}
+
+/// Whether the surface on this output has the field, the day and night button
+/// and the emblem. One output does: `main`, the one that had the focus, or the
+/// first one while that is not there. A surface whose output is not known yet
+/// has them: a field too many is better than none. Keys count on every output.
+pub fn has_field<'a>(main: Option<&str>, mut outputs: impl Iterator<Item = &'a str> + Clone, here: Option<&str>) -> bool {
+    let Some(here) = here else { return true };
+    match main.filter(|main| outputs.clone().any(|o| o == *main)).or_else(|| outputs.next()) {
+        Some(one) => one == here,
+        None => true,
     }
 }
 

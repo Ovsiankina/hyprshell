@@ -24,6 +24,7 @@ use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
 use crate::osd::{Osd, Part, Press};
 use crate::quit::Quit;
+use crate::clocks::ClockPop;
 use crate::readout::{Readout, Touch};
 use crate::session::{Action, Running};
 use crate::snip::{Act, Job, Kind, Screen, Selection, Snip, Video};
@@ -93,6 +94,8 @@ pub struct State {
     pub sides: BTreeMap<Side, Panel>,
     /// The conversation. It goes on while the panel is closed.
     pub ask: Ask,
+    /// The way of the list that lies over it.
+    pub ask_over: Option<ask::Over>,
     /// The quit menu, while it is open or still leaving.
     pub quit: Option<Quit>,
     /// What the quit menu offers: all of it until logind has answered.
@@ -185,6 +188,10 @@ pub struct State {
     pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
+    /// The agenda's clock over the bar, while it is open.
+    pub clock_pop: Option<ClockPop>,
+    /// A press has folded the agenda, or opened it.
+    pub agenda_folds: Option<bool>,
     /// The temperature outside. `None` without a place or an answer.
     pub weather: Option<String>,
     /// The rest of the answer. Only asked for when something shows it.
@@ -303,6 +310,7 @@ impl State {
             icons: HashMap::new(),
             sides: BTreeMap::new(),
             ask: Ask::default(),
+            ask_over: None,
             quit: None,
             can: Action::ALL.to_vec(),
             snip: None,
@@ -350,6 +358,8 @@ impl State {
             polkit: Polkit::default(),
             osk: None,
             readout: None,
+            clock_pop: None,
+            agenda_folds: None,
             weather: None,
             weather_more: None,
             layout: None,
@@ -365,6 +375,7 @@ impl State {
         self.now = now;
         self.notes.advance(now);
         self.controls.menu.take_if(|m| m.gone(now));
+        self.settle_clock();
         self.controls.catch_up();
         self.osd.take_if(|o| now >= o.until);
         for mark in self.sides.values_mut().flat_map(Panel::marks_mut) {
@@ -696,13 +707,35 @@ impl State {
     /// run; its replies go to `ask_reply`.
     #[must_use = "nothing answers unless it runs"]
     pub fn ask(&mut self, question: Option<&str>) -> Option<ask::Job> {
-        let notes: Vec<(&str, &str)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str())).collect();
-        let job = match question {
-            Some(question) => self.ask.put(question, &notes, &self.config),
-            None => self.ask.send(&notes, &self.config),
-        };
+        self.ask_hand(match question {
+            Some(question) => ask::Hand::Put(question.into()),
+            None => ask::Hand::Send,
+        })
+    }
+
+    /// A press or a key on the ask panel. As [`State::ask`].
+    #[must_use = "nothing answers unless it runs"]
+    pub fn ask_hand(&mut self, hand: ask::Hand) -> Option<ask::Job> {
+        let notes: Vec<(&str, &str, bool)> = self.notes.history().iter().map(|n| (n.card.app.as_str(), n.title.as_str(), n.urgent)).collect();
+        let before = self.ask.menu_view(&self.config.ask);
+        let job = self.ask.hand(hand, &notes, &self.config);
+        self.turn_list(before);
         self.mark_ask();
         job
+    }
+
+    /// The list over the ask panel comes or goes. `before`: what was there.
+    fn turn_list(&mut self, before: Option<ask::MenuView>) {
+        let (now, pace) = (self.now, self.config.motion.pace());
+        let chats = |view: &ask::MenuView| matches!(view, ask::MenuView::Chats { .. });
+        let open = self.ask.menu.as_ref().map(|m| m.list == ask::List::Chats);
+        match (before, open) {
+            (Some(view), None) => self.ask_over.iter_mut().for_each(|over| over.turn_out(view.clone(), now, pace)),
+            (before, Some(open)) if before.as_ref().map(chats) != Some(open) => {
+                self.ask_over = Some(ask::Over::turn_in(self.ask_over.take(), open, now, pace));
+            }
+            _ => {}
+        }
     }
 
     /// What it returns is the next thing to do for the same answer.
@@ -732,6 +765,11 @@ impl State {
         let pace = self.config.motion.pace();
         if let Some(panel) = self.sides.get_mut(&side).filter(|p| p.open) {
             panel.close(self.now, pace);
+            if side == Side::Left {
+                let before = self.ask.menu_view(&self.config.ask);
+                self.ask.menu = None;
+                self.turn_list(before);
+            }
             if side == Side::Right {
                 self.controls.focus = None;
                 self.typing = false;
@@ -905,6 +943,7 @@ impl State {
         self.tray_pop = None;
         let was = self.readout.take();
         let kept = was.as_ref().filter(|r| same(r)).cloned();
+        self.clock_pop = None;
         self.readout = Some(Readout {
             pinned: touch == Touch::Press,
             sample: was.and_then(|r| r.sample),
@@ -984,9 +1023,13 @@ impl State {
                         self.game_mode.let_go(part);
                     }
                 }
+                let rhythm = self.config.timer.rhythm;
                 self.config = config;
                 self.config_error = None;
-                self.agenda.pomodoro.tune(&self.config.pomodoro);
+                match rhythm == self.config.timer.rhythm {
+                    true => self.agenda.pomodoro.tune(rhythm),
+                    false => self.agenda.pomodoro.fit(self.config.timer.rhythm),
+                }
                 self.sync_colors();
                 if changes {
                     self.set_change(self.config.wallpaper.change);

@@ -4,7 +4,9 @@
 //! diff -> only surfaces whose view changed are redrawn.
 
 mod agenda;
+mod answer;
 mod ask;
+mod ask_lists;
 mod buttons;
 mod color;
 mod edge;
@@ -25,6 +27,7 @@ mod wall;
 mod wall_menu;
 mod tray;
 mod bar;
+mod clocks;
 mod game;
 mod grain;
 mod graph;
@@ -44,7 +47,7 @@ use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
-use hyprshell_core::ask::Chat;
+use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList};
 use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Config, Does, Look};
 use hyprshell_core::game_mode::Turn;
@@ -76,6 +79,7 @@ use hyprshell_core::wall::{Show, Want};
 use hyprshell_core::wall_menu::{self as wall_small, Button as WallButton, Hand as WallHand};
 use hyprshell_core::Side;
 use hyprshell_core::FocusedWindow;
+use hyprshell_core::clocks::{Clock, Do as Timed, Over};
 use hyprshell_core::readout::Touch;
 use hyprshell_core::vitals::{Vital, trace};
 use iced::{Color, Element, Subscription, Task, window};
@@ -245,6 +249,8 @@ pub enum Message {
     SideClose(Side),
     /// A hand on the ask panel.
     Ask(ask::Touch),
+    /// `copied` was said for long enough.
+    AskCopied,
     /// A piece of an answer, its end, or why there is none.
     AskReply(hyprshell_core::ask::Reply),
     /// The conversation of before the restart.
@@ -364,8 +370,11 @@ pub enum Message {
     AwakeHeld(Option<Arc<Awake>>),
     /// An attempt to connect this row of a little menu has ended.
     Joined(String, bool),
-    /// The agenda's timer: its face changes, or it is over.
-    Countdown,
+    /// A clock of the agenda: its face changes, or a round is over.
+    Beat,
+    /// The pointer on its cell in this monitor's bar, or on the clock over it.
+    TimerTouch(String, Touch),
+    Clock(hyprshell_core::clocks::Hand),
     /// The agenda's file is written.
     AgendaKept,
     /// The config file has this look now, or could not be written.
@@ -388,6 +397,8 @@ pub enum Own {
     Folder(PathBuf),
     /// The page of a song, for its title, and a search for its video.
     Song { page: Option<String>, video: String },
+    /// Begin the next round.
+    Round,
 }
 
 /// The list of notifications is written this long after it changed, with all
@@ -431,6 +442,8 @@ enum Role {
     Tray(bool),
     /// Above one cell of the bar. Another cell is another surface.
     Readout(Vital),
+    /// The agenda's clock, above its cell in the bar.
+    Clock,
     Wall,
     Quit,
     Game,
@@ -505,6 +518,18 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
         };
         Some(((r.output.clone(), Role::Readout(bar.vitals.get(r.index)?.vital)), place))
     });
+    let clock = vm.clock_pop.iter().filter_map(|c| {
+        let bar = vm.bars.get(&c.output).filter(|b| b.timer.is_some())?;
+        let right = bar.output.0 as f32 - clocks::POP_WIDTH;
+        let left = (bar::timer_middle(bar) - clocks::POP_WIDTH / 2.0).min(right).max(0.0).round() as i32;
+        let place = Place {
+            size: LayerSize::px(clocks::POP_WIDTH as u32, clocks::pop_height(c)),
+            anchor: Anchor::Bottom | Anchor::Left,
+            margin: Margin { left, ..lift },
+            zone: 0,
+        };
+        Some(((c.output.clone(), Role::Clock), place))
+    });
     let tray = vm.tray_pop.iter().filter_map(|t| {
         let ((width, height), left) = tray::place(t, vm.bars.get(&t.output)?);
         let place = Place { size: LayerSize::px(width, height), anchor: Anchor::Bottom | Anchor::Left, margin: Margin { left, ..lift }, zone: 0 };
@@ -551,7 +576,7 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
         })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    edges.chain(corners).chain(sides).chain(run).chain(wall_menu).chain(bars).chain(readout).chain(clock).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -561,6 +586,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Walls => a.wall_menu == b.wall_menu,
         Role::Bar => a.bars.get(name) == b.bars.get(name),
         Role::Readout(_) => a.readout == b.readout,
+        Role::Clock => a.clock_pop == b.clock_pop,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
         Role::Game => a.game == b.game,
@@ -778,16 +804,13 @@ impl App {
         if self.state.set_clock(std::time::SystemTime::now()) && !matches!(message, Message::Tick) {
             return Task::batch([self.reconcile(), self.update(message)]);
         }
-        // So is the end of the countdown.
-        if let Some(mut note) = self.state.ring() {
-            toasts::cut(&mut note);
-            return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
-        }
-        if let Some((mut note, sound)) = self.state.pomodoro_over() {
+        // So is the end of a round.
+        if let Some(Over { mut note, sound }) = self.state.clock_over() {
             toasts::cut(&mut note);
             if let Some(Err(e)) = sound.map(|argv| apps::spawn(&argv)) {
-                tracing::warn!("pomodoro: {e}");
+                tracing::warn!("timer: {e}");
             }
+            self.own_notes.insert(note.id, Own::Round);
             return Task::batch([say(note), self.keep_agenda(), self.update(message)]);
         }
         // Looked at with every message too: a bar may have come in sight.
@@ -1014,14 +1037,9 @@ impl App {
                 let order = self.state.press_tile(if command == Command::GameMode { Tile::GameMode } else { Tile::Flashbang });
                 self.obey(order)
             }
-            Message::Ctl(command @ (Command::Pomodoro(_) | Command::Stopwatch(_) | Command::Lap)) => {
-                let mut note = match command {
-                    Command::Pomodoro(go) => self.state.pomodoro(go),
-                    Command::Stopwatch(go) => self.state.stopwatch(go),
-                    _ => self.state.lap(),
-                };
-                toasts::cut(&mut note);
-                Task::batch([self.reconcile(), self.keep_agenda(), say(note)])
+            Message::Ctl(Command::Timer(clock, what)) => {
+                let order = self.state.clock(clock, what);
+                self.obey(order)
             }
             Message::Vitals(readings) => {
                 self.state.set_vitals(readings);
@@ -1030,6 +1048,14 @@ impl App {
             Message::Vital(output, vital, touch) => {
                 self.state.touch_vital(&output, vital, touch);
                 self.reconcile()
+            }
+            Message::TimerTouch(output, touch) => {
+                self.state.touch_timer(&output, touch);
+                self.reconcile()
+            }
+            Message::Clock(hand) => {
+                let order = self.state.clock_hand(hand);
+                self.obey(order)
             }
             Message::Weather(asked, answer, more) => {
                 self.state.weather_came(&asked, answer, more);
@@ -1040,6 +1066,10 @@ impl App {
                 self.reconcile()
             }
             Message::Media(media) => {
+                // The lock shows the same one, and has only this to know it by.
+                if let Some(player) = media.current().filter(|now| self.state.media.current().is_none_or(|was| was.key != now.key)) {
+                    media::remember(&player.key);
+                }
                 self.state.set_media(media);
                 self.reconcile()
             }
@@ -1252,6 +1282,9 @@ impl App {
                     let order = self.state.agenda_key(key);
                     return self.obey(order);
                 }
+                if let Some(key) = digit(&event).filter(|_| self.in_ask_list(id)) {
+                    return self.update(ask_hand(AskHand::Digit(key)));
+                }
                 let message = match self.names.get(&id) {
                     Some((_, Role::Game)) => game_key(event, id),
                     Some((_, Role::Snip)) => snip::input(&event).map(|input| Message::SnipInput(id, input)),
@@ -1274,6 +1307,7 @@ impl App {
             Message::Arrow(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Right)))) => {
                 self.update(Message::Across(id, -by))
             }
+            Message::Arrow(id, by) if self.in_ask_list(id) => self.update(ask_hand(AskHand::Move(by))),
             Message::Arrow(id, by) => {
                 match (self.names.get(&id), self.state.open_quit_mut()) {
                     (Some((_, Role::Run)), _) => return self.update(Message::RunDo(Do::Step(by))),
@@ -1288,6 +1322,7 @@ impl App {
             // It moves no slider.
             Message::Tab(id, by) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Across(by))),
+                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Move(by))),
                 Some((_, Role::Side(Side::Left))) => {
                     self.state.ask.complete();
                     Task::batch([self.reconcile(), focus_ask(), iced::widget::operation::move_cursor_to_end(ask::FIELD)])
@@ -1314,7 +1349,10 @@ impl App {
             Message::Enter(id) => match self.names.get(&id) {
                 Some((_, Role::Run)) => self.update(Message::RunDo(Do::Enter)),
                 Some((_, Role::Quit)) => self.quit_pick(),
-                Some((_, Role::Side(Side::Left))) => self.update(Message::Ask(ask::Touch::Send)),
+                Some((_, Role::Side(Side::Left))) => {
+                    let hand = if self.state.ask.menu.is_some() { AskHand::Enter } else { AskHand::Send };
+                    self.update(ask_hand(hand))
+                }
                 _ => Task::none(),
             },
             Message::Delete(id) => match self.names.get(&id) {
@@ -1548,19 +1586,34 @@ impl App {
                 };
                 Task::batch([self.reconcile(), then])
             }
-            Message::Ask(touch) => {
-                let job = match touch {
-                    ask::Touch::Type(text) => {
-                        self.state.ask.field = text;
-                        return self.reconcile();
-                    }
-                    ask::Touch::Pick(question) => self.state.ask(Some(question)),
-                    ask::Touch::Send => self.state.ask(None),
-                };
+            Message::Ask(ask::Touch::Link(url)) => {
+                if let Err(e) = apps::spawn(&["xdg-open".into(), url]) {
+                    tracing::warn!("a link of an answer: {e}");
+                }
+                focus_ask()
+            }
+            Message::Ask(ask::Touch::Copy(id, block)) => {
+                let Some(text) = self.state.ask.text(id, block) else { return Task::none() };
+                let _ = self.state.ask_hand(AskHand::Copied(Some((id, block))));
+                let said = Task::perform(tokio::time::sleep(COPIED), |()| Message::AskCopied);
+                Task::batch([self.reconcile(), iced::clipboard::write(text), focus_ask(), said])
+            }
+            Message::AskCopied => {
+                let _ = self.state.ask_hand(AskHand::Copied(None));
+                self.reconcile()
+            }
+            Message::Ask(ask::Touch::Hand(hand)) => {
+                // What stands in the thread, or comes to stand at its end.
+                let down = matches!(hand, AskHand::Pick(_) | AskHand::Send | AskHand::Again | AskHand::Chat(_) | AskHand::Enter | AskHand::Run(..));
+                let types = matches!(hand, AskHand::Type(_) | AskHand::Find(_));
+                let job = self.state.ask_hand(hand);
                 let answer = self.answer(job);
-                // Back to the end, wherever the thread was scrolled to.
-                let end = iced::widget::operation::scroll_to(ask::THREAD, iced::widget::operation::AbsoluteOffset { x: 0.0, y: 0.0 });
-                Task::batch([self.reconcile(), focus_ask(), end, answer])
+                let end = match down {
+                    true => iced::widget::operation::snap_to(ask::THREAD, iced::widget::operation::RelativeOffset::END),
+                    false => Task::none(),
+                };
+                let focus = if types { Task::none() } else { self.focus_asked() };
+                Task::batch([self.reconcile(), focus, end, answer])
             }
             Message::AskReply(reply) => {
                 let job = self.state.ask_reply(reply);
@@ -1578,12 +1631,11 @@ impl App {
             }
             Message::Page(id, by) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => scroll_ask(id, by as f32 * ask::PAGE),
             Message::Fresh(id) if matches!(self.names.get(&id), Some((_, Role::Side(Side::Left)))) => {
-                let job = self.state.ask(Some("/clear"));
-                let answer = self.answer(job);
-                Task::batch([self.reconcile(), answer])
+                self.update(ask_hand(AskHand::New))
             }
             // A click beside the field takes its focus; it is for typing.
             Message::Pressed(id) => match self.names.get(&id) {
+                Some((_, Role::Side(Side::Left))) if self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Close)),
                 Some((_, Role::Side(Side::Left))) => focus_ask(),
                 _ => Task::none(),
             },
@@ -1831,6 +1883,7 @@ impl App {
                 self.telling = false;
                 self.tell_others()
             }
+            Message::Escape(id) if self.in_ask(id) && self.state.ask.menu.is_some() => self.update(ask_hand(AskHand::Close)),
             Message::Escape(id) => {
                 match self.names.get(&id) {
                     Some((_, Role::Run)) => self.state.close_run(),
@@ -1869,7 +1922,7 @@ impl App {
                 self.state.paint_tick(self.epoch.elapsed());
                 self.reconcile()
             }
-            Message::Tick | Message::Motion | Message::Wake | Message::Countdown => self.reconcile(),
+            Message::Tick | Message::Motion | Message::Wake | Message::Beat => self.reconcile(),
             Message::Redraw(_) => Task::none(),
             // Injected by `to_layer_message`; the runtime consumes them.
             _ => Task::none(),
@@ -2036,6 +2089,7 @@ impl App {
         let provider = self.state.provider;
         let notes = self.notes_read.then(|| self.state.notes.history().to_vec());
         let chat = self.chat_read.then(|| self.state.ask.chat());
+        let asks = self.state.config.ask.clone();
         let run = move || {
             let failed = |title: &str, e: String| {
                 tracing::error!("{}: {title}: {e}", action.name());
@@ -2058,8 +2112,8 @@ impl App {
                 }
             }
             if action.ends() {
-                if let (Some(chat), Some(path)) = (chat, Chat::path()) {
-                    keep_chat(&path, &chat);
+                if let Some(chat) = chat {
+                    keep_chat(&chat, &asks);
                 }
                 if let (Some(notes), Some(path)) = (notes, history::path()) {
                     keep_notes(&path, &notes);
@@ -2371,7 +2425,8 @@ impl App {
             }
             Order::Save => {
                 let orders = self.state.follow_game_mode();
-                Task::batch([self.keep_look(), self.obey_all(orders)])
+                // Another rhythm changes a round that stands.
+                Task::batch([self.keep_look(), self.keep_agenda(), self.obey_all(orders)])
             }
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
@@ -2404,6 +2459,25 @@ impl App {
             });
         });
         Task::run(rx, Message::AskReply)
+    }
+
+    fn in_ask(&self, id: window::Id) -> bool {
+        matches!(self.names.get(&id), Some((_, Role::Side(Side::Left))))
+    }
+
+    /// The keys belong to the list of models or of tools.
+    fn in_ask_list(&self, id: window::Id) -> bool {
+        self.in_ask(id) && self.state.ask.menu.as_ref().is_some_and(|m| m.list != AskList::Chats)
+    }
+
+    /// Give the keyboard to what is typed in now; a list of models or tools
+    /// has no field, and takes it from the one below.
+    fn focus_asked(&self) -> Task<Message> {
+        iced::widget::operation::focus(match self.state.ask.menu.as_ref().map(|m| m.list) {
+            None => ask::FIELD,
+            Some(AskList::Chats) => ask_lists::FIND,
+            Some(_) => "nothing",
+        })
     }
 
     fn in_colors(&self, id: window::Id) -> bool {
@@ -2554,6 +2628,7 @@ impl App {
 
     /// Tell the senders what became of their notifications.
     fn tell(&mut self, signals: &[Signal]) -> Task<Message> {
+        let mut kept = Task::none();
         // The shell's own are nobody else's business.
         for signal in signals {
             match signal {
@@ -2574,6 +2649,10 @@ impl App {
                             tracing::error!("song: {e}");
                         }
                     }
+                    Some(Own::Round) => {
+                        self.state.clock(Some(Clock::Pomodoro), Timed::Start);
+                        kept = self.keep_agenda();
+                    }
                     None => {}
                 },
                 Signal::Closed { id, .. } => {
@@ -2587,7 +2666,7 @@ impl App {
         if let Some(server) = &self.notes_server {
             server.emit(signals);
         }
-        self.reconcile()
+        Task::batch([self.reconcile(), kept])
     }
 
     /// Hyprland gives the keyboard to the window below when a surface that had
@@ -2685,7 +2764,7 @@ impl App {
                             size: place.size,
                             layer: match key.1 {
                                 Role::Wall => Layer::Background,
-                                Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
+                                Role::Edge | Role::Bar | Role::Readout(_) | Role::Clock => Layer::Top,
                                 // The tray's sheets lie where the control menu may be, and over it.
                                 Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
                             },
@@ -2750,11 +2829,12 @@ impl App {
             self.notes_keeping = true;
             tasks.push(keep_notes_soon(self.state.notes.changes()));
         }
-        if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() && let Some(path) = Chat::path() {
+        if self.chat_read && !self.chat_keeping && self.chat_kept != self.state.ask.changes() {
             self.chat_keeping = true;
             self.chat_kept = self.state.ask.changes();
             let chat = self.state.ask.chat();
-            tasks.push(blocking(move || keep_chat(&path, &chat)).map(|()| Message::ChatKept));
+            let asks = self.state.config.ask.clone();
+            tasks.push(blocking(move || keep_chat(&chat, &asks)).map(|()| Message::ChatKept));
         }
         // It went while a key or a button was still down.
         if self.vm.colors && !new.colors && self.state.colors_changed() {
@@ -2782,6 +2862,7 @@ impl App {
             Role::Bar => self.vm.bars.get(name).map(|bar| {
                 let on_vital = |vital, touch| Message::Vital(name.clone(), vital, touch);
                 let on_media = |what| Message::MediaDo(None, what);
+                let on_timer = |touch| Message::TimerTouch(name.clone(), touch);
                 let on_wheel = {
                     let name = name.clone();
                     move |part, up| match part {
@@ -2794,7 +2875,7 @@ impl App {
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, Message::Workspace, on_vital, on_media, on_timer, Message::Ctl(Command::Timer(None, Timed::Toggle)), Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2807,6 +2888,7 @@ impl App {
                 Some(edge::view(enter, None, wheel))
             }
             Role::Readout(_) => self.vm.readout.as_ref().map(readout::view),
+            Role::Clock => self.vm.clock_pop.as_ref().map(|c| clocks::pop(c, Message::Clock, |touch| Message::TimerTouch(name.clone(), touch))),
             Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close))),
             Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
                 let output = name.as_str();
@@ -2918,12 +3000,8 @@ impl App {
                 true => Subscription::batch([subscriptions::net(), subscriptions::bluetooth()]),
                 false => Subscription::none(),
             },
-            match &self.vm.countdown {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
-                None => Subscription::none(),
-            },
-            match &self.vm.pomodoro {
-                Some((timer, seen)) => subscriptions::countdown(timer.clone(), *seen),
+            match self.vm.beat {
+                Some(at) => subscriptions::beat(at),
                 None => Subscription::none(),
             },
             match self.vm.quit.as_ref().is_some_and(|q| q.open) {
@@ -2969,6 +3047,9 @@ impl App {
 // shortcut: a fixed 120 per second, not the output's refresh rate; the
 // compositor's frame callback still limits what is presented.
 const MOTION_FRAME: Duration = Duration::from_micros(8333);
+
+/// How long a button says `copied`.
+const COPIED: Duration = Duration::from_millis(1200);
 
 /// Hyprland's events say that something changed, not what it is now: ask.
 fn keyboard(role: Role) -> KeyboardInteractivity {
@@ -3097,10 +3178,11 @@ fn keep_notes(path: &std::path::Path, notes: &[Note]) {
     }
 }
 
-/// Blocking.
-fn keep_chat(path: &std::path::Path, chat: &Chat) {
-    if let Err(e) = chat.save(path) {
-        tracing::error!("{}: {e}", path.display());
+/// What goes on after a restart, and its file among the chats. Blocking.
+fn keep_chat(chat: &Chat, settings: &hyprshell_core::ask::Settings) {
+    let after = Chat::path().map_or(Ok(()), |path| chat.save(&path));
+    if let Err(e) = after.and(chat.keep(settings)) {
+        tracing::error!("the conversation is not kept: {e}");
     }
 }
 
@@ -3317,14 +3399,24 @@ fn focus_walls() -> Task<Message> {
     iced::widget::operation::focus(wall_menu::ID)
 }
 
+fn ask_hand(hand: AskHand) -> Message {
+    Message::Ask(ask::Touch::Hand(hand))
+}
+
+/// A digit that was pressed alone.
+fn digit(event: &iced::Event) -> Option<usize> {
+    use iced::keyboard::{Event::KeyPressed, Key};
+    let iced::Event::Keyboard(KeyPressed { key: Key::Character(c), modifiers, repeat: false, .. }) = event else { return None };
+    c.parse().ok().filter(|_| modifiers.is_empty())
+}
+
 fn focus_ask() -> Task<Message> {
     iced::widget::operation::focus(ask::FIELD)
 }
 
 /// Down the thread by this much.
 fn scroll_ask(id: window::Id, by: f32) -> Task<Message> {
-    // Counted from the end, where the thread is held.
-    let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: -by };
+    let by = iced::widget::operation::AbsoluteOffset { x: 0.0, y: by };
     // The widgets are not drawn again by themselves.
     Task::batch([iced::widget::operation::scroll_by(ask::THREAD, by), Task::done(Message::Redraw(id))])
 }

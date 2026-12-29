@@ -2,14 +2,15 @@
 //! before anything touches the GPU.
 
 use crate::apps::Row;
-use crate::ask::{Exchange, Proposal, Who};
+use crate::ask::{self, Did, MenuView};
 use crate::mark::{Mark, MarkView};
 use crate::media::{self, MediaView};
 use crate::run::{Held, Mini};
 use crate::side::{Frame, Panel, Side};
 use crate::color_menu::{ColorMenu, ColorView};
 use crate::config::{Starts, SwirlMode};
-use crate::agenda::{Page, Tab, Timer};
+use crate::agenda::Page;
+use crate::clocks::{ClockView, TimerCell};
 use crate::controls::{Line, Slider, Tile, TileView};
 use crate::little::LittleView;
 use crate::game::{Extent, Shape, Spot, SystemView, Tool};
@@ -67,6 +68,8 @@ pub struct ViewModel {
     pub game: Option<Arc<GameView>>,
     /// The readout above a vital, on one monitor.
     pub readout: Option<ReadoutView>,
+    /// The agenda's clock over a bar, on one monitor.
+    pub clock_pop: Option<ClockPopView>,
     /// The system card or a readout is on screen: sample the machine.
     pub machine: bool,
     /// The mixer is on screen: listen to the sound server.
@@ -91,11 +94,9 @@ pub struct ViewModel {
     pub colors: bool,
     /// A little menu looks for networks or devices.
     pub scanning: bool,
-    /// The agenda's timer while it runs, and whether its face is on screen:
-    /// that changes every second, else only the end matters.
-    pub countdown: Option<(Timer, bool)>,
-    /// The same for the pomodoro.
-    pub pomodoro: Option<(Timer, bool)>,
+    /// When a clock of the agenda next needs the shell: a number in sight
+    /// changes, or a round is over. `None` while neither can happen.
+    pub beat: Option<SystemTime>,
     /// Something is moving: frames are wanted until it stands.
     pub motion: bool,
     /// The vitals to sample once per second. `None` while no bar can be seen.
@@ -163,6 +164,14 @@ pub struct VitalView {
     pub trace: Trace,
     /// Its readout is open.
     pub open: bool,
+}
+
+/// The agenda's clock above its cell in a bar.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ClockPopView {
+    pub output: String,
+    pub palette: Palette,
+    pub clock: ClockView,
 }
 
 /// The readout above a vital.
@@ -276,6 +285,8 @@ pub struct BarView {
     pub tray: Option<TrayView>,
     /// How long a recording has been running.
     pub recording: Option<String>,
+    /// A clock of the agenda is under way.
+    pub timer: Option<TimerCell>,
     /// `11:39`.
     pub time: String,
     /// `mon 28 dec`.
@@ -590,20 +601,96 @@ pub struct SideView {
 #[derive(Clone, PartialEq, Debug)]
 pub struct AskView {
     pub field: String,
-    /// There is something to send.
-    pub send: bool,
-    pub thread: Vec<Exchange>,
-    // From here on nothing shows it yet: it waits for its design.
-    pub backend: Who,
-    /// The model that was chosen; empty: none was.
-    pub model: String,
-    /// Ollama's models and the kept conversations, as last listed.
-    pub models: Vec<String>,
-    pub chats: Vec<String>,
-    /// What waits for an approval.
-    pub proposals: Vec<Proposal>,
-    /// The commands that fit what is typed, with what each does.
+    /// The word beside the field: `send` when there is something to send,
+    /// `stop` while an answer comes.
+    pub send: Option<&'static str>,
+    /// What the conversation is called, between `chats` and `new`.
+    pub title: Option<String>,
+    /// Empty: the caption, the questions and the antenna show.
+    pub thread: Vec<ExchangeView>,
+    /// The model that answers, and how long it thinks.
+    pub model: (String, &'static str),
+    /// `4 tools`.
+    pub tools: String,
+    /// The list that lies over the panel, and how far it is away: 0 there.
+    pub menu: Option<(MenuView, f32)>,
+    /// What says `copied`.
+    pub copied: Option<(usize, Option<usize>)>,
+    /// The commands that fit what is typed, with what each does. Nothing
+    /// draws them: the design has no place for them.
     pub commands: Vec<(&'static str, &'static str)>,
+}
+
+/// A question and its answer, as the thread draws them.
+#[derive(Clone, PartialEq, Debug)]
+pub struct ExchangeView {
+    pub id: usize,
+    pub question: String,
+    /// What was done for the answer, above it.
+    pub did: Vec<Did>,
+    /// Nothing of the answer is there yet.
+    pub loading: bool,
+    /// The same `Arc` for as long as the answer does not change.
+    pub blocks: Arc<Vec<ask::md::Block>>,
+    /// Why the answer ended early, in one line.
+    pub error: Option<String>,
+    /// What waits for a yes or a no, under what there is of the answer.
+    pub permits: Vec<PermitView>,
+    /// `copy` and `again` stand under it: the last answer, once it has ended
+    /// and wants nothing more.
+    pub last: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct PermitView {
+    /// For [`ask::Hand::Permit`].
+    pub number: usize,
+    /// `wants to run`.
+    pub caption: &'static str,
+    /// What would be done, in full.
+    pub shown: String,
+    /// The word that says yes.
+    pub yes: &'static str,
+    /// `always` is there to be said.
+    pub always: bool,
+}
+
+impl AskView {
+    fn of(state: &State) -> Self {
+        let (a, settings) = (&state.ask, &state.config.ask);
+        let last = a.thread().last().map(|e| e.id);
+        let permit = |p: &ask::Proposal| PermitView { number: p.number, caption: p.what.caption(), shown: p.what.shown(), yes: p.what.yes(), always: p.what.may_always() };
+        let over = state.ask_over.as_ref();
+        let menu = a.menu_view(settings).or_else(|| over?.leaving(state.now).cloned());
+        let exchange = |e: &ask::Exchange| {
+            let permits: Vec<PermitView> = a.proposals().iter().filter(|p| p.exchange == e.id).map(permit).collect();
+            let ended = e.status != ask::Status::Pending;
+            ExchangeView {
+                id: e.id,
+                question: e.question.clone(),
+                did: e.did.clone(),
+                loading: e.loading() && permits.is_empty(),
+                blocks: e.blocks().clone(),
+                error: match &e.status {
+                    ask::Status::Failed(error) => Some(error.to_string()),
+                    _ => None,
+                },
+                permits,
+                last: ended && last == Some(e.id) && !e.answer.is_empty() && !a.proposals().iter().any(|p| p.exchange == e.id && p.asked),
+            }
+        };
+        Self {
+            field: a.field.clone(),
+            send: if a.busy() { Some("stop") } else { a.can_send().then_some("send") },
+            title: a.title().map(Into::into),
+            thread: a.thread().iter().map(exchange).collect(),
+            model: a.model_label(settings),
+            tools: a.tools_label(settings),
+            menu: menu.map(|view| (view, over.map_or(0.0, |o| o.away.value(state.now)))),
+            copied: a.copied,
+            commands: a.commands(),
+        }
+    }
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -698,17 +785,7 @@ impl ViewModel {
                     open: panel.open,
                     typing: *side == Side::Right
                         && (state.typing || menu.as_ref().is_some_and(|m| m.typing()) || panel.color_shown() && state.color.as_ref().is_some_and(ColorMenu::typing)),
-                    ask: (*side == Side::Left).then(|| AskView {
-                        field: state.ask.field.clone(),
-                        send: state.ask.can_send(),
-                        thread: state.ask.thread().to_vec(),
-                        backend: state.config.ask.backend,
-                        model: state.config.ask.chosen().into(),
-                        models: state.ask.models().to_vec(),
-                        chats: state.ask.chats().to_vec(),
-                        proposals: state.ask.proposals().to_vec(),
-                        commands: state.ask.commands(),
-                    }),
+                    ask: (*side == Side::Left).then(|| AskView::of(state)),
                     mark: panel.page.mark.as_ref().and_then(Mark::view),
                     control: (*side == Side::Right && fade < 1.0).then(|| control(state, &panel.output)),
                     fade,
@@ -759,6 +836,7 @@ impl ViewModel {
                         tray: state.tray_view(name),
                         notes,
                         recording: recording.clone(),
+                        timer: state.timer_cell(name).filter(|_| !monitor.fullscreen),
                         time: format!("{:02}:{:02}", state.time.hour, state.time.minute),
                         date: state.date.format("%a %-d %b").to_string().to_lowercase(),
                         weather: state.weather.clone(),
@@ -967,6 +1045,7 @@ impl ViewModel {
             || state.controls.menu.as_ref().is_some_and(|m| m.running(now))
             || state.scenes.values().any(|scene| scene.running(now))
             || state.wall_menu.as_ref().is_some_and(|m| m.running(now))
+            || state.ask_over.as_ref().is_some_and(|o| o.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
@@ -989,6 +1068,8 @@ impl ViewModel {
                 facts: r.facts(),
             })
         });
+        let clock_pop = state.clock_pop.as_ref().map(|p| ClockPopView { output: p.output.clone(), palette: palette.clone(), clock: state.clock_view() });
+        let wake = wake.into_iter().chain(state.clock_leaves()).min();
         let (machine, audio) = (state.game_shows(Tool::System) || readout.is_some(), state.game_shows(Tool::Mixer));
         let wake = wake.into_iter().chain(state.weather_at()).min();
         let links = state.visible && !bars.is_empty();
@@ -1000,11 +1081,6 @@ impl ViewModel {
         let menu = state.controls.menu.as_ref();
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
-        let timer = &state.agenda.timer;
-        let countdown = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Timer));
-        let timer = &state.agenda.pomodoro.timer;
-        let pomodoro = timer.running().then(|| (timer.clone(), control && state.agenda.tab == Tab::Pomodoro));
-        let motion = motion || control && state.agenda.tab == Tab::Stopwatch && state.agenda.stopwatch.running();
         let tray = hosts_tray(state);
         let (polkit, auth) = (answers_polkit(), state.polkit.view());
         let osk = state.osk.as_ref().map(|k| k.view());
@@ -1019,7 +1095,7 @@ impl ViewModel {
         let corners = state.corners().cloned().collect();
         let weather = state.weather_more.clone().filter(|_| state.visible && weather::more_shown());
         let layout = state.layout.clone().filter(|_| state.visible && layout::shown());
-        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, countdown, pomodoro, motion, sample, trace, tray, tray_pop, away, media, polkit, auth, osk, answered: state.answered }
+        Self { weather, layout, osd, edges, corners, over: state.bar_hides(), bottom_corners: state.config.corners.bottom, tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, trace, tray, tray_pop, away, media, polkit, auth, osk, answered: state.answered }
     }
 }
 
@@ -1646,10 +1722,11 @@ mod tests {
         let key = ("DP-2".to_string(), Side::Left);
         s.open_side(Side::Left, "DP-2");
         s.ask.field = "why".into();
-        assert!(s.view_model().sides[&key].ask.as_ref().unwrap().send);
+        assert_eq!(s.view_model().sides[&key].ask.as_ref().unwrap().send, Some("send"));
         let Some(Job::Assistant(request)) = s.ask(None) else { panic!() };
         let ask = s.view_model().sides[&key].ask.clone().unwrap();
-        assert!(!ask.send && ask.field.is_empty() && ask.thread[0].loading());
+        assert!(ask.send == Some("stop") && ask.field.is_empty() && ask.thread[0].loading && !ask.thread[0].last);
+        assert_eq!((ask.title.as_deref(), ask.model.0.as_str(), ask.tools.as_str(), &ask.menu), (Some("why"), "ollama", "4 tools", &None));
         s.close_side(Side::Left);
         s.advance(Duration::from_secs(4));
         assert!(s.view_model().sides.is_empty());
@@ -1660,9 +1737,70 @@ mod tests {
         s.open_side(Side::Left, "DP-2");
         assert!(!s.view_model().answered);
         let e = &s.view_model().sides[&key].ask.clone().unwrap().thread[0];
-        assert_eq!((e.answer.as_str(), &e.status), ("because", &Status::Done));
+        assert_eq!((s.ask.thread()[0].answer.as_str(), &s.ask.thread()[0].status), ("because", &Status::Done));
+        assert!(e.last && e.error.is_none() && e.blocks.len() == 1 && e.permits.is_empty());
+        // The view keeps the answer's own blocks: an answer that stands is not compared letter by letter.
+        assert!(Arc::ptr_eq(&e.blocks, &s.view_model().sides[&key].ask.as_ref().unwrap().thread[0].blocks));
+        assert!(s.ask(Some("/approve")).is_none());
+        let thread = s.view_model().sides[&key].ask.clone().unwrap().thread;
+        assert!(!thread[0].last && thread[1].last);
         s.open_side(Side::Right, "DP-2");
         assert_eq!(s.view_model().sides[&("DP-2".to_string(), Side::Right)].ask, None);
+    }
+
+    #[test]
+    fn a_list_over_ask_slides_in_and_turns_around_and_goes_with_the_panel() {
+        use crate::ask::{Hand, List};
+        let mut s = state();
+        let key = ("DP-2".to_string(), Side::Left);
+        let ms = Duration::from_millis;
+        s.open_side(Side::Left, "DP-2");
+        s.advance(Duration::from_secs(9));
+        let at = |s: &State| s.view_model().sides[&key].ask.as_ref().unwrap().menu.as_ref().map(|(view, away)| (matches!(view, MenuView::Chats { .. }), *away));
+        let now = s.now;
+        assert!(!s.view_model().motion);
+        let _ = s.ask_hand(Hand::Open(List::Chats));
+        assert_eq!(at(&s), Some((true, 1.0)));
+        assert!(s.view_model().motion);
+        s.advance(now + ms(40));
+        let halfway = at(&s).unwrap().1;
+        assert!(halfway > 0.0 && halfway < 1.0);
+        // It leaves from where it is, and comes back from there too.
+        let _ = s.ask_hand(Hand::Close);
+        assert_eq!(at(&s), Some((true, halfway)));
+        s.advance(now + ms(80));
+        let leaving = at(&s).unwrap().1;
+        assert!(leaving > halfway);
+        let _ = s.ask_hand(Hand::Open(List::Chats));
+        assert_eq!(at(&s), Some((true, leaving)));
+        s.advance(now + ms(400));
+        assert_eq!(at(&s), Some((true, 0.0)));
+        assert!(!s.view_model().motion);
+        // Another list has its own way in.
+        let _ = s.ask_hand(Hand::Open(List::Tools));
+        assert_eq!(at(&s), Some((false, 1.0)));
+        s.advance(now + ms(800));
+        s.close_side(Side::Left);
+        assert_eq!(at(&s), Some((false, 0.0)));
+        s.advance(now + ms(1000));
+        assert_eq!(at(&s), None);
+        assert!(s.ask.menu.is_none());
+    }
+
+    #[test]
+    fn what_waits_for_a_yes_does_not_say_loading() {
+        use crate::ask::{Event, Job, Reply};
+        let mut s = state();
+        s.open_side(Side::Left, "DP-2");
+        let Some(Job::Assistant(request)) = s.ask(Some("clean up")) else { panic!() };
+        let call = serde_json::json!({ "function": { "name": "run_command", "arguments": { "arguments": ["ls", "-l"] } } });
+        for event in [Event::Piece("shall i?".into()), Event::Calls(vec![call]), Event::Done] {
+            assert!(s.ask_reply(Reply { id: request.id, event }).is_none());
+        }
+        let ask = s.view_model().sides[&("DP-2".to_string(), Side::Left)].ask.clone().unwrap();
+        assert_eq!((ask.thread[0].loading, ask.thread[0].permits.len(), ask.send), (false, 1, None));
+        assert!(!ask.thread[0].last, "it is not over");
+        assert_eq!((ask.thread[0].permits[0].shown.as_str(), ask.thread[0].permits[0].always), ("ls -l", true));
     }
 
     #[test]
@@ -2597,7 +2735,7 @@ mod tests {
         let vm = s.view_model();
         assert!(vm.bars.is_empty() && vm.walls.is_empty() && vm.sides.is_empty() && vm.snips.is_empty());
         assert_eq!((vm.run, vm.quit, vm.game, vm.toasts), (None, None, None, None));
-        assert_eq!((vm.paint, vm.wake, vm.sample, vm.countdown), (None, None, None, None));
+        assert_eq!((vm.paint, vm.wake, vm.sample, vm.beat), (None, None, None, None));
         assert_eq!([vm.tick, vm.motion, vm.trace, vm.machine, vm.audio, vm.control, vm.colors, vm.scanning], [false; 8]);
     }
 
@@ -2615,18 +2753,5 @@ mod tests {
         assert_eq!((wall.time.as_str(), wall.day.as_str()), ("07:30", "tuesday"));
         // A clock that is put back counts too.
         assert!(s.set_clock(at(28, 23, 10, 5)));
-    }
-
-    #[test]
-    fn the_end_of_the_timer_is_a_card_also_in_quiet() {
-        let mut s = state();
-        s.notes.set_quiet(true);
-        s.agenda.timer.start(s.unix);
-        assert_eq!(s.ring(), None);
-        s.unix += Duration::from_secs(25 * 60);
-        let over = s.ring().expect("it rings");
-        let _ = s.note_arrived(over, None);
-        assert_eq!(s.view_model().toasts.unwrap().cards.len(), 1);
-        assert_eq!(s.ring(), None, "once");
     }
 }

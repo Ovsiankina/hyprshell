@@ -1,17 +1,22 @@
-//! What hangs in the ask panel: the questions to pick from, the thread and
-//! the field. `side.rs` slides each of them and draws the frame over them.
+//! What hangs in the ask panel: `chats` and `new`, the questions to pick
+//! from, the thread, and the field with the two buttons under it. `side.rs`
+//! slides each of them and draws the frame over them; the lists that lie over
+//! all of it are `ask_lists.rs`, an answer is `answer.rs`.
 
+use crate::answer::{self, Follow, Inks};
 use crate::face::Face;
-use crate::lettering::{chip, faded, ink, words};
+use crate::icons;
+use crate::lettering::{chip, faded, icon, ink, known_width, words};
 use crate::plate::Plate;
 use hyprshell_core::Rgba;
-use hyprshell_core::ask::{Exchange, QUESTIONS, Status};
+use hyprshell_core::ask::{Did, Hand, Icon, List, MenuView, QUESTIONS, Verdict};
+use hyprshell_core::notify::fit;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::view::{AskView, SideView};
+use hyprshell_core::view::{AskView, ExchangeView, PermitView, SideView};
 use iced::alignment::{Horizontal, Vertical};
 use iced::widget::scrollable::{self, Direction, Rail, Scrollbar, Scroller};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Column, Space, container, row, shader, stack, text, text_input};
+use iced::widget::{Column, Space, column, container, row, shader, stack, text, text_input};
 use iced::{Background, Border, Color, Element, Font, Length, Padding};
 
 /// The widget to focus as soon as the surface opens.
@@ -25,88 +30,117 @@ pub const PAGE: f32 = 8.0 * SCROLL;
 /// What a hand does here.
 #[derive(Clone, Debug)]
 pub enum Touch {
-    Type(String),
-    Pick(&'static str),
-    Send,
+    Hand(Hand),
+    /// `copy`: an answer, or one of its blocks.
+    Copy(usize, Option<usize>),
+    /// A link in an answer.
+    Link(String),
 }
 
 /// Everything starts right of the slits.
-const LEFT: f32 = 32.0;
-const CAPTION: (f32, f32) = (136.0, 24.0);
+pub const LEFT: f32 = 32.0;
+const TOP_H: f32 = 34.0;
 /// The questions' plate and what it stands under.
-const QUESTIONS_Y: f32 = 33.0;
+const QUESTIONS_Y: f32 = 81.0;
+const CAPTION_Y: f32 = 49.0;
 const ROW: f32 = 32.0;
 const PAD: f32 = 8.0;
-const FIELD_H: f32 = 52.0;
+/// The field's plate: the field, and under it the two buttons.
+const FIELD_H: f32 = 86.0;
 const INPUT_H: f32 = 44.0;
+const CELL_H: f32 = 28.0;
 /// Between two messages.
 const GAP: f32 = 12.0;
+/// As wide as an answer is.
+const INNER: f32 = 340.0;
 const RING: f32 = 3.0;
-/// Plate slots: the frame has 10; every message has one from 40.
+const SM: (f32, f32) = (20.0, 30.0);
+/// Plate slots: the frame has 10 and 11, the lists have 50 to 69; every
+/// message has one from 100, and what waits for a yes from 5000.
 const CAPTION_SLOT: u32 = 20;
 const ROW_SLOT: u32 = 21;
-const SEND_SLOT: u32 = 30;
-const RING_SLOT: u32 = 31;
-const MESSAGE_SLOT: u32 = 40;
+const WORD_SLOT: u32 = 30;
+const RING_SLOT: u32 = 40;
+const CELL_SLOT: u32 = 41;
+const MESSAGE_SLOT: u32 = 100;
+const PERMIT_SLOT: u32 = 5000;
 
 /// Top and bottom of the thread in a body of this height.
-pub fn thread(h: f32) -> (f32, f32) {
-    (QUESTIONS_Y + 2.0 * PAD + ROW * QUESTIONS.len() as f32, h - FIELD_H)
+pub fn thread(h: f32, talks: bool) -> (f32, f32) {
+    let top = if talks { TOP_H } else { QUESTIONS_Y + 2.0 * PAD + ROW * QUESTIONS.len() as f32 };
+    (top, h - FIELD_H)
 }
 
 /// The parts of the body in the order of `v.plates`, each with its top.
-pub fn plates<'a, Message: Clone + 'a>(v: &SideView, a: &AskView, w: f32, h: f32, on: fn(Touch) -> Message) -> [(f32, Element<'a, Message>); 4] {
+pub fn plates<'a, Message: Clone + 'a>(v: &SideView, a: &AskView, w: f32, h: f32, on: fn(Touch) -> Message) -> [(f32, Element<'a, Message>); 5] {
     let p = &v.palette;
     // How far control `i` of plate `n` still has to drop.
     let drop = |n: usize, i: usize| v.plates.get(n).and_then(|plate| plate.rows.get(i)).copied().unwrap_or(0.0);
+    let hand = move |hand| on(Touch::Hand(hand));
+    let talks = !a.thread.is_empty();
 
-    // iced has no letter spacing: one widget per letter.
-    let letters = "PICK A QUESTION".chars().map(|c| words(c.to_string(), type_::TEXT, type_::CAPTION, ink(p.on_swirl_3)).into());
-    let caption = container(iced::widget::Row::with_children(letters).spacing(0.6)).padding(Padding::ZERO.left(12.0).top(1.0));
-    let caption = Face::new(caption.width(CAPTION.0).height(CAPTION.1)).plate(chip(CAPTION_SLOT, p.swirl[2])).drop(drop(0, 0));
-
-    let (top, bottom) = thread(h);
-    let questions = QUESTIONS.into_iter().enumerate().map(|(i, question)| {
-        let row = container(words(question.into(), type_::TEXT, type_::OPTION, ink(p.ink))).padding(Padding::ZERO.left(12.0));
-        let row = Face::new(row.width(w - LEFT - PAD).center_y(ROW)).hover(chip(ROW_SLOT + i as u32, p.plate_hi));
-        row.on_press(Some(on(Touch::Pick(question)))).drop(drop(1, i)).into()
+    let word = |i: usize, name, hand_: Hand| word(p, WORD_SLOT + i as u32, name, SM, [0.0, 4.0], hand(hand_)).drop(drop(0, i));
+    let title = a.title.as_ref().map(|t| {
+        let t: String = t.chars().take(60).collect();
+        fit(&t, 156.0, 1, "…", |s| known_width(s, type_::TEXT, type_::SMALL.0)).pop().unwrap_or_default()
     });
-    let questions = container(Column::with_children(questions)).padding(Padding { top: PAD, right: PAD, bottom: PAD, left: LEFT });
-    let questions = Face::new(questions.width(w).height(top - QUESTIONS_Y)).plate(hung(0, p));
+    let title = container(words(title.unwrap_or_default(), type_::TEXT, type_::SMALL, ink(p.ink_2))).center_x(Length::Fill);
+    let top = row![word(0, "chats", Hand::Open(List::Chats)), title, word(1, "new", Hand::New)].spacing(GAP).align_y(Vertical::Center);
+    let top = container(top.padding(Padding { top: 0.0, right: PAD, bottom: 0.0, left: 30.0 }).width(w).height(TOP_H));
+
+    let (from, to) = thread(h, talks);
+    let caption: Element<'a, Message> = match talks {
+        true => Space::new().into(),
+        false => container(caption(p, CAPTION_SLOT, "pick a question").drop(drop(1, 0))).padding(Padding::ZERO.left(LEFT)).into(),
+    };
+    let questions: Element<'a, Message> = if talks { Space::new().into() } else {
+        let questions = QUESTIONS.into_iter().enumerate().map(|(i, question)| {
+            let row = container(words(question.into(), type_::TEXT, type_::OPTION, ink(p.ink))).padding(Padding::ZERO.left(12.0));
+            let row = Face::new(row.width(w - LEFT - PAD).center_y(ROW)).hover(chip(ROW_SLOT + i as u32, p.plate_hi));
+            row.on_press(Some(hand(Hand::Pick(i)))).drop(drop(2, i)).into()
+        });
+        let questions = container(Column::with_children(questions)).padding(Padding { top: PAD, right: PAD, bottom: PAD, left: LEFT });
+        Face::new(questions.width(w).height(from - QUESTIONS_Y)).plate(hung(0, p)).into()
+    };
 
     [
-        (0.0, container(caption).padding(Padding::ZERO.left(LEFT).top(1.0)).into()),
-        (QUESTIONS_Y, questions.into()),
-        (top, messages(p, &a.thread, w, bottom - top)),
-        (bottom, field(p, a, drop(3, 0), w, on)),
+        (0.0, top.into()),
+        (CAPTION_Y, caption),
+        (QUESTIONS_Y, questions),
+        (from, messages(p, a, w, to - from, on)),
+        (to, field(p, a, drop(4, 0), w, on)),
     ]
 }
 
-fn messages<'a, Message: Clone + 'a>(p: &Palette, thread: &[Exchange], w: f32, h: f32) -> Element<'a, Message> {
-    let inner = w - 20.0;
-    let mut column = Column::new().spacing(GAP).padding(Padding { top: 14.0, right: 4.0, bottom: 14.0, left: 16.0 }).width(w);
-    for (i, e) in thread.iter().enumerate() {
-        let asked = wrapped(e.question.clone(), type_::BODY, p.on_swirl_2);
-        let asked = container(asked).padding(Padding { top: 6.0, right: 16.0, bottom: 7.0, left: 16.0 }).max_width(inner * 0.88);
-        let asked = Face::new(asked).plate(chip(MESSAGE_SLOT + i as u32, p.swirl[1]));
-        column = column.push(container(asked).width(Length::Fill).align_x(Horizontal::Right));
-        if e.loading() {
-            column = column.push(words("loading".into(), type_::DOTS, type_::QUIET, ink(p.ink_2)));
-        }
-        if !e.answer.is_empty() {
-            column = column.push(container(wrapped(e.answer.clone(), type_::BODY, p.ink)).max_width(inner * 0.96));
-        }
-        if let Status::Failed(error) = &e.status {
-            column = column.push(wrapped(error.to_string(), type_::SMALL, p.ink_2));
-        }
-    }
+/// Slate Grid sits 1px lower in iced than in the browser at most sizes: it is
+/// raised by that. Measured against the reference.
+pub fn raised<'a, Message: 'a>(said: &str, (size, height): (f32, f32), color: Color) -> iced::widget::Container<'a, Message> {
+    let up = if (size, height) == type_::MENU_SM { 0.0 } else { 2.0 };
+    container(words(said.into(), type_::LETTERING, (size, height - up), color)).height(height)
+}
+
+/// A word that acts and lights up under the pointer.
+pub fn word<'a, Message: Clone + 'a>(p: &Palette, slot: u32, name: &str, size: (f32, f32), pad: [f32; 2], message: Message) -> Face<'a, Message> {
+    let word = container(raised(name, size, ink(p.accent))).padding(pad);
+    Face::new(word).hover(chip(slot, p.plate_hi)).on_press(Some(message))
+}
+
+fn caption<'a, Message: Clone + 'a>(p: &Palette, slot: u32, said: &str) -> Face<'a, Message> {
+    // iced has no letter spacing: one widget per letter.
+    let letters = said.to_uppercase().chars().map(|c| words(c.to_string(), type_::TEXT, type_::CAPTION, ink(p.on_swirl_3)).into()).collect::<Vec<_>>();
+    let caption = container(iced::widget::Row::with_children(letters).spacing(0.6)).padding(Padding { top: 1.0, right: 12.6, bottom: 1.0, left: 12.0 });
+    Face::new(caption).plate(chip(slot, p.swirl[2]))
+}
+
+fn messages<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, w: f32, h: f32, on: fn(Touch) -> Message) -> Element<'a, Message> {
+    let inks = Inks::of(p);
+    let said = a.thread.iter().enumerate().map(|(i, e)| exchange(p, &inks, i as u32, e, a.copied, on));
+    let column = Column::with_children(said).spacing(GAP).padding(Padding { top: 14.0, right: 4.0, bottom: 14.0, left: 16.0 }).width(w);
     let slit = ink(p.slit);
     let none = Background::Color(Color::TRANSPARENT);
     let rail = move |background| Rail { background: None, border: Border::default(), scroller: Scroller { background, border: Border::default() } };
-    // Held to its end: a piece that arrives is in sight.
-    iced::widget::scrollable(column)
+    let list = iced::widget::scrollable(column)
         .direction(Direction::Vertical(Scrollbar::new().width(4).scroller_width(4)))
-        .anchor_bottom()
         .id(THREAD)
         .width(w)
         .height(h.max(0.0))
@@ -116,15 +150,86 @@ fn messages<'a, Message: Clone + 'a>(p: &Palette, thread: &[Exchange], w: f32, h
             horizontal_rail: rail(none),
             gap: None,
             ..scrollable::default(theme, status)
-        })
-        .into()
+        });
+    // A piece that arrives is in sight, unless somebody reads further up.
+    Follow(list.into()).into()
+}
+
+fn exchange<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, nth: u32, e: &ExchangeView, copied: Option<(usize, Option<usize>)>, on: fn(Touch) -> Message) -> Element<'a, Message> {
+    let hand = move |hand| on(Touch::Hand(hand));
+    let copied = copied.filter(|(id, _)| *id == e.id).map(|(_, block)| block);
+    let asked = container(wrapped(e.question.clone(), type_::BODY, p.on_swirl_2)).padding(Padding { top: 6.0, right: 16.0, bottom: 7.0, left: 16.0 });
+    let asked = Face::new(asked.max_width(INNER * 0.88)).plate(chip(MESSAGE_SLOT + nth, p.swirl[1]));
+    let mut column = Column::new().spacing(GAP).width(INNER).push(container(asked).width(Length::Fill).align_x(Horizontal::Right));
+    if !e.did.is_empty() {
+        let lines = e.did.iter().enumerate().map(|(i, d)| did(p, inks, d, hand(Hand::Unfold(e.id, i))));
+        column = column.push(Column::with_children(lines).spacing(GAP / 2.0));
+    }
+    if e.loading {
+        column = column.push(words("loading".into(), type_::DOTS, type_::QUIET, ink(p.ink_2)));
+    }
+    if !e.blocks.is_empty() {
+        let acts = e.last.then(|| {
+            let copy = if copied == Some(None) { "copied" } else { "copy" };
+            row![answer::act(p.accent, copy, on(Touch::Copy(e.id, None))), answer::act(p.accent, "again", hand(Hand::Again))].spacing(22.0)
+        });
+        column = column.push(column![answer::blocks(inks, &e.blocks, e.id, copied.flatten(), on), acts].spacing(answer::GAP));
+    }
+    if let Some(error) = &e.error {
+        column = column.push(wrapped(error.clone(), type_::SMALL, p.ink_2));
+    }
+    for permit_ in &e.permits {
+        column = column.push(permit(p, inks, permit_, hand));
+    }
+    column.into()
+}
+
+/// One quiet line for each thing that was done. A press shows all that came
+/// back, on the ground of code.
+fn did<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, d: &Did, unfold: Message) -> Element<'a, Message> {
+    let sign = match d.icon {
+        Icon::Tool => icons::TOOL,
+        Icon::Bell => include_bytes!("../assets/icons/bell.svg"),
+        Icon::Folder => icons::FOLDER,
+        Icon::Keys => icons::KEYS,
+    };
+    let cut = |words: &str, room: f32| {
+        let words: String = words.chars().take(80).collect();
+        fit(&words, room, 1, "…", |s| known_width(s, type_::TEXT, type_::SMALL.0)).pop().unwrap_or_default()
+    };
+    let came = cut(&d.came, INNER / 2.0);
+    let what = cut(&d.what, INNER - 26.0 - GAP - known_width(&came, type_::TEXT, type_::SMALL.0));
+    let quiet = |said: String| words(said, type_::TEXT, type_::SMALL, ink(p.ink_2));
+    let line = row![container(icon(sign, 16.0, ink(p.accent))).width(26.0), quiet(what), Space::new().width(Length::Fill), quiet(came)].width(INNER).align_y(Vertical::Center);
+    let line = Face::new(line).on_press((!d.full.is_empty()).then_some(unfold));
+    match d.open {
+        true => column![line, answer::printed(inks, &d.full)].spacing(PAD).into(),
+        false => line.into(),
+    }
+}
+
+/// What waits for a yes, in full, and the words that decide.
+fn permit<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, v: &PermitView, hand: impl Fn(Hand) -> Message) -> Element<'a, Message> {
+    let n = v.number as u32;
+    let act = |i: u32, name, verdict| word(p, WORD_SLOT + 3 + i, name, (22.0, 30.0), [1.0, 4.0], hand(Hand::Permit(v.number, verdict)));
+    let always = v.always.then(|| act(1, "always", Verdict::Always));
+    let acts = row![act(0, v.yes, Verdict::Yes), always, act(2, "no", Verdict::No)].spacing(14.0);
+    column![
+        caption(p, PERMIT_SLOT + n, v.caption),
+        answer::well(inks, None, &v.shown, true),
+        // The words start where the text above them does, not their light.
+        container(iced::widget::pin(acts).x(-4.0)).padding(Padding::ZERO.top(3.0)).height(35.0),
+    ]
+    .spacing(6.0)
+    .into()
 }
 
 fn field<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, drop: f32, w: f32, on: fn(Touch) -> Message) -> Element<'a, Message> {
+    let hand = move |hand| on(Touch::Hand(hand));
     let (value, selection) = (ink(p.ink), faded(p.accent_fill, 0.3));
     let input = text_input("", &a.field)
         .id(FIELD)
-        .on_input(move |typed| on(Touch::Type(typed)))
+        .on_input(move |typed| hand(Hand::Type(typed)))
         .font(Font::with_name(type_::TEXT))
         .size(type_::OPTION.0)
         .line_height(LineHeight::Absolute(type_::OPTION.1.into()))
@@ -139,29 +244,53 @@ fn field<'a, Message: Clone + 'a>(p: &Palette, a: &AskView, drop: f32, w: f32, o
             value,
             selection,
         });
-    let quiet = a.field.is_empty().then(|| {
+    let quiet = (a.field.is_empty() && a.send.is_none()).then(|| {
         // The dots sit 1px higher here than in the browser.
         container(words("ask anything".into(), type_::DOTS, (type_::QUIET.0, INPUT_H), ink(p.ink_2))).padding(Padding::ZERO.left(12.0).top(1.0))
     });
-    // The field has the keyboard for as long as the panel is open.
-    let ring = shader(Plate { ring: RING, ..chip(RING_SLOT, p.accent) });
-    let whole = stack![
-        Space::new().width(Length::Fill).height(INPUT_H),
-        held(quiet),
-        input,
-        ring.width(Length::Fill).height(INPUT_H),
-    ];
-    let send = a.send.then(|| {
-        let send = words("send".into(), type_::LETTERING, type_::MENU_SM, ink(p.accent));
-        container(Face::new(send).hover(chip(SEND_SLOT, p.plate_hi)).on_press(Some(on(Touch::Send)))).padding(Padding::ZERO.left(GAP))
-    });
+    // The field has the keyboard for as long as no list does.
+    let ring = a.menu.is_none().then(|| shader(ring(RING_SLOT, p)).width(Length::Fill).height(INPUT_H));
+    let whole = stack![Space::new().width(Length::Fill).height(INPUT_H), held(quiet), input, held(ring)];
+    let send = a.send.map(|name| container(word(p, WORD_SLOT + 2, name, type_::MENU_SM, [0.0, 0.0], hand(Hand::Send))).padding(Padding::ZERO.left(GAP)));
     let line = Face::new(row![whole, held(send)].align_y(Vertical::Center)).drop(drop);
-    let line = container(line).padding(Padding { top: 0.0, right: 16.0, bottom: 0.0, left: LEFT }).width(w).center_y(FIELD_H);
-    Face::new(line).plate(hung(1, p)).into()
+    let line = container(line).padding(Padding::ZERO.right(PAD)).height(INPUT_H);
+
+    let (name, effort) = &a.model;
+    let list = a.menu.as_ref().and_then(|(menu, _)| match menu {
+        MenuView::Drop { list, .. } => Some(*list == List::Tools),
+        MenuView::Chats { .. } => None,
+    });
+    let name = fit(name, 160.0, 1, "…", |s| known_width(s, type_::TEXT, CELL.0)).pop().unwrap_or_default();
+    let name = words(name, type_::TEXT, CELL, ink(p.ink));
+    let effort = (!effort.is_empty()).then(|| words((*effort).into(), type_::TEXT, CELL, ink(p.ink_2)));
+    let model = row![name, effort, icon(icons::UP, 14.0, ink(p.ink))];
+    let tools = row![icon(icons::TOOL, 14.0, ink(p.ink)), words(a.tools.clone(), type_::TEXT, CELL, ink(p.ink))];
+    let cell = |i: u32, what: iced::widget::Row<'a, Message>, open: bool, list: List| {
+        let what = what.spacing(7.0).padding([0.0, 10.0]).height(CELL_H).align_y(Vertical::Center);
+        let lit = cell_plate(CELL_SLOT + 2 * i + 1, p.plate_hi);
+        Face::new(what).plate(cell_plate(CELL_SLOT + 2 * i, if open { p.plate_hi } else { p.ground })).hover(lit).on_press(Some(hand(Hand::Open(list))))
+    };
+    let low = row![cell(0, model, list == Some(false), List::Models), cell(1, tools, list == Some(true), List::Tools)];
+    let low = low.spacing(6.0).padding(Padding::ZERO.left(4.0).top(2.0));
+
+    let all = column![line, low].padding(Padding { top: 4.0, right: PAD, bottom: PAD, left: LEFT }).width(w).height(FIELD_H);
+    Face::new(all).plate(hung(1, p)).into()
+}
+
+pub const CELL: (f32, f32) = (16.0, 24.0);
+
+/// The small square family.
+pub fn cell_plate(slot: u32, color: Rgba) -> Plate {
+    Plate { radii: [[size::CELL; 2]; 4], ..chip(slot, color) }
+}
+
+/// Around what has the keyboard.
+pub fn ring(slot: u32, p: &Palette) -> Plate {
+    Plate { ring: RING, ..chip(slot, p.accent) }
 }
 
 /// A plate that hangs off the frame on its left.
-fn hung(slot: u32, p: &Palette) -> Plate {
+pub fn hung(slot: u32, p: &Palette) -> Plate {
     let (big, none, s) = ([size::CORNER_X, size::CORNER_Y], [0.0; 2], size::SPACE_1);
     Plate { radii: [none, big, big, none], slits: [[10.0, s], [22.0, s]], ..chip(slot, p.plate) }
 }
@@ -177,6 +306,6 @@ fn wrapped<'a>(words: String, (size, height): (f32, f32), color: Rgba) -> iced::
 
 /// A part that may be absent, keeping its place among its siblings: the
 /// field must not lose its focus when something before it comes or goes.
-fn held<'a, Message: 'a>(part: Option<impl Into<Element<'a, Message>>>) -> Element<'a, Message> {
+pub fn held<'a, Message: 'a>(part: Option<impl Into<Element<'a, Message>>>) -> Element<'a, Message> {
     part.map_or_else(|| Space::new().into(), Into::into)
 }

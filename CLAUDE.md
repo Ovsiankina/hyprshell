@@ -904,11 +904,8 @@ anything.
   so the design's `when` is left out.
 - **The chosen tab has an outline of 4px:** iced has no text stroke, so it is
   45 copies of the word under itself (`lettering::outlined`).
-- **`agenda.toml` is next to the config.** A running countdown is the moment
-  it ends, so it goes on over a restart. Its end is an urgent note of the
-  shell itself, looked at with every message. `vm.countdown` is `None` unless
-  it runs: with the panel closed that is one sleep until the end, with its
-  face on screen one per second.
+- **`agenda.toml` is next to the config.** The countdown of 25, 5, 15 and 50
+  minutes that was here is gone: see "The agenda's clocks".
 
 ## The color menu: facts verified (2026-12-28)
 
@@ -1129,13 +1126,8 @@ work otherwise now: see "The control menu as designed".** The rest waits. Tried 
 - **Keep awake** is on at start (`[control] awake`), once per session of
   Hyprland: the button's last word is in `.hyprshell.awake` beside Hyprland's
   sockets. A change of the key in the config moves the button too.
-- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks.
-  With the panel closed a pomodoro is one sleep until its end, a stopwatch is
-  nothing: 0 wakeups of the main thread in 10 s, hidden, with a pomodoro
-  running. A part that ended while the shell was off ends at start, and the
-  next one runs from then. The end is an ordinary card, not an urgent one.
-- **The three have one card each:** a new word replaces the last (ids from the
-  top of `u32`, as the timer's).
+- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks. The
+  rest of what stood here changed: see "The agenda's clocks".
 - **The page of the agenda is kept** in `agenda.toml` (`tab`).
 - **Keys of the agenda** go to it only while nothing is typed and no little menu
   or color menu lies over it. The panel has the keyboard once it was clicked.
@@ -1508,7 +1500,7 @@ build. PAM was never asked, not once: the real check is David's to try**
   differs in that: no `locked` to wait for, other layers and windows stay
   reachable by the pointer where the surface has no control, and the exit
   plays on the same surfaces.
-- **One lock surface per output, the same state on all.** exwlshellev makes
+- **One lock surface per output, the same state on all** (the field on one only since the new design). exwlshellev makes
   them, also for an output that comes later: `hyprctl output create headless`
   while locked gave a surface and a picture within 1.5 s (with the countdown
   that ran on H1), removing it left the session locked and the process alive.
@@ -1547,9 +1539,10 @@ build. PAM was never asked, not once: the real check is David's to try**
   `hyprshell lock` says so and exits 1 before PAM or Wayland. A bench can
   never reach real PAM.
 - **The still:** `grim -o <output> -t ppm -` for each output just before the
-  lock, at most 400 ms, in memory, freed when the ground is flat. A grim whose
-  output draws no frame never answers: it is killed at the 400 ms. On the
-  bench that is WAYLAND-1, so every start there costs the whole 400 ms.
+  lock, at most 50 ms (400 until the new design), in memory, freed when the
+  ground is flat. A grim whose output draws no frame never answers: it is
+  killed at the 50 ms. On the bench that is WAYLAND-1, so every start there
+  costs the whole 50 ms.
 - **The exit:** on `Right`, an `overlay` layer surface per output (no input,
   no keyboard, namespace `hyprshell`) with the same picture; 20 ms after it
   opened, or 150 ms at the latest, `unlock_and_destroy`; the exit plays on the
@@ -1588,7 +1581,8 @@ session's scratchpad (`final-lock/`), not in the repo.
   what was typed, and does nothing once the lock leaves). With that the real
   lock is within two frames of `lock-unlock.mp4` through the whole arrival,
   and within one through the exit.
-- **Three readings here:** cpu, gpu, mem; no battery, so no fourth cell, and
+- **Three readings here** (history: `temp` is the fourth since the new design):
+  cpu, gpu, mem; no battery, so no fourth cell, and
   the three share the width as the prototype's own formula does (48 columns of
   6px each at 1920). A machine without a graphics card that reports a load has
   two. Heavy and critical cells have the bar's fill. The sampler is the system
@@ -1603,7 +1597,7 @@ session's scratchpad (`final-lock/`), not in the repo.
   cuts the design's ellipse out of it (iced's image has round corners only).
   The ring is the first-layer-sized part of its `stack!`: with the picture
   first, the ring was laid out 6px too small and two corners stayed square.
-  Seen with a png file; jpeg is not decoded and shows as the paint.
+  Seen with a png file, and a jpeg since the new design.
 - **Orders to a player:** play or pause, next, previous, seek. Never `Raise`.
   A seek is one order at a time; the knob stays under the hand for 1 s. Seen in
   the stand-in's log for a click on each and a drag (21 `SetPosition`).
@@ -1613,7 +1607,7 @@ session's scratchpad (`final-lock/`), not in the repo.
   break up and leave; the caption comes with the break.
 - **Captions** are the design's chips on `swirl-3`, uppercase, 10px above the
   password plate. Seen: `wrong password, 2 tries left`, `too many tries. again
-  in 0:07` with `wait` in the field. **`caps lock is on` was not seen:** a caps
+  in 0:07` with `wait` in the field. **`caps lock is on` was not seen then** (it is now, see the new design's section): a caps
   lock key from `wtype` does not show in `j/devices`.
 - **Other sizes** (headless outputs for one sitting): 2560 x 1440 and
   3440 x 1440 have the plates at their design size and a clock pitch of 37; at
@@ -1981,7 +1975,7 @@ at scale 1.25; in a 60 fps recording. Not run on David's own monitors.
   `slash`, as in the prototype and its picture: its counter is raised before it
   is read, and the server's first id is 1.
 - **Not cut:** the wallpaper, by the spec. The frame of snip: the prototype does
-  not cut it and the table does not list it. The lock: its agent adds them.
+  not cut it and the table does not list it. The lock has its two since.
 - **`gap` has no window yet** (the keyboard gets it). It was seen in a gallery
   only, with all seven kinds at 10 and 13 high, 110 long, to all four ends:
   a build that was not committed, which also showed the code style and the 36
@@ -2066,10 +2060,8 @@ light and gamma. Not run on David's own monitors.
 - **Every slider is the new one:** the control menu's three, the warmth in the
   night light's little menu, the lightness in the color menu, the size of the
   crosshair and the apps of the mixer. The dashed line and its knob are gone
-  from the code. The lock's one slider (the player's position) calls
-  `options::dash`, which is kept under that name for it and draws the dots
-  now; nothing in `hyprshell/src/lock/` was changed, and **the lock's slider
-  was not seen on a screen**. While music plays its value moves once a
+  from the code. The lock's one slider (the player's position) is
+  `options::dots` like the lightness; seen with the lock's new design. While music plays its value moves once a
   second, which is one or two frames of the dots each time.
 - **The same pixels as the prototype.** At 60% and 70% the ragged edge is dot
   for dot the reference's (the key is computed in `f64`, as JavaScript does). Of
@@ -2279,6 +2271,151 @@ entry was ever carried out, not `lock` either:** each ended in a line of the log
   crosshair (`well`), beyond sliders and cuts. All four cards were looked at
   day and night. Their places differ from the reference where the content does
   (24 threads, five disks, no app playing).
+
+## The lock screen's new design: facts verified (2026-12-29)
+
+The cuts, the slider of dots, `[lock] info`, `media` and `shapes`, one field for
+all monitors, and what an early unlock looks like. Seen on H1 beside the new
+`reference/screens/lock-day.png`, `lock-night.png` and `lock-wrong-day.png`: every
+part within 1px, but the text of a title (2px narrower, as before). On
+the bench only, with the stand-in build only; **PAM was never asked, and the
+real session never locked.**
+
+- **`has_field(main, outputs, here)`** in the core says which output has the password
+  plate, the day and night button and the emblem: the one that had the focus
+  when the lock started, or the first one while that is not connected. The
+  others show clock, readings, dot field and player. Keys count on every
+  output. Seen on H1 and a second headless output.
+- **`[lock] info`** are the cells in their order. `bat` on a machine without a
+  battery is `temp`, as in the bar, never twice; its line is the busiest
+  process. All processes are read once a second only while `temp` is shown
+  (`Sampler::vitals(busy)`). `[lock] media = false` starts no reader. A list in
+  `[lock] shapes` may have one name: no shape comes again within the last few,
+  as many as the list allows.
+- **The player is the bar's.** The shell writes its bus name to
+  `.hyprshell.player` beside Hyprland's sockets when it changes, and the lock
+  prefers that one among equals (`MediaReader::preferring`): a new process cannot
+  know which of two playing players changed last. Seen with two, in both orders.
+- **The ground has a motion of its own on the way out** (`Parts::ground`). Before
+  that it hung on the column: unlocked while the column was still falling, it
+  jumped, and the dots stayed until they popped away. Now the dots are cut by the
+  shader as the edges close in (`Dots::away`), and leave with the column.
+- **Unlocking during the arrival, seen** ten times slower, recorded: while the
+  dots grew and nothing else was there, in a real lock while dots, column and
+  plates were on their way, and while the column fell with the ground flat; and
+  once at the design's speed. Everything turns from where it is. On the bench a real lock can only
+  be opened after 5 s, so it takes `decor_ms = 9500` to see it there.
+- **The times of the cascade** are those of `motion.json` now (`TOP_MS`,
+  `CONTENT_MS`), and the title `locked` fades in.
+- **A cover is known by its bytes,** read off the loop. iced's `Handle::from_path`
+  goes by the file's ending, and a cover the shell fetched has none: those
+  never showed. A jpeg was seen.
+- **No still within 50 ms: plain ground,** flat from the start. `grim -t ppm` takes
+  6 to 16 ms here, 15 to 25 at 3440 x 1440. Not seen on a screen: on the bench
+  only WAYLAND-1 has no still.
+- **`caps lock is on` was seen:** `wtype -M capslock -k Caps_Lock -s 1800 -m capslock`
+  shows as `capsLock` in `j/devices`; the key alone does not.
+- **`grain::set_pace`** is called in `lock::run`. Dragging the position gave 21
+  `SetPosition`.
+- **Proved again on a real lock of the bench:** a wrong password leaves it locked;
+  `kill -9` with letters typed leaves it locked, and the right word typed at
+  Hyprland's dark screen opens nothing. In 10731 lines of log at `trace` neither
+  word appears, and no line names a key.
+- **Lock before sleep is not the lock's:** hypridle holds the suspend
+  (`inhibit_sleep = 3`), and the quit menu locks before it sends the machine to
+  sleep. The lock listens to nothing of logind.
+- **Cost at rest,** one output, release build, 10 s: `panel` 41 frames/s and 50 ms of
+  CPU per second, `still` 18 and 29. That is 8 and 9 ms more than the lock before;
+  reading the processes for `temp` is new, whether it is all of it was not
+  measured. `info` without `bat` and `temp` reads none.
+
+## The agenda's clocks: facts verified (2026-12-29)
+
+The bottom plate as designed, and the timer in the bar. Seen on H1 beside
+`control-timer`, `control-stopwatch` and `bar-timer`, day and night; the open
+plate at start on a 2560 x 1440 output beside `control-day-2560.png`; the pages
+and the popup at scale 1.25. Clicked with `wlpointer`, typed at with `wtype`.
+Not run on David's own monitors.
+
+- **Files:** `hyprshell-core/src/clocks.rs` joins the two clocks
+  (`pomodoro.rs`, `stopwatch.rs`) into one `ClockView`; `hyprshell/src/clocks.rs`
+  draws it once, for the page and for the popup over the bar. A press anywhere is
+  a `clocks::Hand`, and `State::clock(which, Do)` is what the commands, the middle
+  button and the card's button call.
+- **A round that is over waits,** at 0 and in `swirl-3`. `State::clock_over` says
+  so once, with an urgent card whose button starts what is next. The card goes
+  when the round is moved on from anywhere. A round that ended while the shell was
+  off does the same at start, with the time it ended (seen ten minutes later).
+- **`State::beat` is the only moment the clocks wake the shell for:** the end of
+  the round, or before it the next second, only while a number is in sight. The
+  stopwatch counts tenths only while its own face is. Release build, `still`,
+  heartbeats running, 10 s per row; a frame is a `hyprshell::gpu` line, two for
+  each frame of a bar:
+
+  | state | CPU | main thread | lines in 10 s |
+  |---|---|---|---|
+  | nothing runs | 14 ms/s | 91 /s | 316 |
+  | a pomodoro, the bar's cell | 15 ms/s | 91 /s | 338 |
+  | the stopwatch's face over the bar | 25 ms/s | 148 /s | 336 |
+  | hidden, a pomodoro runs | 1 ms/s | 0 /s | 0 |
+
+- **The two run beside each other.** The bar shows the one used last, the other
+  one when that stands at its start, and no cell when both do.
+- **The popup** (`Role::Clock`, `top`) has buttons, so the pointer may cross to it:
+  it stays 180 ms after the pointer left the cell or the popup. A click pins it.
+  `State::close_pops` is one function for the readout, the tray and this: whatever
+  hangs over the bar goes through it.
+- **`[timer] rhythm`** replaces `[pomodoro]`; a config that still has that section
+  is rejected. A new rhythm changes a round that stands, never one that runs.
+- **An svg of several colors has dark edges in iced,** one of a single color with
+  `svg::Style { color }` has not. The ring and the rounds are three pictures each:
+  ahead, done, the hole of the round dot.
+- **`agenda.toml` of before keeps its tasks:** the names of the old tabs are
+  aliases, the old countdown is ignored.
+- **At 1536 x 864** the open plate comes within 4px of the buttons and the list of
+  notifications has no room. Folded, which is how it starts there, it has.
+- **`start break`** is 9px longer than its column and touches the plate's slits;
+  the design has no picture of that state.
+
+## The ask panel as designed: facts verified (2026-12-29)
+
+On the bench's H1 beside the six `ask*` pictures, day and night, and on a headless
+output at scale 1.25; clicked, typed at, recorded six times slower. **No real Ollama
+and no real claude was asked:** a loopback server and a script stood in. In the dry
+run nothing that was approved ran. This replaces what the two older sections about
+ask say of its look and of `/save`.
+
+- **Files:** `hyprshell/src/ask.rs` the parts of the panel, `answer.rs` an answer,
+  `ask_lists.rs` the lists over it. In `hyprshell-core/src/ask/`: `md.rs` markdown to
+  `Block`s, `menu.rs` every `Hand` and the lists (`MenuView`), `tools.rs` proposals and
+  verdicts, `chats.rs` a file for each chat. `State::ask_hand` is the one way in.
+- **Position:** controls and lettering lie on the reference to the pixel, except the
+  crosses (half a pixel). `ask::raised` lifts Slate Grid by 1px, not at `MENU_SM`; code
+  on `well` is lifted by 1 too.
+- **A streamed answer:** the finished blocks keep their widgets, only the last one is
+  shaped anew. At 200 pieces a second, 18 to 35 sections in: 190 to 220 ms of CPU per
+  second for the whole shell, 1 ms a piece. The whole answer (60 sections, 31 kB) at
+  rest: 33 ms per second against 20 for a short one. So iced's `lazy` was not turned on.
+- **`answer::Follow`** keeps a scrollable at its end while it grows, until somebody
+  scrolls up, and again once they are back. It works in `layout`, so no message.
+- **Enter reaches the shell also when a `text_input` took it.** `on_submit` in a field
+  of this panel does the same thing twice: enter in `find a chat` opened the chat and
+  sent what stood in the field below. The key path alone acts.
+- **A quad under a plate:** the rule in the list of models is a `Plate`, as a filled
+  container was not seen.
+- **`run` on a block** (sh, bash, zsh, fish) only makes a proposal; the
+  same block twice makes one. It is started as `bash -c` after a yes, and has no
+  `always`. What the assistant asks for is a list of arguments, started without a shell.
+- **`always`** is kept for the path of the program, until the shell ends, and is not
+  offered for a program that starts others (`find`, `env`, `sudo`, shells).
+- **Chats:** one `.jsonl` for each in `[ask] chats`. A dry run has no folder under the
+  user's home. Opening one does not write it.
+- **Tools:** with Claude, or an Ollama that is not on this machine, the button says
+  `no tools` whatever is switched on. `web` and `screen` are switches with nothing behind
+  them: `not yet`.
+- **Escape** closes the list first, then the panel. A list of models or tools takes the
+  arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
+- **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

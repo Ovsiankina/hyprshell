@@ -51,6 +51,9 @@ nvml-wrapper = "0.13"
 # The assistant (Ollama, plain http on loopback). No dependency of its own, and
 # without its "proxy" feature it never reads HTTP_PROXY.
 minreq = { version = "3", default-features = false }
+# Reads the markdown of an answer. Without its html writer and its program.
+# iced's own markdown widget keeps the cells of a table to itself.
+pulldown-cmark = { version = "0.13", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel, and a timer
 # on the wall clock. zbus already builds it.
 rustix = { version = "1.1", features = ["fs", "param", "process", "time"] }

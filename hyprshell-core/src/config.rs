@@ -5,6 +5,8 @@
 
 use crate::color::Rgba;
 use crate::snip;
+use crate::lock::SHAPES;
+use crate::lock::readings::Info;
 use crate::vitals::Vital;
 use crate::wall::{Change, Fit, Show};
 use serde::{Deserialize, Serialize};
@@ -31,7 +33,7 @@ pub struct Config {
     /// Who answers in the ask panel.
     pub ask: crate::ask::Settings,
     pub control: Control,
-    pub pomodoro: Pomodoro,
+    pub timer: Timer,
     /// The bar's temperature.
     pub weather: Weather,
     pub snip: Snip,
@@ -84,11 +86,35 @@ pub fn home(path: &str) -> PathBuf {
 pub struct Lock {
     /// The PAM service that checks the password: a file under /etc/pam.d.
     pub pam: String,
+    /// The readings under the clock, in this order. Without a battery `bat`
+    /// is `temp`.
+    pub info: Vec<Info>,
+    /// Whether what plays has a plate.
+    pub media: bool,
+    /// What can stand for a letter.
+    pub shapes: Shapes,
 }
 
 impl Default for Lock {
     fn default() -> Self {
-        Self { pam: "hyprlock".into() }
+        Self { pam: "hyprlock".into(), info: Info::DEFAULT.to_vec(), media: true, shapes: Shapes::Word("all".into()) }
+    }
+}
+
+/// `"all"`, or a list of names.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum Shapes {
+    Word(String),
+    Names(Vec<String>),
+}
+
+impl Shapes {
+    pub fn names(&self) -> Vec<&'static str> {
+        match self {
+            Shapes::Word(_) => SHAPES.to_vec(),
+            Shapes::Names(own) => own.iter().filter_map(|name| SHAPES.into_iter().find(|s| s == name)).collect(),
+        }
     }
 }
 
@@ -143,21 +169,51 @@ impl Default for Control {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+/// The pomodoro of the agenda.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct Pomodoro {
-    pub focus_minutes: u32,
-    pub break_minutes: u32,
-    pub long_break_minutes: u32,
-    /// The break of the last round is the long one.
-    pub cycles: u32,
-    /// At the end of each part.
+pub struct Timer {
+    pub rhythm: Rhythm,
+    /// At the end of each round.
     pub sound: bool,
 }
 
-impl Default for Pomodoro {
-    fn default() -> Self {
-        Self { focus_minutes: 25, break_minutes: 5, long_break_minutes: 15, cycles: 4, sound: false }
+/// Minutes of focus and of break. After the last round the break is longer.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum Rhythm {
+    #[default]
+    #[serde(rename = "25 / 5")]
+    Usual,
+    #[serde(rename = "50 / 10")]
+    Long,
+    #[serde(rename = "15 / 3")]
+    Short,
+}
+
+impl Rhythm {
+    pub const fn name(self) -> &'static str {
+        match self {
+            Rhythm::Usual => "25 / 5",
+            Rhythm::Long => "50 / 10",
+            Rhythm::Short => "15 / 3",
+        }
+    }
+
+    /// Focus, break, and the long break.
+    pub const fn minutes(self) -> [u32; 3] {
+        match self {
+            Rhythm::Usual => [25, 5, 15],
+            Rhythm::Long => [50, 10, 30],
+            Rhythm::Short => [15, 3, 10],
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Rhythm::Usual => Rhythm::Long,
+            Rhythm::Long => Rhythm::Short,
+            Rhythm::Short => Rhythm::Usual,
+        }
     }
 }
 
@@ -668,15 +724,6 @@ impl Config {
         if self.weather.url.strip_prefix("http://").is_none_or(str::is_empty) {
             p.push(format!("weather.url must be an http:// address, got {}", self.weather.url));
         }
-        let r = &self.pomodoro;
-        for (name, minutes) in [("focus", r.focus_minutes), ("break", r.break_minutes), ("long_break", r.long_break_minutes)] {
-            if !(1..=180).contains(&minutes) {
-                p.push(format!("pomodoro.{name}_minutes must be between 1 and 180, got {minutes}"));
-            }
-        }
-        if !(1..=12).contains(&r.cycles) {
-            p.push(format!("pomodoro.cycles must be between 1 and 12, got {}", r.cycles));
-        }
         let s = &self.snip;
         if s.tip_ms > 60_000 {
             p.push(format!("snip.tip_ms must be at most 60000, got {}", s.tip_ms));
@@ -716,6 +763,22 @@ impl Config {
         let pam = &self.lock.pam;
         if pam.is_empty() || !pam.chars().all(|c| c.is_ascii_alphanumeric() || "-_.".contains(c)) || pam.starts_with('.') {
             p.push(format!("lock.pam must be the name of a file under /etc/pam.d, got {pam:?}"));
+        }
+        let lock = &self.lock;
+        if let Some((_, twice)) = lock.info.iter().enumerate().find(|(i, info)| lock.info[..*i].contains(info)) {
+            p.push(format!("lock.info lists {} twice", twice.name()));
+        }
+        match &lock.shapes {
+            Shapes::Word(all) if all == "all" => {}
+            Shapes::Names(own) if !own.is_empty() => {
+                if let Some(name) = own.iter().find(|name| !SHAPES.contains(&name.as_str())) {
+                    p.push(format!("lock.shapes has no shape {name:?}; there are {}", SHAPES.join(", ")));
+                }
+                if let Some((_, twice)) = own.iter().enumerate().find(|(i, name)| own[..*i].contains(name)) {
+                    p.push(format!("lock.shapes lists {twice} twice"));
+                }
+            }
+            _ => p.push("lock.shapes must be \"all\" or a list of names".to_string()),
         }
         let song = &self.song;
         if song.every_s == 0 || song.timeout_s < song.every_s || song.timeout_s > 120 {
@@ -765,6 +828,7 @@ pub struct Look {
     pub saver_below: u32,
     pub game_mode: GameMode,
     pub flash: Flash,
+    pub rhythm: Rhythm,
 }
 
 impl Look {
@@ -777,6 +841,7 @@ impl Look {
             saver_below: config.battery.saver_below,
             game_mode: config.game.mode.clone(),
             flash: config.flash,
+            rhythm: config.timer.rhythm,
         }
     }
 
@@ -788,6 +853,7 @@ impl Look {
         config.battery.saver_below = self.saver_below;
         config.game.mode = self.game_mode;
         config.flash = self.flash;
+        config.timer.rhythm = self.rhythm;
     }
 }
 
@@ -803,7 +869,7 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 8] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 9] = [
         (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
@@ -812,6 +878,7 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
         (now.flash.on != look.flash.on, "flash", "on", look.flash.on.into()),
         (now.flash.strength != look.flash.strength, "flash", "strength", strength.into()),
         (now.flash.always != look.flash.always, "flash", "always", look.flash.always.into()),
+        (now.rhythm != look.rhythm, "timer", "rhythm", look.rhythm.name().into()),
     ];
     all.into_iter().filter(|(new, ..)| *new).try_fold(text.to_string(), |text, (_, section, key, value)| put(&text, section, key, value))
 }
@@ -1270,6 +1337,29 @@ mod tests {
     }
 
     #[test]
+    fn the_lock_shows_what_it_is_told_to() {
+        use crate::lock::{SHAPES, readings::Info};
+        let lock = |text: &str| Config::parse(&format!("[lock]\n{text}\n")).map(|c| c.lock);
+        let plain = Config::default().lock;
+        assert_eq!((plain.info.as_slice(), plain.media, plain.shapes.names()), ([Info::Cpu, Info::Gpu, Info::Mem, Info::Bat].as_slice(), true, SHAPES.to_vec()));
+        let own = lock("info = [\"temp\", \"mem\"]\nmedia = false\nshapes = [\"star\", \"blob\"]").unwrap();
+        assert_eq!((own.info, own.media, own.shapes.names()), (vec![Info::Temp, Info::Mem], false, vec!["star", "blob"]));
+        assert_eq!(lock("shapes = \"all\"").unwrap(), plain);
+        assert_eq!(lock("info = []").unwrap().info, []);
+        for (bad, says) in [
+            ("info = [\"cpu\", \"cpu\"]", "lock.info lists cpu twice"),
+            ("shapes = \"some\"", "lock.shapes must be \"all\" or a list"),
+            ("shapes = []", "lock.shapes must be \"all\" or a list"),
+            ("shapes = [\"blob\", \"circle\"]", "\"circle\""),
+            ("shapes = [\"blob\", \"blob\"]", "lock.shapes lists blob twice"),
+        ] {
+            let problems = lock(bad).unwrap_err().to_string();
+            assert!(problems.contains(says), "{bad}: {problems}");
+        }
+        assert!(lock("info = [\"fan\"]").is_err());
+    }
+
+    #[test]
     fn the_wallpaper_is_checked_and_written() {
         let problems = |text: &str| Config::parse(text).unwrap_err().to_string();
         assert!(problems("[wallpaper]\nshow = \"a.png\"\n").contains("slate, swirl or a file"));
@@ -1313,11 +1403,12 @@ mod tests {
     }
 
     #[test]
-    fn a_pomodoro_has_a_length_and_rounds() {
-        let ParseError::Invalid(problems) = Config::parse("[pomodoro]\nfocus_minutes = 0\nbreak_minutes = 181\ncycles = 0\n").unwrap_err() else {
-            panic!("it parses")
-        };
-        assert_eq!(problems.len(), 3, "{problems:?}");
+    fn a_rhythm_is_one_of_three_and_says_so_in_the_file() {
+        for rhythm in [Rhythm::Usual, Rhythm::Long, Rhythm::Short] {
+            let config = Config::parse(&format!("[timer]\nrhythm = \"{}\"\n", rhythm.name())).unwrap();
+            assert_eq!(config.timer.rhythm, rhythm);
+        }
+        assert!(Config::parse("[timer]\nrhythm = \"20 / 5\"\n").unwrap_err().to_string().contains("25 / 5"));
     }
 
     #[test]
@@ -1400,9 +1491,10 @@ mod tests {
         c.game.mode = GameMode { starts: Starts::ByHand, does: vec![Does::Paint, Does::Bar] };
         c.flash = Flash { strength: 0.35, always: true, ..c.flash };
         c.battery.saver_below = 0;
+        c.timer.rhythm = Rhythm::Long;
         let new = edit_switches(text, &Look::of(&c)).unwrap();
         assert_eq!(Config::parse(&new).unwrap(), c);
-        for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0"] {
+        for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0", "rhythm = \"50 / 10\""] {
             assert!(new.lines().any(|l| l == line), "{line}\n{new}");
         }
         // Into a file without any of it.

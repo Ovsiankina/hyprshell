@@ -17,7 +17,7 @@ fn main() {
     }
     let agenda = Agenda::load(&agenda::path());
     println!("{}: {:?}", agenda::path().display(), agenda.tasks);
-    println!("timer {} running={}", agenda.timer.face(std::time::SystemTime::now()), agenda.timer.running());
+    println!("timer {} running={}", agenda.pomodoro.timer.face(std::time::SystemTime::now()), agenda.pomodoro.timer.running());
 
     let path = Config::default_path();
     match Config::load(&path) {

@@ -6,47 +6,57 @@
 //! - Keep one [`Ask`] in the state, not in the panel: closing the panel drops
 //!   nothing, and an answer that arrives while it is closed is there when it
 //!   opens again.
-//! - Typing writes `ask.field`; [`Ask::can_send`] says whether `send` shows.
-//!   Enter and the button call [`Ask::send`], a picked question calls
-//!   [`Ask::put`]. Both return the [`Job`] to do, or `None`.
+//! - Every press and key on the panel is a [`Hand`] for [`Ask::hand`], which
+//!   returns the [`Job`] to do, or `None`. A picked question calls
+//!   [`Ask::put`], enter and `send` call [`Ask::send`], or [`Ask::stop`] while
+//!   an answer is on its way.
 //! - Do it with [`work`] on a thread of its own, one per job, since it blocks
 //!   for as long as the answer takes. [`Reply`] is the only type that crosses
 //!   into the loop; hand it to [`Ask::apply`], which may return the next job.
 //!   Never do it on iced's executor.
 //! - Every job gets a [`Stop`]. Call it as soon as [`Ask::pending`] no longer
-//!   knows the job's exchange: `/clear` ends a running answer that way.
-//! - Draw [`Ask::thread`] in order: the question, then `loading` in dots while
-//!   [`Exchange::loading`], else the answer, and after a [`Status::Failed`]
-//!   its error as one line. The antenna shows while the thread is empty.
+//!   knows the job's exchange: `new` ends a running answer that way.
+//! - Draw [`Ask::thread`] in order: the question, what was done for it
+//!   ([`Exchange::did`]), `loading` in dots while [`Exchange::loading`], else
+//!   the answer's [`Exchange::blocks`], what waits for a yes
+//!   ([`Ask::proposals`]), and after a [`Status::Failed`] its error as one
+//!   line. The antenna shows while the thread is empty.
 //! - [`Ask::changes`] moves when [`Ask::chat`] should be written again.
 //!
 //! What leaves the shell: a fixed instruction (or the file `[ask] prompt`
 //! names), the questions and the earlier answers, to the backend only. No
 //! window title, notification or sensor value: what needs those is answered by
 //! the shell and marked [`Exchange::private`]. An Ollama on this machine may
-//! also read the config, and gets the output of a command the user approved.
-//! Claude is told neither, also when the backend is changed halfway.
+//! also read the config and files, and gets the output of a command the user
+//! said yes to. Claude is told neither, also when the backend is changed
+//! halfway.
 
 mod chats;
 mod claude;
+pub mod md;
+mod menu;
 mod ollama;
 mod start;
 mod tools;
 
-pub use chats::Chat;
+pub use chats::{Chat, Entry, Group};
 pub use claude::Claude;
+pub use menu::{ChatRow, Hand, List, Menu, MenuView, Over, RowView};
 pub use ollama::{DEFAULT_URL, Ollama};
 pub use start::Stop;
-pub use tools::{Proposal, What};
+pub use tools::{Proposal, Verdict, What};
 
 use crate::config::{self, Config};
+use crate::snip::{Runner, System};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::Duration;
 
 const INSTRUCTION: &str = "you answer inside a narrow panel of a hyprland desktop on linux. be brief. \
-    write plain text without markdown, in lowercase except where case matters.";
+    write markdown, in lowercase except where case matters.";
 
 /// The config's `[ask]`.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
@@ -58,8 +68,13 @@ pub struct Settings {
     pub model: String,
     /// Empty: the one the `claude` program would take.
     pub claude_model: String,
-    /// Ollama may read the config, and propose changes and commands.
-    pub tools: bool,
+    /// How long claude thinks: one of [`EFFORTS`]. Empty: as the program likes.
+    pub claude_effort: String,
+    /// What the assistant may do, see [`Tool`].
+    #[serde(deserialize_with = "tools_or_switch")]
+    pub tools: Vec<Tool>,
+    /// The folder with one file for each conversation.
+    pub chats: String,
     /// Ollama's. `None`: what the model comes with.
     pub temperature: Option<f32>,
     /// A text file in the place of [`INSTRUCTION`]. Empty: none.
@@ -73,7 +88,9 @@ impl Default for Settings {
             url: DEFAULT_URL.into(),
             model: String::new(),
             claude_model: String::new(),
-            tools: true,
+            claude_effort: "medium".into(),
+            tools: vec![Tool::Web, Tool::Files, Tool::Settings, Tool::Run],
+            chats: "~/.local/share/hyprshell/chats".into(),
             temperature: None,
             prompt: String::new(),
         }
@@ -98,6 +115,72 @@ impl Who {
     }
 }
 
+/// What the assistant may do: the switches of the panel, and `[ask] tools`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tool {
+    Web,
+    Files,
+    Screen,
+    Settings,
+    Run,
+}
+
+impl Tool {
+    pub const ALL: [Tool; 5] = [Tool::Web, Tool::Files, Tool::Screen, Tool::Settings, Tool::Run];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Tool::Web => "web",
+            Tool::Files => "files",
+            Tool::Screen => "screen",
+            Tool::Settings => "settings",
+            Tool::Run => "run",
+        }
+    }
+
+    /// As its switch says.
+    pub fn label(self) -> &'static str {
+        match self {
+            Tool::Web => "search the web",
+            Tool::Files => "read my files",
+            Tool::Screen => "see the screen",
+            Tool::Settings => "change shell settings",
+            Tool::Run => "run commands",
+        }
+    }
+
+    /// It changes something, so each use waits for a yes.
+    pub fn asks(self) -> bool {
+        matches!(self, Tool::Settings | Tool::Run)
+    }
+
+    /// The shell has a function behind the switch.
+    // shortcut: web and screen are switches only; give them a function when an assistant that can use one is chosen for good.
+    pub fn built(self) -> bool {
+        !matches!(self, Tool::Web | Tool::Screen)
+    }
+}
+
+/// `tools` was a switch before the design made it a list: a file that still
+/// says `true` or `false` is read as all that was on then, or nothing.
+fn tools_or_switch<'de, D: serde::Deserializer<'de>>(from: D) -> Result<Vec<Tool>, D::Error> {
+    #[derive(Deserialize)]
+    #[serde(untagged)]
+    enum Either {
+        Switch(bool),
+        List(Vec<Tool>),
+    }
+    Ok(match Either::deserialize(from)? {
+        Either::Switch(true) => Settings::default().tools,
+        Either::Switch(false) => Vec::new(),
+        Either::List(tools) => tools,
+    })
+}
+
+/// How long claude thinks, with a word on each.
+pub const EFFORTS: [(&str, &str); 3] = [("low", "quick answers"), ("medium", ""), ("high", "thinks longer")];
+
 impl Settings {
     /// Every problem, for [`Config::validate`].
     pub fn problems(&self) -> Vec<String> {
@@ -108,6 +191,15 @@ impl Settings {
         // It becomes an argument: it must not read as an option.
         if self.claude_model.starts_with('-') || self.claude_model.contains(char::is_whitespace) {
             p.push(format!("ask.claude_model must be a model's name such as sonnet, got {:?}", self.claude_model));
+        }
+        if !self.claude_effort.is_empty() && !EFFORTS.iter().any(|(name, _)| *name == self.claude_effort) {
+            p.push(format!("ask.claude_effort must be low, medium, high or empty, got {:?}", self.claude_effort));
+        }
+        if let Some(twice) = self.tools.iter().enumerate().find(|(i, t)| self.tools[..*i].contains(t)) {
+            p.push(format!("ask.tools names {} twice", twice.1.name()));
+        }
+        if self.chats.trim().is_empty() {
+            p.push("ask.chats must name a folder".into());
         }
         if let Some(t) = self.temperature.filter(|t| !(0.0..=2.0).contains(t)) {
             p.push(format!("ask.temperature must be between 0 and 2, got {t}"));
@@ -131,8 +223,11 @@ impl Settings {
         host == "localhost" || host == "[::1]" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
     }
 
-    fn offers_tools(&self) -> bool {
-        self.backend == Who::Ollama && self.tools && self.local()
+    /// The tools the assistant is offered: those that are on and built, and
+    /// only for an Ollama on this machine.
+    fn offered(&self) -> Vec<Tool> {
+        let fits = self.backend == Who::Ollama && self.local();
+        self.tools.iter().copied().filter(|t| fits && t.built()).collect()
     }
 }
 
@@ -159,6 +254,9 @@ pub enum AskError {
     BadReply,
     #[error("the assistant said nothing")]
     Empty,
+    /// `stop` came before the first word.
+    #[error("stopped")]
+    Stopped,
     /// A file or a command, in the system's words.
     #[error("{0}")]
     Local(String),
@@ -202,6 +300,36 @@ pub enum Status {
     Failed(AskError),
 }
 
+/// The sign in front of a [`Did`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Icon {
+    Tool,
+    Bell,
+    Folder,
+    Keys,
+}
+
+/// What was done for an answer: one quiet line above it.
+#[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
+pub struct Did {
+    pub icon: Icon,
+    pub what: String,
+    /// What came back, in a few words.
+    pub came: String,
+    /// And all of it, to be seen on a press. Empty: there is no more.
+    #[serde(default)]
+    pub full: String,
+    #[serde(default)]
+    pub open: bool,
+}
+
+impl Did {
+    fn new(icon: Icon, what: impl Into<String>, came: impl Into<String>) -> Self {
+        Self { icon, what: what.into(), came: came.into(), full: String::new(), open: false }
+    }
+}
+
 /// A question and what has arrived of its answer.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Exchange {
@@ -214,6 +342,14 @@ pub struct Exchange {
     /// What the assistant is told of it later: the question, its own words,
     /// what its tools gave.
     turns: Vec<Message>,
+    #[serde(default)]
+    pub did: Vec<Did>,
+    /// The answer as it is drawn. Made again whenever the answer changes.
+    #[serde(skip)]
+    blocks: Arc<Vec<md::Block>>,
+    /// How many things the user said yes to are being done.
+    #[serde(skip)]
+    doing: u32,
 }
 
 /// One question to run, see [`run`].
@@ -222,7 +358,8 @@ pub struct Request {
     /// The exchange the replies belong to.
     pub id: usize,
     pub messages: Vec<Message>,
-    pub tools: bool,
+    /// What the assistant may call. Empty: it only talks.
+    pub tools: Vec<Tool>,
     /// The conversation that Claude remembers itself, when it is this one.
     pub resume: Option<String>,
     /// The exchanges in `messages`, without this one.
@@ -246,21 +383,31 @@ pub struct Reply {
 #[derive(Clone, PartialEq, Debug)]
 pub enum Event {
     Piece(String),
+    /// Something was done for the answer.
+    Did(Did),
     /// Claude goes on with this one the next time.
     Session(Session),
     /// The tools an answer ends with.
     Calls(Vec<Value>),
-    /// An approved proposal was carried out, as `turn` tells the assistant.
-    Ran { turn: Message, go_on: bool },
+    /// What the user said yes to was carried out. `turn` is what the
+    /// assistant hears of it, if it had asked.
+    Ran { turn: Message, did: Did, tell: bool },
     /// The models there are, and the one that was asked for.
     Models(Vec<String>, String),
+    /// For the page of models: Ollama's, and whether the claude program is there.
+    Catalog(Vec<String>, bool),
     Chats(Vec<String>),
+    /// For the page of chats.
+    Entries(Vec<Entry>),
     Loaded(Chat),
     /// The config file says this now.
     Kept(Settings),
     Done,
     Failed(AskError),
 }
+
+/// The exchange of a job that has none: what a page of the panel wants.
+pub const NOBODY: usize = usize::MAX;
 
 /// What has to be done for an exchange. Its replies come back as [`Reply`]s.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -271,13 +418,21 @@ pub enum Job {
     Fan(usize),
     /// List Ollama's models; one that is named is chosen if it is there.
     Models(usize, String),
-    /// Put a value in the config file, then say this.
-    Keep { id: usize, key: &'static str, value: String, said: String },
-    /// What the user approved.
-    Do { id: usize, what: What, go_on: bool },
+    /// Put values in the config file, then say this.
+    Keep { id: usize, set: Vec<(&'static str, String)>, said: String },
+    /// What the user said yes to. `tell`: the assistant had asked for it.
+    Do { id: usize, what: What, tell: bool },
     Chats(usize),
     Save { id: usize, name: String, chat: Chat },
     Load { id: usize, name: String },
+    /// For the page of models: which there are.
+    Look,
+    /// For the page of chats: read them.
+    Entries,
+    /// Go on with a chat of the page.
+    Open(String),
+    /// Throw one away, and read the others again.
+    Forget(String),
 }
 
 impl Job {
@@ -287,6 +442,7 @@ impl Job {
             Job::Assistant(request) => request.id,
             Job::Fan(id) | Job::Models(id, _) | Job::Chats(id) => *id,
             Job::Keep { id, .. } | Job::Do { id, .. } | Job::Save { id, .. } | Job::Load { id, .. } => *id,
+            Job::Look | Job::Entries | Job::Open(_) | Job::Forget(_) => NOBODY,
         }
     }
 }
@@ -294,12 +450,13 @@ impl Job {
 pub const FAN: &str = "why is the fan loud?";
 pub const NOTES: &str = "summarise my notifications";
 pub const FLOAT: &str = "how do i float a window?";
+pub const CACHE: &str = "clean the package cache";
 /// The questions to pick from. The first two need sensor values and
 /// notifications: the shell answers those itself, picked or typed.
-pub const QUESTIONS: [&str; 3] = [FAN, NOTES, FLOAT];
+pub const QUESTIONS: [&str; 4] = [FAN, NOTES, FLOAT, CACHE];
 
 /// Typed instead of a question, with what each does. Quickshell's names,
-/// `backend`, `approve` and `deny` aside.
+/// `backend`, `approve` and `deny` aside. The panel has a button for most.
 pub const COMMANDS: [(&str, &str); 10] = [
     ("/clear", "start over"),
     ("/backend", "who answers: ollama or claude"),
@@ -322,6 +479,11 @@ const ROUNDS: usize = 4;
 pub struct Ask {
     /// What stands in the field.
     pub field: String,
+    /// The list that lies over the panel.
+    pub menu: Option<Menu>,
+    /// What was copied last: an answer, or one of its blocks of code. Its
+    /// button says so for a moment.
+    pub copied: Option<(usize, Option<usize>)>,
     thread: Vec<Exchange>,
     /// The id of the next exchange. None is ever used again, so that a late
     /// reply finds no other place.
@@ -329,9 +491,17 @@ pub struct Ask {
     proposals: Vec<Proposal>,
     /// How many there were: the number of the last one.
     proposed: usize,
+    /// Programs that run without a question until the shell ends, by path.
+    always: BTreeSet<String>,
     session: Option<Session>,
+    /// The file of this conversation among the kept ones.
+    name: Option<String>,
     models: Vec<String>,
+    /// The claude program was there when it was last looked for.
+    claude: bool,
     chats: Vec<String>,
+    /// The kept chats, as last read.
+    entries: Vec<Entry>,
     changes: u64,
 }
 
@@ -339,6 +509,14 @@ impl Exchange {
     /// Nothing to show of the answer yet.
     pub fn loading(&self) -> bool {
         self.status == Status::Pending && self.answer.is_empty()
+    }
+
+    pub fn blocks(&self) -> &Arc<Vec<md::Block>> {
+        &self.blocks
+    }
+
+    fn read(&mut self) {
+        self.blocks = Arc::new(md::parse(&self.answer));
     }
 
     /// More of the assistant's words.
@@ -352,6 +530,7 @@ impl Exchange {
             self.answer.push_str("\n\n");
         }
         self.answer.push_str(text);
+        self.read();
         match self.turns.last_mut().filter(|_| same) {
             _ if self.private => {}
             Some(turn) => turn.content.push_str(text),
@@ -359,12 +538,10 @@ impl Exchange {
         }
     }
 
-    /// A line of the shell's own under what is there.
-    fn add(&mut self, line: &str) {
-        if !self.answer.is_empty() {
-            self.answer.push_str("\n\n");
-        }
-        self.answer.push_str(line);
+    /// The shell's own words in the place of an answer.
+    fn set(&mut self, said: impl Into<String>) {
+        self.answer = said.into();
+        self.read();
     }
 }
 
@@ -373,7 +550,7 @@ impl Ask {
         &self.thread
     }
 
-    /// What waits for `/approve` or `/deny`, oldest first.
+    /// What waits for a yes or a no, oldest first.
     pub fn proposals(&self) -> &[Proposal] {
         &self.proposals
     }
@@ -383,9 +560,14 @@ impl Ask {
         &self.models
     }
 
-    /// The names of the kept conversations, as last listed.
+    /// The names of the conversations kept with `/save`, as last listed.
     pub fn chats(&self) -> &[String] {
         &self.chats
+    }
+
+    /// The kept chats of the page, newest first, as last read.
+    pub fn entries(&self) -> &[Entry] {
+        &self.entries
     }
 
     pub fn can_send(&self) -> bool {
@@ -397,9 +579,64 @@ impl Ask {
         self.thread.iter().any(|e| e.id == id && e.status == Status::Pending)
     }
 
+    /// An answer is on its way: `send` says `stop`.
+    pub fn busy(&self) -> bool {
+        self.thread.iter().any(|e| e.status == Status::Pending)
+    }
+
     /// Moves with every question and every answer that ended.
     pub fn changes(&self) -> u64 {
         self.changes
+    }
+
+    /// The name of the conversation: its first question.
+    pub fn title(&self) -> Option<&str> {
+        chats::title(&self.thread)
+    }
+
+    /// Keep what is there of every answer that is on its way.
+    pub fn stop(&mut self) {
+        for e in self.thread.iter_mut().filter(|e| e.status == Status::Pending) {
+            e.status = if e.answer.is_empty() && e.did.is_empty() { Status::Failed(AskError::Stopped) } else { Status::Done };
+            e.doing = 0;
+        }
+        self.changes += 1;
+    }
+
+    /// Start over: the antenna comes back. What runs finds no place any more.
+    pub fn fresh(&mut self) {
+        self.changes += 1;
+        self.thread.clear();
+        self.proposals.clear();
+        self.session = None;
+        self.name = None;
+    }
+
+    /// What `copy` takes: the whole answer as it was written, or the code of
+    /// one of its blocks.
+    pub fn text(&self, id: usize, block: Option<usize>) -> Option<String> {
+        let e = self.thread.iter().find(|e| e.id == id)?;
+        match block.map(|at| e.blocks.get(at)) {
+            None => Some(e.answer.clone()),
+            Some(Some(md::Block::Code { code, .. })) => Some(code.clone()),
+            Some(_) => None,
+        }
+    }
+
+    /// The last question once more, in the place of its answer.
+    pub fn again(&mut self, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
+        let last = self.thread.last().filter(|e| e.status != Status::Pending)?;
+        let (id, question) = (last.id, last.question.clone());
+        self.thread.pop();
+        self.proposals.retain(|p| p.exchange != id);
+        self.put(&question, notes, config)
+    }
+
+    /// A press on a line of what was done: its whole result shows, or hides.
+    pub fn unfold(&mut self, id: usize, line: usize) {
+        if let Some(did) = self.thread.iter_mut().find(|e| e.id == id).and_then(|e| e.did.get_mut(line)).filter(|d| !d.full.is_empty()) {
+            did.open = !did.open;
+        }
     }
 
     /// The commands that begin like the field, while it holds no more than one.
@@ -421,7 +658,7 @@ impl Ask {
     }
 
     /// Ask what stands in the field and empty it.
-    pub fn send(&mut self, notes: &[(&str, &str)], config: &Config) -> Option<Job> {
+    pub fn send(&mut self, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         let question = std::mem::take(&mut self.field);
         self.put(&question, notes, config)
     }
@@ -430,14 +667,27 @@ impl Ask {
         let id = self.next;
         self.next += 1;
         self.changes += 1;
-        self.thread.push(Exchange { id, question: question.into(), answer: String::new(), status: Status::Pending, private, turns: Vec::new() });
+        if self.thread.is_empty() && self.name.is_none() {
+            self.name = Some(chats::stamp());
+        }
+        self.thread.push(Exchange {
+            id,
+            question: question.into(),
+            answer: String::new(),
+            status: Status::Pending,
+            private,
+            turns: Vec::new(),
+            did: Vec::new(),
+            blocks: Arc::default(),
+            doing: 0,
+        });
         self.thread.last_mut().expect("just pushed")
     }
 
     /// The shell answers this at once.
     fn line(&mut self, asked: &str, said: impl Into<String>) -> Option<Job> {
         let e = self.push(asked, true);
-        e.answer = said.into();
+        e.set(said);
         e.status = Status::Done;
         None
     }
@@ -469,24 +719,24 @@ impl Ask {
             Who::Claude => self.session.take().filter(|s| s.told == told).map(|s| s.id),
             Who::Ollama => None,
         };
-        Some(Job::Assistant(Request { id, messages, tools: config.ask.offers_tools() && rounds < ROUNDS, resume, told }))
+        let tools = if rounds < ROUNDS { config.ask.offered() } else { Vec::new() };
+        self.thread[at].status = Status::Pending;
+        Some(Job::Assistant(Request { id, messages, tools, resume, told }))
     }
 
     /// Ask the shell or the assistant, or do what a `/command` says. `notes`
-    /// is the app and the title of every notification that waits.
-    pub fn put(&mut self, question: &str, notes: &[(&str, &str)], config: &Config) -> Option<Job> {
+    /// is the app and the title of every notification that waits, and
+    /// whether it is urgent.
+    pub fn put(&mut self, question: &str, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         match question.trim() {
             "" => None,
             FAN => Some(Job::Fan(self.wait(FAN))),
             NOTES => {
-                let said = match notes {
-                    [] => "nothing is waiting.".into(),
-                    _ => {
-                        let list: Vec<String> = notes.iter().map(|(app, title)| format!("{app}: {title}")).collect();
-                        format!("{} waiting. {}.", notes.len(), list.join(". "))
-                    }
-                };
-                self.line(NOTES, said)
+                let e = self.push(NOTES, true);
+                e.did.push(Did::new(Icon::Bell, "read the notifications", format!("{} waiting", notes.len())));
+                e.set(summary(notes));
+                e.status = Status::Done;
+                None
             }
             asked if asked.starts_with('/') => self.command(asked, config),
             asked => self.say(asked, config),
@@ -499,14 +749,11 @@ impl Ask {
         let settings = &config.ask;
         // Quickshell's word for "what is it now".
         let rest = if rest == "get" && ["/model", "/tool", "/temp", "/prompt", "/backend"].contains(&name) { "" } else { rest };
-        let keep = |ask: &mut Self, key, value: &str, said: String| Some(Job::Keep { id: ask.wait(asked), key, value: value.into(), said });
+        let keep = |ask: &mut Self, key, value: &str, said: String| Some(Job::Keep { id: ask.wait(asked), set: vec![(key, value.into())], said });
         let chosen = if rest == DEFAULT { "" } else { rest };
         match (name, rest) {
             ("/clear", _) => {
-                self.changes += 1;
-                self.thread.clear();
-                self.proposals.clear();
-                self.session = None;
+                self.fresh();
                 None
             }
             ("/backend", "") => self.line(asked, format!("{} answers. choose with /backend ollama or /backend claude.", settings.backend.name())),
@@ -527,14 +774,17 @@ impl Ask {
             },
             ("/model", DEFAULT) => keep(self, "ask.model", "", "the first model ollama lists answers from now on.".into()),
             ("/model", _) => Some(Job::Models(self.wait(asked), rest.into())),
-            ("/tool", "functions") => keep(self, "ask.tools", "true", "ollama may read the config, and propose changes and commands.".into()),
-            ("/tool", "none") => keep(self, "ask.tools", "false", "ollama only talks from now on.".into()),
+            ("/tool", "functions") => {
+                keep(self, "ask.tools", &menu::listed(&Settings::default().tools), "ollama may read the config and files, and propose changes and commands.".into())
+            }
+            ("/tool", "none") => keep(self, "ask.tools", "[]", "ollama only talks from now on.".into()),
             ("/tool", _) => {
-                let now = match (settings.tools, settings.local(), settings.backend) {
-                    (_, _, Who::Claude) => "none, since claude only talks here",
-                    (true, false, _) => "none, since this ollama is on another machine",
-                    (true, ..) => "functions",
-                    (false, ..) => "none",
+                let on: Vec<&str> = settings.tools.iter().filter(|t| t.built()).map(|t| t.name()).collect();
+                let now = match (on.is_empty(), settings.local(), settings.backend) {
+                    (_, _, Who::Claude) => "none, since claude only talks here".into(),
+                    (true, ..) => "none".into(),
+                    (false, false, _) => "none, since this ollama is on another machine".into(),
+                    (false, true, _) => on.join(", "),
                 };
                 self.line(asked, format!("tools: {now}. choose with /tool functions or /tool none."))
             }
@@ -556,29 +806,31 @@ impl Ask {
             ("/save" | "/load", _) if !chats::name_fits(rest) => self.line(asked, "a name has no slash and no dot in front, and at most 100 letters."),
             ("/save", _) => {
                 // Without Claude's own memory of it: that goes on, this stands.
-                let chat = Chat { session: None, ..self.chat() };
+                let chat = Chat { session: None, name: None, ..self.chat() };
                 Some(Job::Save { id: self.wait(asked), name: rest.into(), chat })
             }
             ("/load", _) => Some(Job::Load { id: self.wait(asked), name: rest.into() }),
-            ("/approve" | "/deny", _) => self.decide(asked, name == "/approve", rest),
+            ("/approve" | "/deny", _) => self.decide(asked, name == "/approve", rest, config),
             _ => {
                 let list: Vec<String> = COMMANDS.iter().map(|(name, does)| format!("{name}: {does}")).collect();
-                self.line(asked, format!("there is no {name}. there are:\n{}", list.join("\n")))
+                self.line(asked, format!("there is no {name}. there are:\n\n- {}", list.join("\n- ")))
             }
         }
     }
 
     /// The thread, to be kept in a file.
     pub fn chat(&self) -> Chat {
-        Chat { thread: self.thread.clone(), session: self.session.clone() }
+        Chat { thread: self.thread.clone(), session: self.session.clone(), name: self.name.clone() }
     }
 
     /// The conversation from before the restart, over what was asked meanwhile.
     pub fn restore(&mut self, chat: Chat) {
         let since = std::mem::take(&mut self.thread);
+        let name = self.name.take();
         self.adopt(chat);
         if !since.is_empty() {
             self.session = None;
+            self.name = self.name.take().or(name);
             self.thread.extend(since);
             self.changes += 1;
         }
@@ -590,11 +842,13 @@ impl Ask {
         let new = |old: usize| ids.iter().position(|id| *id == old).map(|i| i + self.next);
         self.session = chat.session.and_then(|s| Some(Session { told: s.told.iter().map(|id| new(*id)).collect::<Option<_>>()?, ..s }));
         self.thread = chat.thread;
+        self.name = chat.name;
         for (i, e) in self.thread.iter_mut().enumerate() {
             e.id = self.next + i;
             if e.status == Status::Pending {
                 e.status = Status::Failed(AskError::Cut);
             }
+            e.read();
         }
         self.next += self.thread.len();
         self.proposals.clear();
@@ -604,10 +858,26 @@ impl Ask {
     #[must_use = "the answer stops here unless it is done"]
     pub fn apply(&mut self, reply: Reply, config: &Config) -> Option<Job> {
         let id = reply.id;
+        if id == NOBODY {
+            match reply.event {
+                Event::Catalog(models, claude) => self.catalog(models, claude, &config.ask),
+                Event::Entries(entries) => self.entries = entries,
+                Event::Loaded(chat) => {
+                    self.adopt(chat);
+                    self.changes += 1;
+                }
+                _ => {}
+            }
+            return None;
+        }
         let e = self.thread.iter_mut().find(|e| e.id == id && e.status == Status::Pending)?;
         match reply.event {
             Event::Piece(text) => {
                 e.hear(&text);
+                return None;
+            }
+            Event::Did(did) => {
+                e.did.push(did);
                 return None;
             }
             Event::Session(session) => self.session = Some(session),
@@ -618,14 +888,26 @@ impl Ask {
                 }
                 return None;
             }
-            Event::Ran { turn, go_on } => {
-                e.add(&turn.content);
-                e.turns.push(turn);
+            Event::Ran { turn, did, tell } => {
+                // What the user ran for themselves shows what it printed.
+                e.did.push(Did { open: !tell && !did.full.is_empty(), ..did });
+                e.doing = e.doing.saturating_sub(1);
+                if tell {
+                    e.turns.push(turn);
+                }
+                let busy = e.doing > 0;
+                // What may always run goes one after the other.
+                if let Some(job) = self.go(id) {
+                    return Some(job);
+                }
+                if busy {
+                    return None;
+                }
                 // Claude did not ask for it and is not told.
-                if go_on && config.ask.backend == Who::Ollama {
+                if tell && !self.proposals.iter().any(|p| p.exchange == id) && config.ask.backend == Who::Ollama {
                     return self.request(id, config);
                 }
-                e.status = Status::Done;
+                self.thread.iter_mut().filter(|e| e.id == id).for_each(|e| e.status = Status::Done);
             }
             Event::Models(models, want) => {
                 self.models = models;
@@ -633,22 +915,22 @@ impl Ask {
                 if job.is_some() {
                     return job;
                 }
-                e.answer = said;
+                e.set(said);
                 e.status = Status::Done;
             }
             Event::Chats(names) => {
-                e.answer = match names.as_slice() {
+                e.set(match names.as_slice() {
                     [] => "no conversation is kept. keep one with /save and a name.".into(),
-                    _ => format!("kept:\n{}", names.join("\n")),
-                };
+                    _ => format!("kept:\n\n- {}", names.iter().map(|n| md::plain(n)).collect::<Vec<_>>().join("\n- ")),
+                });
                 e.status = Status::Done;
                 self.chats = names;
             }
             Event::Loaded(chat) => self.adopt(chat),
             // The state's config has it already.
-            Event::Kept(_) => return None,
+            Event::Kept(_) | Event::Catalog(..) | Event::Entries(_) => return None,
             Event::Done if e.turns.last().is_some_and(|m| !m.tool_calls.is_empty()) => return self.called(id, config),
-            Event::Done if e.answer.is_empty() => e.status = Status::Failed(AskError::Empty),
+            Event::Done if e.answer.is_empty() && e.did.is_empty() => e.status = Status::Failed(AskError::Empty),
             Event::Done => e.status = Status::Done,
             Event::Failed(error) => e.status = Status::Failed(error),
         }
@@ -660,38 +942,86 @@ impl Ask {
 /// What `/model` says to Ollama's list, or how the named one is kept.
 fn chosen_model(models: &[String], want: &str, now: &str, id: usize) -> (String, Option<Job>) {
     let bare = |name: &str| name.to_lowercase().trim_end_matches(":latest").to_string();
-    let list = models.join("\n");
+    let list = format!("- {}", models.iter().map(|m| md::plain(m)).collect::<Vec<_>>().join("\n- "));
     if models.is_empty() {
         return (AskError::NoModel.to_string(), None);
     }
     if want.is_empty() {
         let now = if now.is_empty() { &models[0] } else { now };
-        return (format!("{now} answers. ollama has:\n{list}"), None);
+        return (format!("{now} answers. ollama has:\n\n{list}"), None);
     }
     match models.iter().find(|m| bare(m) == bare(want)) {
-        Some(m) => (String::new(), Some(Job::Keep { id, key: "ask.model", value: m.clone(), said: format!("{m} answers from now on.") })),
-        None => (format!("there is no {want}. ollama has:\n{list}"), None),
+        Some(m) => (String::new(), Some(Job::Keep { id, set: vec![("ask.model", m.clone())], said: format!("{m} answers from now on.") })),
+        None => (format!("there is no {want}. ollama has:\n\n{list}"), None),
     }
 }
 
-/// Why the fan is loud, from what was measured. Loads in percent of the
-/// whole machine.
-pub fn fan(cpu: Option<f32>, degrees: Option<f32>, busiest: Option<(&str, f32)>) -> String {
-    let mut said = match (cpu, degrees) {
-        (Some(cpu), Some(degrees)) => format!("cpu is at {cpu:.0}% and {degrees:.0} °C."),
-        (Some(cpu), None) => format!("cpu is at {cpu:.0}%."),
-        (None, Some(degrees)) => format!("the cpu is at {degrees:.0} °C."),
-        (None, None) => String::new(),
-    };
-    if let Some((name, load)) = busiest {
-        said += &format!(" the busiest process is {name} with {load:.0}%.");
+/// The notifications that wait, the urgent ones first: the shell's own answer.
+fn summary(notes: &[(&str, &str, bool)]) -> String {
+    if notes.is_empty() {
+        return "nothing is waiting.".into();
     }
-    said += match degrees {
-        Some(d) if d > 70.0 && busiest.is_some() => " that is warm enough for the fan to ramp up. closing it would help first.",
-        Some(d) if d > 70.0 => " that is warm enough for the fan to ramp up.",
-        Some(_) => " that is a normal range, so the fan should settle on its own.",
-        None => " it has no temperature sensor to read.",
+    let head = match notes.iter().filter(|n| n.2).count() {
+        0 => String::new(),
+        1 => "## one needs you\n".into(),
+        n => format!("## {n} need you\n"),
     };
+    let mut list: Vec<_> = notes.iter().collect();
+    list.sort_by_key(|n| !n.2);
+    let lines: Vec<String> = list.iter().take(4).map(|(app, title, _)| format!("- **{}**: {}", md::plain(app), md::plain(title))).collect();
+    let more = match notes.len().saturating_sub(4) {
+        0 => String::new(),
+        n => format!("\n\nand {n} more."),
+    };
+    format!("{head}{}{more}", lines.join("\n"))
+}
+
+/// What was measured for [`fan`]. Loads in percent of the whole machine.
+#[derive(Clone, PartialEq, Debug, Default)]
+pub struct Sensors {
+    pub cpu: Option<f32>,
+    pub cpu_heat: Option<f32>,
+    pub gpu: Option<f32>,
+    pub gpu_heat: Option<f32>,
+    pub busiest: Option<(String, f32)>,
+}
+
+impl Sensors {
+    /// What was read, for the line above the answer.
+    fn parts(&self) -> String {
+        let cpu = (self.cpu.is_some() || self.cpu_heat.is_some()).then_some("cpu");
+        let gpu = (self.gpu.is_some() || self.gpu_heat.is_some()).then_some("gpu");
+        let parts: Vec<&str> = [cpu, gpu, self.busiest.as_ref().map(|_| "processes")].into_iter().flatten().collect();
+        if parts.is_empty() { "nothing".into() } else { parts.join(", ") }
+    }
+}
+
+/// Why the fan is loud, from what was measured, in the design's words.
+pub fn fan(s: &Sensors) -> String {
+    let hot = s.cpu_heat.is_some_and(|d| d > 70.0);
+    let end = if hot { "warm enough for the fan to be loud." } else { "a normal range, the fan should settle by itself." };
+    let mut said = match (s.cpu, s.cpu_heat) {
+        (Some(cpu), Some(heat)) => format!("the cpu is at **{cpu:.0}%** and {heat:.0} °C: {end}"),
+        (Some(cpu), None) => format!("the cpu is at **{cpu:.0}%**. it has no temperature sensor to read."),
+        (None, Some(heat)) => format!("the cpu is at {heat:.0} °C: {end}"),
+        (None, None) => "nothing here says how busy or how warm the cpu is.".into(),
+    };
+    let cell = |value: Option<f32>, unit: &str| value.map_or("-".into(), |v| format!("{v:.0}{unit}"));
+    let rows: Vec<String> = [("cpu", s.cpu, s.cpu_heat), ("gpu", s.gpu, s.gpu_heat)]
+        .into_iter()
+        .filter(|(_, load, heat)| load.is_some() || heat.is_some())
+        .map(|(part, load, heat)| format!("| {part} | {} | {} |", cell(load, "%"), cell(heat, " °C")))
+        .collect();
+    // One part alone is in the sentence already.
+    if rows.len() > 1 {
+        said += &format!("\n\n| part | load | heat |\n|---|---|---|\n{}", rows.join("\n"));
+    }
+    if let Some((name, load)) = &s.busiest {
+        said += &format!("\n\nmost of it is `{}` with {load:.0}%.", name.replace('`', "'"));
+        if hot {
+            said += " closing it would help first.";
+        }
+    }
     said
 }
 
@@ -739,6 +1069,7 @@ pub fn work(job: Job, config: &Config, path: &Path, stop: &Stop, mut emit: impl 
     let id = job.id();
     let settings = &config.ask;
     let ollama = || Ollama { url: settings.url.clone(), model: settings.model.clone(), temperature: settings.temperature };
+    let kept = || chats::folder(settings).ok_or_else(|| AskError::Local("there is no folder to keep chats in".into()));
     let done = match job {
         Job::Assistant(mut request) => match told_first(settings) {
             Err(e) => Err(e),
@@ -748,7 +1079,10 @@ pub fn work(job: Job, config: &Config, path: &Path, stop: &Stop, mut emit: impl 
                 }
                 return match settings.backend {
                     Who::Ollama => run(&ollama(), request, stop, emit),
-                    Who::Claude => run(&Claude { model: settings.claude_model.clone(), stop: stop.clone(), ..Claude::default() }, request, stop, emit),
+                    Who::Claude => {
+                        let claude = Claude { model: settings.claude_model.clone(), effort: settings.claude_effort.clone(), stop: stop.clone(), ..Claude::default() };
+                        run(&claude, request, stop, emit)
+                    }
                 };
             }
         },
@@ -759,21 +1093,48 @@ pub fn work(job: Job, config: &Config, path: &Path, stop: &Stop, mut emit: impl 
             std::thread::sleep(Duration::from_millis(700));
             let sample = sampler.sample(None);
             let load = |p: &crate::system::Process| p.cpu.unwrap_or(0.0);
-            let busiest = sample.processes.iter().max_by(|a, b| load(a).total_cmp(&load(b))).map(|p| (&*p.name, load(p)));
-            let cpu = &sample.machine.cpu;
-            Ok(vec![Event::Piece(fan(cpu.load, cpu.temperature, busiest)), Event::Done])
+            let busiest = sample.processes.iter().max_by(|a, b| load(a).total_cmp(&load(b))).map(|p| (p.name.to_string(), load(p)));
+            let (cpu, gpu) = (&sample.machine.cpu, sample.machine.gpu.as_ref());
+            let sensors = Sensors {
+                cpu: cpu.load,
+                cpu_heat: cpu.temperature,
+                gpu: gpu.and_then(|g| g.load),
+                gpu_heat: gpu.and_then(|g| g.temperature).map(|t| t as f32),
+                busiest,
+            };
+            Ok(vec![Event::Did(Did::new(Icon::Tool, "read the sensors", sensors.parts())), Event::Piece(fan(&sensors)), Event::Done])
         }
         Job::Models(_, want) => ollama().models().map(|models| vec![Event::Models(models, want)]),
-        Job::Keep { key, value, said, .. } => {
-            let kept = config::write_key(path, key, &value).and_then(|()| Config::load(path));
+        Job::Keep { set, said, .. } => {
+            let written = set.iter().try_for_each(|(key, value)| config::write_key(path, key, value));
+            let kept = written.and_then(|()| Config::load(path));
             kept.map(|c| vec![Event::Kept(c.ask), Event::Piece(said), Event::Done]).map_err(|e| AskError::Local(e.to_string()))
         }
-        Job::Do { what, go_on, .. } => Ok(vec![Event::Ran { turn: what.carry_out(path, stop), go_on }]),
+        Job::Do { what, tell, .. } => {
+            let (turn, did) = what.carry_out(path, stop);
+            Ok(vec![Event::Ran { turn, did, tell }])
+        }
         Job::Chats(_) => Ok(vec![Event::Chats(chats::list())]),
         Job::Save { name, chat, .. } => chats::keep(&name, &chat).map(|()| vec![Event::Piece(format!("kept as {name}.")), Event::Done]),
         Job::Load { name, .. } => chats::take(&name).map(|chat| vec![Event::Loaded(chat)]),
+        Job::Look => {
+            let claude = crate::control::stand_in("claude").is_some_and(|program| program.contains('/') || System.has(&program));
+            Ok(vec![Event::Catalog(ollama().models().unwrap_or_default(), claude)])
+        }
+        Job::Entries => Ok(vec![Event::Entries(kept().map(|dir| chats::entries(&dir)).unwrap_or_default())]),
+        Job::Open(name) => kept().and_then(|dir| chats::open(&dir, &name)).map(|chat| vec![Event::Loaded(chat)]),
+        Job::Forget(name) => kept().map(|dir| {
+            chats::forget(&dir, &name);
+            vec![Event::Entries(chats::entries(&dir))]
+        }),
     };
-    for event in done.unwrap_or_else(|e| vec![Event::Failed(e)]) {
+    let failed = |e: AskError| {
+        if id == NOBODY {
+            tracing::warn!("ask: {e}");
+        }
+        vec![Event::Failed(e)]
+    };
+    for event in done.unwrap_or_else(failed) {
         emit(Reply { id, event });
     }
 }
@@ -797,6 +1158,7 @@ impl Backend for Canned {
         Box::new(self.0.clone().into_iter().map(|text| text.map(Part::Text)))
     }
 }
+
 
 #[cfg(test)]
 mod tests {
@@ -921,15 +1283,20 @@ mod tests {
     // What the shell answers by itself.
 
     fn put(ask: &mut Ask, question: &str) -> Option<Job> {
-        ask.put(question, &[("discord", "test"), ("mail", "hello")], &Config::default())
+        ask.put(question, &[("discord", "test", false), ("mail", "*hello*", true)], &Config::default())
     }
 
     #[test]
     fn the_notifications_are_summed_up_here_and_told_to_nobody() {
         let mut ask = Ask::default();
         assert_eq!(put(&mut ask, " summarise my notifications "), None);
-        assert_eq!(ask.thread()[0].answer, "2 waiting. discord: test. mail: hello.");
+        assert_eq!(ask.thread()[0].answer, "## one needs you\n- **mail**: \\*hello\\*\n- **discord**: test");
         assert_eq!(ask.thread()[0].status, Status::Done);
+        let [did] = ask.thread()[0].did.as_slice() else { panic!() };
+        assert_eq!((did.icon, did.what.as_str(), did.came.as_str()), (Icon::Bell, "read the notifications", "2 waiting"));
+        assert_eq!(ask.thread()[0].blocks().len(), 2);
+        let six = [("a", "1", false); 6];
+        assert_eq!(summary(&six), "- **a**: 1\n- **a**: 1\n- **a**: 1\n- **a**: 1\n\nand 2 more.");
         ask.put(NOTES, &[], &Config::default());
         assert_eq!(ask.thread()[1].answer, "nothing is waiting.");
 
@@ -950,15 +1317,22 @@ mod tests {
 
     #[test]
     fn the_fan_answer_says_only_what_was_measured() {
+        let cpu = |cpu, cpu_heat, busiest: Option<(&str, f32)>| Sensors { cpu, cpu_heat, busiest: busiest.map(|(name, load)| (name.to_string(), load)), ..Sensors::default() };
+        let hot = Sensors { gpu: Some(12.2), gpu_heat: Some(44.0), ..cpu(Some(93.0), Some(81.0), Some(("rustc", 80.6))) };
         assert_eq!(
-            fan(Some(36.4), Some(58.2), Some(("firefox", 12.0))),
-            "cpu is at 36% and 58 °C. the busiest process is firefox with 12%. that is a normal range, so the fan should settle on its own."
+            fan(&hot),
+            "the cpu is at **93%** and 81 °C: warm enough for the fan to be loud.\n\n| part | load | heat |\n|---|---|---|\n| cpu | 93% | 81 °C |\n| gpu | 12% | 44 °C |\n\n\
+             most of it is `rustc` with 81%. closing it would help first."
         );
+        assert_eq!(hot.parts(), "cpu, gpu, processes");
+        assert!(matches!(md::parse(&fan(&hot)).as_slice(), [md::Block::Text(_), md::Block::Table { rows, .. }, md::Block::Text(_)] if rows.len() == 2));
         assert_eq!(
-            fan(Some(93.0), Some(81.0), Some(("rustc", 80.6))),
-            "cpu is at 93% and 81 °C. the busiest process is rustc with 81%. that is warm enough for the fan to ramp up. closing it would help first."
+            fan(&cpu(Some(36.4), Some(58.2), Some(("fire`fox", 12.0)))),
+            "the cpu is at **36%** and 58 °C: a normal range, the fan should settle by itself.\n\nmost of it is `fire'fox` with 12%."
         );
-        assert_eq!(fan(Some(36.0), None, None), "cpu is at 36%. it has no temperature sensor to read.");
+        assert_eq!(fan(&cpu(Some(36.0), None, None)), "the cpu is at **36%**. it has no temperature sensor to read.");
+        assert_eq!(fan(&Sensors::default()), "nothing here says how busy or how warm the cpu is.");
+        assert_eq!(Sensors::default().parts(), "nothing");
     }
 
     #[test]
@@ -1006,8 +1380,9 @@ mod tests {
     }
 
     fn kept(ask: &mut Ask, text: &str, config: &Config) -> (&'static str, String) {
-        let Some(Job::Keep { key, value, .. }) = ask.put(text, &[], config) else { panic!("{text}") };
-        (key, value)
+        let Some(Job::Keep { set, .. }) = ask.put(text, &[], config) else { panic!("{text}") };
+        let [one] = set.as_slice() else { panic!("{set:?}") };
+        one.clone()
     }
 
     #[test]
@@ -1020,12 +1395,14 @@ mod tests {
         assert_eq!(kept(&mut ask, "/model opus", &claude()), ("ask.claude_model", "opus".into()));
         assert_eq!(kept(&mut ask, "/model default", &claude()), ("ask.claude_model", "".into()));
         assert_eq!(typed_to(&mut ask, "/model --resume", &claude()), "--resume is no model's name.");
-        assert_eq!(kept(&mut ask, "/tool none", &ollama), ("ask.tools", "false".into()));
-        assert_eq!(typed_to(&mut ask, "/tool get", &ollama), "tools: functions. choose with /tool functions or /tool none.");
+        assert_eq!(kept(&mut ask, "/tool none", &ollama), ("ask.tools", "[]".into()));
+        assert_eq!(kept(&mut ask, "/tool functions", &ollama), ("ask.tools", r#"["web", "files", "settings", "run"]"#.into()));
+        assert_eq!(typed_to(&mut ask, "/tool get", &ollama), "tools: files, settings, run. choose with /tool functions or /tool none.");
+        assert_eq!(typed_to(&mut ask, "/tool", &claude()), "tools: none, since claude only talks here. choose with /tool functions or /tool none.");
         assert_eq!(kept(&mut ask, "/temp 1", &ollama), ("ask.temperature", "1.0".into()));
         assert_eq!(typed_to(&mut ask, "/temp nan", &ollama), "the temperature goes from 0 to 2.");
         assert_eq!(kept(&mut ask, "/prompt ~/my prompt.md", &ollama), ("ask.prompt", "~/my prompt.md".into()));
-        assert!(typed_to(&mut ask, "/key", &ollama).starts_with("there is no /key. there are:\n/clear: start over\n"));
+        assert!(typed_to(&mut ask, "/key", &ollama).starts_with("there is no /key. there are:\n\n- /clear: start over\n- "));
         // None of it is told.
         let Some(Job::Assistant(request)) = put(&mut ask, "why?") else { panic!() };
         assert_eq!(request.messages.len(), 2);
@@ -1037,16 +1414,16 @@ mod tests {
         let has = || vec!["qwen3:4b".to_string(), "Llama3.2:latest".to_string()];
         let mut ask = Ask::default();
         for (typed, said) in [
-            ("/model", "qwen3:4b answers. ollama has:\nqwen3:4b\nLlama3.2:latest"),
-            ("/model mistral", "there is no mistral. ollama has:\nqwen3:4b\nLlama3.2:latest"),
+            ("/model", "qwen3:4b answers. ollama has:\n\n- qwen3:4b\n- Llama3.2:latest"),
+            ("/model mistral", "there is no mistral. ollama has:\n\n- qwen3:4b\n- Llama3.2:latest"),
         ] {
             let Some(Job::Models(id, want)) = ask.put(typed, &[], &c) else { panic!() };
             assert_eq!(ask.apply(Reply { id, event: Event::Models(has(), want) }, &c), None);
             assert_eq!(ask.thread().last().unwrap().answer, said);
         }
         let Some(Job::Models(id, want)) = ask.put("/model llama3.2", &[], &c) else { panic!() };
-        let Some(Job::Keep { id: same, key: "ask.model", value, said }) = ask.apply(Reply { id, event: Event::Models(has(), want) }, &c) else { panic!() };
-        assert_eq!((same, value.as_str()), (id, "Llama3.2:latest"));
+        let Some(Job::Keep { id: same, set, said }) = ask.apply(Reply { id, event: Event::Models(has(), want) }, &c) else { panic!() };
+        assert_eq!((same, set), (id, vec![("ask.model", "Llama3.2:latest".to_string())]));
         assert!(ask.pending(id));
         for event in [Event::Kept(c.ask.clone()), Event::Piece(said), Event::Done] {
             assert_eq!(ask.apply(Reply { id, event }, &c), None);
@@ -1087,6 +1464,51 @@ mod tests {
         std::fs::remove_file(&path).unwrap();
         assert!(matches!(with(&path), Err(AskError::Local(_))));
         assert_eq!(told_first(&Settings::default()), Ok(None));
+    }
+
+    #[test]
+    fn the_keys_of_the_config_are_held_to_what_they_mean() {
+        let said = |text: &str| Config::parse(text).map(|c| c.ask).map_err(|e| e.to_string());
+        let s = said("[ask]\ntools = [\"run\", \"screen\"]\nclaude_effort = \"high\"\nchats = \"/tmp/chats\"").unwrap();
+        assert_eq!((s.tools.as_slice(), s.claude_effort.as_str(), s.chats.as_str()), ([Tool::Run, Tool::Screen].as_slice(), "high", "/tmp/chats"));
+        assert_eq!(said("[ask]\ntools = []\nclaude_effort = \"\"").unwrap().tools, []);
+        // The switch of before the list.
+        assert_eq!(said("[ask]\ntools = true").unwrap().tools, Settings::default().tools);
+        assert_eq!(said("[ask]\ntools = false").unwrap().tools, []);
+        for (text, why) in [
+            ("tools = 3", "tools"),
+            ("tools = [\"fly\"]", "tools"),
+            ("tools = [\"run\", \"run\"]", "ask.tools names run twice"),
+            ("claude_effort = \"max\"", "ask.claude_effort must be low, medium, high or empty"),
+            ("chats = \" \"", "ask.chats must name a folder"),
+        ] {
+            let problem = said(&format!("[ask]\n{text}")).unwrap_err();
+            assert!(problem.contains(why), "{text}: {problem}");
+        }
+    }
+
+    #[test]
+    fn what_was_done_unfolds_on_a_press_when_there_is_more() {
+        let mut ask = Ask::default();
+        let id = say(&mut ask, "why?").id;
+        let more = Did { full: "all of it".into(), ..Did::new(Icon::Keys, "ran ls", "ended with 0") };
+        for did in [Did::new(Icon::Tool, "read the sensors", "cpu"), more] {
+            assert_eq!(ask.apply(Reply { id, event: Event::Did(did) }, &Config::default()), None);
+        }
+        // Something was done: the answer may end without a word.
+        let _ = ask.apply(done(id), &Config::default());
+        assert_eq!(ask.thread()[0].status, Status::Done);
+        for line in [0, 1, 7] {
+            ask.unfold(id, line);
+        }
+        assert_eq!(ask.thread()[0].did.iter().map(|d| d.open).collect::<Vec<_>>(), [false, true]);
+        ask.unfold(id, 1);
+        assert!(!ask.thread()[0].did[1].open);
+        // A chat from before there were such lines still reads.
+        let old = r#"{"thread":[{"id":3,"question":"q","answer":"**a**","status":"Done","private":false,"turns":[]}]}"#;
+        let mut later = Ask::default();
+        later.restore(serde_json::from_str(old).unwrap());
+        assert_eq!(later.thread()[0].blocks().len(), 1);
     }
 
     #[test]

@@ -78,20 +78,19 @@ keep = 200             # how many the control menu lists, also after a restart, 
 backend = "ollama"     # ollama | claude; with claude, questions go to Anthropic through your own Claude account
 url = "http://127.0.0.1:11434"  # the Ollama that answers
 model = ""             # Ollama's; empty: the first one installed
-claude_model = ""      # fable, opus, sonnet or a full name; empty: the claude program's own choice
-tools = true           # an Ollama on this machine may read this file, and propose changes and commands; nothing is done without /approve
+claude_model = ""      # fable, opus, sonnet, haiku or a full name; empty: the claude program's own choice
+claude_effort = "medium"  # low | medium | high: how long claude thinks; empty: as the program likes
+tools = ["web", "files", "settings", "run"]  # web | files | screen | settings | run: what an Ollama on this machine may do; settings and run ask before each use, web and screen do nothing yet
+chats = "~/.local/share/hyprshell/chats"  # the folder with one file for each conversation
 # temperature = 0.5    # Ollama's, 0 to 2; without it the model's own
 prompt = ""            # a text file with what the assistant is told first; empty: a fixed line
 
 [control]
 awake = true           # the machine does not go idle once Hyprland has started; the button's last word holds until Hyprland ends
 
-[pomodoro]
-focus_minutes = 25     # each part 1 to 180
-break_minutes = 5
-long_break_minutes = 15
-cycles = 4             # rounds of focus and break, 1 to 12; the last break is the long one
-sound = false          # play the alarm at the end of each part (needs ffplay)
+[timer]
+rhythm = "25 / 5"      # minutes of focus and of break: 25 / 5 | 50 / 10 | 15 / 3; after four rounds the break is 15, 30 or 10
+sound = false          # play the alarm at the end of each round (needs ffplay)
 
 [weather]
 place = ""             # naming one shows its temperature in the bar and sends the place to url, unencrypted, every 30 minutes; empty: no cell, no request
@@ -125,3 +124,6 @@ recognize = "songrec recognize --json"  # gets the path of a wav file; songrec s
 
 [lock]
 pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d
+info = ["cpu", "gpu", "mem", "bat"]  # the readings under the clock, in this order; also "temp", which takes the place of bat on a machine without a battery
+media = true           # what plays, with its controls; false: no plate, and no player is asked
+shapes = "all"         # what stands for the letters of the password, or a list of names: blob splat puddle drip bean pair trio clover petal slab leaf tri kite hex star burst arch pill step cross

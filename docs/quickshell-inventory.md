@@ -33,8 +33,8 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | control: captive portal, details | core | `little::Hand::Portal`, `Details` |
 | control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
 | control: reorder and resize the buttons | no | the design's order is fixed |
-| calendar, tasks, timer | works | `agenda.rs` |
-| pomodoro, stopwatch | works; pages core | `hyprshellctl pomodoro`, `stopwatch` |
+| calendar, tasks | works | `agenda.rs` |
+| pomodoro, stopwatch | works, with a cell in the bar | `clocks.rs`, `hyprshellctl timer`, `pomodoro`, `stopwatch` |
 | notes | core | `jotter.rs` |
 | colors for GTK, Qt, terminals, VS Code | works, off | `[colors] apply`, `docs/colors.md` |
 | settings app, welcome app | no | by decision. 12-hour time and other languages have no other home |
@@ -101,7 +101,7 @@ Most used first, as far as the keybinds tell.
 | unit conversion, `/todo`, `/dark`, `/accentcolor`, `/superpaste` and the other `/` actions, desktop-entry sub-actions, music recognition | run | |
 | low battery warnings, suspend at 5%, plug sounds | notifications | |
 | power profile, game mode, anti-flashbang, keep awake on by default | control's buttons | awake is in the design, the others are not |
-| pomodoro with sound, stopwatch with laps, notes | control's timer; game menu | the design has one timer |
+| pomodoro with sound, stopwatch with laps, notes | control's timer; game menu | one tab for both clocks; notes have no design |
 | bar: hide by itself, scroll for brightness and volume, hover popups, keyboard layout, click on updates to upgrade | bar | |
 | hot corners that open the panels | none | |
 | the assistant's tools: read and change the shell config, run commands after approval | ask | which assistant is still open |

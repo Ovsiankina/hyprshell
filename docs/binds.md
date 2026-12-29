@@ -61,7 +61,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`, and a button: what `[game.mode] does` names, that is the paint at rest, no gaps, blur, shadow, rounding or motion, only urgent notifications, the performance profile; again to undo. By itself with a game when GameMode is installed |
 | Super+F10 | same | `hyprshellctl flashbang`, and a button: `[flash] on`, the shade over bright windows; again to undo |
 | Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so and the control menu has no button for it |
-| Super+F7, Super+Shift+F7 | same | `hyprshellctl pomodoro start`, `pomodoro stop`; `pomodoro reset` starts over |
+| Super+F7, Super+Shift+F7 | same | `hyprshellctl pomodoro start`, `pomodoro stop`; `pomodoro skip` goes to the next round, which waits, `pomodoro reset` to the first. `hyprshellctl timer` is one key for both clocks: it starts or pauses the one the bar shows |
 | Super+F8, Super+Ctrl+F8, Super+Shift+F8 | same | `hyprshellctl stopwatch start`, `stopwatch lap`, `stopwatch stop`; `stopwatch reset` |
 | Ctrl+Super+M | nothing, it was a button | `hyprshellctl song`: what song is playing; again to stop. Sends a fingerprint of the sound to Shazam |
 | none | buttons of the session menu | `hyprshellctl session hibernate`, `session firmware` (restart into the settings of the machine), and `lock`, `sleep`, `logout`, `restart`, `shutdown`. They act at once, without a question, also while a package update runs; `sleep` and `hibernate` lock first: think twice before you put one on a key |
@@ -101,6 +101,7 @@ hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description 
 hl.bind("SUPER + F11", hl.dsp.exec_cmd("hyprshellctl profile next"), { description = "Next power profile" })
 hl.bind("SUPER + F7", hl.dsp.exec_cmd("hyprshellctl pomodoro start"), { description = "Pomodoro" })
 hl.bind("SUPER + SHIFT + F7", hl.dsp.exec_cmd("hyprshellctl pomodoro stop"), { description = "Stop the pomodoro" })
+hl.bind("SUPER + ALT + F7", hl.dsp.exec_cmd("hyprshellctl timer"), { description = "Start or pause the timer" })
 hl.bind("SUPER + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch start"), { description = "Stopwatch" })
 hl.bind("SUPER + CTRL + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch lap"), { description = "Lap" })
 hl.bind("SUPER + SHIFT + F8", hl.dsp.exec_cmd("hyprshellctl stopwatch stop"), { description = "Stop the stopwatch" })
@@ -126,19 +127,23 @@ hl.bind("XF86MonBrightnessDown", hl.dsp.exec_cmd("hyprshellctl light down"), { l
 Turning `gamemode` off reloads Hyprland's config, as Quickshell
 does: whatever else was set by hand at run time (`hyprctl eval`) goes with it.
 
-In the ask panel: tab writes a `/command` out, page up and page down scroll by
-half a page, ctrl+shift+o starts over like `/clear`.
+In the ask panel: tab writes a `/command` out, up, down, page up and page down
+scroll, ctrl+shift+o is `new`. In the list of models or tools: up and down, enter,
+and 1 to 4 for a model. In `find a chat` enter opens the first one. Esc closes the
+list first, then the panel.
 
 In the control menu, once it was clicked: page up and page down turn the month
-(so does the wheel over it), with ctrl the tab; `n` writes a new task; space or
-`s` starts and pauses the timer, `r` resets it.
+(so does the wheel over it), with ctrl the tab, which also opens a folded agenda.
+`n` writes a new task. On the timer's tab space or `s` starts and pauses, `l`
+takes a lap, `r` resets.
 
 On the bar: the wheel over its left side is the light of that monitor, over its
 right side the volume. A click on the updates opens `yay -Syu` in kitty, the
 right button `sudo pacman -Syu`. A click on the clock, the weather or the swirl
-beside them opens the control menu; nothing on the bar opens run or ask. Over the
-workspaces the wheel turns to the next one. The right button on the weather asks
-for it again.
+beside them opens the control menu. On the timer, which is there while one runs or
+waits, a click keeps the clock over it open and the middle button pauses.
+Nothing on the bar opens run or ask. Over the workspaces the wheel turns to the
+next one. The right button on the weather asks for it again.
 
 On the tray: left is what the program does, right its menu, middle its second
 action, the wheel goes to the program. The arrow lists every program, and the pin
@@ -257,7 +262,7 @@ when Quickshell goes.
 | low battery warning, suspend at 5%, plug sounds | work, as cards of the shell: `[battery]`. This machine has no battery, so it was only tested with written files. Needs UPower |
 | power profile, game mode, anti-flashbang | work: buttons of the control menu with a little menu each, and by command. The profile needs `power-profiles-daemon`, a start with a game needs `gamemode`; neither is installed |
 | keep awake, on by default | works: `[control] awake` |
-| pomodoro, stopwatch with laps | work, by command; what they say comes as cards. Their pages are built and wait for their design |
+| pomodoro, stopwatch with laps | work: the `timer` tab of the control menu, a cell in the bar while one runs, and by command. A round that is over waits for you |
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
 | captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
@@ -265,8 +270,8 @@ when Quickshell goes.
 | bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
 | bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |
-| the assistant's tools, model list, saved chats | work, typed in the ask panel: `/model`, `/backend`, `/save`, `/load`, `/approve`, `/deny`, `/tool`, `/temp`, `/prompt`. Buttons and pickers wait for their design |
-| the assistant's markdown, and buttons to copy, ask again, edit and delete | **NO REPLACEMENT.** They wait for their design |
+| the assistant's tools, model list, saved chats | work in the ask panel: `chats`, `new`, the two buttons under the field, and `run`, `always`, `no` under what it wants to do. The typed commands still work |
+| the assistant's markdown, and buttons to copy and ask again | work. To edit or delete one message: **NO REPLACEMENT**, the design has no place for them |
 | the assistant's attachments, online models by key | **NO REPLACEMENT**, left out: off in Quickshell's config. Claude is the online one |
 | windows in the overview | a click goes to the window, the middle button closes it. Built, waiting for its design: dragging one to another workspace |
 | record with sound | works: `hyprshellctl record sound`, or `[snip] sound = true` for every video. Waiting for its design: a switch in the game menu |
@@ -339,3 +344,8 @@ that is already in the file, `pidof hyprlock || hyprlock`, and restart hypridle.
 If the lock's process ever dies while locked, the session **stays locked** and
 Hyprland says so on a dark screen. From a TTY (Ctrl+Alt+F3, log in):
 `hyprctl --instance 0 eval 'hl.clear_crashed_lockscreen()'`.
+
+With `hl.config({ misc = { allow_session_lock_restore = true } })` in your
+`hyprland.lua` a new lock may take over from one that died: `hyprshell lock` from
+that TTY (with the session's `WAYLAND_DISPLAY`), and the password opens it. The
+design asks for it; the shell does not set it.
