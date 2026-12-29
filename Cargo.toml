@@ -35,6 +35,8 @@ serde_json = "1"
 toml = "1"
 # Writes the config without losing its comments; `toml` already pulls its parser.
 toml_edit = "0.25"
+# Where a key of VS Code's settings starts and ends: the file has comments.
+jsonc-parser = { version = "0.35", default-features = false }
 notify = "8"
 chrono = "0.4"
 thiserror = "2"

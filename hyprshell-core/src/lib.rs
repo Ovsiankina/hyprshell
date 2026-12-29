@@ -37,6 +37,7 @@ pub mod osk;
 pub mod picker;
 pub mod pictures;
 pub mod polkit;
+pub mod programs;
 pub mod pomodoro;
 pub mod readout;
 pub mod run;
