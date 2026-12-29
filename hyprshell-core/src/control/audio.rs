@@ -3,6 +3,7 @@
 //! readable list and its numbers change when a device returns.
 
 use super::{RunError, Runner};
+use crate::snip::{Runner as _, System};
 use crate::sysbus::Stop;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -237,7 +238,7 @@ impl Node {
     }
 }
 
-/// Blocking reader of [`Audio`]. Iterate it on its own plain thread: the
+/// Blocking reader of [`Audio`]. Connect and iterate it on one plain thread: the
 /// first item is the state at connect, then one per change. `pactl subscribe`
 /// tells it when to look; in between it sleeps.
 pub struct AudioReader {
@@ -253,8 +254,11 @@ pub struct AudioReader {
 
 impl AudioReader {
     pub fn connect(runner: Box<dyn Runner>, apps: bool) -> std::io::Result<Self> {
-        let mut child = Command::new("pactl")
-            .args(["-f", "json", "subscribe"])
+        // The kernel ends it with this thread, however the shell goes.
+        let bound: &[&str] = if System.has("setpriv") { &["setpriv", "--pdeathsig", "TERM"] } else { &[] };
+        let argv: Vec<&str> = bound.iter().chain(&["pactl", "-f", "json", "subscribe"]).copied().collect();
+        let mut child = Command::new(argv[0])
+            .args(&argv[1..])
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

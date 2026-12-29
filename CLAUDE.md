@@ -2611,7 +2611,8 @@ flag, on or off, or words.
 - **With the control menu open** volume, mic, light and gamma stay away, because their
   sliders show it. The other kinds still come.
 - **A change made elsewhere shows,** so one `pactl subscribe` runs for as long as
-  the shell is visible (`vm.hears`), and is gone when it hides. The streams of the
+  the shell is visible (`vm.hears`), and is gone when it hides. The kernel ends it
+  when the shell is killed (`setpriv`). The streams of the
   apps are listed only while the mixer or the control menu is open
   (`subscriptions::audio(apps)`).
 - **A step is `[bar] step`,** five points, for keys and wheel. A key or a drag unmutes.
