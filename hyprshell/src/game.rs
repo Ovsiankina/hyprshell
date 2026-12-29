@@ -13,6 +13,7 @@ use crate::system;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
 use crate::grain::Grain;
+use hyprshell_core::cut::{End, Kind as Cut};
 use hyprshell_core::game::{DASH, DOTS, Extent, Shape, Spot, Tool};
 use hyprshell_core::grain::Grid;
 use hyprshell_core::snip::Kind;
@@ -272,7 +273,7 @@ fn tabs(v: &GameView, f: &GameFrame) -> Page {
     let inset = [0.0, side, f.wide.max(f.shut) * strip_h, side];
     let radii = [[0.0; 2], [0.0; 2], end, end];
     let paint = swirl(v, 0, (strip_w, strip_h), [0.3, 0.4], 57.0, UNITS.0, page.at);
-    page.swirls.push((rect((0.0, 0.0, strip_w, strip_h)), Swirl { inset, radii, ..paint }));
+    page.swirls.push((rect((0.0, 0.0, strip_w, strip_h)), Swirl { inset, radii, ..paint }.cut(Cut::Ends, End::Right)));
     page
 }
 
@@ -320,7 +321,13 @@ fn header(v: &GameView, card: &CardView, pen: &Pen, at: Vector, tall: f32) -> Pa
         inks: p.swirl,
         ..swirl(v, 1 + tool as u32, (w, tall), [0.2, 0.08], seed, UNITS.1, at)
     };
-    page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint));
+    let kind = match tool {
+        Tool::Crosshair => Cut::Slash,
+        Tool::Recorder => Cut::Two,
+        Tool::Mixer => Cut::Arrow,
+        Tool::System => Cut::Tally,
+    };
+    page.swirls.push((rect((PAD, PAD, wide, HEADER)), paint.cut(kind, End::Right)));
 
     for (i, spot) in [Spot::Pin(tool), Spot::Close(tool)].into_iter().enumerate() {
         let drop = card.parts.get(i).copied().unwrap_or(0.0);

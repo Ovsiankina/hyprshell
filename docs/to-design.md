@@ -489,9 +489,9 @@ Nothing of this is drawn yet.
 | [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`), the cut
-ends of the paint (`specs/swirl.md`), and updates as two counts with icons
-(`specs/bar.md`).
+VS Code (`specs/app-colors.md`), and updates as two counts with icons
+(`specs/bar.md`). The cut ends of the paint are built: CLAUDE.md, "The cuts of
+the paint". So are the sliders made of dots: CLAUDE.md, "The new slider".
 
 **Works today, and the design wants it otherwise:**
 

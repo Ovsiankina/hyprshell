@@ -11,6 +11,7 @@ use crate::plate::{Hover, Plate};
 use crate::quads::Quads;
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::notify::{CardText, DOTS, Note, card, fit};
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::view::{ToastView, ToastsView};
@@ -195,9 +196,11 @@ fn one<'a, Message: Clone + 'a>(v: &ToastsView, c: &ToastView, on_click: fn(u32,
         dim: p.swirl_dim,
         half: screen,
     };
+    // Each card ends its paint in another way, in turn.
+    let kind = [Kind::Two, Kind::Slash, Kind::Ends, Kind::Arrow, Kind::Tally][c.id as usize % 5];
     let frame = stack![
         shader(plate(1, [[0.0; 2]; 2])).width(FRAME_W).height(h),
-        pin(shader(swirl).width(FRAME_W - SWIRL_X).height(swirl_h)).x(SWIRL_X).y(SWIRL_Y),
+        pin(shader(swirl.cut(kind, End::Down)).width(FRAME_W - SWIRL_X).height(swirl_h)).x(SWIRL_X).y(SWIRL_Y),
     ];
 
     // The text passes under the frame: the frame is drawn last.

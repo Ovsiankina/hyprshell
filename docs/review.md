@@ -695,6 +695,30 @@ Deleting one is done in the file only.
 
 **Not checked:** David's real monitors and his real config file; more than two presets on screen; the slide of the two new rows in a recording.
 
+## The cuts of the paint, the new colors, the code style and the icons
+
+- **What exists:** every window of paint ends in its own way, by the table in
+  `docs/design/specs/swirl.md`: the bar, ask, control, color, run, the quit
+  menu, the game menu and its tools, the notification cards. The wallpaper is
+  whole. `well`, `on-well`, `on-well-2`, the type style `code` and 36 new icons
+  are in the shell, and nothing draws them yet.
+- **How to try it:** open any menu. The ends of its paint are those of
+  `docs/design/reference/screens`; side by side in
+  `/tmp/claude-1000/s/490133829970/scratchpad/final4/<name>-<day|night>-compare.png`.
+- **Rulings:**
+  - The cards take their cut by the note's number: the first is `slash`, as in
+    the prototype and its picture, though the table starts with `two`. If you
+    want `two` first, it is one index in `toasts.rs`.
+  - The frame of snip is not cut: the prototype does not cut it. If it should
+    be, it is one call.
+  - While the color menu takes the control menu's place, its paint stands on a
+    plate of its own, so that its gaps never show the paint below. The design
+    has no picture of that moment.
+- **Nobody saw:** the lock's cuts (its agent adds them), `gap` on a real
+  window (the keyboard), a strip under 14 high on a real window (the bar's
+  popups), any of it on your own monitors, the code style on a machine
+  without `Noto Sans Mono`.
+
 ## The new slider
 
 **What exists.** Every slider of the shell is the design's rows of small dots

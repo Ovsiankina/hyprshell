@@ -7,6 +7,7 @@ use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::media::Do;
 use hyprshell_core::osd::Part;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -164,7 +165,7 @@ pub fn view<'a, Message: Clone + 'a>(
     let cells = v.cells;
     let left = row![
         cells.then(|| mouse_area(title).on_press(on_press(Part::Left))),
-        mouse_area(window(v, 0, [0.2, 0.4], 18.0)).on_press(on_press(Part::Left)),
+        mouse_area(window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right))).on_press(on_press(Part::Left)),
         media.filter(|_| cells),
         (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
     ]
@@ -174,7 +175,7 @@ pub fn view<'a, Message: Clone + 'a>(
         recording.filter(|_| cells),
         cells.then(|| mouse_area(clock).on_press(on_press(Part::Right))),
         weather.filter(|_| cells),
-        mouse_area(window(v, 1, [0.72, 0.6], 39.0)).on_press(on_press(Part::Right)),
+        mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_press(Part::Right)),
         updates.filter(|_| cells),
         cells.then_some(status),
     ]
@@ -379,8 +380,9 @@ fn workspaces<'a, Message: Clone + 'a>(p: &Palette, dots: &[WorkspaceDot], on_pr
     .into()
 }
 
-/// A window onto the paint. It takes whatever width the cells leave.
-fn window<'a, Message: 'a>(v: &BarView, slot: u32, eye: [f32; 2], seed: f32) -> Element<'a, Message> {
+/// A window onto the paint, cut at the end that points to the middle of the
+/// bar. It takes whatever width the cells leave.
+fn window<'a, Message: 'a>(v: &BarView, slot: u32, eye: [f32; 2], seed: f32, (kind, end): (Kind, End)) -> Element<'a, Message> {
     let Some(mode) = v.swirl else {
         return Space::new().width(Length::Fill).into();
     };
@@ -407,7 +409,7 @@ fn window<'a, Message: 'a>(v: &BarView, slot: u32, eye: [f32; 2], seed: f32) -> 
     // leaves downward. Its width is only known once it is laid out.
     let opening = responsive(move |size| {
         let inset = [(wide * size.height).max(drop).min(size.height), wide * size.width / 2.0, 0.0, wide * size.width / 2.0];
-        shader(Swirl { inset, ..swirl.clone() }).width(Length::Fill).height(Length::Fill).into()
+        shader(Swirl { inset, ..swirl.clone() }.cut(kind, end)).width(Length::Fill).height(Length::Fill).into()
     });
     container(container(opening).width(Length::Fill).height(bar_h - WINDOW_TOP))
         .width(Length::Fill)

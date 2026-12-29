@@ -37,6 +37,13 @@ pub struct Palette {
     pub red: Rgba,
     /// Text and dots on red.
     pub on_red: Rgba,
+    /// The dark ground of code in both modes: code in ask, terminals, the crosshair's preview.
+    /// The user's colors do not move it, nor the two below.
+    pub well: Rgba,
+    /// Text on well.
+    pub on_well: Rgba,
+    /// Secondary text on well: comments, line numbers, the name of the language.
+    pub on_well_2: Rgba,
     /// Dims the screen behind the game menu and the snip layer.
     pub scrim: Rgba,
     /// Dark edge around the crosshair, so it shows on any game.
@@ -91,7 +98,7 @@ impl Palette {
         for c in inks.chain([
             &mut p.ground, &mut p.plate, &mut p.plate_hi, &mut p.slit, &mut p.ink, &mut p.ink_2, &mut p.accent, &mut p.accent_fill,
             &mut p.on_accent, &mut p.on_swirl_2, &mut p.on_swirl_3, &mut p.red, &mut p.on_red, &mut p.scrim, &mut p.scrim_ink,
-            &mut p.snip_line, &mut p.glitch_red, &mut p.glitch_cyan,
+            &mut p.snip_line, &mut p.glitch_red, &mut p.glitch_cyan, &mut p.well, &mut p.on_well, &mut p.on_well_2,
         ]) {
             c.a *= alpha;
         }
@@ -113,6 +120,9 @@ pub const DAY: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
+    well: Rgba::new(0.105882, 0.062745, 0.14902, 1.0),
+    on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
+    on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
     scrim: Rgba::new(0.082353, 0.062745, 0.101961, 0.5),
     scrim_ink: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     snip_line: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
@@ -141,6 +151,9 @@ pub const NIGHT: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
+    well: Rgba::new(0.105882, 0.062745, 0.14902, 1.0),
+    on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
+    on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
     scrim: Rgba::new(0.031373, 0.019608, 0.047059, 0.62),
     scrim_ink: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     snip_line: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
@@ -223,6 +236,8 @@ pub mod text {
     pub const CAPTION: (f32, f32) = (16.0, 22.0);
     /// TEXT, weight 400. Everything in the bar.
     pub const BAR: (f32, f32) = (15.0, 24.0);
+    /// The system's monospace (iced's `Font::MONOSPACE`), weight 400. Code and commands in ask, on well. Nothing else is set in it.
+    pub const CODE: (f32, f32) = (15.0, 22.0);
 }
 
 /// Durations in milliseconds. `docs/design/motion.json` has every part.
@@ -272,6 +287,29 @@ mod tests {
             assert!(contrast(p.on_swirl_3, p.swirl[2]) >= 4.5);
             assert!(contrast(p.on_red, p.red) >= 4.5);
         }
+    }
+
+    #[test]
+    fn code_stands_on_the_same_dark_well_in_both_modes() {
+        for p in [DAY, NIGHT] {
+            assert_eq!([p.well.hex(), p.on_well.hex(), p.on_well_2.hex()], ["#1B1026", "#ECE8CB", "#A79BB8"]);
+            assert!(contrast(p.on_well, p.well) >= 7.0 && contrast(p.on_well_2, p.well) >= 4.5);
+        }
+    }
+
+    #[test]
+    fn the_users_colors_do_not_move_the_well() {
+        let c = Some(hex("#D3203A"));
+        for mode in [Mode::Day, Mode::Night] {
+            let p = Palette::of(&Colors { mode, text: c, accent: c, swirl: Some([hex("#FFFFFF"); 4]), ..Colors::default() });
+            assert_eq!((p.well, p.on_well, p.on_well_2), (DAY.well, DAY.on_well, DAY.on_well_2), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn a_faded_palette_fades_the_well_too() {
+        let p = DAY.faded(0.5);
+        assert_eq!([p.well.a, p.on_well.a, p.on_well_2.a, p.plate.a], [0.5; 4]);
     }
 
     #[test]

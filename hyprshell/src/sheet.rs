@@ -10,7 +10,7 @@ use crate::grain::{self, Grain};
 use crate::graph::Graph;
 use crate::plate::Plate;
 use crate::quads::Shape;
-use crate::swirl::Swirl;
+use crate::swirl::Paint;
 use hyprshell_core::Rgba;
 use hyprshell_core::grain::Seen;
 use hyprshell_core::theme::text as type_;
@@ -63,7 +63,7 @@ pub struct Sheet<S> {
     pub key: u32,
     pub at: Vector,
     pub plates: Vec<(Rectangle, Plate)>,
-    pub swirls: Vec<(Rectangle, Swirl)>,
+    pub swirls: Vec<(Rectangle, Paint)>,
     /// Over the plates and the paint: rectangles, then graphs, icons, words.
     pub shapes: Vec<Shape>,
     pub graphs: Vec<(Rectangle, Graph)>,

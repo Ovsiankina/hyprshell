@@ -13,6 +13,7 @@ use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::run::{Do, PAGE};
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
@@ -141,7 +142,7 @@ fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) ->
     let radii = [[0.0; 2], [0.0; 2], big, big];
     let screen = v.swirl == SwirlMode::Screen;
     let (out_w, out_h) = (v.size.0 as f32, v.size.1 as f32);
-    let window = |slot, eye: [f32; 2], seed| {
+    let window = |slot, eye: [f32; 2], seed, end| {
         shader(Swirl {
             slot,
             phase: v.phase + if screen { 31.0 } else { seed },
@@ -154,7 +155,8 @@ fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) ->
             inks: p.swirl,
             dim: p.swirl_dim,
             half: screen,
-        })
+        }
+        .cut(Kind::Slash, end))
         .width(WINDOW.0)
         .height(WINDOW.1)
     };
@@ -186,8 +188,8 @@ fn bar<'a, Message: Clone + 'a>(v: &RunView, on_input: fn(String) -> Message) ->
     });
     stack![
         shader(plate(0, p.plate, radii)).width(BAR_W).height(BAR_H),
-        pin(window(0, [0.06, 0.2], 64.0)).x(PAD),
-        pin(window(1, [0.94, 0.8], 71.0)).x(BAR_W - PAD - WINDOW.0),
+        pin(window(0, [0.06, 0.2], 64.0, End::Right)).x(PAD),
+        pin(window(1, [0.94, 0.8], 71.0, End::Left)).x(BAR_W - PAD - WINDOW.0),
         pin(stack![Space::new().width(FIELD_W).height(WINDOW.1), held(quiet), field]).x(PAD + WINDOW.0).y(-DROP * v.field),
         v.open.then(|| pin(hit(BAR_W, BAR_H))),
     ]
