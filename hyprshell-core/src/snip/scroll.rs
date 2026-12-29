@@ -118,8 +118,9 @@ impl Page for Live<'_> {
 pub fn scroll(runner: &dyn Runner, screen: &Screen, rect: Rect, halt: &Halt, tall: impl FnMut(u32)) -> Result<(Frame, End), SnipError> {
     let failed = |e: String| SnipError::Run { program: "the wheel".into(), source: std::io::Error::other(e) };
     let mut wheel = Wheel::new(&screen.name).map_err(failed)?;
-    // Above the middle would do as well; at the edges there may be bars that do not scroll.
-    wheel.go((rect.x + rect.w / 2, rect.y + rect.h / 2), screen.size).map_err(failed)?;
+    // Some screens have the pointer in their picture. Here it is below every seam, see `append`,
+    // and above most bars at the lower edge.
+    wheel.go((rect.x + rect.w / 2, rect.y + rect.h * 3 / 4), screen.size).map_err(failed)?;
     let mut page = Live { runner, screen, rect, wheel, start: Instant::now() };
     // What lay over the screen while the box was picked goes first.
     page.rest(Duration::from_millis(150));

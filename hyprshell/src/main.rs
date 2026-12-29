@@ -3876,6 +3876,7 @@ fn scroll(screen: Screen, rect: shots::Rect, halt: shots::Halt, config: config::
             Ok((picture, end)) => match (shoot(&screen, &picture, How::Copy, &config), end.why()) {
                 (Message::Tell(mut note, output, own), Some(why)) => {
                     note.body = why.into();
+                    toasts::cut(&mut note);
                     Message::Tell(note, output, own)
                 }
                 (told, _) => told,

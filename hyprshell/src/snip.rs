@@ -424,10 +424,11 @@ pub fn pins<'a, Message: Clone + 'a>(
             mouse_area(container(icon(CROSS, CROSS_SIZE, ink(p.accent))).center(Length::Fill)).on_press(close(*id)).interaction(Interaction::Pointer),
             Hit,
         ];
-        let picture = image(picture.clone()).width(Length::Fill).height(Length::Fill).content_fit(iced::ContentFit::Fill);
+        let hand = mouse_area(Space::new().width(Length::Fill).height(Length::Fill)).on_press(grab(*id)).interaction(Interaction::Grab);
         all = all
             .push(Snapped(vec![(around, line, ink(p.ground))]))
-            .push(at(stack![mouse_area(picture).on_press(grab(*id)).interaction(Interaction::Grab), Hit], *b))
+            .push(Photo(picture.clone(), *b))
+            .push(at(stack![hand, Hit], *b))
             .push(at(cross, tab));
     }
     all.into()
@@ -530,5 +531,46 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
 impl<'a, Message, Theme, Renderer: renderer::Renderer> From<Snapped> for Element<'a, Message, Theme, Renderer> {
     fn from(quads: Snapped) -> Self {
         Element::new(quads)
+    }
+}
+
+/// A picture at its place and in its size. `at` would shrink one that hangs
+/// over the edge of the screen.
+struct Photo(image::Handle, Rect);
+
+impl<Message, Theme, Renderer> Widget<Message, Theme, Renderer> for Photo
+where
+    Renderer: iced::advanced::image::Renderer<Handle = image::Handle>,
+{
+    fn size(&self) -> Size<Length> {
+        Size::new(Length::Fill, Length::Fill)
+    }
+
+    fn layout(&mut self, _tree: &mut Tree, _renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        layout::Node::new(limits.max())
+    }
+
+    fn draw(
+        &self,
+        _tree: &Tree,
+        renderer: &mut Renderer,
+        _theme: &Theme,
+        _style: &renderer::Style,
+        layout: Layout<'_>,
+        _cursor: mouse::Cursor,
+        _viewport: &Rectangle,
+    ) {
+        let (all, b) = (layout.bounds(), self.1);
+        let bounds = Rectangle { x: all.x + b.x as f32, y: all.y + b.y as f32, width: b.w as f32, height: b.h as f32 };
+        renderer.draw_image(iced::advanced::image::Image::new(self.0.clone()), bounds, all);
+    }
+}
+
+impl<'a, Message, Theme, Renderer> From<Photo> for Element<'a, Message, Theme, Renderer>
+where
+    Renderer: iced::advanced::image::Renderer<Handle = image::Handle>,
+{
+    fn from(photo: Photo) -> Self {
+        Element::new(photo)
     }
 }
