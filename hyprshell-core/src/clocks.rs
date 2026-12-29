@@ -395,6 +395,13 @@ mod tests {
         s.agenda(agenda::Hand::Turn(Tab::Timer));
         s.agenda(agenda::Hand::Turn(Tab::Timer));
         assert_eq!(s.view_model().beat, Some(at(2_000)), "folded");
+        s.agenda(agenda::Hand::Turn(Tab::Timer));
+        s.clock_hand(Hand::Show(Clock::Pomodoro));
+        assert_eq!(s.view_model().beat, Some(at(2_000)), "its cell only, beside the other one's face");
+        s.clock(POMODORO, Do::Start);
+        s.unix = at(1_900);
+        s.clock(POMODORO, Do::Stop);
+        assert_eq!(s.view_model().beat, None, "it runs, and neither shows it");
     }
 
     #[test]
