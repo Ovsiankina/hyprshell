@@ -281,14 +281,15 @@ pub mod draw {
             Exit::Floor => (high, "0 1 1 0 0 0"),
         };
         let draw = |color, body: &str| (color, svg(wide, high, unit, &format!(r#"<g transform="matrix({turn}) translate({} 0)" stroke-linecap="round">{body}</g>"#, away * long)));
-        let arm = format!("M67.800 57C66 52 66.800 46 64.400 42L57 34.400C52 29.200 45 29.200 40 34L33 41C28 46 28 55 33 62L42 69.700 54.300 72 83.700 101.400H{0}V83.500H92.400Z", long + 2.0);
+        // The head has the rings in its middle: its three flat sides are 18 from (50, 50).
+        let arm = format!("M67.800 57L66.600 44Q66.200 40.700 64.500 39L58 32.500C53.500 28 46.500 28 42 32.500L32.500 42C28 46.500 28 53.500 32.500 58L42 67.500Q42.900 68.400 44.200 68.800L54.300 72 83.700 101.400H{0}V83.500H92.400Z", long + 2.0);
         let (chain, dots) = ("M63.800 66.800L77.300 81.300", "M63.800 66.800h.01M70.500 74h.01M77.300 81.300h.01");
         [
             draw(
                 p.plate,
-                r#"<path d="M65.500 43L73.500 43.500 74.800 47 100.600 73V84.500H92L67 58ZM37 77L42.500 76.500 44.600 78.600 66 100.600H84L54.500 71 41 68.500Z" fill="red"/><circle cx="69.500" cy="41" r="4.600" fill="red"/><circle cx="39.200" cy="72.900" r="4.600" fill="red"/>"#,
+                r#"<path d="M65.500 43L75 41.500 75.300 47.500 100.600 73V84.500H92L67 58ZM39 76L42.500 76.500 44.600 78.600 66 100.600H84L54.500 71 40.500 66Z" fill="red"/><circle cx="70.500" cy="40" r="4.600" fill="red"/><circle cx="40" cy="71.600" r="4.600" fill="red"/>"#,
             ),
-            draw(p.well, &format!(r#"<path d="{arm}" fill="red"/><circle cx="69.500" cy="41" r="2.100" fill="red"/><circle cx="39.200" cy="72.900" r="2.100" fill="red"/>"#)),
+            draw(p.well, &format!(r#"<path d="{arm}" fill="red"/><circle cx="70.500" cy="40" r="2.100" fill="red"/><circle cx="40" cy="71.600" r="2.100" fill="red"/>"#)),
             draw(p.on_well, &format!(r#"<path d="{arm}" stroke="red" stroke-width="1.200" stroke-linejoin="round"/>{RINGS}<path d="{chain}" stroke="red" stroke-width="4.400"/><path d="{dots}" stroke="red" stroke-width="6.800"/>"#)),
             draw(p.well, &format!(r#"<path d="{chain}" stroke="red" stroke-width="2.400"/><path d="{dots}" stroke="red" stroke-width="4.800"/>"#)),
         ]
