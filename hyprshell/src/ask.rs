@@ -221,8 +221,8 @@ fn permit<'a, Message: Clone + 'a>(p: &Palette, inks: &Inks, v: &PermitView, han
     let acts = row![act(0, v.yes, Verdict::Yes), always, act(2, "no", Verdict::No)].spacing(14.0);
     column![
         caption(p, PERMIT_SLOT + n, v.caption),
-        // A name is no command, and has none of its colors.
-        if v.yes == "read" { answer::printed(inks, &v.shown) } else { answer::well(inks, None, &v.shown, true) },
+        // A name or a sentence is no command, and has none of its colors.
+        if matches!(v.yes, "read" | "search") { answer::printed(inks, &v.shown) } else { answer::well(inks, None, &v.shown, true) },
         // The words start where the text above them does, not their light.
         container(iced::widget::pin(acts).x(-4.0)).padding(Padding::ZERO.top(3.0)).height(35.0),
     ]

@@ -68,6 +68,7 @@ nonstick = "0.1"
 unicode-segmentation = "1"
 # Writes snips. The version iced's svg renderer already pulls in.
 png = "0.17"
+base64 = "0.22"
 # The on-screen keyboard: its protocol, and the keymap that says what a key
 # types. The versions smithay-client-toolkit already pulls in.
 wayland-client = "0.31"

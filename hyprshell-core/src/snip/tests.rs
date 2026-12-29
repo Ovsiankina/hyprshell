@@ -319,15 +319,20 @@ fn each_purpose_takes_a_box_its_own_way() {
         (taken(How::Copy), taken(How::Edit))
     };
     // Both buttons do the same, except for a plain picture.
-    for (kind, how) in [(Kind::Text, How::Text), (Kind::Translation, How::Translate), (Kind::Search, How::Search), (Kind::Editor, How::OtherEditor)] {
+    for (kind, how) in [(Kind::Text, How::Text), (Kind::Translation, How::Translate), (Kind::Ask, How::Ask), (Kind::Search, How::Search), (Kind::Editor, How::OtherEditor)] {
         assert_eq!(both(kind), (shot(WINDOW, how), shot(WINDOW, how)), "{kind:?}");
         let mut s = selection(kind);
         assert_eq!(s.key(Key::Enter, ms(0)), shot(WINDOW, how));
         assert_eq!(s.again(kind, ms(0)), Act::Close);
         assert!(matches!(s.says(ms(0)), Some(Says::Words([("lmb", _)]))));
-        // The tip says "picture or video".
         s.key(Key::Tab, ms(0));
-        assert_eq!(s.kind, Kind::Picture);
+        let other = match kind {
+            Kind::Ask => Kind::Search,
+            Kind::Search => Kind::Ask,
+            // The tip says "picture or video".
+            _ => Kind::Picture,
+        };
+        assert_eq!(s.kind, other);
     }
     let video = |sound| Act::Record { output: "DP-3".into(), rect: WINDOW, sound };
     assert_eq!(both(Kind::Video), (video(false), video(false)));
@@ -811,6 +816,14 @@ fn another_reader_can_read_what_is_translated() {
     let config = Ocr { reader: "rapid --quick".into(), ..Default::default() };
     assert_eq!(emptied("reader", |dir| translate(&run, &noise(9, 5), &config, dir)).unwrap().to, "Good day");
     assert_eq!(run.log()[0], "rapid --quick PICTURE");
+}
+
+#[test]
+fn a_large_picture_is_shrunk_in_its_shape() {
+    let small = noise(400, 100).at_most(200);
+    assert_eq!((small.width, small.height, small.rgb.len()), (200, 50, 200 * 50 * 3));
+    assert_eq!(noise(9, 5).at_most(9), noise(9, 5));
+    assert!(small.jpeg().unwrap().starts_with(&[0xff, 0xd8]));
 }
 
 #[test]

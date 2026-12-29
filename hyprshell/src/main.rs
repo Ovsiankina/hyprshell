@@ -55,7 +55,7 @@ use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
-use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList};
+use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList, PICTURE_SIDE, Picture};
 use hyprshell_core::apply::Told;
 use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
 use hyprshell_core::programs::{self, Apps};
@@ -273,6 +273,8 @@ pub enum Message {
     AskCopied,
     /// A piece of an answer, its end, or why there is none.
     AskReply(hyprshell_core::ask::Reply),
+    /// A picked part of this monitor, for the ask panel.
+    AskAbout(String, Picture),
     /// The conversation of before the restart.
     ChatRead(hyprshell_core::ask::Chat),
     ChatKept,
@@ -1801,6 +1803,14 @@ impl App {
                 let focus = if types { Task::none() } else { self.focus_asked() };
                 Task::batch([self.reconcile(), focus, end, answer])
             }
+            Message::AskAbout(output, picture) => {
+                self.state.open_side(Side::Left, &output);
+                // Nothing leaves the machine that is not seen to.
+                match self.state.side_open(Side::Left) {
+                    true => self.update(ask_hand(AskHand::Picture(picture))),
+                    false => Task::none(),
+                }
+            }
             Message::AskReply(reply) => {
                 let job = self.state.ask_reply(reply);
                 let answer = self.answer(job);
@@ -1892,6 +1902,7 @@ impl App {
             }
             Message::Ctl(Command::Snip) => self.snip(Kind::Picture),
             Message::Ctl(Command::SnipEdit) => self.snip(Kind::Editor),
+            Message::Ctl(Command::SnipAsk) => self.snip(Kind::Ask),
             Message::Ctl(Command::SnipSearch) => self.snip(Kind::Search),
             Message::Ctl(Command::Record) => self.snip(Kind::Video),
             Message::Ctl(Command::RecordSound) => self.snip(Kind::Sound),
@@ -2261,7 +2272,7 @@ impl App {
         self.song = Some((id, go_on));
         self.state.song = true;
         let listen = blocking(move || {
-            hyprshell_core::song::listen(shots::runner(), &config, &private_dir(), &stop)
+            hyprshell_core::song::listen(shots::runner(), &config, &shots::private_dir(), &stop)
         });
         let said = focused_monitor(move |name| Message::NoteArrived(note.clone(), name));
         Task::batch([self.reconcile(), said, listen.map(move |heard| Message::SongOver(id, heard))])
@@ -2431,6 +2442,7 @@ impl App {
                         let picture = screen.picture(&frozen.frame, rect);
                         Some(match how {
                             How::Copy | How::Edit | How::OtherEditor => shoot(&screen, &picture, how, &config.snip),
+                            How::Ask => Message::AskAbout(screen.name.clone(), Picture(Arc::new(picture.at_most(PICTURE_SIDE)))),
                             How::Text | How::Translate | How::Search => read(&screen, &picture, how, &config),
                         })
                     })
@@ -3673,11 +3685,6 @@ fn home() -> PathBuf {
     std::env::home_dir().unwrap_or_default()
 }
 
-/// In memory and nobody else's, where there is such a folder.
-fn private_dir() -> PathBuf {
-    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, PathBuf::from)
-}
-
 /// Save the picture, and copy it or open it. Blocking.
 fn shoot(screen: &Screen, picture: &shots::Frame, how: How, config: &config::Snip) -> Message {
     let time = chrono::Local::now().naive_local();
@@ -3694,7 +3701,7 @@ fn shoot(screen: &Screen, picture: &shots::Frame, how: How, config: &config::Sni
 
 /// Read the text in the picture, or search for the picture. Blocking.
 fn read(screen: &Screen, picture: &shots::Frame, how: How, config: &Config) -> Message {
-    let (runner, dir) = (shots::runner(), private_dir());
+    let (runner, dir) = (shots::runner(), shots::private_dir());
     let note = match how {
         How::Translate => match shots::translate(runner, picture, &config.ocr, &dir) {
             Ok(done) => {

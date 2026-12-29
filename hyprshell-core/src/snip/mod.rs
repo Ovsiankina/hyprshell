@@ -29,7 +29,7 @@
 //! [`Snip::follow`], which says what is to be done:
 //! - [`Job::Shot`]: [`Screen::picture`] on a worker, then what its [`How`] says:
 //!   [`save_shot`], [`copy_text`], [`translate`] or [`search`]; notify with what
-//!   came of it.
+//!   came of it. For [`How::Ask`] the picture goes to `State::ask_hand`.
 //! - [`Job::Record`]: [`Video::start`], [`Snip::started`] and [`Video::wait`],
 //!   the first and the last on one thread that does nothing else: it returns
 //!   when the file is finished, or when the recorder died, and the recorder is
@@ -103,6 +103,11 @@ impl Rect {
         let (w, h) = (self.right().min(other.right()) - x, self.bottom().min(other.bottom()) - y);
         (w > 0 && h > 0).then_some(Rect { x, y, w, h })
     }
+}
+
+/// In memory and nobody else's, where there is such a folder.
+pub fn private_dir() -> std::path::PathBuf {
+    std::env::var_os("XDG_RUNTIME_DIR").map_or_else(std::env::temp_dir, Into::into)
 }
 
 /// Where the pointer is, from the layout's origin. Blocking, one request.

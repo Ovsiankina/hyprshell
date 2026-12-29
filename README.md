@@ -16,7 +16,7 @@ The Hyprcustom widget and shell system
 | `quit` | opens or closes the quit menu: lock, sleep, hibernate, log out, restart, firmware, shut down; what this machine cannot do is left out |
 | `snip`, `record` | picks a part of the screen as a picture or a video; again to leave, or to end the video |
 | `wallpaper` | opens or closes the wallpaper menu: slate, swirl, the pictures of `[wallpaper] folder`. `wallpaper FILE` shows a picture, `wallpaper random` one out of the folder |
-| `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, or a search for it |
+| `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip ask`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, to Claude in the ask panel, or to Google Lens |
 | `volume up\|down\|mute`, `mic mute`, `light up\|down`, `media play-pause\|next\|previous` | for the keys of the keyboard |
 | `profile`, `gamemode`, `flashbang` | work, by command and in the control menu |
 | `timer`, `pomodoro`, `stopwatch` | the clocks of the control menu; `timer` starts or pauses the one the bar shows |

@@ -56,7 +56,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+V | `regionRecordWithSound` | `hyprshellctl record sound`: with what the default output plays; again to stop |
 | Super+Shift+T | OCR | `hyprshellctl ocr`: the text of the box is copied |
 | Super+Shift+U | OCR and translate | `hyprshellctl ocr translate`: German to English, the English is copied. Sends the text to Google |
-| Super+Shift+A | image search | `hyprshellctl snip search`: off until `[snip] search_host` names a host. Uploads the picture there |
+| Super+Shift+A | image search | `hyprshellctl snip ask`: Claude says in the ask panel what is in the box, then Google Lens is offered. Tab turns it into `snip search`, which goes to Google Lens at once. Lens is off until `[snip] search_host` names a host: the picture is uploaded there |
 | Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
 | Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper` opens the wallpaper menu, and closes it. It no longer goes round slate, swirl and picture: they are the first slats of the menu. `hyprshellctl wallpaper FILE` shows a picture on every screen |
 | Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder`, without the menu. In the menu ctrl+r does it |
@@ -97,7 +97,7 @@ hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = 
 hl.bind("SUPER + SHIFT + V", hl.dsp.exec_cmd("hyprshellctl record sound"), { locked = true, description = "Video with sound, again to stop" })
 hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("hyprshellctl ocr"), { description = "Copy the text of a part of the screen" })
 hl.bind("SUPER + SHIFT + U", hl.dsp.exec_cmd("hyprshellctl ocr translate"), { description = "Translate a part of the screen" })
-hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip search"), { description = "Search for a part of the screen" })
+hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip ask"), { description = "Ask about a part of the screen" })
 hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("hyprshellctl snip edit"), { description = "Part of the screen into Pinta" })
 hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Wallpaper menu" })
 hl.bind("CTRL + SUPER + ALT + T", hl.dsp.exec_cmd("hyprshellctl wallpaper random"), { description = "Random picture as wallpaper" })

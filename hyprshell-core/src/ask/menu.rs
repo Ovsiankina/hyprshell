@@ -3,7 +3,7 @@
 //! a time. [`Over`] is its way in and out.
 
 use super::chats::Group;
-use super::{Approve, Ask, EFFORTS, Entry, Installed, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
+use super::{Approve, Ask, EFFORTS, Entry, Installed, Job, NOBODY, Picture, QUESTIONS, Settings, Tool, Verdict, Who, md};
 use crate::config::Config;
 use crate::motion::{FAST, OUT, Pace, Tween};
 use std::time::Duration;
@@ -35,6 +35,8 @@ pub enum Hand {
     Pick(usize),
     /// A question from elsewhere, or a command.
     Put(String),
+    /// A part of the screen, to say what is in it.
+    Picture(Picture),
     /// Enter, or the word beside the field: it says `stop` while an answer comes.
     Send,
     New,
@@ -357,13 +359,14 @@ impl Ask {
     pub fn hand(&mut self, hand: Hand, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         let s = &config.ask;
         // A press beside a list closes it.
-        if matches!(hand, Hand::Type(_) | Hand::Pick(_) | Hand::Put(_) | Hand::Send | Hand::Permit(..) | Hand::Unfold(..) | Hand::Run(..) | Hand::Again) {
+        if matches!(hand, Hand::Type(_) | Hand::Pick(_) | Hand::Put(_) | Hand::Picture(_) | Hand::Send | Hand::Permit(..) | Hand::Unfold(..) | Hand::Run(..) | Hand::Again) {
             self.menu = None;
         }
         match hand {
             Hand::Type(text) => self.field = text,
             Hand::Pick(which) => return self.put(QUESTIONS.get(which)?, notes, config),
             Hand::Put(question) => return self.put(&question, notes, config),
+            Hand::Picture(picture) => return self.look_at(picture, config),
             Hand::Send if self.stops() => self.stop(),
             Hand::Send => return self.send(notes, config),
             Hand::New => {

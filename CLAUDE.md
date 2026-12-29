@@ -2970,6 +2970,23 @@ Clicked with `wlpointer` on the bench, on both outputs.
   around while it left, the cards, the corners, the border of a recording.
 - **Run, the wallpaper menu and the game menu** still close by their key only.
 
+## Asking about a part of the screen: facts verified (2026-12-29)
+
+`hyprshellctl snip ask`, seen on the bench's H1 with the real `claude` (sonnet, one
+question about the wallpaper: 7 s). Google Lens itself was never opened, nothing was uploaded.
+
+- **`Kind::Ask` and `Kind::Search`** turn into each other with tab. The picked box opens the
+  ask panel and is a question of the conversation that is there (`Ask::look_at`).
+- **The picture goes through `claude`'s input,** as one line of `--input-format stream-json`
+  with a base64 jpeg, never as a file. It is shrunk to 2000 px on its longer side first. It is
+  in memory with its exchange, for `again`, and not kept over a restart; what is typed next
+  goes on with it, because `--resume` has it.
+- **An Ollama gets no picture:** the answer says to choose claude.
+- **After the answer the shell offers Google Lens** (`What::Lens`), a proposal like any other.
+  It waits for a yes with `approve = "auto"` too, because anybody with the address can see
+  what is uploaded. Without `[snip] search_host` nothing is offered.
+- **On the bench snip needs a stand-in `grim`** for `WAYLAND-1` while its window is hidden.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

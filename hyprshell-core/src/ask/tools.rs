@@ -10,7 +10,7 @@
 //! Quickshell's names for the config; there a change needed no yes.
 
 use super::door::Caller;
-use super::{Approve, Ask, Did, Icon, Job, Message, Status, Stop, Tool, Who, start};
+use super::{Approve, Ask, Did, Icon, Job, Message, Picture, Status, Stop, Tool, Who, start};
 use crate::config::{self, Config};
 use crate::control::dry_run;
 use serde_json::{Value, json};
@@ -54,6 +54,9 @@ pub enum What {
     Look(String),
     /// The shell's config.
     Config,
+    /// Upload the picture that was asked about to this host, and open Google
+    /// Lens on it. The shell offers it, never the assistant.
+    Lens { picture: Picture, host: String },
 }
 
 /// The three words under a proposal.
@@ -129,6 +132,7 @@ impl What {
             What::Run(_) => RUN,
             What::Look(_) => FILE,
             What::Config => READ,
+            What::Lens { .. } => "",
         }
     }
 
@@ -138,6 +142,7 @@ impl What {
             What::Set { .. } => "wants to set",
             What::Run(_) => "wants to run",
             What::Look(_) | What::Config => "wants to read",
+            What::Lens { .. } => "google lens instead?",
         }
     }
 
@@ -147,6 +152,7 @@ impl What {
             What::Set { .. } => "set",
             What::Run(_) => "run",
             What::Look(_) | What::Config => "read",
+            What::Lens { .. } => "search",
         }
     }
 
@@ -157,6 +163,7 @@ impl What {
             What::Run(argv) => argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" "),
             What::Look(path) => path.clone(),
             What::Config => "the shell's settings".into(),
+            What::Lens { host, .. } => format!("uploads the picture to {host}, where anybody with its address can see it"),
         }
     }
 
@@ -183,6 +190,7 @@ impl What {
             What::Run(_) => Did::new(Icon::Keys, "did not run", why),
             What::Look(path) => Did::new(Icon::Folder, format!("did not look at {path}"), why),
             What::Config => Did::new(Icon::Tool, "did not read the shell's settings", why),
+            What::Lens { .. } => Did::new(Icon::Look, "did not ask google lens", why),
         }
     }
 
@@ -195,6 +203,14 @@ impl What {
             _ if dry_run() => {
                 tracing::warn!("dry run, not done: {self:?}");
                 ("dry run, not done.".into(), self.refused("dry run"))
+            }
+            What::Lens { picture, host } => {
+                let snip = config::Snip { search_host: host.clone(), ..config.snip.clone() };
+                let page = crate::snip::search(crate::snip::runner(), &picture.0, &snip, &crate::snip::private_dir());
+                match page.and_then(|page| crate::apps::spawn(&["xdg-open".into(), page]).map_err(|e| e.to_string())) {
+                    Ok(()) => (String::new(), Did::new(Icon::Look, "asked google lens", "it is in the browser")),
+                    Err(e) => (String::new(), Did { full: e, ..self.refused("it did not work") }),
+                }
             }
             What::Set { key, value } => match config::write_key(path, key, value) {
                 Ok(()) => (format!("{key} is {value} now."), Did::new(Icon::Tool, format!("set {key}"), value.clone())),
@@ -374,10 +390,21 @@ impl Ask {
             What::Run(argv) => wants_root(argv),
             What::Set { key, .. } => LATER.contains(&key.as_str()),
             What::Look(_) | What::Config => false,
+            // Everybody could see the picture.
+            What::Lens { .. } => true,
         };
         let auto = (config.ask.approve == Approve::Auto && !held) || what.program().is_some_and(|p| self.always.contains(&p));
         self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked, auto, to });
         Ok(())
+    }
+
+    /// An answer about a picture has ended: Google Lens may know more.
+    pub(super) fn offer_lens(&mut self, id: usize, config: &Config) {
+        let host = &config.snip.search_host;
+        let picture = self.thread.iter().find(|e| e.id == id).and_then(|e| e.picture.clone());
+        if let Some(picture) = picture.filter(|_| !host.is_empty()) {
+            let _ = self.propose(id, What::Lens { picture, host: host.clone() }, false, None, config);
+        }
     }
 
     /// The next one of this exchange that needs no question, as a job.

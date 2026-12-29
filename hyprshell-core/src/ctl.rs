@@ -47,6 +47,9 @@ pub enum Command {
     Snip,
     /// The same, and the picture opens in the other editor.
     SnipEdit,
+    /// Pick a part of the screen and ask the assistant about it. Tab turns
+    /// this and the search into each other.
+    SnipAsk,
     /// Pick a part of the screen and search the web for what is in it.
     SnipSearch,
     /// Pick a part of the screen as a video, or leave. Ends a recording.
@@ -114,6 +117,7 @@ impl Command {
         Command::WallpaperPicture(PathBuf::new()),
         Command::Snip,
         Command::SnipEdit,
+        Command::SnipAsk,
         Command::SnipSearch,
         Command::Record,
         Command::RecordSound,
@@ -179,6 +183,7 @@ impl Command {
             Command::WallpaperPicture(_) => "wallpaper <file>",
             Command::Snip => "snip",
             Command::SnipEdit => "snip edit",
+            Command::SnipAsk => "snip ask",
             Command::SnipSearch => "snip search",
             Command::Record => "record",
             Command::RecordSound => "record sound",

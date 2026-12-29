@@ -55,6 +55,26 @@ impl Frame {
         Rect { x: (self.width as i32 - w) / 2, y: (self.height as i32 - h) / 2, w, h }
     }
 
+    /// Shrunk until no side is longer than `side`.
+    pub fn at_most(self, side: u32) -> Frame {
+        let long = self.width.max(self.height);
+        if long <= side {
+            return self;
+        }
+        let part = |of: u32| (of as u64 * side as u64 / long as u64).max(1) as u32;
+        let (width, height) = (part(self.width), part(self.height));
+        let Some(all) = image::RgbImage::from_raw(self.width, self.height, self.rgb) else { return Frame::default() };
+        let rgb = image::imageops::resize(&all, width, height, image::imageops::FilterType::Lanczos3).into_raw();
+        Frame { width, height, rgb }
+    }
+
+    /// The bytes of a JPEG file, good enough to read small text in.
+    pub fn jpeg(&self) -> Result<Vec<u8>, image::ImageError> {
+        let mut out = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 90).encode(&self.rgb, self.width, self.height, image::ExtendedColorType::Rgb8)?;
+        Ok(out)
+    }
+
     /// The same pixels, opaque, for a texture.
     pub fn rgba(&self) -> Vec<u8> {
         self.rgb.chunks_exact(3).flat_map(|p| [p[0], p[1], p[2], 255]).collect()

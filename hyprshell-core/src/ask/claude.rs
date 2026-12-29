@@ -13,7 +13,7 @@
 
 use super::door::{self, Door, OnCall};
 use super::start::{Stop, start};
-use super::{Answer, AskError, Backend, Did, Icon, Message, Part, Request, Role, Tool};
+use super::{Answer, AskError, Backend, Did, Icon, Message, Part, Picture, Request, Role, Tool};
 use crate::snip::{Runner, System};
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, PipeReader, Read};
@@ -49,7 +49,7 @@ impl Default for Claude {
 }
 
 impl Claude {
-    fn ask(&self, first: &str, prompt: &str, resume: Option<&str>, tools: &[Tool]) -> Result<Stream, AskError> {
+    fn ask(&self, first: &str, prompt: &str, resume: Option<&str>, tools: &[Tool], picture: Option<&Picture>) -> Result<Stream, AskError> {
         let program = self.program.as_deref().ok_or_else(|| AskError::Claude("dry run, not started".into()))?;
         if !program.contains('/') && !System.has(program) {
             return Err(AskError::NoClaude);
@@ -90,12 +90,26 @@ impl Claude {
             argv.extend(["--resume", session]);
         }
         // Through its input: every user of the machine can read an argument.
-        let out = start(&argv, Some(&self.folder), prompt, &self.stop).map_err(|e| AskError::Claude(e.to_string()))?;
+        let shown = picture.map(|picture| shown(picture, prompt)).transpose()?;
+        if shown.is_some() {
+            argv.extend(["--input-format", "stream-json"]);
+        }
+        let out = start(&argv, Some(&self.folder), shown.as_deref().unwrap_or(prompt), &self.stop).map_err(|e| AskError::Claude(e.to_string()))?;
         if let (Some(door), Some(on_call)) = (&door, on_call) {
             door.serve(&self.stop, &ours, on_call.clone()).map_err(local)?;
         }
         Ok(Stream { lines: BufReader::new(out), stop: self.stop.clone(), spoke: false, other: String::new(), end: None, _door: door })
     }
+}
+
+/// The message that has the picture in it.
+fn shown(picture: &Picture, prompt: &str) -> Result<String, AskError> {
+    use base64::Engine;
+    let jpeg = picture.0.jpeg().map_err(|e| AskError::Local(e.to_string()))?;
+    let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+    let image = json!({ "type": "image", "source": { "type": "base64", "media_type": "image/jpeg", "data": data } });
+    let content = json!([image, { "type": "text", "text": prompt }]);
+    Ok(format!("{}\n", json!({ "type": "user", "message": { "role": "user", "content": content } })))
 }
 
 /// The `hyprshellctl` that belongs to this shell.
@@ -133,11 +147,11 @@ fn tell(messages: &[Message]) -> String {
 impl Backend for Claude {
     fn answer(&self, request: &Request) -> Answer {
         let first = request.messages.first().map_or("", |m| &m.content);
-        let anew = || self.ask(first, &tell(&request.messages), None, &request.tools);
+        let anew = || self.ask(first, &tell(&request.messages), None, &request.tools, request.picture.as_ref());
         let question = request.messages.last().map_or("", |m| &m.content);
         let stream = match request.resume.as_deref() {
             None => anew(),
-            Some(session) => self.ask(first, question, Some(session), &request.tools),
+            Some(session) => self.ask(first, question, Some(session), &request.tools, request.picture.as_ref()),
         };
         let started = stream.and_then(|mut stream| {
             let part = stream.next();
@@ -311,6 +325,46 @@ END
     fn put(ask: &mut Ask, claude: &Claude, question: &str) {
         let Some(Job::Assistant(request)) = ask.put(question, &[], &config()) else { panic!("{question}") };
         run(claude, request, &claude.stop, |reply: Reply| assert_eq!(ask.apply(reply, &config()), None));
+    }
+
+    #[test]
+    fn a_picture_goes_along_and_google_lens_is_offered_after_the_answer() {
+        use super::super::{Hand, Picture, Verdict, What};
+        use base64::Engine;
+        let fake = Fake::new("picture", OK);
+        let claude = fake.claude();
+        let mut config = Config { ask: Settings { approve: super::super::Approve::Auto, ..config().ask }, ..Config::default() };
+        config.snip.search_host = "https://host.example/upload".into();
+        let picture = Picture(std::sync::Arc::new(crate::snip::Frame { width: 4, height: 2, rgb: vec![200; 24] }));
+        assert_eq!(format!("{picture:?}"), "Picture(4 x 2)");
+        let mut ask = Ask { now: std::time::Duration::from_secs(9), ..Ask::default() };
+        let look = |ask: &mut Ask, hand| {
+            let Some(Job::Assistant(request)) = ask.hand(hand, &[], &config) else { panic!() };
+            assert!(ask.proposals().is_empty());
+            run(&claude, request, &claude.stop, |reply: Reply| assert_eq!(ask.apply(reply, &config), None, "never by itself"));
+        };
+        look(&mut ask, Hand::Picture(picture.clone()));
+        assert!(fake.read("args").contains("[--input-format][stream-json]"));
+        let said: Value = serde_json::from_str(fake.read("input").trim()).unwrap();
+        let content = &said["message"]["content"];
+        assert_eq!(content[1]["text"], "what is in this picture?");
+        let jpeg = base64::engine::general_purpose::STANDARD.decode(content[0]["source"]["data"].as_str().unwrap()).unwrap();
+        assert_eq!(image::load_from_memory(&jpeg).unwrap().width(), 4);
+
+        let [offer] = ask.proposals() else { panic!("one offer") };
+        assert!(offer.what.shown().contains("https://host.example/upload"));
+        // Once more is about the same picture, and offers it once.
+        look(&mut ask, Hand::Again);
+        assert_eq!((fake.read("input").matches("image/jpeg").count(), ask.proposals().len()), (2, 1));
+        let number = ask.proposals()[0].number;
+        ask.now += std::time::Duration::from_secs(2);
+        let job = ask.permit(number, Verdict::Yes, &config);
+        assert!(matches!(job, Some(Job::Do { what: What::Lens { .. }, tell: false, .. })), "{job:?}");
+
+        // A picture is not sent to another assistant, and what comes next has none.
+        config.ask.backend = Who::Ollama;
+        let job = Ask::default().look_at(picture, &config).unwrap();
+        assert!(matches!(super::super::worked(job, &config, Path::new("/")).as_slice(), [Reply { event: super::super::Event::Failed(AskError::Local(_)), .. }]));
     }
 
     #[test]

@@ -13,6 +13,8 @@ const LEAST: i32 = 4;
 /// Keys and what they do, as the tag writes them.
 type Words = &'static [(&'static str, &'static str)];
 
+/// Said each time while a box is asked about.
+const ASKS: Words = &[("tab", "ask or google lens")];
 const MORE: [Words; 4] = [
     &[("scroll", "bigger or smaller box")],
     &[("space", "whole screen")],
@@ -28,6 +30,8 @@ pub enum Kind {
     /// The text in it.
     Text,
     Translation,
+    /// A question about it, to the assistant.
+    Ask,
     /// A search for what is in it.
     Search,
     Video,
@@ -50,6 +54,7 @@ pub enum How {
     OtherEditor,
     Text,
     Translate,
+    Ask,
     Search,
 }
 
@@ -212,7 +217,15 @@ impl Selection {
             Key::Enter => return self.take(self.chosen(), How::Copy),
             Key::Edit => return self.take(self.chosen(), How::Edit),
             Key::Space => return self.take(self.screens.get(self.on).map(Screen::whole), How::Copy),
-            Key::Tab => self.turn(if self.kind == Kind::Picture { Kind::Video } else { Kind::Picture }, now),
+            Key::Tab => {
+                let other = match self.kind {
+                    Kind::Picture => Kind::Video,
+                    Kind::Ask => Kind::Search,
+                    Kind::Search => Kind::Ask,
+                    _ => Kind::Picture,
+                };
+                self.turn(other, now);
+            }
             Key::Go(way) => {
                 let from = self.lit().map_or(Rect { x: self.at.0, y: self.at.1, w: 0, h: 0 }, |p| p.rect);
                 if let Some(next) = self.screens.get(self.on).and_then(|s| s.next(from, way)) {
@@ -247,6 +260,7 @@ impl Selection {
                     Kind::Editor => How::OtherEditor,
                     Kind::Text => How::Text,
                     Kind::Translation => How::Translate,
+                    Kind::Ask => How::Ask,
                     Kind::Search => How::Search,
                     Kind::Video | Kind::Sound => return Act::Record { output, rect, sound: self.kind == Kind::Sound },
                 };
@@ -288,13 +302,15 @@ impl Selection {
                 Kind::Editor => &[("lmb", "edit")],
                 Kind::Text => &[("lmb", "copy text")],
                 Kind::Translation => &[("lmb", "translate")],
-                Kind::Search => &[("lmb", "search")],
+                Kind::Ask => &[("lmb", "ask")],
+                Kind::Search => &[("lmb", "google lens")],
                 Kind::Video => &[("lmb", "record")],
                 Kind::Sound => &[("lmb", "record with sound")],
             };
             Some((buttons, self.tip - age))
         } else if age < self.tip * 2 {
-            Some((MORE[self.tips % MORE.len()], self.tip * 2 - age))
+            let more = if matches!(self.kind, Kind::Ask | Kind::Search) { ASKS } else { MORE[self.tips % MORE.len()] };
+            Some((more, self.tip * 2 - age))
         } else {
             None
         }

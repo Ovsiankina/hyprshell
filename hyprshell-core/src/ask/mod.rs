@@ -50,7 +50,7 @@ pub use start::Stop;
 pub use tools::{Proposal, Verdict, What};
 
 use crate::config::{self, Config};
-use crate::snip::{Runner, System};
+use crate::snip::{Frame, Runner, System};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeSet;
@@ -365,6 +365,21 @@ impl Did {
     }
 }
 
+/// A part of the screen to ask about. Its pixels stay out of the log.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Picture(pub Arc<Frame>);
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({} x {})", self.0.width, self.0.height)
+    }
+}
+
+/// Longer sides cost more and show Claude nothing more.
+pub const PICTURE_SIDE: u32 = 2000;
+/// What is asked about a picture.
+const ABOUT: &str = "what is in this picture?";
+
 /// A question and what has arrived of its answer.
 #[derive(Clone, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub struct Exchange {
@@ -382,6 +397,9 @@ pub struct Exchange {
     /// The answer as it is drawn. Made again whenever the answer changes.
     #[serde(skip)]
     blocks: Arc<Vec<md::Block>>,
+    /// What it is about. Not kept over a restart.
+    #[serde(skip)]
+    picture: Option<Picture>,
     /// How many things the user said yes to are being done.
     #[serde(skip)]
     doing: u32,
@@ -397,6 +415,8 @@ pub struct Request {
     pub tools: Vec<Tool>,
     /// The conversation that Claude remembers itself, when it is this one.
     pub resume: Option<String>,
+    /// What the last message is about.
+    pub picture: Option<Picture>,
     /// The exchanges in `messages`, without this one.
     told: Vec<usize>,
 }
@@ -669,10 +689,13 @@ impl Ask {
     /// The last question once more, in the place of its answer.
     pub fn again(&mut self, notes: &[(&str, &str, bool)], config: &Config) -> Option<Job> {
         let last = self.thread.last().filter(|e| e.status != Status::Pending)?;
-        let (id, question) = (last.id, last.question.clone());
+        let (id, question, picture) = (last.id, last.question.clone(), last.picture.clone());
         self.thread.pop();
         self.proposals.retain(|p| p.exchange != id);
-        self.put(&question, notes, config)
+        match picture {
+            Some(picture) => self.look_at(picture, config),
+            None => self.put(&question, notes, config),
+        }
     }
 
     /// A press on a line of what was done: its whole result shows, or hides.
@@ -723,6 +746,7 @@ impl Ask {
             turns: Vec::new(),
             did: Vec::new(),
             blocks: Arc::default(),
+            picture: None,
             doing: 0,
         });
         self.thread.last_mut().expect("just pushed")
@@ -750,6 +774,15 @@ impl Ask {
         self.request(id, config)
     }
 
+    /// Ask the assistant what is in a picture.
+    pub fn look_at(&mut self, picture: Picture, config: &Config) -> Option<Job> {
+        let e = self.push(ABOUT, false);
+        e.turns.push(Message::new(Role::User, ABOUT));
+        e.picture = Some(picture);
+        let id = e.id;
+        self.request(id, config)
+    }
+
     /// Everything up to this exchange, for the assistant to go on from.
     fn request(&mut self, id: usize, config: &Config) -> Option<Job> {
         let at = self.thread.iter().position(|e| e.id == id)?;
@@ -765,7 +798,8 @@ impl Ask {
         };
         let tools = if rounds < ROUNDS { config.ask.offered() } else { Vec::new() };
         self.thread[at].status = Status::Pending;
-        Some(Job::Assistant(Request { id, messages, tools, resume, told }))
+        let picture = self.thread[at].picture.clone();
+        Some(Job::Assistant(Request { id, messages, tools, resume, picture, told }))
     }
 
     /// Ask the shell or the assistant, or do what a `/command` says. `notes`
@@ -913,6 +947,7 @@ impl Ask {
             }
             return None;
         }
+        let ends = matches!(reply.event, Event::Done | Event::Failed(_));
         let e = self.thread.iter_mut().find(|e| e.id == id && e.status == Status::Pending)?;
         match reply.event {
             Event::Piece(text) => {
@@ -985,6 +1020,9 @@ impl Ask {
         }
         // Nobody waits for these any more.
         self.proposals.retain(|p| p.exchange != id || p.to.is_none());
+        if ends {
+            self.offer_lens(id, config);
+        }
         self.changes += 1;
         None
     }
@@ -1139,6 +1177,7 @@ pub fn work(job: Job, config: &Config, path: &Path, stop: &Stop, mut emit: impl 
     let ollama = || Ollama { url: settings.url.clone(), model: settings.model.clone(), temperature: settings.temperature };
     let kept = || chats::folder(settings).ok_or_else(|| AskError::Local("there is no folder to keep chats in".into()));
     let done = match job {
+        Job::Assistant(request) if request.picture.is_some() && settings.backend == Who::Ollama => Err(AskError::Local("only claude looks at pictures. choose it with /backend claude".into())),
         Job::Assistant(mut request) => match told_first(settings) {
             Err(e) => Err(e),
             Ok(first) => {
