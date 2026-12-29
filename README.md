@@ -19,7 +19,8 @@ The Hyprcustom widget and shell system
 | `record sound`, `ocr`, `ocr translate`, `snip edit`, `snip search` | a video with sound; the text of a box, or its translation; a picture into Pinta, or a search for it |
 | `volume up\|down\|mute`, `mic mute`, `light up\|down`, `media play-pause\|next\|previous` | for the keys of the keyboard |
 | `profile`, `gamemode`, `flashbang` | work, by command and in the control menu |
-| `pomodoro`, `stopwatch`, `song` | work by command; their buttons and pages wait for a design |
+| `timer`, `pomodoro`, `stopwatch` | the clocks of the control menu; `timer` starts or pauses the one the bar shows |
+| `song` | works by command; its button waits for a design |
 | `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown` | at once, without a question |
 | `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
 | `keys [words]`, `tray` | print the keybinds Hyprland has, and what a tray would show |

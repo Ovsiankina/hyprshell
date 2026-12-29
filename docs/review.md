@@ -184,8 +184,8 @@ the evening of 2026-12-28. What needs a look was built up to the point where a
 widget would draw it. That was 41 things. Your handoff "the missing parts of the
 shell" came when all of this was finished: it has 24 of them, and 17 are still
 open. `docs/to-design.md` has both lists. **Nothing of the new design is built,** and
-some of what is built decides otherwise than it does: the corners, the battery, the
-end of a pomodoro, anti-flash, a click on the bar's name.
+some of what is built decides otherwise than it does: the corners, the battery,
+anti-flash, a click on the bar's name.
 
 ### What works today
 
@@ -523,9 +523,8 @@ From the reports of the agents that built them.
 **Decided**
 
 - Buttons and pages without a design exist and are not listed. Cost: none
-- Pomodoro, stopwatch and power profile answer with a card, each in place of its last
+- Power profile answers with a card, in place of its last. The clocks no longer do ("The agenda's clocks")
 - Stop pauses, start goes on, and `reset` was added
-- A pomodoro's end is an ordinary card. Cost: in quiet it only reaches the list
 - A part that ended while the shell was off ends at start. Cost: a card about yesterday
 - A stopped stopwatch survives a restart
 - Awake: the config decides once per session of Hyprland, then the button's last word holds
@@ -884,6 +883,40 @@ the wait for the lock before sleeping is tested in the core and never ran. The
 card that says the machine stayed awake. A shutdown that a real program blocks:
 systemd may then ask for your password. Your own monitors.
 
+## The agenda's clocks
+
+**What exists.** The bottom plate of the control menu as designed: `days`,
+`to do` and `timer`, a second press on the lit word folds it and the
+notifications get the room. The timer tab has a pomodoro of four rounds and a
+stopwatch with laps, side by side. While one runs, the bar has a cell with its
+number; under the pointer the same clock opens over it, with its buttons.
+
+**Try it.** `hyprshellctl pomodoro start`, point at the hourglass in the bar,
+click it to keep it open, press it with the middle button to pause.
+`hyprshellctl timer` is one key for whichever clock the bar shows.
+Pictures: `control-timer-*`, `control-stopwatch-*` and `bar-timer-*-compare.png`
+in the scratchpad's `final4`.
+
+**Do first.** If your config has a `[pomodoro]` section, delete it: the shell
+refuses the file otherwise. `[timer] rhythm` is in its place, `25 / 5`, `50 / 10`
+or `15 / 3`, and the page writes it.
+
+**Rulings.**
+- The old countdown of 25, 5, 15 and 50 minutes is gone: the design has no place
+  for it. Cost: a plain "ring in 15 minutes" is a pomodoro of `15 / 3` now.
+- Both clocks may run at once, as the spec says; the prototype pauses one. The bar
+  shows the one you used last.
+- Commands answer with no card any more, the bar's cell shows it. Cost: nothing
+  tells you while the bar is hidden or covered. The end of a round still does.
+- A new rhythm changes a round that stands, never one that runs.
+- On a screen lower than 1200px the plate starts folded. Once you open or fold it,
+  that holds on every monitor until the shell ends.
+- The clock over the bar has no keyboard, so Esc does not close it. A click beside
+  the cells does.
+
+**Nobody saw.** The sound at the end of a round (`[timer] sound`, off; it needs
+`ffplay`). A round that ends while the machine sleeps. Your own monitors.
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.
@@ -1129,7 +1162,7 @@ Written by the agent that built each surface, unedited.
 - Moving warmth turns night light on, so the hand sees what it changes
 - The warmth row gives its value 10px more than the other sliders, because 3400 K ran into the line (since 2026-12-29: the dots)
 - Adding a task keeps the keyboard in the field; pressing anything else releases it
-- The timer lengths are 25, 5, 15 and 50 minutes, one press each
+- The timer lengths were 25, 5, 15 and 50 minutes, one press each (gone since 2026-12-29)
 
 **Not done or not seen**
 

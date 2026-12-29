@@ -904,11 +904,8 @@ anything.
   so the design's `when` is left out.
 - **The chosen tab has an outline of 4px:** iced has no text stroke, so it is
   45 copies of the word under itself (`lettering::outlined`).
-- **`agenda.toml` is next to the config.** A running countdown is the moment
-  it ends, so it goes on over a restart. Its end is an urgent note of the
-  shell itself, looked at with every message. `vm.countdown` is `None` unless
-  it runs: with the panel closed that is one sleep until the end, with its
-  face on screen one per second.
+- **`agenda.toml` is next to the config.** The countdown of 25, 5, 15 and 50
+  minutes that was here is gone: see "The agenda's clocks".
 
 ## The color menu: facts verified (2026-12-28)
 
@@ -1129,13 +1126,8 @@ work otherwise now: see "The control menu as designed".** The rest waits. Tried 
 - **Keep awake** is on at start (`[control] awake`), once per session of
   Hyprland: the button's last word is in `.hyprshell.awake` beside Hyprland's
   sockets. A change of the key in the config moves the button too.
-- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks.
-  With the panel closed a pomodoro is one sleep until its end, a stopwatch is
-  nothing: 0 wakeups of the main thread in 10 s, hidden, with a pomodoro
-  running. A part that ended while the shell was off ends at start, and the
-  next one runs from then. The end is an ordinary card, not an urgent one.
-- **The three have one card each:** a new word replaces the last (ids from the
-  top of `u32`, as the timer's).
+- **Pomodoro and stopwatch** live in `agenda.toml` as moments, not as ticks. The
+  rest of what stood here changed: see "The agenda's clocks".
 - **The page of the agenda is kept** in `agenda.toml` (`tab`).
 - **Keys of the agenda** go to it only while nothing is typed and no little menu
   or color menu lies over it. The panel has the keyboard once it was clicked.
@@ -2336,6 +2328,54 @@ real session never locked.**
   CPU per second, `still` 18 and 29. That is 8 and 9 ms more than the lock before;
   reading the processes for `temp` is new, whether it is all of it was not
   measured. `info` without `bat` and `temp` reads none.
+
+## The agenda's clocks: facts verified (2026-12-29)
+
+The bottom plate as designed, and the timer in the bar. Seen on H1 beside
+`control-timer`, `control-stopwatch` and `bar-timer`, day and night; the open
+plate at start on a 2560 x 1440 output beside `control-day-2560.png`; the pages
+and the popup at scale 1.25. Clicked with `wlpointer`, typed at with `wtype`.
+Not run on David's own monitors.
+
+- **Files:** `hyprshell-core/src/clocks.rs` joins the two clocks
+  (`pomodoro.rs`, `stopwatch.rs`) into one `ClockView`; `hyprshell/src/clocks.rs`
+  draws it once, for the page and for the popup over the bar. A press anywhere is
+  a `clocks::Hand`, and `State::clock(which, Do)` is what the commands, the middle
+  button and the card's button call.
+- **A round that is over waits,** at 0 and in `swirl-3`. `State::clock_over` says
+  so once, with an urgent card whose button starts what is next. The card goes
+  when the round is moved on from anywhere. A round that ended while the shell was
+  off does the same at start, with the time it ended (seen ten minutes later).
+- **`State::beat` is the only moment the clocks wake the shell for:** the end of
+  the round, or before it the next second, only while a number is in sight. The
+  stopwatch counts tenths only while its own face is. Release build, `still`,
+  heartbeats running, 10 s per row; a frame is a `hyprshell::gpu` line, two for
+  each frame of a bar:
+
+  | state | CPU | main thread | lines in 10 s |
+  |---|---|---|---|
+  | nothing runs | 14 ms/s | 91 /s | 316 |
+  | a pomodoro, the bar's cell | 15 ms/s | 91 /s | 338 |
+  | the stopwatch's face over the bar | 25 ms/s | 148 /s | 336 |
+  | hidden, a pomodoro runs | 1 ms/s | 0 /s | 0 |
+
+- **The two run beside each other.** The bar shows the one used last, the other
+  one when that stands at its start, and no cell when both do.
+- **The popup** (`Role::Clock`, `top`) has buttons, so the pointer may cross to it:
+  it stays 180 ms after the pointer left the cell or the popup. A click pins it.
+  `State::close_pops` is one function for the readout, the tray and this: whatever
+  hangs over the bar goes through it.
+- **`[timer] rhythm`** replaces `[pomodoro]`; a config that still has that section
+  is rejected. A new rhythm changes a round that stands, never one that runs.
+- **An svg of several colors has dark edges in iced,** one of a single color with
+  `svg::Style { color }` has not. The ring and the rounds are three pictures each:
+  ahead, done, the hole of the round dot.
+- **`agenda.toml` of before keeps its tasks:** the names of the old tabs are
+  aliases, the old countdown is ignored.
+- **At 1536 x 864** the open plate comes within 4px of the buttons and the list of
+  notifications has no room. Folded, which is how it starts there, it has.
+- **`start break`** is 9px longer than its column and touches the plate's slits;
+  the design has no picture of that state.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
