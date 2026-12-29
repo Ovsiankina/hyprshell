@@ -1105,7 +1105,7 @@ work otherwise now: see "The control menu as designed".** The rest waits. Tried 
 - **`power-profiles-daemon` is not installed here** and its name cannot be
   started; `upowerd` runs without it. `hyprshellctl profile` says so in a card.
   Against a stand-in on a private bus, `next` and a name were set and read.
-- **Game mode and anti-flash** (`hypr/modes.rs`) set Quickshell's options with
+- **Game mode** (`hypr/modes.rs`) sets Quickshell's options with
   `hl.config` at run time. A reload of Hyprland's config takes them all away,
   so turning one off is a reload and then the other one again; after any
   other reload (`configreloaded`) the shell sets what is still on. Seen with
@@ -1114,9 +1114,7 @@ work otherwise now: see "The control menu as designed".** The rest waits. Tried 
   is the bench's own Hyprland. **On the bench a reload also takes H1's mode and
   the `no_anim` rule,** which were set with `eval`: set both again, or `grim`
   waits for ever on an output that changed under it.
-- **`grim` does not see a screen shader** (one that dims to 0.3 did not either),
-  so nobody has seen anti-flash on a screen. Its shader compiles, and rendered
-  off screen it gives the same pixels as Quickshell's for four colors.
+- **`grim` does not see a screen shader.**
 - **Keep awake** is on at start (`[control] awake`), once per session of
   Hyprland: the button's last word is in `.hyprshell.awake` beside Hyprland's
   sockets. A change of the key in the config moves the button too.
@@ -2184,9 +2182,7 @@ real battery: this machine has none of the three.
 - **How long a profile lasts** is what is left divided by what this machine drew
   in it before (`Drain`, in `power.json` beside `notifications.json`). The profile
   in use needs no memory. No number, no second line.
-- **Anti-flash** is `[flash] on`, `strength` and `always`, and nothing else yet:
-  the shader that darkened the whole screen is gone, the shade is another
-  surface. The slider writes the file at each step of 5%.
+- **Anti-flash** is `[flash] on`, `strength` and `always`: see "The anti-flash shade".
 - **Notifications by app** (`view::note_groups`): urgent ones first, then the
   newest. The fold is `Notes::fold`, by the app's name, and not kept over a
   restart. The cross of a folded card takes all of it, that of an open one its
@@ -2705,6 +2701,53 @@ ever touched it:** there is no touchscreen here. Not run on David's session.
 - **For a bench:** `$HYPRSHELL_FAKES/input/devices` in the format of
   `/proc/bus/input/devices`, and a pipe `event9` beside it that gets raw input events.
 - **Not built:** the keyboard on the lock screen.
+
+## The anti-flash shade: facts verified (2026-12-29)
+
+Seen in the nested Hyprland on H1 (1920 x 1080) and on a headless output at scale
+1.25, in stills and in 60 fps recordings read frame by frame, with kitty windows of
+one color. Not run on David's own monitors, and no real browser was used.
+
+- **Files:** `hyprshell-core/src/flash/mod.rs` is the model (`Shades`), `flash/eye.rs`
+  the look, `Role::Shade` the surface: black, `top`, all edges, zone -1, no input.
+  `State::shaded` says whether it works. By day, hidden or off it is unmapped.
+- **To keep it out of a capture** of an output set `State::capturing`, reconcile, and
+  wait `LEFT` (50 ms), as `App::capture` does. A window captured by itself never has it.
+- **A look** is a picture of one workspace's windows alone, with nothing behind them,
+  through `hyprland_workspace_image_capture_source_v1`. No crate has that protocol: its
+  XML lies beside `eye.rs`. The shade, the bar and the wallpaper are not in it, and it
+  works for a workspace nobody sees.
+- **Why not one window:** Hyprland refuses a picture of a window while its size moves, and
+  one that has just opened moves. `grim -T` crashed 12 times out of 12 in the first
+  180 ms of a window.
+- **A look waits for the output's next frame:** 16 ms. It costs Hyprland 3.7 ms of CPU at
+  1920 x 1080 and 8.1 ms at 3440 x 1440. One at a time.
+- **When:** a window comes, moves, takes the focus, or its title changes in its letters; an
+  unknown one is looked at every frame until half of it is there. Again 200 and 600 ms
+  after it came. Then nothing: 0 looks in 10 s, also with a video at 60 fps in a
+  window and with a fullscreen window.
+- **A window that fades in** has its fade in the picture. Its light is divided by its
+  alpha; Hyprland's shadow shows through, so white reads as 0.75 at half the way.
+- **`closewindow` comes before the others have their new size** in `j/clients`; that is
+  there one frame later. So each look asks for the windows again too.
+- **The first frame:** in four recordings of a known white window the shade was there in
+  the first frame that showed the window. For a class never seen it came in the fourth.
+  Its brightest value before that was 148 of 255.
+- **The order on `top`:** the surface mapped last lies above. When the shade opens, `App`
+  sends the bar, its strip and the clock to `overlay` and back (`LayerChange` commits each
+  time), and they lie above it again. Seen at start and when night mode came later.
+  **Whatever else goes on `top` must join that list** (`Message::Opened`).
+- **Clicks go through** to the window below: `wlpointer` changed the focus between two
+  windows under a shade.
+- **A picture from snip** of a white window was 255 where the screen showed 236. While the
+  shell records, the window stands at 255.
+- **Cost at rest:** none that could be measured. 13 ms of CPU per second with it, 14
+  without, `still`, a white window; with a video 13 and 12 against 11 and 12. The graphics
+  card was not measured. Graphics memory: 68 MB for 1920 x 1080 and 1600 x 900 together.
+- **A window in a real fullscreen** has no shade, nobody looks, and it falls again when the
+  window leaves it.
+- **The kitty rule of this bench:** `grim` of a kitty with `--config NONE` and
+  `background=#ffffff` is 255, so expect 185 to 188 at strength 0.6.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

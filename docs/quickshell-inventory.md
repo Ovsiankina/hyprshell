@@ -236,7 +236,7 @@ Toggle models are in `modules/common/models/quickToggles/`. "Shown" means it is 
 | Do-not-disturb | Notifications | available |
 | Power profile cycle | power-profiles-daemon D-Bus | available |
 | Game mode (no gaps, blur, shadow; allow tearing) | hyprconfigurator.py writing hypr/hyprland/shellOverrides/main.conf | available |
-| Anti-flashbang screen shader | Hyprland screen_shader | available |
+| Anti-flashbang screen shader | Hyprland screen_shader | available; here a shade over bright windows |
 | Cloudflare WARP (auto-registers) | warp-cli | BROKEN (missing) |
 | EasyEffects on/off and open | easyeffects | BROKEN (missing) |
 | Identify music (right-click: system sound or mic) | songrec | available |

@@ -255,7 +255,7 @@ bench: no thread, no line in the log.
 Everything that starts a program or writes to the machine goes through the
 runners. These act, each for a reason:
 
-- **Hyprland's own requests:** workspaces, windows, game mode and anti-flash. They
+- **Hyprland's own requests:** workspaces, windows and game mode. They
   go to the compositor the shell runs in, so a dry run **inside your session would
   move your windows and change your options.** The bench is its own compositor.
 - **Programs that only look:** `grim`, `pactl` (list, info, subscribe),
@@ -514,7 +514,6 @@ What this part said of the popup, the corners and the battery is replaced by
 
 **Not done or not seen**
 
-- **Nobody has seen anti-flash on a screen:** `grim` does not capture it
 - A real `power-profiles-daemon`, a real idle lock from the shell, the alarm's sound
 - Game mode's shadow and blur were not read back
 - `awake` turned off with its button and then a restart
@@ -524,8 +523,8 @@ What this part said of the popup, the corners and the battery is replaced by
 **Risks**
 
 - **Awake is on at every start of Hyprland:** `hypridle` does not dim, lock or suspend until you turn it off
-- Turning game mode or anti-flash off reloads Hyprland's config: what was set by hand is gone
-- Both act for real in a dry run
+- Turning game mode off reloads Hyprland's config: what was set by hand is gone
+- Game mode acts for real in a dry run
 - Quickshell's game mode and this one do not know of each other
 - An `agenda.toml` with a value this version does not know is put aside as `.broken`, and the agenda starts empty
 - One merge was left half done in the main tree for a moment and taken back. Nothing was lost
@@ -850,7 +849,7 @@ back. The arrow of game mode chooses what belongs to it. Press bar twice.
 - The saver gives the profile back at the plug or two points above the limit; the design does not say when
 - `saver below 20%` switches between 20 and 0 in the config; another number you wrote there is lost when you switch it off and on
 - The swirl button (moves, screen, still) is gone, the design has none: `[swirl] mode` in the file
-- `hyprshellctl flashbang` and the button switch `[flash] on`. The shader over the whole screen is gone; until the shade over bright windows is built, it changes only the file
+- `hyprshellctl flashbang` and the button switch `[flash] on`. The shader over the whole screen is gone: see "Anti-flash"
 - The night light's menu has the warmth alone: hyprsunset has no schedule, so the design's `when` is left out
 - A built-in panel is still dimmed with `brightnessctl`, which asks logind for it, not with a call of our own. Cost if wrong: one function in `control/light.rs`
 - Notes of earlier days say `yesterday 22:10` and `3 dec 22:10`
@@ -1088,6 +1087,62 @@ empty text editor in front,** not with a terminal: it types for real.
 
 - After `kill -9` with a key down, Hyprland goes on repeating it until another key
 - With fcitx or ibus running it never comes up by itself
+
+## Anti-flash
+
+**What exists.** At night a bright window is dim in its first frame, then the
+shade lifts for 0.6 s to where you can read. The bar and everything else of the
+shell lie above it. Dark windows stay as they are. Strength, and `always` for the
+day, are behind the arrow of the button.
+
+**Try it.** Night mode, then open a white page in the browser. Open a second one:
+the first time the shell does not know the browser yet. Then drag `strength`.
+Pictures: `flash-*.png` in the scratchpad's `final4`.
+
+**How true "dim in the first frame" is**
+
+- True for a program whose last window was bright, also after a restart, and for a
+  window that comes back with its workspace.
+- Not true the first time a program opens a bright window. On the bench it was three
+  frames late, 50 ms, while Hyprland still faded the window in. Without that fade you
+  would see those frames in full.
+- A program whose last window was bright and whose next one is dark is dimmed for a
+  moment for nothing.
+- A page that turns white in an open window is dimmed after its title changes, by
+  easing. A page that turns white under the same title is not noticed until the
+  window gets the focus.
+
+**Rulings**
+
+- The shell looks at the windows of a workspace, not at the output as the spec says. An
+  output has the shade in it, and would read its own effect. Cost if wrong:
+  `flash/eye.rs`.
+- The picture is averaged on the processor from every eighth pixel. wgpu 27 cannot
+  take in a picture from Hyprland.
+- The light of a screen is what each window was like, times its room. Half a white
+  screen is hardly shaded: that is the design's formula. The wallpaper counts as dark.
+- The focus alone never makes the shade fall, it only looks again. Falling at each
+  change between two windows would flicker.
+- A small window, less than a tenth of the screen's light, does not make it fall.
+- Snip and record take the shade away first and it stays away while a video runs, so
+  pictures and videos have the true colors. At night the screen is bright for as long.
+  Cost if wrong: one line in `shade_ask`.
+- What each program was like is kept in `~/.local/state/hyprshell/flash.json`: names of
+  programs and one number each.
+
+**Can go wrong**
+
+- `grim`, OBS and screen sharing of a whole output by other programs have the shade in
+  their picture. Sharing one window does not.
+- Each look tells Hyprland's listeners that a screencast began and ended. A program that
+  shows a sign for that would blink.
+- With `ecosystem:enforce_permissions` Hyprland asks whether the shell may capture.
+- The shade needs about 20 MB of graphics memory per million pixels while it is there:
+  68 MB for the bench's two outputs, by that 170 MB for your two monitors.
+- A window made floating by key is judged in its new place only at the next event.
+
+**Nobody saw:** your own monitors, a real browser, HDR, a turned monitor and a special
+workspace (both have a unit test), the graphics card's load under a video.
 
 ## Left unfixed, all minor
 
