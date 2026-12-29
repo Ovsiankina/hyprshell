@@ -466,9 +466,6 @@ Nothing of this is drawn yet.
 | [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
 | [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
 | [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
-| [d](#d-tray-icons) | tray: icons | `specs/bar-popups.md` |
-| [e](#e-tray-menu) | tray: menu | `specs/bar-popups.md` |
-| [f](#f-tray-tooltip) | tray: tooltip | `specs/bar-popups.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
 | [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
@@ -485,8 +482,8 @@ Nothing of this is drawn yet.
 | [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`), and updates as two counts with icons
-(`specs/bar.md`). The cut ends of the paint are built: CLAUDE.md, "The cuts of
+VS Code (`specs/app-colors.md`). The tray and the updates' icons are built (CLAUDE.md,
+"The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
 with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
 menu as designed".
@@ -497,11 +494,8 @@ menu as designed".
   fires at once; only the two top ones (`specs/corners.md`);
 - the battery: warnings at 20% and 5%, a countdown and then hibernate, instead of
   25 and 15% and a suspend at 5% (`specs/battery.md`);
-- a click on the window's name or the left swirl opens ask today; the design says
-  that nothing in the bar opens run or ask (`specs/bar.md`);
 - the wheel on the bar: five points a step, light on the left half and volume on
-  the right one, on the whole strip; and a hiding bar goes after 350 ms and stays
-  with an open panel (`specs/bar.md`).
+  the right one, on the whole strip (`specs/bar.md`).
 
 ## a. Volume and light popup
 
@@ -652,96 +646,6 @@ cannot go.
   not be turned on without the card. Missing: a role, its place in `places()`,
   the widget. The first real password goes through it that day: it was only tried
   with stand-ins.
-
-## d. Tray icons
-
-- **Design:** `specs/bar-popups.md`: icons in one ink, 24px apart; an arrow lists
-  every program.
-- **Differs, or is not said:**
-  - who has a place in the bar is `[bar] tray` and the pin in the list: neither is
-    in the core;
-  - a colored icon becomes one ink through its lightness, or a letter: not built,
-    iced tints SVGs only;
-  - with the list open each row says a name and a state, which is the tooltip's text
-    (see f).
-  - Not said: a mark laid over an icon.
-
-The icons programs put in a tray (Steam, a VPN, a chat). Quickshell has them in the
-bar.
-
-- **Shows:** a list in the order the programs came. One today on this machine; 1
-  to 8 is usual; the core takes 64. For each: an icon, or none; a small mark laid
-  over it (rare); a special icon for "look here", or none; quiet, active or needs
-  attention; a name (`steam`, up to 80 characters) and a title (up to 120, often
-  empty); whether it has a menu, and whether it has only that.
-- **Lets you:** left button: what the program does, or its menu when it does
-  nothing; middle: its second action; right: its menu; wheel: sent to the program.
-  Quickshell: left, right and a tooltip. It also has an arrow button with the
-  icons kept out of the bar (only `Fcitx` in your config), and pin and unpin in
-  each menu. That split is not built: say whether you want it.
-- **States:** none; a few; more than fit beside the cells; an item without an icon;
-  one that needs attention, with and without an icon for it; quiet ones
-  (Quickshell could hide them, you have that off); the one whose menu is open.
-  An icon may change at any time, also quickly.
-- **Limits:** at most about 24px in a bar of 32. Most icons are in the program's
-  own colors and cannot be tinted; some are one-color SVGs and can. So: their
-  colors, or a tint for those that allow it? A one-color version of the others
-  needs a small shader. The bar is on every monitor, and so are the icons.
-- **Lives:** in the bar. **Nearest part:** its status cell, right end
-  (`specs/bar.md`).
-- **Ready:** `Tray`, `Item` (`press`, `shown`, `name`), `Icon`, `Order` in
-  `hyprshell-core/src/tray/mod.rs`; `State::tray`; `Message::TrayOrder`. The
-  switch is `hosts_tray` in `view.rs`.
-
-## e. Tray menu
-
-- **Design:** `specs/bar-popups.md`: rows like those of the readout.
-- **Differs, or is not said:**
-  - the reference shows short menus of one level. **Not said:** a level inside a
-    level, a check or a radio mark, a row that is off, a menu longer than the
-    screen. The core has all four.
-- **Shows:** the rows of the open level. Usually 4 to 12, 20 to 30 in chat and VPN
-  programs, up to three levels seen (the core allows 1000 rows and nine levels).
-  For each: a label up to 120 characters, as the program wrote it, in any
-  language and with capitals (`Start at login`); on or greyed out; a dividing
-  line; a check or a radio mark, on, off or half; an icon (few have one); whether
-  it opens another level.
-- **Lets you:** pick a row (the program acts, the menu closes, for checks too);
-  open a level; go back; close. In Quickshell a level takes the place of the list,
-  with a `back` row on top; right click or the mouse's back button goes back; a
-  click outside closes.
-- **States:** closed; open at any level; no rows at all; rows change while it is
-  open; the program quits (it closes); mixed rows, with and without icons and
-  marks. There is no loading state: it comes when the program has answered, at
-  once as a rule, never when it hangs.
-- **Limits:** it cannot be in the bar's surface. Levels that fly out sideways
-  need a surface wide enough for all of them; a list that is replaced needs only a
-  changing height. More rows than fit need a scroll. Closing on a click elsewhere
-  needs a surface over the whole screen, or the keyboard for Esc, or the pointer
-  leaving. `lowercase everywhere` against labels of other programs is your call.
-- **Lives:** `top` or `overlay`, above the icon. One menu at a time.
-- **Nearest part:** the little menus of the control menu (`specs/control.md`), and
-  the readout for its place above the bar.
-- **Ready:** `Menu` (`shown`, `path`), `Row`, `Toggle` in
-  `hyprshell-core/src/tray/menu.rs`; `Order::{Click, Under, Back, Close}`;
-  `State::tray.menu`.
-
-## f. Tray tooltip
-
-- **Design:** `specs/bar-popups.md`: the pointer shows the name and what the program
-  says.
-- **Differs, or is not said:**
-  - Not said: how a text of up to 500 characters is cut.
-- **Shows:** a name (up to 120 characters: `Steam`) and a text (up to 500, one
-  line, often empty). Quickshell writes `name • text`.
-- **Lets you:** nothing; it is there while the pointer rests on an icon.
-- **States:** a name only; a name and a long text; no text at all (possible, not
-  seen); the text changes while it shows.
-- **Limits:** needs a surface of its own above the bar. Does it arrive with a
-  motion or at once?
-- **Lives:** `top`, above the icon, no input.
-- **Nearest part:** the readout of a vital (`specs/vitals.md`).
-- **Ready:** `Item::name()`, `Item::tooltip` in `hyprshell-core/src/tray/mod.rs`.
 
 ## g. Wallpaper picker
 

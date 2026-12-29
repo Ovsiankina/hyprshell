@@ -135,10 +135,15 @@ In the control menu, once it was clicked: page up and page down turn the month
 
 On the bar: the wheel over its left side is the light of that monitor, over its
 right side the volume. A click on the updates opens `yay -Syu` in kitty, the
-right button `sudo pacman -Syu`. A click on the window's name or the swirl beside
-it opens ask, one on the clock, the weather or the other swirl the control menu.
-Over the workspaces the wheel turns to the next one and the right button opens
-run. The right button on the weather asks for it again.
+right button `sudo pacman -Syu`. A click on the clock, the weather or the swirl
+beside them opens the control menu; nothing on the bar opens run or ask. Over the
+workspaces the wheel turns to the next one. The right button on the weather asks
+for it again.
+
+On the tray: left is what the program does, right its menu, middle its second
+action, the wheel goes to the program. The arrow lists every program, and the pin
+there gives it a place in the bar (`[bar] tray`). Esc goes one level up in a menu,
+then closes; a click anywhere else closes.
 
 Binds that call a program and not Quickshell keep working without a change:
 volume and mic keys, `playerctl`, `Print`, `hyprpicker`, windows and
@@ -167,7 +172,8 @@ Quickshell reads its files again when they are saved.
    Its wallpaper is on the `bottom` layer and covers hyprshell's. Its desktop
    clock and weather widget go with it.
 2. **Bar**: comment out the line with `Bar {}`. Until then two bars lie at the
-   bottom. The tray and the weather popup go with it.
+   bottom. Its weather popup goes with it. hyprshell's tray takes over by itself
+   when Quickshell ends; while it runs, both show the same icons.
 3. **The notification daemon.** Only one program can have the name
    `org.freedesktop.Notifications`. Commenting out `NotificationPopup {}` hides
    the popups and does **not** give the name free: the server is in
@@ -229,7 +235,7 @@ when Quickshell goes.
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
 | volume and brightness popup | **Built, waiting for its design.** The keys and the wheel work (section 2); what a popup would say is known (`hyprshell-core/src/osd.rs`), and nothing shows it. While nothing does, keep Quickshell's `OnScreenDisplay {}`: it shows changes of the volume, not those `hyprshellctl light` makes |
-| system tray | **Built, waiting for its design.** The shell can read the icons and their menus and act on them (`hyprshell-core/src/tray`), and draws none of it. It is no host until it does, so the icons stay Quickshell's. `hyprshellctl tray` prints what a tray would show |
+| system tray | works, in the bar: icons in one ink, names, menus, the list behind the arrow, pins. Your one pinned name is not carried over: pin it once |
 | weather in the bar | `[weather] place` in the config: the temperature only, off until a place is named |
 | weather on the desktop, and its popup | **The popup's data is built, waiting for its design** (`weather::More`): it is not asked for until something shows it. On the desktop: **NO REPLACEMENT** |
 | clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
@@ -255,7 +261,7 @@ when Quickshell goes.
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
 | captive portal, "details" of internet, bluetooth and audio | **Built, waiting for its design**: a place in the little menus |
 | bar: hide by itself, scroll for volume and brightness, click on updates | work: `[bar] autohide` (off by default). It then lies over the windows, as your Quickshell bar does. Holding Super shows it: section 2. High load does not: **NO REPLACEMENT**, it would have to be measured while nobody looks |
-| bar: keyboard layout | **Built, waiting for its design** (`layout.rs`); only for a keyboard with more than one layout, and yours has one |
+| bar: keyboard layout | no cell, by design: a popup is to say it when it changes, and that waits (`layout.rs`). Yours has one layout |
 | bar: hover popups | the one of the vitals works. The clock's and the weather's: **built, waiting for their design** |
 | bar: muted speaker and microphone | **NO REPLACEMENT.** It waits for its design |
 | hot corners | work: `[corners] enabled` (off by default). One pixel in the corner, not Quickshell's 250, and no click: the pointer going there opens the panel, and going there again closes it |

@@ -3,23 +3,24 @@
 //! as `com.canonical.dbusmenu`. [`host`] reads both; this file is what an
 //! item becomes and what a hand on it asks for, [`menu`] the same for a menu.
 //!
-//! Nothing draws it yet: the design has no tray. The host runs while
-//! [`crate::view::ViewModel::tray`] holds, and that is false until a widget
-//! shows the icons: a host that registers makes programs believe their icon
-//! is in sight, and some then close their window to it.
+//! The host runs while [`crate::view::ViewModel::tray`] holds: a host that
+//! registers makes programs believe their icon is in sight, and some then
+//! close their window to it.
 //!
-//! To wire a widget: `subscriptions::tray()` hands over an [`Update`]; the
-//! shell keeps the [`Tray`] in `State::tray` and the [`Orders`] in
-//! `App::tray`. A press on an icon is [`Item::press`], a wheel
-//! [`Order::Scroll`], a row of the menu [`Order::Click`] or [`Order::Under`];
-//! send them as `Message::TrayOrder`. In a dry run the orders that act on a
-//! program are only logged; opening and reading a menu still happens.
+//! `subscriptions::tray()` hands over an [`Update`]; the shell keeps the
+//! [`Tray`] in `State::tray` and the [`Orders`] in `App::tray`. The bar shows
+//! the icons ([`crate::view::TrayView`]), [`pop`] is what hangs over them; both
+//! send a [`Hand`] as `Message::TrayHand`. In a dry run the orders that act on
+//! a program are only logged, unless the session bus is one of the bench's own.
 
 pub mod host;
+pub mod ink;
 pub mod menu;
+pub mod pop;
 
 pub use host::{Host, Orders, TrayError, Update, snapshot};
 pub use menu::{Menu, Row, Toggle};
+pub use pop::{At, Hand, Pop};
 
 use crate::notify::clean;
 use std::collections::HashMap;
@@ -60,7 +61,9 @@ pub struct Item {
     pub icon: Option<Icon>,
     /// Shown instead of `icon` while the status is `NeedsAttention`.
     pub attention: Option<Icon>,
-    /// Laid over the icon: a count, a mark.
+    /// The one of the two that shows now, in one ink. `None`: its letter.
+    pub ink: Option<ink::Mask>,
+    /// Laid over the icon: a count, a mark. The bar has no room for it.
     pub overlay: Option<Icon>,
     pub tooltip: Tooltip,
     /// It has no window to raise: a plain press opens its menu.
@@ -158,6 +161,39 @@ impl Item {
         [&self.tooltip.title, &self.title, &self.id].into_iter().find(|s| !s.is_empty()).map_or("", |s| s)
     }
 
+    /// The name on the bar's sheets.
+    pub fn label(&self) -> String {
+        self.name().to_lowercase()
+    }
+
+    /// What it says beside its name; empty when it says nothing more.
+    pub fn says(&self) -> &str {
+        let more = |s: &&str| !s.is_empty() && s.to_lowercase() != self.label();
+        [self.tooltip.text.as_str(), &self.title].into_iter().find(more).unwrap_or("")
+    }
+
+    /// Stands in for an icon that is none: lettering has ASCII only.
+    pub fn letter(&self) -> char {
+        self.label().chars().find(char::is_ascii_alphanumeric).unwrap_or('?')
+    }
+
+    /// Whether a word of `[bar] tray` names it.
+    pub fn is_called(&self, word: &str) -> bool {
+        let word = word.trim().to_lowercase();
+        !word.is_empty() && [self.own_id().unwrap_or(""), &self.title, self.name()].into_iter().any(|n| n.to_lowercase() == word)
+    }
+
+    /// The word for `[bar] tray` that names it at its next start too.
+    pub fn word(&self) -> String {
+        let title = Some(self.title.as_str()).filter(|t| !t.is_empty());
+        self.own_id().or(title).unwrap_or(self.name()).to_lowercase()
+    }
+
+    /// Chromium, and every program made with it, only counts its icons.
+    fn own_id(&self) -> Option<&str> {
+        Some(self.id.as_str()).filter(|id| !id.is_empty() && !id.starts_with("chrome_status_icon"))
+    }
+
     /// One reply to `GetAll` of `org.kde.StatusNotifierItem`, and the object
     /// path of the item's menu. Tolerant: whatever is missing or of another
     /// type is empty.
@@ -172,7 +208,7 @@ impl Item {
             _ => &[],
         };
         let menu = Some(string(props.get("Menu"))).filter(|path| path.len() > 1 && *path != "/NO_DBUSMENU");
-        let item = Item {
+        let mut item = Item {
             key: key.into(),
             id: text("Id", MAX_ID),
             title: text("Title", MAX_TITLE),
@@ -183,6 +219,7 @@ impl Item {
             },
             icon: icon("IconName", "IconPixmap"),
             attention: icon("AttentionIconName", "AttentionIconPixmap"),
+            ink: None,
             overlay: icon("OverlayIconName", "OverlayIconPixmap"),
             tooltip: Tooltip {
                 title: clean::text(str_of(tip.get(2)), MAX_TITLE),
@@ -191,6 +228,7 @@ impl Item {
             menu_only: matches!(props.get("ItemIsMenu").map(|v| &**v), Some(Value::Bool(true))),
             has_menu: menu.is_some(),
         };
+        item.ink = item.shown().and_then(ink::of);
         (item, menu.map(str::to_string))
     }
 }
@@ -417,6 +455,23 @@ mod tests {
         assert_eq!(item.press(Button::Right, 3, 4), Order::Context { key: key(), x: 3, y: 4 });
         let menu_only = Item { menu_only: true, ..item };
         assert_eq!(menu_only.press(Button::Left, 3, 4), Order::Context { key: key(), x: 3, y: 4 });
+    }
+
+    #[test]
+    fn an_item_has_a_name_a_word_and_a_letter() {
+        let tip = |title: &str, text: &str| Tooltip { title: title.into(), text: text.into() };
+        let chat = Item { id: "Chat-Client".into(), title: "Chat".into(), tooltip: tip("Chat", "3 Unread"), ..Item::default() };
+        assert_eq!((chat.label().as_str(), chat.says(), chat.letter(), chat.word().as_str()), ("chat", "3 Unread", 'c', "chat-client"));
+        assert!(["chat", "CHAT", " chat-client "].into_iter().all(|word| chat.is_called(word)));
+        assert!(["", "cha", "mail"].into_iter().all(|word| !chat.is_called(word)));
+        // Its title says more than its name.
+        let vpn = Item { id: "vpn".into(), title: "Connected, Zurich".into(), tooltip: tip("Proton VPN", ""), ..Item::default() };
+        assert_eq!((vpn.label().as_str(), vpn.says()), ("proton vpn", "Connected, Zurich"));
+        // An id that counts the icons of the program names nobody.
+        let electron = Item { id: "chrome_status_icon_1".into(), tooltip: tip("Discord", ""), ..Item::default() };
+        assert_eq!((electron.word().as_str(), electron.says()), ("discord", ""));
+        assert!(!electron.is_called("chrome_status_icon_1"));
+        assert_eq!((Item { title: "\u{e9}t\u{e9}".into(), ..Item::default() }.letter(), Item::default().letter()), ('t', '?'));
     }
 
     #[test]

@@ -310,6 +310,9 @@ pub struct Bar {
     /// The bar is only there while the pointer is at the bottom edge or a
     /// menu is open, and then lies over the windows.
     pub autohide: bool,
+    /// The programs with a place in the bar, by their name. The others are
+    /// behind the arrow. The pin of the list writes it.
+    pub tray: Vec<String>,
 }
 
 impl Default for Bar {
@@ -320,6 +323,7 @@ impl Default for Bar {
             workspaces: crate::workspaces::DEFAULT_COUNT,
             updates_minutes: 60,
             autohide: false,
+            tray: Vec::new(),
         }
     }
 }
@@ -640,6 +644,9 @@ impl Config {
         if let Some(twice) = b.vitals.iter().enumerate().find(|(i, v)| b.vitals[..*i].contains(v)) {
             p.push(format!("bar.vitals lists {} twice", twice.1.name()));
         }
+        if b.tray.iter().any(|name| name.trim().is_empty()) {
+            p.push("bar.tray must be names of programs, got an empty one".to_string());
+        }
         let tools = &self.game.tools;
         if let Some((_, twice)) = tools.iter().enumerate().find(|(i, t)| tools[..*i].contains(t)) {
             p.push(format!("game.tools lists {} twice", twice.name()));
@@ -781,12 +788,13 @@ pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
 
-/// What the shell itself changes in the file: the colors, the wallpaper and
-/// what the control menu switches. Same rules as [`write_colors`].
+/// What the shell itself changes in the file: the colors, the wallpaper,
+/// the pins of the tray and what the control menu switches. Same rules as [`write_colors`].
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
     pub wallpaper: Wall,
+    pub tray: Vec<String>,
     pub bar_hides: bool,
     pub saver_below: u32,
     pub game_mode: GameMode,
@@ -798,6 +806,7 @@ impl Look {
         Self {
             colors: config.colors.clone(),
             wallpaper: config.wallpaper.clone(),
+            tray: config.bar.tray.clone(),
             bar_hides: config.bar.autohide,
             saver_below: config.battery.saver_below,
             game_mode: config.game.mode.clone(),
@@ -809,6 +818,7 @@ impl Look {
         config.colors = self.colors;
         config.wallpaper.kind = self.wallpaper.kind;
         config.wallpaper.picture = self.wallpaper.picture;
+        config.bar.tray = self.tray;
         config.bar.autohide = self.bar_hides;
         config.battery.saver_below = self.saver_below;
         config.game.mode = self.game_mode;
@@ -820,14 +830,16 @@ pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
     edit(path, |text| edit_switches(&edit_wall(&edit_colors(text, &look.colors)?, &look.wallpaper)?, look))
 }
 
-/// What the buttons and little menus of the control menu change.
+/// What the pins of the tray, and the buttons and little menus of the control
+/// menu change.
 fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
     // Two digits, not the tail of an `f32`.
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 7] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 8] = [
+        (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
         (now.game_mode.starts != look.game_mode.starts, "game.mode", "starts", look.game_mode.starts.name().into()),
@@ -1467,6 +1479,26 @@ mod tests {
         write_colors(&fresh, &night).unwrap();
         assert_eq!(Config::load(&fresh).unwrap().colors, night);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_pin_changes_its_line_and_nothing_else() {
+        let path = std::env::temp_dir().join(format!("hyprshell-pins-{}.toml", std::process::id()));
+        let write = |file: &str, tray: &[&str]| {
+            std::fs::write(&path, file).unwrap();
+            let mut look = Look::of(&Config::parse(file).unwrap());
+            look.tray = tray.iter().map(|s| s.to_string()).collect();
+            write_look(&path, &look).unwrap();
+            std::fs::read_to_string(&path).unwrap()
+        };
+        let file = "# mine\n[bar]\ntray = [\"chat\"]  # the bar\nworkspaces = 5\n";
+        assert_eq!(write(file, &["chat", "mail"]), file.replace("[\"chat\"]", "[\"chat\", \"mail\"]"));
+        assert_eq!(write(file, &[]), file.replace("[\"chat\"]", "[]"));
+        assert_eq!(write(file, &["chat"]), file);
+        assert_eq!(write("[bar]\nworkspaces = 5\n", &["mail"]), "[bar]\nworkspaces = 5\ntray = [\"mail\"]\n");
+        assert_eq!(write("", &[]), "");
+        std::fs::remove_file(&path).unwrap();
+        assert!(Config::parse("[bar]\ntray = [\"a\", \" \"]\n").is_err());
     }
 
     #[test]

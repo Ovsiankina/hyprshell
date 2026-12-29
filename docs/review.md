@@ -9,7 +9,7 @@ design from him first, and where the new design and the code differ, is in
 
 ## State
 
-- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
+- 1006 tests pass, 17 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -207,14 +207,14 @@ end of a pomodoro, anti-flash, a click on the bar's name.
   asked to end before the session does.
 - **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
   that proposes changes and waits for your `/approve`.
-- **Also:** `song`, `keys`, `tray` (prints only), and a card when the config
+- **Also:** `song`, `keys`, `tray` (prints; the bar draws it, see "The bar and the tray"), and a card when the config
   cannot be used.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, password card, tray, cheatsheet, on-screen
+The volume popup, media popup, password card, cheatsheet, on-screen
 keyboard, wallpaper picker, translation card and the rest of
-`docs/to-design.md`. Off means off: no tray host, no polkit agent, no question
+`docs/to-design.md`. Off means off: no polkit agent, no question
 for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
 bench: neither name on the bus, no thread, no line in the log.
 
@@ -413,15 +413,12 @@ From the reports of the agents that built them.
 - The wheel is 120 a notch, negative for down, as Plasma sends it
 - `hyprshellctl tray` looks at the bus itself, not at the shell
 - In a dry run orders to a program are logged; reading and `AboutToShow` happen
-- No config keys: which icons are pinned is a question of the design. Cost: your list, one name, is not carried over
 - An item goes with its connection, or with the name it registered
 - 64 items, 1000 rows, 9 levels, labels of 120 and tooltips of 500 characters. Cost: a huge menu is cut without a sign
 
 **Not done or not seen**
 
-- Pins, an overflow, hiding quiet items
 - Beside Quickshell's watcher; with a Qt or an Electron program; with your one real item; on `dbus-broker`, which your session runs
-- The committed shell never ran it: one that was not committed did. No order went through the shell's loop
 - `ContextMenu`, a second action, overlay and attention icons of a real program. `opened` and `closed` are not sent
 - What it costs with real programs
 
@@ -670,7 +667,7 @@ From the reports of the agents that built them.
 **Risks**
 
 - If the shell is killed with a finger on a key, Hyprland repeats that key until the next one and swallows its next press
-- A stray click on the window's name or a swirl opens a panel now
+- A stray click on the clock or the right swirl opens the control menu
 - Super down and up each start one `hyprshellctl`, once you add the binds
 - In a dry run its keys, and the wheel and clicks on workspaces, are real inside the bench
 
@@ -795,6 +792,29 @@ Plain ground when a still comes late. A cover the shell had fetched from the web
 
 **Risk.** With `temp` shown the lock reads all processes once a second; at rest it
 took 8 to 9 ms of CPU per second more than before on the bench.
+
+## The bar and the tray
+
+The bar is as designed on 2026-12-29: updates as two counts with their icons, the
+battery as a number, a paused song in the quiet ink, a stroke through the bell when
+quiet, and the tray. Its icons are in one ink. The arrow lists every program; the pin
+writes `[bar] tray`.
+
+**Try it:** next to Quickshell both show the same icons. Point at one, press left,
+right, middle, turn the wheel; press the arrow, pin one, look at `hyprshell.toml`.
+
+**Rulings**
+
+- A hidden bar (`autohide`) keeps the tray's host. Cost if wrong: one function, `view::hosts_tray`
+- The menu's rows, checks, radios and submenus are made of parts the design has elsewhere; it shows only plain rows. Submenus replace the rows, with the way back on top. Cost if wrong: `option` in `tray.rs`
+- The list and a menu take the keyboard, so that esc works. The window has it back when they close
+- They lie over an open control menu; the design does not say. Cost if wrong: one layer
+- The arrow is lit only while its list is open; the prototype lights it for a name too, as a side effect
+- `[bar] tray` starts empty: a program has no place until you pin it, but one that wants something always shows
+- A clock, weather or swirl click still opens the control menu; the window's name and the left swirl open nothing any more
+
+**Not seen:** a real program of yours (Discord, Nextcloud, Steam), two real monitors. No
+click landed on a row of a menu that had been rolled.
 
 ## The control menu
 
