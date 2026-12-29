@@ -12,7 +12,7 @@ built, or whose place is known, and whose look is not.
   before the design and differs in places. **A few of those are questions for
   you;** they are in bold. The rest is for whoever builds them.
 
-The lock screen is not here: it has its own design and is being built.
+The lock screen is not here: it has its own design and is built.
 
 **How to use part 1.** Take one row at a time. "Shows" is all the data there is,
 with honest sizes: design for the longest one, not for the example. "Ready" is for

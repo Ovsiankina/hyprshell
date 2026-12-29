@@ -333,3 +333,8 @@ that is already in the file, `pidof hyprlock || hyprlock`, and restart hypridle.
 If the lock's process ever dies while locked, the session **stays locked** and
 Hyprland says so on a dark screen. From a TTY (Ctrl+Alt+F3, log in):
 `hyprctl --instance 0 eval 'hl.clear_crashed_lockscreen()'`.
+
+With `hl.config({ misc = { allow_session_lock_restore = true } })` in your
+`hyprland.lua` a new lock may take over from one that died: `hyprshell lock` from
+that TTY (with the session's `WAYLAND_DISPLAY`), and the password opens it. The
+design asks for it; the shell does not set it.
