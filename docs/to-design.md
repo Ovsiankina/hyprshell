@@ -483,8 +483,6 @@ Nothing of this is drawn yet.
 | [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
-| [u](#u-warning-line-in-the-quit-menu) | quit menu: warning line | `specs/quit.md` |
-| [v](#v-hibernate-and-firmware-in-the-quit-menu) | quit menu: hibernate, firmware | `specs/quit.md` |
 | [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
 | [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
@@ -1098,51 +1096,6 @@ The assistant is told to write plain text today.
 - **Lives:** in the bar. **Nearest part:** the updates cell.
 - **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
   `ViewModel::layout`.
-
-## u. Warning line in the quit menu
-
-- **Design:** `specs/quit.md`: a caption on `swirl-3`, and the entry asks `sure?`.
-- **Differs, or is not said:**
-  - what runs comes from logind's inhibitors as well, by name; the core knows
-    package managers and downloads only.
-
-One of the shell's cards says it today while the menu is open.
-
-- **Shows:** 0 to 2 lines: `your package manager is running`, `a download may be in
-  progress`.
-- **Lets you:** nothing.
-- **States:** none, one, both. They come a moment after the menu opens: does the
-  menu grow, or is their place kept?
-- **Limits:** the card is 612 x 306 with five rows of 44px and no free line. Red is
-  for critical load only.
-- **Lives:** in the quit menu. **Nearest part:** the small line of its selected
-  row (`unsaved work is lost`).
-- **Ready:** `QuitView::warnings` is filled already; `Warning::text()` in
-  `hyprshell-core/src/session.rs`. When it is drawn, the card goes
-  (`State::quit_warned`).
-
-## v. Hibernate and firmware in the quit menu
-
-- **Design:** `specs/quit.md`: seven entries with icons, `hibernate` and `firmware`
-  among them.
-- **Differs, or is not said:**
-  - what the machine cannot do is left out: the core does not ask logind yet. Here
-    that is `hibernate`.
-
-`hyprshellctl session hibernate` and `session firmware` do them today.
-
-- **Shows:** two more rows: `hibernate`, with `windows stay where they are`, and
-  `restart to firmware`, with `every window closes`.
-- **Lets you:** what the other rows do.
-- **States:** selected or not. Hibernating is impossible on this machine today,
-  because it has no swap: is such a row left out or dimmed? The core does not ask
-  yet.
-- **Limits:** in Slate Grid at 30px `restart to firmware` takes about 440px and
-  runs into the small text on the right. Two more rows make the card 394px high.
-- **Lives:** in the quit menu. **Nearest part:** its rows (`specs/menu-list.md`).
-- **Ready:** add `Action::{Hibernate, Firmware}` to `Action::ALL` in
-  `hyprshell-core/src/session.rs`. The size of the card in
-  `hyprshell/src/quit.rs` is fixed for five.
 
 ## w. Clock and date over a picture
 

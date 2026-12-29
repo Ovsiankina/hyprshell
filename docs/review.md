@@ -29,8 +29,8 @@ design from him first, and where the new design and the code differ, is in
 ## Look at these first: they act on the real machine and were never run for real
 
 - **Quit menu:** lock, sleep, log out, restart, shut down were only ever logged.
-  Lock and sleep end in hypridle's `lock_cmd`: Quickshell's lock until
-  `docs/binds.md` section 5 is done.
+  Lock is the shell's own lock screen; try that one first, by the list below.
+  Sleep and hibernate lock before they sleep.
 - **Run:** no app, command or web search was ever started for real.
 - **Game menu, system panel:** terminate, kill, send and nice were only tried on
   a `sleep` started for the test. Send and nice act at once, without asking.
@@ -201,7 +201,7 @@ end of a pomodoro, anti-flash, a click on the bar's name.
 - **Control menu:** awake at start, keys for the agenda, a wheel for the month;
   by command: power profile, game mode, anti-flash, pomodoro, stopwatch.
 - **Notifications** survive a restart. **Session:** `hyprshellctl session ...`,
-  hibernate and firmware, warnings while the quit menu is open, programs are
+  hibernate and firmware, what runs is named in the quit menu, programs are
   asked to end before the session does.
 - **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
   that proposes changes and waits for your `/approve`.
@@ -558,7 +558,6 @@ From the reports of the agents that built them.
 - **The programs of all windows are asked to end (SIGTERM) before log out, restart, shut down and firmware,** up to 5 s. This reverses the ruling of the first review. Cost: one block in `App::session`
 - They are not asked to close their window, so one that would ask about unsaved work does not
 - The processes above the shell are spared
-- The warning is a card while the quit menu is open, and gets through quiet
 - `hyprshellctl session ...` does not look for warnings. Cost: a key can shut down during an update
 - The list is written 5 s after a change, without actions, pictures and passing notes; the shell's own cards are kept too
 - Old notes get numbers no program is given
@@ -761,6 +760,42 @@ alone). The game menu's sliders at scale 1.25 (covered
 by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.
+
+## Quit menu
+
+**What exists.** The menu as designed: up to seven entries with an icon each, the
+selected one white on a round beside its outlined word, and on its right what it
+costs. What this machine cannot do is left out; today that is `hibernate` (no
+swap), so you see six. When something would stop halfway, a caption names it and
+the entries that end the session ask `sure?` first. The game menu had one
+difference left: the block behind the crosshair is `well` now.
+
+**Try it.** `hyprshellctl quit`, arrows or `j` and `k`, Esc. To see the caption
+without a risk: `systemd-inhibit --what=shutdown --who=test --mode=block sleep 60`
+in a terminal, then the menu, down to `shut down`, enter **once**: it says
+`sure?`. Move away and it takes the question back. A second enter shuts down.
+Pictures: `quit-*-compare.png` and `game-*-compare.png` in the scratchpad's
+`final4`.
+
+**Rulings.**
+- One program is named, the one that does the most harm: a package manager, the
+  shell's own video, whatever blocks a shutdown in logind, a download. Cost: the
+  others show only after it has ended.
+- `sleep` and `hibernate` wait up to 6 s for the lock. When it does not come the
+  machine stays awake and a card says so. On an empty battery it sleeps anyway.
+  Cost: a broken lock means sleeping by hand.
+- Fewer entries make a lower card, and it stays centred 20 above the middle.
+- logind is asked before the menu opens (4 ms; 17 ms once). If it does not answer,
+  every entry is there.
+- A half file in `~/Downloads` counts for 60 s after it was last written, and
+  `curl` does not count: scripts start it all the time.
+- `hyprshellctl session ...` still acts at once and asks nothing.
+- A long name is cut with three points.
+
+**Nobody saw.** Any entry carried out: all seven were only logged, `lock` too, so
+the wait for the lock before sleeping is tested in the core and never ran. The
+card that says the machine stayed awake. A shutdown that a real program blocks:
+systemd may then ask for your password. Your own monitors.
 
 ## Left unfixed, all minor
 
@@ -1141,7 +1176,7 @@ Written by the agent that built each surface, unedited.
 
 **Risks**
 
-- Screen lock: the quit menu's lock and suspend end in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd to hyprlock, the screen does not lock and nothing says so. docs/binds.md says this
+- Screen lock: closing the lid ends in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd, the lid does not lock the screen and nothing says so. The quit menu locks by itself. docs/binds.md says this
 - Quickshell must stay for now: polkit prompts (built here without the card, so off), clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
 - The CPU numbers are rough because a game was running: everything closed in panel mode read 31 ms/s in one run and 42 in the next
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still

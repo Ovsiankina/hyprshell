@@ -523,8 +523,9 @@ monitors. No pointer ever moved over the quit menu or clicked it.
   `hyprshellctl quit` opens it on the focused monitor and closes it. Up and
   down or ctrl k and j move the selection and go round, enter picks, Esc
   closes. A menu that is leaving takes no key.
-- **What the entries run** is `hyprshell-core/src/session.rs`: `loginctl
-  lock-session` (hypridle's `lock_cmd` does the locking), `systemctl
+- **The entries, the card's size and the lock are others since 2026-12-29:** see
+  "The quit menu as designed".
+- **What the entries run** is `hyprshell-core/src/session.rs`: `systemctl
   suspend`, `hyprctl dispatch hl.dsp.exit()` (`dispatch exit` under a
   `.conf`), `systemctl reboot`, `systemctl poweroff`. The runner is passed
   in; the shell passes `apps::spawn`. **None of them was ever run.** On the
@@ -1382,10 +1383,9 @@ has ever run for real, and nothing but a test's own `sleep` was ever sent a sign
   on.** Quickshell had the same.
 - **Hibernate does nothing on this machine today:** logind says `na`, there is no
   swap. Firmware: `yes`.
-- **Warnings** (`session::warnings`: program names in `/proc`, `db.lck`,
-  `*.part` and `*.crdownload` in `~/Downloads`) are looked for when the quit
-  menu opens. They are in `QuitView::warnings`, which the menu does not draw; one
-  of the shell's own cards says them while the menu is open, and goes with it.
+- **What runs on the machine** (`session::running`: program names in `/proc`,
+  `db.lck`, half files in `~/Downloads`) is looked for when the quit menu opens,
+  which draws it itself since 2026-12-29.
 - **A kitty on a private D-Bus starts a set of portals there;**
   `xdg-desktop-portal-kde` outlives that bus. End it by pid.
 
@@ -2127,6 +2127,46 @@ light and gamma. Not run on David's own monitors.
   stand-in's change is never noticed.
 - **The rows keep their order** (light, volume, gamma). The reference has volume
   first now; the control menu's layout is another piece of work.
+
+## The quit menu as designed, and the game menu's last difference: facts verified (2026-12-29)
+
+Seen on the bench's H1 beside `quit-day.png` and `quit-night.png`, and at scale
+1.25; typed at with `wtype`, clicked with `wlpointer`, recorded at 60 fps.
+logind was a stand-in on a private bus, and once the real one, only read. **No
+entry was ever carried out, not `lock` either:** each ended in a line of the log.
+
+- **Files:** `session.rs` (what an entry runs, what runs on the machine),
+  `logind.rs` (what it can do, what blocks a shutdown), `quit.rs` in both crates.
+- **Entries come from logind's `Can...` calls,** asked with everything else before
+  the surface opens (4 ms, 17 ms the first time). `na` and `no` are left out,
+  `challenge` stays. No answer: all seven. Here `CanHibernate` is `na`: six.
+- **The card is 46 a row** and centred 20 above the middle: `quit::size` and
+  `quit::top`. With seven rows it lies where the reference has it.
+- **The caption names one program,** in this order: package manager, the shell's
+  own video, logind's blockers, a download. Only `block` inhibitors on `shutdown`
+  count; the `delay` ones every desktop has do not. While the menu is open logind's
+  signal and an inotify on pacman's lock keep it right. The list of processes
+  is read once per opening, so an update that only `yay` shows is noticed at the
+  next opening.
+- **`sure?` is asked once,** by log out, restart, firmware and shut down. Another
+  entry, a closed menu or the end of that program takes it back; a pointer that
+  moves on the same entry does not.
+- **The entries pass under a resting pointer as they drop,** and iced reports each
+  as a move onto it: with six entries the menu opened on `log out`. Only the
+  place on the surface counts now, 1px of rounding aside, as in run.
+- **`lock` starts `/proc/self/exe lock`.** `sleep` and `hibernate` start it too and
+  wait up to 6 s until Hyprland says it is locked (`session::lock_first`); if
+  it does not, the machine stays awake and a card says so, but on an empty
+  battery it sleeps all the same.
+- **`HYPRSHELL_FAKES/db.lck`** stands for pacman's lock in a dry run.
+- **Closed, nothing of it is left:** the thread `logind` and its bus are gone,
+  the thread list 13 s later was the one from before.
+- **Interrupted twice within 240 ms** it turned around each time from what was on
+  screen: frame by frame in the recording.
+- **The game menu:** the design's update changed only the block behind the
+  crosshair (`well`), beyond sliders and cuts. All four cards were looked at
+  day and night. Their places differ from the reference where the content does
+  (24 threads, five disks, no app playing).
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
