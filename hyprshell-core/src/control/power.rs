@@ -158,11 +158,13 @@ impl Drain {
 
     /// `about 2 h 5 min`, if this machine has run in this profile before and
     /// is running down now.
-    pub(crate) fn lasts(&self, profile: &str, battery: Option<&Battery>) -> Option<String> {
+    /// `now` is whether this profile is on: what it draws needs no memory.
+    pub(crate) fn lasts(&self, profile: &str, now: bool, battery: Option<&Battery>) -> Option<String> {
         let battery = battery.filter(|b| b.status.as_deref() == Some("discharging"))?;
-        let left = f64::from(battery.watts?) * battery.hours?;
-        let hours = left / f64::from(*self.watts.get(profile)?);
-        Some(format!("about {}", crate::system::text::duration((hours * 3600.0) as u64)))
+        let watts = battery.watts?;
+        let draws = self.watts.get(profile).copied().or(now.then_some(watts))?;
+        let hours = battery.hours? * f64::from(watts / draws);
+        Some(format!("about {}", crate::system::text::duration((hours * 60.0).round() as u64 * 60)))
     }
 }
 
@@ -221,13 +223,15 @@ pub(crate) mod tests {
     fn a_time_comes_from_what_this_machine_drew_before() {
         let battery = |status: &str| Battery { percent: 50.0, charging: false, name: None, status: Some(status.into()), watts: Some(10.0), hours: Some(2.0), health: None };
         let mut d = Drain::default();
-        assert_eq!((d.news(), d.lasts(SAVER, Some(&battery("discharging")))), (None, None), "no number, no line");
+        assert_eq!((d.news(), d.lasts(SAVER, false, Some(&battery("discharging")))), (None, None), "no number, no line");
         d.learn(SAVER, 8.0);
         d.learn(PERFORMANCE, 40.0);
         d.learn(PERFORMANCE, 0.0);
-        assert_eq!(d.lasts(SAVER, Some(&battery("discharging"))).as_deref(), Some("about 2 h 30 min"));
-        assert_eq!(d.lasts(PERFORMANCE, Some(&battery("discharging"))).as_deref(), Some("about 30 min"));
-        assert_eq!(d.lasts(SAVER, Some(&battery("charging"))), None);
+        assert_eq!(d.lasts(SAVER, false, Some(&battery("discharging"))).as_deref(), Some("about 2 h 30 min"));
+        assert_eq!(d.lasts(PERFORMANCE, false, Some(&battery("discharging"))).as_deref(), Some("about 30 min"));
+        assert_eq!(d.lasts(SAVER, false, Some(&battery("charging"))), None);
+        assert_eq!(d.lasts("balanced", false, Some(&battery("discharging"))), None);
+        assert!(d.lasts("balanced", true, Some(&battery("discharging"))).is_some());
         assert_eq!(d.news().as_deref(), Some(r#"{"performance":40.0,"power-saver":8.0}"#));
         d.learn(SAVER, 9.0);
         assert_eq!(d.news(), None, "a hundredth is not worth a write");

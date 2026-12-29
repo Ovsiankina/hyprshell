@@ -113,7 +113,7 @@ pub fn view<'a, Message: Clone + 'a>(
     let body = container(body).max_height((height - LEAVES - fixed).max(0.0));
 
     let button = |i: u32, name: &str, hand: Hand, back: usize| {
-        let word = container(words(name.into(), type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding([2.0, 12.0]);
+        let word = container(words(name.into(), type_::LETTERING, type_::MENU_SM, ink(p.accent))).padding([2.0, 6.0]);
         let drop = v.drops.len().checked_sub(back).map_or(0.0, drop);
         Face::new(word).hover(chip(SLOT + 3 + i, p.plate_hi)).on_press(Some(on(hand))).drop(drop)
     };

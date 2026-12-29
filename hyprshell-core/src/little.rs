@@ -405,7 +405,7 @@ impl Controls {
             Tile::PowerProfile => {
                 let Some(power) = self.power.here() else { return Vec::new() };
                 let row = |p: &String| {
-                    let lasts = self.drain.lasts(p, self.battery.as_ref()).unwrap_or_default();
+                    let lasts = self.drain.lasts(p, *p == power.profile, self.battery.as_ref()).unwrap_or_default();
                     pick(Power::word(p), lasts, *p == power.profile, Hand::Profile(p.clone()))
                 };
                 return vec![(None, power.profiles().iter().map(row).collect())];
