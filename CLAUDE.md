@@ -1363,7 +1363,7 @@ has ever run for real, and nothing but a test's own `sleep` was ever sent a sign
   `Notes::dismiss_app`, `Note::copy` (gives `Order::Copy`), and pulling a note
   aside: `Notes::grab`, `pull`, `let_go`, with `pulled` in `ToastView` and
   `NoteView`. Further than 70px dismisses, less turns around in 110 ms.
-- **`hyprshellctl session lock|sleep|hibernate|logout|restart|firmware|shutdown`**
+- **`hyprshellctl session lock|sleep|hibernate|logout|restart|firmware|shutdown|kill`**
   acts at once and asks nothing. The quit menu goes the same way
   (`App::session`).
 - **The programs of all windows get SIGTERM before the session ends,** and up to
@@ -2246,7 +2246,8 @@ entry was ever carried out, not `lock` either:** each ended in a line of the log
   `logind.rs` (what it can do, what blocks a shutdown), `quit.rs` in both crates.
 - **Entries come from logind's `Can...` calls,** asked with everything else before
   the surface opens (4 ms, 17 ms the first time). `na` and `no` are left out,
-  `challenge` stays. No answer: all seven. Here `CanHibernate` is `na`: six.
+  `challenge` stays. No answer: all of them.
+  Here `CanHibernate` is `na`: seven of the eight.
 - **The card is 46 a row** and centred 20 above the middle: `quit::size` and
   `quit::top`. With seven rows it lies where the reference has it.
 - **The caption names one program,** in this order: package manager, the shell's
@@ -2255,6 +2256,9 @@ entry was ever carried out, not `lock` either:** each ended in a line of the log
   signal and an inotify on pacman's lock keep it right. The list of processes
   is read once per opening, so an update that only `yay` shows is noticed at the
   next opening.
+- **`kill hyprland`** (`Action::Kill`, last, `hyprctl dispatch hl.dsp.exit()`) is there for
+  when logging out hangs: no question, no program ended first, nothing written first,
+  and never left out. `at once` is all that fits beside its name; a test measures that.
 - **`sure?` is asked once,** by log out, restart, firmware and shut down. Another
   entry, a closed menu or the end of that program takes it back; a pointer that
   moves on the same entry does not.

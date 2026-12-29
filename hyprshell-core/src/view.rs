@@ -2612,7 +2612,7 @@ mod tests {
         let vm = s.view_model();
         let quit = vm.quit.as_ref().unwrap();
         assert_eq!((quit.output.as_str(), quit.size, quit.selected, quit.open), ("DP-3", (3440, 1440), 0, true));
-        assert_eq!((quit.rows.clone(), quit.entries.clone()), (vec![1.0; 7], Action::ALL.to_vec()));
+        assert_eq!((quit.rows.clone(), quit.entries.clone()), (vec![1.0; 8], Action::ALL.to_vec()));
         assert!(vm.motion);
 
         s.open_quit_mut().unwrap().step(1);

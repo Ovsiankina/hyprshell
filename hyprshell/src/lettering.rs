@@ -169,3 +169,15 @@ pub fn faded(c: Rgba, by: f32) -> Color {
 pub fn ink(c: Rgba) -> Color {
     Color::from_rgba(c.r, c.g, c.b, c.a)
 }
+
+/// The shell's fonts, for a test that measures words. In every such test, or
+/// they come while another one measures.
+#[cfg(test)]
+pub fn load_fonts() {
+    static ONCE: std::sync::Once = std::sync::Once::new();
+    ONCE.call_once(|| {
+        let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
+        fonts.load_font(include_bytes!("../assets/fonts/SlateGrid-Regular.ttf").as_slice().into());
+        fonts.load_font(include_bytes!("../assets/fonts/GemunuLibre-Regular.ttf").as_slice().into());
+    });
+}

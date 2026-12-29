@@ -173,6 +173,7 @@ fn picture(action: Action) -> &'static [u8] {
         Action::Restart => icons::RESTART,
         Action::Firmware => icons::CHIP,
         Action::ShutDown => icons::POWER,
+        Action::Kill => icons::BOLT,
     }
 }
 
@@ -225,4 +226,19 @@ fn entry<'a, Message: 'a>(p: &Palette, action: Action, selected: bool, asks: Opt
     line.push(pin(word(p.on_accent)).x(WORD).y(y))
         .push(container(sub).width(LIST_WIDTH - ROW_PAD).height(ROW).align_x(Horizontal::Right).center_y(ROW))
         .into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_name_and_its_line_fit_beside_each_other() {
+        crate::lettering::load_fonts();
+        for action in Action::ALL {
+            let name = width(action.name(), (Font::with_name(type_::LETTERING), type_::MENU));
+            let room = LIST_WIDTH - ROW_PAD - WORD - OUTLINE - name - width(action.sub(), SMALL);
+            assert!(room >= 8.0, "{}: {room}", action.name());
+        }
+    }
 }

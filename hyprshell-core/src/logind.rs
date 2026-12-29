@@ -103,7 +103,7 @@ impl Iterator for Logind {
 fn can(ask: impl Fn(&str) -> Option<String>) -> Vec<Action> {
     let offered = |action: &Action| {
         let method = match action {
-            Action::Lock | Action::LogOut => return true,
+            Action::Lock | Action::LogOut | Action::Kill => return true,
             Action::Sleep => "CanSuspend",
             Action::Hibernate => "CanHibernate",
             Action::Restart => "CanReboot",
@@ -140,7 +140,7 @@ mod tests {
                 _ => "yes",
             }.to_string())
         };
-        assert_eq!(can(said), [Lock, Sleep, LogOut, Restart, ShutDown]);
+        assert_eq!(can(said), [Lock, Sleep, LogOut, Restart, ShutDown, Kill]);
         // Without an answer nothing is known, and nothing is left out.
         assert_eq!(can(|_| None), Action::ALL);
     }

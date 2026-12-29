@@ -626,6 +626,7 @@ mod tests {
 
     #[test]
     fn nothing_in_a_leaving_bar_changes_its_width() {
+        crate::lettering::load_fonts();
         let mut s = State::new(Config::parse("[bar]\nautohide = false\n").unwrap(), ClockTime::hms(10, 9, 0), chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
         s.monitor_added("DP-2", (1920, 1080));
         s.updates = Updates { pacman: Some(12), aur: None };

@@ -195,11 +195,11 @@ mod tests {
     fn the_menu_is_usable_long_before_the_decoration_is_home() {
         let q = Quit::opening("DP-3", &Action::ALL, ms(0), Pace::DESIGN);
         assert!(all(&q, ms(0)).iter().all(|v| *v == 1.0));
-        // The caption is the first control, the last entry starts 112 ms in.
+        // The caption is the first control, the last entry starts 128 ms in.
         assert_eq!(q.parts_at(ms(90)).caption, 0.0);
-        assert!(q.rows[6].value(ms(112)) == 1.0 && q.rows[0].value(ms(17)) < 1.0);
-        assert!(q.rows.iter().all(|t| t.value(ms(202)) == 0.0) && q.parts_at(ms(202)).main == 0.0);
-        assert_eq!(q.parts_at(ms(202)).swirl, 1.0, "the swirl has not started yet");
+        assert!(q.rows[7].value(ms(128)) == 1.0 && q.rows[0].value(ms(17)) < 1.0);
+        assert!(q.rows.iter().all(|t| t.value(ms(218)) == 0.0) && q.parts_at(ms(218)).main == 0.0);
+        assert_eq!(q.parts_at(ms(218)).swirl, 1.0, "the swirl has not started yet");
         // The swirl is the last part: 300 + 560 ms.
         assert!(q.running(ms(859)) && !q.running(ms(861)));
         assert!(all(&q, ms(861)).iter().all(|v| *v == 0.0));
@@ -267,6 +267,8 @@ mod tests {
         assert_eq!(q.pick(true), Some(Action::ShutDown));
         q.held.clear();
         assert_eq!(q.pick(false), Some(Action::ShutDown), "nothing runs, nothing is asked");
+        q.select(7);
+        assert_eq!(q.pick(true), Some(Action::Kill), "the last resort asks nothing");
     }
 
     #[test]

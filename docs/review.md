@@ -1861,3 +1861,12 @@ Two icons beside the cross. Nothing that was in the panel moved.
 - If the new program ends at once, for example after a broken build, no shell is left:
   start `hyprshell` from a terminal
 - **Nobody saw** it reload the real Hyprland: on the bench that part is only in the log
+
+### kill hyprland in the quit menu
+
+The last entry. It is what your old Super+M did, at once.
+
+- **Ruling:** it asks nothing, also while pacman runs, and it is not in the design's list.
+  Arrow up from `lock` lands on it now, where `shut down` was. Cost if wrong: its place in
+  `Action::ALL`
+- **Nobody saw** it end a Hyprland: on the bench its command is only in the log

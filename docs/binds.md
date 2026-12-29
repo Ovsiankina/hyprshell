@@ -49,6 +49,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+N | `sidebarRightToggle` | `hyprshellctl control` |
 | Super+G | `overlayToggle` | `hyprshellctl game` |
 | Ctrl+Alt+Delete | `sessionToggle`, and a second line with `wlogout` | `hyprshellctl quit` |
+| Super+M | Hyprland's exit at once | `hyprshellctl quit` too. Its last entry, `kill hyprland`, does what the key did, and so does `hyprshellctl session kill` |
 | Super+J | `barToggle`, and the dead `overviewToggleRelease` | `hyprshellctl toggle`: hides the whole shell, not only the bar |
 | Super+Shift+S | `regionScreenshot`, and a second line with `hyprshot` | `hyprshellctl snip` |
 | Super+Shift+R | `regionRecord` | `hyprshellctl record`; again to stop |
@@ -89,6 +90,7 @@ hl.bind("SUPER + O", hl.dsp.exec_cmd("hyprshellctl ask"))
 hl.bind("SUPER + N", hl.dsp.exec_cmd("hyprshellctl control"), { description = "Control menu" })
 hl.bind("SUPER + G", hl.dsp.exec_cmd("hyprshellctl game"), { description = "Game menu" })
 hl.bind("CTRL + ALT + Delete", hl.dsp.exec_cmd("hyprshellctl quit"), { description = "Quit menu" })
+hl.bind("SUPER + M", hl.dsp.exec_cmd("hyprshellctl quit"), { description = "Quit menu" })
 hl.bind("SUPER + J", hl.dsp.exec_cmd("hyprshellctl toggle"), { description = "Show or hide the shell" })
 hl.bind("SUPER + SHIFT + S", hl.dsp.exec_cmd("hyprshellctl snip"), { description = "Picture of a part of the screen" })
 hl.bind("SUPER + SHIFT + R", hl.dsp.exec_cmd("hyprshellctl record"), { locked = true, description = "Video of a part of the screen, again to stop" })

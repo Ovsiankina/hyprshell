@@ -33,7 +33,7 @@ pub enum Command {
     Control,
     /// Open the quit menu on the focused monitor, or close it.
     Quit,
-    /// What the quit menu does and two more, at once and without asking.
+    /// What the quit menu does, at once and without asking.
     Session(Action),
     /// Open the game menu on the focused monitor, or close it.
     Game,
@@ -107,6 +107,7 @@ impl Command {
         Command::Session(Action::Restart),
         Command::Session(Action::Firmware),
         Command::Session(Action::ShutDown),
+        Command::Session(Action::Kill),
         Command::Game,
         Command::Wallpaper,
         Command::WallpaperRandom,
@@ -171,6 +172,7 @@ impl Command {
             Command::Session(Action::Restart) => "session restart",
             Command::Session(Action::Firmware) => "session firmware",
             Command::Session(Action::ShutDown) => "session shutdown",
+            Command::Session(Action::Kill) => "session kill",
             Command::Game => "game",
             Command::Wallpaper => "wallpaper",
             Command::WallpaperRandom => "wallpaper random",

@@ -21,7 +21,7 @@ The Hyprcustom widget and shell system
 | `profile`, `gamemode`, `flashbang` | work, by command and in the control menu |
 | `timer`, `pomodoro`, `stopwatch` | the clocks of the control menu; `timer` starts or pauses the one the bar shows |
 | `song` | works by command; its button waits for a design |
-| `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown` | at once, without a question |
+| `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown\|kill` | at once, without a question |
 | `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
 | `keyboard` | opens or closes the on-screen keyboard |
 | `caps` | the bar says whether caps lock is on; for a bind on the key |

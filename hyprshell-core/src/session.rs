@@ -26,12 +26,22 @@ pub enum Action {
     Hibernate,
     /// Restart into the settings of the machine itself.
     Firmware,
+    /// Hyprland's exit and nothing before it: for when logging out hangs.
+    Kill,
 }
 
 impl Action {
     /// In the order of the menu, the harmless one first.
-    pub const ALL: [Action; 7] =
-        [Action::Lock, Action::Sleep, Action::Hibernate, Action::LogOut, Action::Restart, Action::Firmware, Action::ShutDown];
+    pub const ALL: [Action; 8] = [
+        Action::Lock,
+        Action::Sleep,
+        Action::Hibernate,
+        Action::LogOut,
+        Action::Restart,
+        Action::Firmware,
+        Action::ShutDown,
+        Action::Kill,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -42,6 +52,7 @@ impl Action {
             Action::Restart => "restart",
             Action::Firmware => "firmware",
             Action::ShutDown => "shut down",
+            Action::Kill => "kill hyprland",
         }
     }
 
@@ -54,10 +65,12 @@ impl Action {
             Action::LogOut | Action::Restart => "every window closes",
             Action::Firmware => "restarts into the bios setup",
             Action::ShutDown => "unsaved work is lost",
+            // There is no room for more beside this name.
+            Action::Kill => "at once",
         }
     }
 
-    /// Every program ends with it.
+    /// The programs are ended before it, and it may ask first.
     pub fn ends(self) -> bool {
         matches!(self, Action::LogOut | Action::Restart | Action::ShutDown | Action::Firmware)
     }
@@ -74,8 +87,8 @@ impl Action {
         match (self, provider) {
             (Action::Lock, _) => &["/proc/self/exe", "lock"],
             (Action::Sleep, _) => &["systemctl", "suspend"],
-            (Action::LogOut, ConfigProvider::Lua) => &["hyprctl", "dispatch", "hl.dsp.exit()"],
-            (Action::LogOut, ConfigProvider::Legacy) => &["hyprctl", "dispatch", "exit"],
+            (Action::LogOut | Action::Kill, ConfigProvider::Lua) => &["hyprctl", "dispatch", "hl.dsp.exit()"],
+            (Action::LogOut | Action::Kill, ConfigProvider::Legacy) => &["hyprctl", "dispatch", "exit"],
             (Action::Restart, _) => &["systemctl", "reboot"],
             (Action::ShutDown, _) => &["systemctl", "poweroff"],
             (Action::Hibernate, _) => &["systemctl", "hibernate"],
@@ -301,6 +314,7 @@ mod tests {
                 ("restart", "every window closes"),
                 ("firmware", "restarts into the bios setup"),
                 ("shut down", "unsaved work is lost"),
+                ("kill hyprland", "at once"),
             ]
         );
     }
@@ -320,7 +334,8 @@ mod tests {
                 "hyprctl dispatch hl.dsp.exit()",
                 "systemctl reboot",
                 "systemctl reboot --firmware-setup",
-                "systemctl poweroff"
+                "systemctl poweroff",
+                "hyprctl dispatch hl.dsp.exit()"
             ]
         );
     }
