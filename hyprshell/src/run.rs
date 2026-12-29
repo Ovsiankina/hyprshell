@@ -26,6 +26,7 @@ use iced::widget::{Space, container, image, mouse_area, pin, row, shader, stack,
 use std::collections::HashMap;
 use iced::{Background, Border, Color, ContentFit, Element, Font, Length, Padding, Point, Rectangle, Size};
 use std::path::Path;
+use std::sync::LazyLock;
 
 /// The surface: as wide as the previews, as tall as the longest list.
 pub const SIZE: (u32, u32) = (1040, (BAR_H + LIST_MAX) as u32);
@@ -433,7 +434,7 @@ fn found_row<'a, Message: 'a>(p: &Palette, r: &MatchView, selected: bool, shown:
     let (does, what): (&str, Element<'a, Message>) = match &r.row {
         Row::Sum(value) => (
             "copy",
-            row![tile(p, None, Some("=".into()), shown), gap(), line(value.clone(), bold(), type_::OPTION, ink(p.ink, shown))].align_y(Vertical::Center).into(),
+            row![tile(p, None, Some("=".into()), bold(), shown), gap(), line(value.clone(), bold(), type_::OPTION, ink(p.ink, shown))].align_y(Vertical::Center).into(),
         ),
         Row::App(m) => {
             let app = &m.app;
@@ -441,13 +442,13 @@ fn found_row<'a, Message: 'a>(p: &Palette, r: &MatchView, selected: bool, shown:
             let sub = app.generic_name.as_deref().unwrap_or_default().to_lowercase();
             // The name stands 4 inside its box, so the gaps beside it are 10.
             let named = name(p, &app.name, &m.hits, selected, shown);
-            let parts = row![tile(p, r.icon.as_deref(), letter, shown), Space::new().width(10.0), named, Space::new().width(10.0), small(sub).wrapping(Wrapping::None)];
+            let parts = row![tile(p, r.icon.as_deref(), letter, bold(), shown), Space::new().width(10.0), named, Space::new().width(10.0), small(sub).wrapping(Wrapping::None)];
             ("open", parts.align_y(Vertical::Center).into())
         }
-        Row::Emoji { emoji, note } => {
+        Row::Emoji { emoji, note, nerd } => {
             // A colored glyph is drawn whole at any alpha: it waits for its row.
             let glyph = (shown > 0.5).then(|| emoji.tile.into());
-            let parts = row![tile(p, None, glyph, shown), Space::new().width(10.0), name(p, emoji.name, &[], selected, shown), Space::new().width(10.0), small(note.to_string()).wrapping(Wrapping::None)];
+            let parts = row![tile(p, None, glyph, if *nerd { *NERD } else { bold() }, shown), Space::new().width(10.0), name(p, emoji.name, &[], selected, shown), Space::new().width(10.0), small(note.to_string()).wrapping(Wrapping::None)];
             ("copy", parts.align_y(Vertical::Center).into())
         }
         Row::Clip(clip) => ("copy", row![kind(if clip.image { "image" } else { "text" }), gap(), typed(&clip.text)].align_y(Vertical::Center).into()),
@@ -506,13 +507,13 @@ fn name<'a, Message: 'a>(p: &Palette, name: &str, hits: &[usize], selected: bool
 }
 
 /// The small square in front of a match: the app's icon, or a letter.
-fn tile<'a, Message: 'a>(p: &Palette, icon: Option<&Path>, letter: Option<String>, shown: f32) -> Element<'a, Message> {
+fn tile<'a, Message: 'a>(p: &Palette, icon: Option<&Path>, letter: Option<String>, font: Font, shown: f32) -> Element<'a, Message> {
     match (icon, icon.and_then(|path| path.extension()).and_then(|e| e.to_str())) {
         (Some(path), Some("svg")) => container(svg(svg::Handle::from_path(path)).width(ICON).height(ICON).opacity(shown)).center(TILE).into(),
         (Some(path), _) => container(image(image::Handle::from_path(path)).width(ICON).height(ICON).opacity(shown)).center(TILE).into(),
         _ => {
             let slit = ink(p.slit, shown);
-            container(letter.map(|c| line(c, bold(), (19.0, TILE), ink(p.ink, shown))))
+            container(letter.map(|c| line(c, font, (19.0, TILE), ink(p.ink, shown))))
                 .center(TILE)
                 .style(move |_| container::Style {
                     background: Some(Background::Color(slit)),
@@ -540,6 +541,16 @@ pub fn plate(slot: u32, color: Rgba, radii: [[f32; 2]; 4]) -> Plate {
 pub fn hit<'a, Message: 'a>(w: f32, h: f32) -> Element<'a, Message> {
     container(Hit).width(w).height(h).into()
 }
+
+/// The installed Nerd Font, the one of symbols only if it is there. It has to be
+/// named: other icon fonts have other pictures at the same private codepoints,
+/// and a glyph without a name takes whichever font comes first.
+static NERD: LazyLock<Font> = LazyLock::new(|| {
+    let mut fonts = iced::advanced::graphics::text::font_system().write().unwrap();
+    let family = |face: &str| face.contains("Nerd Font").then(|| (face != "Symbols Nerd Font", face.to_string()));
+    let best = fonts.raw().db().faces().filter_map(|f| family(&f.families.first()?.0)).min();
+    best.map_or(bold(), |(_, name)| Font::with_name(name.leak()))
+});
 
 fn bold() -> Font {
     Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT }

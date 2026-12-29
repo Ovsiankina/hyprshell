@@ -14,15 +14,18 @@ pub struct Emoji {
     pub tile: &'static str,
 }
 
-static ALL: LazyLock<Vec<Emoji>> = LazyLock::new(|| {
+static ALL: LazyLock<Vec<Emoji>> = LazyLock::new(|| read(include_str!("emoji.tsv")));
+
+/// The lines of a table: what it is, its name, its words, its tile if another.
+pub(super) fn read(table: &'static str) -> Vec<Emoji> {
     let line = |line: &'static str| {
         let mut parts = line.split('\t');
         let text = parts.next()?;
         Some(Emoji { text, name: parts.next()?, words: parts.next()?, tile: parts.next().unwrap_or(text) })
     };
     // The remark in the first line has no tab.
-    include_str!("emoji.tsv").lines().filter_map(line).collect()
-});
+    table.lines().filter_map(line).collect()
+}
 
 /// What `query` finds, best first and in Unicode's order among equals, each
 /// with the keyword that found it when its name did not. Everything for an
