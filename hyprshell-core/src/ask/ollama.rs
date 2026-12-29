@@ -1,6 +1,6 @@
 //! A local Ollama. Its `/api/chat` streams one JSON line per piece.
 
-use super::{Answer, AskError, Backend, Part, Request};
+use super::{Answer, AskError, Backend, Message, Part, Request, Role, local};
 use serde::Deserialize;
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
@@ -16,7 +16,7 @@ pub const DEFAULT_URL: &str = "http://127.0.0.1:11434";
 #[derive(Clone, PartialEq, Debug)]
 pub struct Ollama {
     pub url: String,
-    /// Empty: the first one `/api/tags` lists.
+    /// Empty: the first one `/api/tags` lists that runs there.
     pub model: String,
     pub temperature: Option<f32>,
 }
@@ -30,45 +30,84 @@ const MAX_REPLY: u64 = 1 << 20;
 
 #[derive(Deserialize)]
 struct Tags {
-    models: Vec<Tag>,
+    models: Vec<Installed>,
 }
 
-#[derive(Deserialize)]
-struct Tag {
-    name: String,
+/// A model as an Ollama lists it. Some only have their name there and run at
+/// ollama.com, or wherever `remote_host` says.
+#[derive(Clone, PartialEq, Eq, Debug, Default, Deserialize)]
+pub struct Installed {
+    pub name: String,
+    #[serde(default)]
+    remote_host: String,
+    #[serde(default)]
+    remote_model: String,
+}
+
+impl From<&str> for Installed {
+    fn from(name: &str) -> Self {
+        Self { name: name.into(), ..Self::default() }
+    }
+}
+
+impl Installed {
+    /// It runs on another machine than the Ollama that lists it.
+    pub fn away(&self) -> bool {
+        let name = self.name.to_lowercase();
+        !self.remote_host.is_empty() || !self.remote_model.is_empty() || name.ends_with(":cloud") || name.ends_with("-cloud")
+    }
+
+    /// `latest` is what a name without a tag means.
+    pub fn is(&self, name: &str) -> bool {
+        let bare = |name: &str| name.to_lowercase().trim_end_matches(":latest").to_string();
+        bare(&self.name) == bare(name)
+    }
+}
+
+/// What was said, without what a tool was asked and gave.
+fn told(messages: &[Message]) -> Vec<Message> {
+    let said = messages.iter().filter(|m| m.role != Role::Tool).map(|m| Message { tool_calls: Vec::new(), ..m.clone() });
+    said.filter(|m| m.role != Role::Assistant || !m.content.is_empty()).collect()
 }
 
 impl Ollama {
     /// The models installed there, in Ollama's order. Blocking.
-    pub fn models(&self) -> Result<Vec<String>, AskError> {
+    pub fn models(&self) -> Result<Vec<Installed>, AskError> {
         let reply = self.request(minreq::Method::Get, "/api/tags", None, TAGS_TIMEOUT)?;
         let tags: Tags = serde_json::from_reader(reply.take(MAX_REPLY)).map_err(|_| AskError::BadReply)?;
-        Ok(tags.models.into_iter().map(|m| m.name).collect())
+        Ok(tags.models)
     }
 
     fn chat(&self, request: &Request) -> Result<Pieces<minreq::ResponseLazy>, AskError> {
         let model = match self.model.as_str() {
-            "" => self.models()?.into_iter().next().ok_or(AskError::NoModel)?,
+            "" => self.models()?.into_iter().find(|m| !m.away()).ok_or(AskError::NoModel)?.name,
             name => name.to_string(),
         };
-        let mut body = serde_json::json!({ "model": model, "messages": request.messages, "stream": true });
+        // What a tool reads stays on this machine: a model that is not known
+        // to run here gets no tool, nothing a tool gave another one, and
+        // nothing it asks for all the same.
+        let private = !request.tools.is_empty() || request.messages.iter().any(|m| m.role == Role::Tool || !m.tool_calls.is_empty());
+        let here = private && local(&self.url) && (self.model.is_empty() || self.models().is_ok_and(|all| all.iter().any(|m| m.is(&model) && !m.away())));
+        let tools = if here { request.tools.as_slice() } else { &[] };
+        let messages = if here { request.messages.clone() } else { told(&request.messages) };
+        let mut body = serde_json::json!({ "model": model, "messages": messages, "stream": true });
         if let Some(temperature) = self.temperature {
             body["options"] = serde_json::json!({ "temperature": temperature });
         }
         let post = |body: &Value| self.request(minreq::Method::Post, "/api/chat", Some(body.to_string()), ANSWER_TIMEOUT);
-        if !request.tools.is_empty() {
-            body["tools"] = super::tools::offer(&request.tools);
+        if !tools.is_empty() {
+            body["tools"] = super::tools::offer(tools);
         }
         let reply = match post(&body) {
             // It then answers as a plain chat. Not asked for beforehand: that
             // would be one more request for every question.
-            Err(AskError::Server(why)) if !request.tools.is_empty() && why.contains("does not support tools") => {
+            Err(AskError::Server(why)) if !tools.is_empty() && why.contains("does not support tools") => {
                 body["tools"] = serde_json::json!([]);
                 post(&body)
             }
             reply => reply,
         };
-        Ok(Pieces::new(reply?))
+        Ok(Pieces { deaf: !here, ..Pieces::new(reply?) })
     }
 
     fn request(&self, method: minreq::Method, path: &str, body: Option<String>, timeout: u64) -> Result<minreq::ResponseLazy, AskError> {
@@ -127,11 +166,13 @@ struct Pieces<R> {
     over: bool,
     /// The tools it has asked for so far.
     calls: Vec<Value>,
+    /// It has none to ask for.
+    deaf: bool,
 }
 
 impl<R: Read> Pieces<R> {
     fn new(reader: R) -> Self {
-        Self { reader: BufReader::new(reader), over: false, calls: Vec::new() }
+        Self { reader: BufReader::new(reader), over: false, calls: Vec::new(), deaf: false }
     }
 
     fn line(&mut self) -> Result<Line, AskError> {
@@ -160,7 +201,9 @@ impl<R: Read> Iterator for Pieces<R> {
             self.over = line.as_ref().map_or(true, |l| l.done);
             match line {
                 Ok(l) => {
-                    self.calls.extend(l.message.tool_calls);
+                    if !self.deaf {
+                        self.calls.extend(l.message.tool_calls);
+                    }
                     if !l.message.content.is_empty() {
                         return Some(Ok(Part::Text(l.message.content)));
                     }
@@ -186,7 +229,7 @@ mod tests {
 
     fn ask_why(ask: &mut Ask) -> Request {
         let Some(Job::Assistant(request)) = ask.put("why?", &[], &Config::default()) else { panic!() };
-        request
+        Request { tools: Vec::new(), ..request }
     }
 
     fn answer(backend: &dyn Backend) -> Exchange {
@@ -407,8 +450,8 @@ mod tests {
 
     #[test]
     fn a_model_that_calls_gets_the_answer_and_goes_on() {
-        let stream = [chunked(&[CALL, "\n", LAST, "\n", ""]), chunked(&[FIRST, "\n", LAST, "\n", ""])];
-        let (url, server) = serve(stream.to_vec());
+        let has = json("200 OK", r#"{"models":[{"name":"x:latest"}]}"#);
+        let (url, server) = serve(vec![has.clone(), calls(), has, says()]);
         let config = Config { ask: Settings { url, model: "x".into(), temperature: Some(0.5), ..Settings::default() }, ..Config::default() };
         let mut ask = Ask::default();
         let mut job = ask.put("why?", &[], &config);
@@ -421,7 +464,7 @@ mod tests {
         }
         assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("The é", &Status::Done));
         let requests = server.join().unwrap();
-        let (first, second) = (body(&requests[0]), body(&requests[1]));
+        let (first, second) = (body(&requests[1]), body(&requests[3]));
         assert_eq!(first["tools"].as_array().unwrap().len(), 4);
         assert_eq!(first["options"]["temperature"], 0.5);
         assert_eq!(second["messages"][2]["tool_calls"][0]["function"]["name"], "get_shell_config");
@@ -431,12 +474,13 @@ mod tests {
     #[test]
     fn a_model_without_tools_still_answers() {
         let no = json("400 Bad Request", r#"{"error":"registry.ollama.ai/library/x:latest does not support tools"}"#);
-        let (url, server) = serve(vec![no, chunked(&[FIRST, "\n", LAST, "\n", ""])]);
-        let e = answer(&Ollama { url, model: "x".into(), temperature: None });
-        assert_eq!((e.answer.as_str(), e.status), ("The é", Status::Done));
+        let (url, server) = serve(vec![json("200 OK", r#"{"models":[{"name":"x"}]}"#), no, says()]);
+        let (mut ask, config) = (Ask::default(), with(&url, "x"));
+        put(&mut ask, "why?", &config, &config);
+        assert_eq!((ask.thread()[0].answer.as_str(), &ask.thread()[0].status), ("The é", &Status::Done));
         let requests = server.join().unwrap();
-        assert_eq!(body(&requests[1])["tools"], serde_json::json!([]));
-        assert!(body(&requests[1]).get("options").is_none());
+        assert_eq!(body(&requests[2])["tools"], serde_json::json!([]));
+        assert!(body(&requests[2]).get("options").is_none());
     }
 
     #[test]
@@ -449,5 +493,124 @@ mod tests {
             stop.now();
         });
         assert_eq!(heard, 1);
+    }
+
+    // Models that run elsewhere, though the Ollama on this machine lists them.
+
+    /// Answers by path for as long as it is asked: this list of models, and
+    /// the chats one after the other. What it was sent is in the second.
+    fn stand_in(host: &str, tags: &str, chats: Vec<String>) -> (String, std::sync::Arc<std::sync::Mutex<Vec<serde_json::Value>>>) {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{host}:{}", listener.local_addr().unwrap().port());
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let (tags, sent, mut chats) = (json("200 OK", tags), heard.clone(), chats.into_iter());
+        std::thread::spawn(move || {
+            for socket in listener.incoming() {
+                let mut socket = socket.unwrap();
+                let mut reader = BufReader::new(socket.try_clone().unwrap());
+                let (mut first, mut line, mut length) = (String::new(), String::new(), 0);
+                reader.read_line(&mut first).unwrap();
+                while line != "\r\n" {
+                    line.clear();
+                    reader.read_line(&mut line).unwrap();
+                    length = line.to_ascii_lowercase().strip_prefix("content-length:").map_or(length, |n| n.trim().parse().unwrap());
+                }
+                let mut body = vec![0; length];
+                reader.read_exact(&mut body).unwrap();
+                let reply = match first.contains("/api/tags") {
+                    true => tags.clone(),
+                    false => {
+                        sent.lock().unwrap().push(serde_json::from_slice(&body).unwrap());
+                        chats.next().unwrap()
+                    }
+                };
+                socket.write_all(reply.as_bytes()).unwrap();
+            }
+        });
+        (url, heard)
+    }
+
+    const TAGS: &str = r#"{"models":[
+        {"name":"kimi-k3.1-pro:cloud","remote_model":"kimi-k3.1-pro","remote_host":"https://ollama.com:443","size":384},
+        {"name":"renamed:latest","remote_model":"kimi-k3.1-pro","remote_host":"https://ollama.com:443","size":384},
+        {"name":"qwen3:4b","size":1}]}"#;
+
+    fn calls() -> String {
+        chunked(&[CALL, "\n", LAST, "\n", ""])
+    }
+
+    fn says() -> String {
+        chunked(&[FIRST, "\n", LAST, "\n", ""])
+    }
+
+    fn with(url: &str, model: &str) -> Config {
+        Config { ask: Settings { url: url.into(), model: model.into(), ..Settings::default() }, ..Config::default() }
+    }
+
+    /// To the end, `then` being the config from the first reply on.
+    fn put(ask: &mut Ask, question: &str, config: &Config, then: &Config) {
+        let (mut job, mut config) = (ask.put(question, &[], config), config);
+        while let Some(now) = job.take() {
+            let mut came = Vec::new();
+            work(now, config, std::path::Path::new("/nowhere"), &Stop::default(), |reply| came.push(reply));
+            config = then;
+            for reply in came {
+                job = ask.apply(reply, config).or(job);
+            }
+        }
+    }
+
+    fn tools(body: &serde_json::Value) -> usize {
+        body["tools"].as_array().map_or(0, Vec::len)
+    }
+
+    #[test]
+    fn a_model_that_runs_elsewhere_gets_no_tools_and_what_it_calls_is_not_done() {
+        // Named in the config, by whatever name; and one nobody can say anything about.
+        for (model, tags) in [("kimi-k3.1-pro:cloud", TAGS), ("renamed", TAGS), ("gone", TAGS), ("qwen3:4b", "<html>")] {
+            let (url, heard) = stand_in("127.0.0.1", tags, vec![calls(), says()]);
+            let (mut ask, config) = (Ask::default(), with(&url, model));
+            put(&mut ask, "why?", &config, &config);
+            let heard = heard.lock().unwrap();
+            assert_eq!((heard.len(), tools(&heard[0])), (1, 0), "{model}");
+            assert!(ask.thread()[0].did.is_empty(), "{model}: {:?}", ask.thread()[0].did);
+        }
+    }
+
+    #[test]
+    fn a_model_that_runs_elsewhere_is_never_the_default() {
+        let (url, heard) = stand_in("127.0.0.1", TAGS, vec![says()]);
+        let config = with(&url, "");
+        put(&mut Ask::default(), "why?", &config, &config);
+        let asked = heard.lock().unwrap()[0].clone();
+        assert_eq!((asked["model"].as_str(), tools(&asked)), (Some("qwen3:4b"), 4));
+        let (url, heard) = stand_in("127.0.0.1", r#"{"models":[{"name":"gpt-oss:120b-cloud"}]}"#, vec![says()]);
+        let (mut ask, config) = (Ask::default(), with(&url, ""));
+        put(&mut ask, "why?", &config, &config);
+        assert_eq!(ask.thread()[0].status, Status::Failed(AskError::NoModel));
+        assert!(heard.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_a_tool_gave_stays_here_when_the_next_model_runs_elsewhere() {
+        let (url, heard) = stand_in("127.0.0.1", TAGS, vec![calls(), says(), says()]);
+        let (here, there) = (with(&url, "qwen3:4b"), with(&url, "renamed"));
+        let mut ask = Ask::default();
+        put(&mut ask, "one?", &here, &here);
+        put(&mut ask, "two?", &there, &there);
+        // Chosen while the one here was still at it.
+        let (url, late) = stand_in("127.0.0.1", TAGS, vec![calls(), says()]);
+        put(&mut Ask::default(), "one?", &with(&url, "qwen3:4b"), &with(&url, "renamed"));
+        // And an Ollama that is not on this machine at all, as far as the address says.
+        let (url, far) = stand_in("0.0.0.0", TAGS, vec![says()]);
+        let far_one = with(&url, "qwen3:4b");
+        put(&mut ask, "three?", &far_one, &far_one);
+        for heard in [heard, late, far] {
+            let heard = heard.lock().unwrap();
+            let last = heard.last().unwrap();
+            let text = last.to_string();
+            assert!(!text.contains("workspaces") && !text.contains("get_shell_config"), "{text}");
+            assert!(text.contains("one?") && tools(last) == 0);
+        }
     }
 }

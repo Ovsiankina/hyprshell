@@ -42,7 +42,7 @@ mod tools;
 pub use chats::{Chat, Entry, Group};
 pub use claude::Claude;
 pub use menu::{ChatRow, Hand, List, Menu, MenuView, Over, RowView};
-pub use ollama::{DEFAULT_URL, Ollama};
+pub use ollama::{DEFAULT_URL, Installed, Ollama};
 pub use start::Stop;
 pub use tools::{Proposal, Verdict, What};
 
@@ -215,12 +215,10 @@ impl Settings {
         }
     }
 
-    /// Ollama is on this machine: what a tool reads does not leave it.
+    /// Ollama is on this machine: what a tool reads does not leave it, unless
+    /// the model is [away](ollama::Installed::away).
     fn local(&self) -> bool {
-        let host = self.url.strip_prefix("http://").and_then(|u| u.split('/').next()).unwrap_or_default();
-        // `http://127.0.0.1@elsewhere/` goes elsewhere.
-        let host = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(host, _)| host);
-        host == "localhost" || host == "[::1]" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
+        local(&self.url)
     }
 
     /// The tools the assistant is offered: those that are on and built, and
@@ -229,6 +227,14 @@ impl Settings {
         let fits = self.backend == Who::Ollama && self.local();
         self.tools.iter().copied().filter(|t| fits && t.built()).collect()
     }
+}
+
+/// Whether an Ollama at this address is this machine's own.
+fn local(url: &str) -> bool {
+    let host = url.strip_prefix("http://").and_then(|u| u.split('/').next()).unwrap_or_default();
+    // `http://127.0.0.1@elsewhere/` goes elsewhere.
+    let host = host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|b| b.is_ascii_digit())).map_or(host, |(host, _)| host);
+    host == "localhost" || host == "[::1]" || host.parse::<std::net::Ipv4Addr>().is_ok_and(|ip| ip.is_loopback())
 }
 
 /// Why there is no answer, or only a part of one. Each prints as one line.
@@ -393,9 +399,9 @@ pub enum Event {
     /// assistant hears of it, if it had asked.
     Ran { turn: Message, did: Did, tell: bool },
     /// The models there are, and the one that was asked for.
-    Models(Vec<String>, String),
+    Models(Vec<Installed>, String),
     /// For the page of models: Ollama's, and whether the claude program is there.
-    Catalog(Vec<String>, bool),
+    Catalog(Vec<Installed>, bool),
     Chats(Vec<String>),
     /// For the page of chats.
     Entries(Vec<Entry>),
@@ -489,6 +495,9 @@ pub struct Ask {
     /// reply finds no other place.
     next: usize,
     proposals: Vec<Proposal>,
+    /// The state's time, and when what waits last came, went or moved.
+    pub(crate) now: Duration,
+    pub(crate) moved: Duration,
     /// How many there were: the number of the last one.
     proposed: usize,
     /// Programs that run without a question until the shell ends, by path.
@@ -496,7 +505,7 @@ pub struct Ask {
     session: Option<Session>,
     /// The file of this conversation among the kept ones.
     name: Option<String>,
-    models: Vec<String>,
+    models: Vec<Installed>,
     /// The claude program was there when it was last looked for.
     claude: bool,
     chats: Vec<String>,
@@ -556,7 +565,7 @@ impl Ask {
     }
 
     /// Ollama's models, as last listed.
-    pub fn models(&self) -> &[String] {
+    pub fn models(&self) -> &[Installed] {
         &self.models
     }
 
@@ -636,6 +645,7 @@ impl Ask {
     pub fn unfold(&mut self, id: usize, line: usize) {
         if let Some(did) = self.thread.iter_mut().find(|e| e.id == id).and_then(|e| e.did.get_mut(line)).filter(|d| !d.full.is_empty()) {
             did.open = !did.open;
+            self.moved = self.now;
         }
     }
 
@@ -772,7 +782,7 @@ impl Ask {
                 }
                 _ => self.line(asked, format!("{rest} is no model's name.")),
             },
-            ("/model", DEFAULT) => keep(self, "ask.model", "", "the first model ollama lists answers from now on.".into()),
+            ("/model", DEFAULT) => keep(self, "ask.model", "", "the first model on this pc answers from now on.".into()),
             ("/model", _) => Some(Job::Models(self.wait(asked), rest.into())),
             ("/tool", "functions") => {
                 keep(self, "ask.tools", &menu::listed(&Settings::default().tools), "ollama may read the config and files, and propose changes and commands.".into())
@@ -780,10 +790,10 @@ impl Ask {
             ("/tool", "none") => keep(self, "ask.tools", "[]", "ollama only talks from now on.".into()),
             ("/tool", _) => {
                 let on: Vec<&str> = settings.tools.iter().filter(|t| t.built()).map(|t| t.name()).collect();
-                let now = match (on.is_empty(), settings.local(), settings.backend) {
+                let now = match (on.is_empty(), !self.away(settings), settings.backend) {
                     (_, _, Who::Claude) => "none, since claude only talks here".into(),
                     (true, ..) => "none".into(),
-                    (false, false, _) => "none, since this ollama is on another machine".into(),
+                    (false, false, _) => "none, since this model is on another machine".into(),
                     (false, true, _) => on.join(", "),
                 };
                 self.line(asked, format!("tools: {now}. choose with /tool functions or /tool none."))
@@ -889,6 +899,7 @@ impl Ask {
                 return None;
             }
             Event::Ran { turn, did, tell } => {
+                self.moved = self.now;
                 // What the user ran for themselves shows what it printed.
                 e.did.push(Did { open: !tell && !did.full.is_empty(), ..did });
                 e.doing = e.doing.saturating_sub(1);
@@ -940,18 +951,24 @@ impl Ask {
 }
 
 /// What `/model` says to Ollama's list, or how the named one is kept.
-fn chosen_model(models: &[String], want: &str, now: &str, id: usize) -> (String, Option<Job>) {
-    let bare = |name: &str| name.to_lowercase().trim_end_matches(":latest").to_string();
-    let list = format!("- {}", models.iter().map(|m| md::plain(m)).collect::<Vec<_>>().join("\n- "));
+fn chosen_model(models: &[Installed], want: &str, now: &str, id: usize) -> (String, Option<Job>) {
+    let list = format!("- {}", models.iter().map(|m| md::plain(&m.name)).collect::<Vec<_>>().join("\n- "));
     if models.is_empty() {
         return (AskError::NoModel.to_string(), None);
     }
     if want.is_empty() {
-        let now = if now.is_empty() { &models[0] } else { now };
-        return (format!("{now} answers. ollama has:\n\n{list}"), None);
+        let first = models.iter().find(|m| !m.away()).map(|m| m.name.as_str());
+        let now = match (now, first) {
+            ("", None) => "nobody answers, since no model is on this pc.".into(),
+            ("", Some(name)) | (name, _) => format!("{name} answers."),
+        };
+        return (format!("{now} ollama has:\n\n{list}"), None);
     }
-    match models.iter().find(|m| bare(m) == bare(want)) {
-        Some(m) => (String::new(), Some(Job::Keep { id, set: vec![("ask.model", m.clone())], said: format!("{m} answers from now on.") })),
+    match models.iter().find(|m| m.is(want)) {
+        Some(m) => {
+            let away = if m.away() { " it is on another machine, so it gets no tools." } else { "" };
+            (String::new(), Some(Job::Keep { id, set: vec![("ask.model", m.name.clone())], said: format!("{} answers from now on.{away}", m.name) }))
+        }
         None => (format!("there is no {want}. ollama has:\n\n{list}"), None),
     }
 }
@@ -1411,7 +1428,7 @@ mod tests {
     #[test]
     fn a_model_is_chosen_from_what_ollama_has() {
         let c = Config::default();
-        let has = || vec!["qwen3:4b".to_string(), "Llama3.2:latest".to_string()];
+        let has = || vec!["qwen3:4b".into(), "Llama3.2:latest".into()];
         let mut ask = Ask::default();
         for (typed, said) in [
             ("/model", "qwen3:4b answers. ollama has:\n\n- qwen3:4b\n- Llama3.2:latest"),
@@ -1430,6 +1447,11 @@ mod tests {
         }
         assert_eq!(ask.thread().last().unwrap().answer, "Llama3.2:latest answers from now on.");
         assert_eq!(ask.models(), has());
+        // One that runs elsewhere has to be asked for, and says so.
+        let there = ["glm-5:cloud".into()];
+        assert!(chosen_model(&there, "", "", 0).0.starts_with("nobody answers, since no model is on this pc. ollama has:"));
+        let Some(Job::Keep { said, .. }) = chosen_model(&there, "glm-5:cloud", "", 0).1 else { panic!() };
+        assert_eq!(said, "glm-5:cloud answers from now on. it is on another machine, so it gets no tools.");
     }
 
     #[test]

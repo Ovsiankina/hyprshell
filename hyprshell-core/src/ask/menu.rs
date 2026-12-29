@@ -3,7 +3,7 @@
 //! a time. [`Over`] is its way in and out.
 
 use super::chats::Group;
-use super::{Ask, EFFORTS, Entry, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
+use super::{Ask, EFFORTS, Entry, Installed, Job, NOBODY, QUESTIONS, Settings, Tool, Verdict, Who, md};
 use crate::config::Config;
 use crate::motion::{FAST, OUT, Pace, Tween};
 use std::time::Duration;
@@ -179,14 +179,20 @@ fn keep(set: Vec<(&'static str, String)>) -> Option<Job> {
 
 impl Ask {
     /// Who answers, by backend and bare name. `None`: claude's own choice,
-    /// or an Ollama whose models nobody has listed yet.
+    /// or an Ollama that has none here or whose models nobody has listed yet.
     fn answers(&self, s: &Settings) -> Option<(Who, String)> {
         let name = match s.backend {
             Who::Claude => s.claude_model.as_str(),
-            Who::Ollama if s.model.is_empty() => self.models.first()?,
+            Who::Ollama if s.model.is_empty() => &self.models.iter().find(|m| !m.away())?.name,
             Who::Ollama => &s.model,
         };
         (!name.is_empty()).then(|| (s.backend, bare(name).to_string()))
+    }
+
+    /// The Ollama that answers, or its model, is on another machine.
+    pub(super) fn away(&self, s: &Settings) -> bool {
+        let listed = self.models.iter().find(|m| m.is(&s.model)).cloned();
+        !s.local() || listed.unwrap_or_else(|| s.model.as_str().into()).away()
     }
 
     /// For the button under the field: the model, and how long it thinks.
@@ -199,7 +205,7 @@ impl Ask {
     pub fn tools_label(&self, s: &Settings) -> String {
         // An assistant that only talks has none, whatever is switched on.
         match s.tools.len() {
-            _ if s.backend != Who::Ollama || !s.local() => "no tools".into(),
+            _ if s.backend != Who::Ollama || self.away(s) => "no tools".into(),
             0 => "no tools".into(),
             1 => "1 tool".into(),
             n => format!("{n} tools"),
@@ -209,15 +215,20 @@ impl Ask {
     /// The models of the first page, and those behind `more models`.
     fn shelves(&self, s: &Settings) -> (Vec<Model>, Vec<Model>) {
         let claude = |(name, word): (&str, &'static str)| Model { who: Who::Claude, name: name.into(), word };
-        let local = |name: &String| Model { who: Who::Ollama, name: name.clone(), word: "on this pc" };
+        let place = |away: bool| if away || !s.local() { "on another machine" } else { "on this pc" };
+        let ollamas = |m: &Installed| Model { who: Who::Ollama, name: m.name.clone(), word: place(m.away()) };
+        // The one that answers without a choice is the first.
+        let start = self.models.iter().position(|m| !m.away()).unwrap_or(0);
         let mut first: Vec<Model> = CLAUDES.into_iter().filter(|_| self.claude).map(claude).collect();
-        first.extend(self.models.first().map(local));
+        first.extend(self.models.get(start).map(ollamas));
         let mut more: Vec<Model> = self.claude.then(|| claude(("fable", ""))).into_iter().collect();
-        more.extend(self.models.iter().skip(1).map(local));
+        more.extend(self.models.iter().enumerate().filter(|(i, _)| *i != start).map(|(_, m)| ollamas(m)));
         // The one that answers is in sight.
         if let Some((who, name)) = self.answers(s).filter(|now| !first.iter().any(|m| (m.who, bare(&m.name)) == (now.0, now.1.as_str()))) {
             let known = more.iter().position(|m| (m.who, bare(&m.name)) == (who, name.as_str()));
-            first.insert(0, known.map_or(Model { who, name, word: "" }, |at| more.remove(at)));
+            // One that is not listed: only where it is known to be.
+            let word = if who == Who::Ollama && self.away(s) { place(true) } else { "" };
+            first.insert(0, known.map_or(Model { who, name, word }, |at| more.remove(at)));
         }
         let over = first.split_off(KEYS.min(first.len()));
         more.splice(0..0, over);
@@ -266,7 +277,7 @@ impl Ask {
 
     /// Which models there are. The light in an open list stays on its row,
     /// or goes to the one that answers when that row is gone.
-    pub(super) fn catalog(&mut self, models: Vec<String>, claude: bool, s: &Settings) {
+    pub(super) fn catalog(&mut self, models: Vec<Installed>, claude: bool, s: &Settings) {
         let at = |ask: &Self| ask.menu.as_ref().filter(|m| m.list != List::Chats).map(|m| (m.list, ask.rows(m.list, s), m.sel));
         let before = at(self).map(|(list, mut rows, sel)| (list, (sel < rows.len()).then(|| rows.swap_remove(sel).1)));
         (self.models, self.claude) = (models, claude);
@@ -426,7 +437,7 @@ mod tests {
     }
 
     fn catalog(ask: &mut Ask, models: &[&str], claude: bool, c: &Config) {
-        let event = Event::Catalog(models.iter().map(|m| m.to_string()).collect(), claude);
+        let event = Event::Catalog(models.iter().map(|m| (*m).into()).collect(), claude);
         assert_eq!(ask.apply(Reply { id: NOBODY, event }, c), None);
     }
 
@@ -640,6 +651,7 @@ mod tests {
         ask.hand(Hand::Run(id, 2), &[], &c);
         assert_eq!(ask.proposals()[0].what.shown(), "sh -c ls");
         let number = ask.proposals()[0].number;
+        ask.now += Duration::from_secs(1);
         assert!(matches!(ask.hand(Hand::Permit(number, Verdict::Yes), &[], &c), Some(Job::Do { tell: false, .. })));
     }
 
@@ -669,5 +681,27 @@ mod tests {
             ask.hand(hand.clone(), &[], &c);
             assert_eq!(ask.menu, None, "{hand:?}");
         }
+    }
+
+    #[test]
+    fn a_model_that_runs_elsewhere_is_not_on_this_pc_and_has_no_tools() {
+        let mut ask = Ask::default();
+        let c = Config::default();
+        catalog(&mut ask, &["kimi-k3.1-pro:cloud", "qwen3:8b"], false, &c);
+        ask.hand(Hand::Open(List::Models), &[], &c);
+        assert_eq!(rows(&ask, &c), [">qwen3:8b (on this pc) x", "---", " more models:  >"], "it is not the default");
+        ask.hand(Hand::Row(2), &[], &c);
+        assert_eq!(rows(&ask, &c), [" < more models", ">kimi-k3.1-pro:cloud (on another machine) 0"]);
+        assert_eq!(ask.tools_label(&c.ask), "4 tools");
+        // Chosen, also before anybody has listed the models.
+        let c = with(|s| s.model = "kimi-k3.1-pro:cloud".into());
+        assert_eq!((ask.tools_label(&c.ask), Ask::default().tools_label(&c.ask)), ("no tools".into(), "no tools".into()));
+        ask.put("/tool", &[], &c);
+        assert_eq!(ask.thread()[0].answer, "tools: none, since this model is on another machine. choose with /tool functions or /tool none.");
+        // An address elsewhere has no model on this pc either.
+        let c = with(|s| s.url = "http://10.0.0.2:11434".into());
+        ask.hand(Hand::Close, &[], &c);
+        ask.hand(Hand::Open(List::Models), &[], &c);
+        assert_eq!(rows(&ask, &c)[0], ">qwen3:8b (on another machine) x");
     }
 }
