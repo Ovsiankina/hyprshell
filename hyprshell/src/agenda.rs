@@ -182,5 +182,5 @@ fn timer<'a, Message: Clone + 'a>(
             .align_y(Vertical::Center);
         Face::new(row).hover(chip(RHYTHM_SLOT, p.plate_hi)).on_press(Some(hand(Clocks::Rhythm))).drop(drop(5))
     });
-    column![clocks::view(p, CLOCK_SLOT, clock, TEXT, |i| drop(3 + i), hand), row].into()
+    column![clocks::view(p, CLOCK_SLOT, clock, Some(WIDTH), |i| drop(3 + i), hand), row].into()
 }

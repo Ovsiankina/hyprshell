@@ -4,7 +4,7 @@
 use crate::bar::bold;
 use crate::face::Face;
 use crate::hit::Hit;
-use crate::lettering::{OUTLINE, chip, faded, ink, outlined, words};
+use crate::lettering::{OUTLINE, chip, faded, ink, known_width, outlined, words};
 use hyprshell_core::Rgba;
 use hyprshell_core::clocks::{Beside, Clock, ClockView, Do, Hand};
 use hyprshell_core::pomodoro::ROUNDS;
@@ -49,28 +49,34 @@ pub fn pop_height(v: &ClockPopView) -> u32 {
     (KIND.1 + 4.0 + dial_height(&v.clock) + POP_PAD.top + POP_PAD.bottom + 2.0 * crate::readout::RIM) as u32
 }
 
-/// Its plates have the six slots from `slot` on. `indent` is what is free on
-/// the left. `drop` is how far above its place
+/// Its plates have the six slots from `slot` on. `page` is the width of the page
+/// it stands on; over the bar nothing is free on the left. `drop` is how far above its place
 /// each of the two parts still is.
 pub fn view<'a, Message: Clone + 'a>(
     p: &Palette,
     slot: u32,
     v: &ClockView,
-    indent: f32,
+    page: Option<f32>,
     drop: impl Fn(usize) -> f32,
     on: impl Fn(Hand) -> Message + Copy + 'a,
 ) -> Element<'a, Message> {
+    // The lettering sits a pixel low in iced at this size.
+    let raised = |side: f32| Padding { top: 1.0, bottom: 3.0, left: side, right: side };
     let kind = |i: usize, clock: Clock| -> Element<'a, Message> {
         let face = match clock == v.clock {
-            true => Face::new(container(outlined(clock.name(), KIND, ink(p.on_accent), ink(p.accent_fill))).padding([2.0, 0.0])),
+            true => Face::new(container(outlined(clock.name(), KIND, ink(p.on_accent), ink(p.accent_fill))).padding(raised(0.0))),
             false => {
                 let word = words(clock.name().into(), type_::LETTERING, KIND, ink(p.accent));
-                Face::new(container(word).padding([2.0, OUTLINE])).hover(chip(slot + i as u32, p.plate_hi))
+                Face::new(container(word).padding(raised(OUTLINE))).hover(chip(slot + i as u32, p.plate_hi))
             }
         };
         face.on_press(Some(on(Hand::Show(clock)))).drop(drop(0)).into()
     };
-    let kinds = row![kind(0, Clock::Pomodoro), kind(1, Clock::Stopwatch)].spacing(18.0);
+    let kinds = container(row![kind(0, Clock::Pomodoro), kind(1, Clock::Stopwatch)].spacing(18.0));
+    let (kinds, indent) = match page {
+        Some(width) => (kinds.center_x(width), size::SPACE_3),
+        None => (kinds, 0.0),
+    };
 
     let face = if v.clock == Clock::Stopwatch { FACE_LONG } else { FACE };
     let says: Option<Element<'a, Message>> = (!v.says.is_empty()).then(|| match v.over {
@@ -110,13 +116,14 @@ fn beside<'a, Message: Clone + 'a>(p: &Palette, beside: &Beside) -> Element<'a, 
     let small = |text: String| words(text, type_::TEXT, type_::SMALL, ink(p.ink_2));
     match beside {
         Beside::Rounds { now, rest } => {
-            column![rounds(p, *now, *rest), small(format!("round {} of {ROUNDS}", now + 1))].spacing(2.0).height(40.0).into()
+            column![rounds(p, *now, *rest), small(format!("round {} of {ROUNDS}", now + 1))].spacing(2.0).height(44.0).into()
         }
         Beside::Laps(laps) if laps.is_empty() => container(small("no laps yet".into())).height(LAPS).into(),
         Beside::Laps(laps) => {
             let lap = |(number, time): &(usize, String)| {
-                let number = container(words(number.to_string(), type_::TEXT, LAP, ink(p.ink_2))).width(Length::Shrink);
-                let number = stack![Space::new().width(14.0), number];
+                let number = number.to_string();
+                let wide = known_width(&number, type_::TEXT, LAP.0).max(14.0);
+                let number = container(words(number, type_::TEXT, LAP, ink(p.ink_2))).width(wide);
                 row![number, words(time.clone(), type_::TEXT, LAP, ink(p.ink)).font(bold())].spacing(10.0).into()
             };
             scrollable(Column::with_children(laps.iter().map(lap))).direction(Direction::Vertical(Scrollbar::hidden())).height(LAPS).into()
@@ -124,60 +131,69 @@ fn beside<'a, Message: Clone + 'a>(p: &Palette, beside: &Beside) -> Element<'a, 
     }
 }
 
-fn picture<'a>(inside: &str, w: f32, h: f32) -> svg::Svg<'a> {
+/// Shapes of one color. Of more than one iced draws the soft edges too dark.
+fn picture<'a>(inside: &str, w: f32, h: f32, color: Rgba) -> svg::Svg<'a> {
     let text = format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}">{inside}</svg>"#);
-    svg(svg::Handle::from_memory(text.into_bytes())).width(w).height(h)
+    let color = ink(color);
+    svg(svg::Handle::from_memory(text.into_bytes())).width(w).height(h).opacity(color.a).style(move |_, _| svg::Style { color: Some(color) })
+}
+
+fn dot(s: &mut String, x: f32, y: f32, r: f32) {
+    let _ = write!(s, r#"<circle cx="{x:.3}" cy="{y:.3}" r="{r}"/>"#);
 }
 
 /// What is done is one line behind the round dot, what is ahead single dots.
-fn ring<'a>(p: &Palette, v: &ClockView) -> svg::Svg<'a> {
+fn ring<'a, Message: 'a>(p: &Palette, v: &ClockView) -> Element<'a, Message> {
     let middle = RING / 2.0;
     let at = |part: f32| {
         let (sin, cos) = (part * std::f32::consts::TAU).sin_cos();
         (middle + RADIUS * sin, middle - RADIUS * cos)
     };
-    let mut s = String::new();
+    let (mut ahead, mut done, mut hole) = (String::new(), String::new(), String::new());
     for i in 0..DOTS {
         let (x, y) = at(i as f32 / DOTS as f32);
-        let r = if i % 15 == 0 { 3.2 } else { 2.0 };
-        let _ = write!(s, r#"<circle cx="{x:.3}" cy="{y:.3}" r="{r}" fill="{}"/>"#, p.slit);
+        dot(&mut ahead, x, y, if i % 15 == 0 { 3.2 } else { 2.0 });
+    }
+    if v.done > 0.0 {
+        let around = std::f32::consts::TAU * RADIUS;
+        let dash = if v.done < 1.0 { format!(r#" stroke-dasharray="{} {around}""#, v.done * around) } else { String::new() };
+        let _ = write!(
+            done,
+            r##"<circle cx="{middle}" cy="{middle}" r="{RADIUS}" fill="none" stroke="#000" stroke-width="7" stroke-linecap="round"{dash} transform="rotate(-90 {middle} {middle})"/>"##
+        );
+    }
+    if !v.over {
+        let (x, y) = at(v.done);
+        dot(&mut done, x, y, 7.5);
+        dot(&mut hole, x, y, 4.5);
     }
     let color = match (v.over, v.running) {
         (true, _) => p.swirl[2],
         (false, true) => p.accent,
         (false, false) => p.ink_2,
     };
-    if v.done > 0.0 {
-        let around = std::f32::consts::TAU * RADIUS;
-        let dash = if v.done < 1.0 { format!(r#" stroke-dasharray="{} {around}""#, v.done * around) } else { String::new() };
-        let _ = write!(
-            s,
-            r#"<circle cx="{middle}" cy="{middle}" r="{RADIUS}" fill="none" stroke="{color}" stroke-width="7" stroke-linecap="round"{dash} transform="rotate(-90 {middle} {middle})"/>"#
-        );
-    }
-    if !v.over {
-        let (x, y) = at(v.done);
-        let _ = write!(s, r#"<circle cx="{x:.3}" cy="{y:.3}" r="6" fill="{}" stroke="{color}" stroke-width="3"/>"#, p.plate);
-    }
-    picture(&s, RING, RING)
+    let part = |s: &str, color| picture(s, RING, RING, color);
+    stack![part(&ahead, p.slit), part(&done, color), part(&hole, p.plate)].into()
 }
 
 /// The rounds that are done, joined; the one it is in; those ahead.
-fn rounds<'a>(p: &Palette, now: u32, rest: bool) -> svg::Svg<'a> {
-    let mut s = String::new();
-    for i in 0..now {
-        let x = 8.0 + ROUND * i as f32;
-        let _ = write!(s, r#"<path d="M{x} 2Q{} 7 {} 2V14Q{} 9 {x} 14Z" fill="{}"/>"#, x + 13.0, x + ROUND, x + 13.0, p.accent);
-    }
+fn rounds<'a, Message: 'a>(p: &Palette, now: u32, rest: bool) -> Element<'a, Message> {
+    let (mut ahead, mut done, mut hole) = (String::new(), String::new(), String::new());
     for i in 0..ROUNDS {
         let x = 8.0 + ROUND * i as f32;
-        let _ = match i {
-            _ if i < now || i == now && rest => write!(s, r#"<circle cx="{x}" cy="8" r="6" fill="{}"/>"#, p.accent),
-            _ if i == now => write!(s, r#"<circle cx="{x}" cy="8" r="5" fill="{}" stroke="{}" stroke-width="2.5"/>"#, p.plate, p.accent),
-            _ => write!(s, r#"<circle cx="{x}" cy="8" r="6" fill="{}"/>"#, p.slit),
-        };
+        if i < now {
+            let _ = write!(done, r#"<path d="M{x} 2Q{} 7 {} 2V14Q{} 9 {x} 14Z"/>"#, x + 13.0, x + ROUND, x + 13.0);
+        }
+        match i {
+            _ if i == now && !rest => {
+                dot(&mut done, x, 8.0, 6.25);
+                dot(&mut hole, x, 8.0, 3.75);
+            }
+            _ => dot(if i <= now { &mut done } else { &mut ahead }, x, 8.0, 6.0),
+        }
     }
-    picture(&s, ROUND * ROUNDS as f32 - 10.0, 16.0)
+    let part = |s: &str, color| picture(s, ROUND * ROUNDS as f32 - 10.0, 16.0, color);
+    stack![part(&ahead, p.slit), part(&done, p.accent), part(&hole, p.plate)].into()
 }
 
 /// Over its cell in the bar.
@@ -190,7 +206,7 @@ pub fn pop<'a, Message: Clone + 'a>(v: &ClockPopView, on: impl Fn(Hand) -> Messa
     };
     let plate = container(Space::new()).width(Length::Fill).height(Length::Fill).style(filled(p.plate, size::CELL));
     let sheet = container(plate).width(Length::Fill).height(Length::Fill).padding(crate::readout::RIM).style(filled(p.ground, size::CELL + crate::readout::RIM));
-    let clock = container(view(p, 0, &v.clock, 0.0, |_| 0.0, on)).padding(Padding {
+    let clock = container(view(p, 0, &v.clock, None, |_| 0.0, on)).padding(Padding {
         top: POP_PAD.top + crate::readout::RIM,
         left: POP_PAD.left + crate::readout::RIM,
         ..Padding::ZERO
