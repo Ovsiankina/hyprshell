@@ -19,7 +19,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | bar: muted speaker and mic | no | the values are in `State::controls` while `pactl` is listened to; a sign needs a place and that listener |
 | bar: network and bluetooth | works | connected or not; strength is in `net.rs`, not drawn |
 | bar: keyboard layout | core | `layout.rs`; David has one layout |
-| bar: tray | core | `tray/` |
+| bar: tray | works | `tray/`; the arrow lists every program, the pin gives it a place |
 | run: apps, sub-actions, sums, units, commands, web, clipboard, emoji, `/` actions, scripts | works | `run.rs`, `apps/` |
 | run: preview of a clipboard image, hidden on public networks | core | `Clip::hidden`; the picture is listed by its size |
 | run: `/konachanwallpaper`, seasonal osu! pictures | no | a script in `~/.config/hyprshell/actions/` can do it |
@@ -29,7 +29,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | notifications: groups, swipe, copy | core | `view::note_groups`, `Notes::grab`, `Note::copy` |
 | notifications: pictures and links in the text | no | the design's card has none |
 | control: sliders, internet, bluetooth, audio, mic, night light, night mode, awake, quiet | works | `controls.rs`, `little.rs` |
-| control: power profile, game mode, anti-flashbang buttons | core | the commands work |
+| control: power profile, game mode, anti-flashbang buttons | works | |
 | control: captive portal, details | core | `little::Hand::Portal`, `Details` |
 | control: uptime, buttons for reload, settings, session | no | `hyprshellctl reload`, `quit`; uptime is in the system card |
 | control: reorder and resize the buttons | no | the design's order is fixed |
@@ -92,7 +92,7 @@ Most used first, as far as the keybinds tell.
 | clipboard history (Super+V), emoji (Super+E) | run, as two more kinds of result | capture stays with `wl-paste` and `cliphist` |
 | OCR, OCR and translate, image search (Super+Shift+T, U, A) | snip, as more actions on a box | image search uploads the picture to a public host |
 | volume and brightness popup (OSD), brightness keys | none | the keys would call `hyprshellctl` |
-| system tray | the bar's status cell | no tray in the design at all |
+| system tray | the bar's tray cell | designed 2026-12-29, built |
 | weather | the bar has the cell, no source | Quickshell asks `wttr.in` for Lausanne every 30 min |
 | media popup (all players, seek, cover), clicks on the media cell | bar's media cell | the design shows the title only |
 | wallpaper picker with thumbnails, random wallpaper | control's `wallpaper` button | |

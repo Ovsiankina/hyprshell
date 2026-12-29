@@ -1,16 +1,46 @@
 //! Where a surface takes the pointer. A surface that holds one of these
 //! takes clicks only inside them; everywhere else they fall through to
 //! whatever is below. Lay it over a control in a `stack!`.
+//!
+//! It asks for a frame when the pointer comes or goes: a `button` of iced
+//! forgets how it looks with every message, and then asks for none itself.
 
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
-use iced::advanced::widget::{Operation, Tree, Widget};
-use iced::{Element, Length, Rectangle, Size, mouse};
+use iced::advanced::widget::{Operation, Tree, Widget, tree};
+use iced::advanced::{Clipboard, Shell};
+use iced::{Element, Event, Length, Rectangle, Size, mouse};
 use iced_exwlshell::{InputRegionActions, IntoRegionAction};
 
 pub struct Hit;
 
 impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Renderer> for Hit {
+    fn tag(&self) -> tree::Tag {
+        tree::Tag::of::<bool>()
+    }
+
+    /// Whether the pointer is over it.
+    fn state(&self) -> tree::State {
+        tree::State::new(false)
+    }
+
+    fn update(
+        &mut self,
+        tree: &mut Tree,
+        _event: &Event,
+        layout: Layout<'_>,
+        cursor: mouse::Cursor,
+        _renderer: &Renderer,
+        _clipboard: &mut dyn Clipboard,
+        shell: &mut Shell<'_, Message>,
+        _viewport: &Rectangle,
+    ) {
+        let is = cursor.is_over(layout.bounds());
+        if std::mem::replace(tree.state.downcast_mut::<bool>(), is) != is {
+            shell.request_redraw();
+        }
+    }
+
     fn size(&self) -> Size<Length> {
         Size::new(Length::Fill, Length::Fill)
     }

@@ -5,6 +5,7 @@
 use crate::face::Face;
 use crate::grain::{self, Grain};
 use crate::lettering::{chip, ink, words};
+use crate::link::link;
 use hyprshell_core::controls::Line;
 use hyprshell_core::grain::Grid;
 use hyprshell_core::theme::{Palette, text as type_};
@@ -51,6 +52,12 @@ pub fn slider<'a, Message: Clone + 'a>(
     }
 }
 
+/// The value of a row that is on or off.
+pub fn switch<'a, Message: 'a>(p: &Palette, on: bool) -> Element<'a, Message> {
+    let word = words(if on { "on" } else { "off" }.into(), type_::TEXT, type_::OPTION, ink(p.ink));
+    row![link(p, on), word].spacing(8.0).align_y(Vertical::Center).into()
+}
+
 /// The dots of a row alone, as a control: as many columns as fit into
 /// `width`, reaching `at` 0 to 1.
 pub fn dots<'a, Message: 'a>(
@@ -65,14 +72,3 @@ pub fn dots<'a, Message: 'a>(
     grain::slider(Grain::new(p, slot, Grid::row(width), at, muted), ROW - 2.0, on_slide, on_step)
 }
 
-/// The dots under the name the dashed line had, for the one slider of the
-/// lock, which is a process of its own: slot 0, never muted.
-pub fn dash<'a, Message: 'a>(
-    p: &Palette,
-    width: f32,
-    at: f32,
-    on_slide: impl Fn(f32) -> Message + 'a,
-    on_step: impl Fn(f32) -> Message + 'a,
-) -> Element<'a, Message> {
-    dots(p, 0, width, at, false, on_slide, on_step)
-}

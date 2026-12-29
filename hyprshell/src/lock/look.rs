@@ -6,17 +6,18 @@
 //! readings, the plates (cut at the rail), the shapes that break up (in a
 //! layer nothing moves), the column, the emblem.
 
-use super::dots::Dots;
+use super::dots::{Dots, FLAT};
 use super::{Message, Stroke};
 use crate::bar::trace;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
-use crate::lettering::{chip, faded, faded_rgba, icon, ink, known_width, small, words};
+use crate::lettering::{caption, chip, faded, faded_rgba, icon, ink, known_width, small, words};
 use crate::options;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
+use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::lock::place::{self, BEAT_PITCH, CELL_GAP, MODE, NOTCH, PASSWORD, PLAYER, Place, RAIL};
 use hyprshell_core::lock::readings::{Reading, Vitals};
 use hyprshell_core::lock::{Glitch, LockView, ShapeView, Sheet};
@@ -55,6 +56,10 @@ pub struct Scene<'a> {
     pub mode: &'static str,
     /// The output as it was just before the lock, under the dots.
     pub still: Option<&'a Arc<Frozen>>,
+    /// The ground comes as dots: there was a still for them to grow over.
+    pub dots: bool,
+    /// The one output with the field, the day and night button and the emblem.
+    pub field: bool,
     pub vitals: &'a Vitals,
     pub player: Option<&'a Player>,
 }
@@ -154,13 +159,6 @@ fn shapes<'a>(all: &[ShapeView], shift: f32, p: &Palette, alpha: f32) -> iced::w
         row = row.push(pin(shape(one, p, alpha)).x(one.x + shift));
     }
     row
-}
-
-/// A tab above the plate: uppercase, a little apart, on `swirl-3`.
-fn caption<'a>(text: &str, slot: u32, p: &Palette) -> Element<'a, Message> {
-    let letters = text.to_uppercase().chars().map(|c| words(c.to_string(), type_::TEXT, type_::CAPTION, ink(p.on_swirl_3)).into()).collect::<Vec<_>>();
-    let line = container(iced::widget::Row::with_children(letters).spacing(0.6)).padding(Padding::from([1.0, 12.0]));
-    Face::new(line).plate(chip(slot, p.swirl[2])).into()
 }
 
 /// One reading: its name and its value, its heartbeat, a line below.
@@ -269,7 +267,7 @@ fn player<'a>(m: &Player, width: f32, at: (f32, f32), p: &Palette, screen: Size,
         _ => String::new(),
     };
     let line: Element<'a, Message> = match m.at {
-        Some(part) => options::dash(p, 498.0 - shrink, part, Message::Seek, Message::SeekBy),
+        Some(part) => options::dots(p, 0, 498.0 - shrink, part, false, Message::Seek, Message::SeekBy),
         None => Space::new().width(498.0 - shrink).height(30.0).into(),
     };
     stack![
@@ -289,7 +287,7 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     let (v, p) = (s.v, s.palette);
     let a = v.parts;
     let cells = s.vitals.readings();
-    let pl: Place = place::place(w, h, cells.len(), s.player.is_some());
+    let pl: Place = place::place(w, h, cells.len(), s.player.is_some(), s.field);
     let (lx, lw, right, top) = (pl.lx, pl.lw, pl.right, pl.top);
     let big = [size::CORNER_X, size::CORNER_Y];
     let none = [0.0; 2];
@@ -297,13 +295,13 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
 
     // The ground: over the still while its dots grow; on the way out it
     // closes in to the column and leaves with it.
-    let lift = -a.column * h;
+    let (left, cut) = (a.part * lx, a.part * (w - lx - lw));
     let ground: Element<'a, Message> = match v.sheet {
-        Sheet::Dots { t_ms } => shader(Dots { ground: p.ground, t_ms }).width(w).height(h).into(),
-        Sheet::Flat => {
-            let (left, cut) = (a.part * lx, a.part * (w - lx - lw));
-            pin(slab(p.ground, w - left - cut, h)).x(left).y(if v.leaving { lift } else { 0.0 }).into()
+        Sheet::Dots { t_ms } => {
+            let t_ms = if s.dots { t_ms } else { FLAT };
+            shader(Dots { ground: p.ground, t_ms, away: [left, cut, a.ground * h] }).width(w).height(h).into()
         }
+        Sheet::Flat => pin(slab(p.ground, w - left - cut, h)).x(left).y(-a.ground * h).into(),
     };
     let still: Element<'a, Message> = match s.still.filter(|_| matches!(v.sheet, Sheet::Dots { .. })) {
         Some(frozen) => {
@@ -330,14 +328,14 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         half: s.swirl == SwirlMode::Screen,
     };
     let rail = |slot, height, radii| shader(Plate { slot, color: p.plate, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }).width(RAIL).height(height);
-    let title = container(words("locked".into(), type_::LETTERING, type_::TITLE, ink(p.ink))).width(lw - 2.0).height(NOTCH - 2.0 * RAISE).align_x(Horizontal::Right).center_y(NOTCH - 2.0 * RAISE);
+    let title = container(words("locked".into(), type_::LETTERING, type_::TITLE, faded(p.ink, 1.0 - a.title))).width(lw - 2.0).height(NOTCH - 2.0 * RAISE).align_x(Horizontal::Right).center_y(NOTCH - 2.0 * RAISE);
     let column = stack![
         pin(rail(10, (h * 0.82).round(), [none, none, none, [RAIL, size::CORNER_Y]])).x(0.0),
         pin(rail(11, h - 38.0, [none, [RAIL, size::CORNER_Y], none, none])).x(RAIL + lw).y(38.0),
         pin(slab(p.plate, lw, h)).x(RAIL),
-        pin(shader(window(0, [none, none, big, big], [0.0, 0.0, a.swirl_top * top, 0.0])).width(lw).height(top)).x(RAIL),
+        pin(shader(window(0, [none, none, big, big], [0.0, 0.0, a.swirl_top * top, 0.0]).cut(Kind::Slash, End::Down)).width(lw).height(top)).x(RAIL),
         pin(title).x(RAIL).y(top),
-        pin(shader(window(1, [big, big, none, none], [a.swirl_bottom * below, 0.0, 0.0, 0.0])).width(lw).height(below)).x(RAIL).y(top + NOTCH),
+        pin(shader(window(1, [big, big, none, none], [a.swirl_bottom * below, 0.0, 0.0, 0.0]).cut(Kind::Two, End::Up)).width(lw).height(below)).x(RAIL).y(top + NOTCH),
     ]
     .width(lw + 2.0 * RAIL)
     .height(h);
@@ -408,19 +406,24 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     }
     let slid = -a.plates[0] * password_w;
     let mut hang = stack![Space::new().width(Length::Fill).height(Length::Fill)];
-    hang = hang.push(pin(password).x(slid).y(pl.password - floor));
+    if s.field {
+        hang = hang.push(pin(password).x(slid).y(pl.password - floor));
+    }
     if let (Some(m), Some(y)) = (s.player, pl.player) {
         let width = PLAYER.0 - pl.shrink;
         let x = -a.plates[1] * width;
         let units = [content(1), content(2), content(3)];
         hang = hang.push(pin(player(m, width, (right + x, y), p, screen, units)).x(x).y(y - floor));
     }
-    hang = hang.push(pin(captions).x(44.0 + slid).y(pl.password - floor - 10.0 - 24.0));
-    // Last, because it is never empty.
-    hang = hang.push(pin(mode).x(-a.plates[2] * MODE.0).y(pl.mode - floor));
+    if s.field {
+        hang = hang.push(pin(captions).x(44.0 + slid).y(pl.password - floor - 10.0 - 24.0));
+        hang = hang.push(pin(mode).x(-a.plates[2] * MODE.0).y(pl.mode - floor));
+    }
+    // The last layer of a clipped part is never empty.
+    hang = hang.push(slab(Rgba { a: 0.0, ..p.plate }, 1.0, 1.0));
 
     // Shapes that break up do so where they stood: nothing here moves.
-    let broken: Element<'a, Message> = match v.broken.is_empty() {
+    let broken: Element<'a, Message> = match v.broken.is_empty() || !s.field {
         true => Space::new().into(),
         false => {
             let row = shapes(&v.broken, place::shift(v.broken.len(), pl.fit), p, 1.0);
@@ -437,11 +440,11 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         pin(readings).x(right + 35.0).y(top + NOTCH + 14.0 + 6.0 * pl.pitch + 16.0),
         pin(container(hang).width(w - right).height(h - floor).clip(true)).x(right).y(floor),
         pin(broken).x(right + 38.0).y(pl.password + 16.0),
-        pin(column).x(lx - RAIL).y(lift),
+        pin(column).x(lx - RAIL).y(-a.column * h),
     ]
     .width(Length::Fill)
     .height(Length::Fill);
-    if let Some(emblem) = &v.emblem {
+    if let Some(emblem) = v.emblem.as_ref().filter(|_| s.field) {
         all = all.push(pin(crate::mark::view(emblem, p)).x(w - 72.0 - 232.0 - MARGIN).y(h - 64.0 - 96.0 - MARGIN));
     }
     all.into()

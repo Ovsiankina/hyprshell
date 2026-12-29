@@ -12,7 +12,7 @@ built, or whose place is known, and whose look is not.
   before the design and differs in places. **A few of those are questions for
   you;** they are in bold. The rest is for whoever builds them.
 
-The lock screen is not here: it has its own design and is being built.
+The lock screen is not here: it has its own design and is built.
 
 **How to use part 1.** Take one row at a time. "Shows" is all the data there is,
 with honest sizes: design for the longest one, not for the example. "Ready" is for
@@ -466,13 +466,8 @@ Nothing of this is drawn yet.
 | [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
 | [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
 | [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
-| [d](#d-tray-icons) | tray: icons | `specs/bar-popups.md` |
-| [e](#e-tray-menu) | tray: menu | `specs/bar-popups.md` |
-| [f](#f-tray-tooltip) | tray: tooltip | `specs/bar-popups.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-| [i](#i-notifications-grouped-by-app) | notifications grouped by app | `specs/control.md` |
-| [j](#j-three-buttons-power-game-mode-anti-flash) | buttons: power, game mode, anti-flash | `specs/control.md` |
 | [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
 | [l](#l-stopwatch-page) | stopwatch page | `specs/agenda.md` |
 | [m](#m-who-answers-backend-and-model) | ask: who answers, which model | `specs/ask.md` |
@@ -483,15 +478,15 @@ Nothing of this is drawn yet.
 | [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
-| [u](#u-warning-line-in-the-quit-menu) | quit menu: warning line | `specs/quit.md` |
-| [v](#v-hibernate-and-firmware-in-the-quit-menu) | quit menu: hibernate, firmware | `specs/quit.md` |
 | [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
 | [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`), and updates as two counts with icons
-(`specs/bar.md`). The cut ends of the paint are built: CLAUDE.md, "The cuts of
-the paint". So are the sliders made of dots: CLAUDE.md, "The new slider".
+VS Code (`specs/app-colors.md`). The tray and the updates' icons are built (CLAUDE.md,
+"The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
+the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
+with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
+menu as designed".
 
 **Works today, and the design wants it otherwise:**
 
@@ -499,11 +494,8 @@ the paint". So are the sliders made of dots: CLAUDE.md, "The new slider".
   fires at once; only the two top ones (`specs/corners.md`);
 - the battery: warnings at 20% and 5%, a countdown and then hibernate, instead of
   25 and 15% and a suspend at 5% (`specs/battery.md`);
-- a click on the window's name or the left swirl opens ask today; the design says
-  that nothing in the bar opens run or ask (`specs/bar.md`);
 - the wheel on the bar: five points a step, light on the left half and volume on
-  the right one, on the whole strip; and a hiding bar goes after 350 ms and stays
-  with an open panel (`specs/bar.md`).
+  the right one, on the whole strip (`specs/bar.md`).
 
 ## a. Volume and light popup
 
@@ -655,96 +647,6 @@ cannot go.
   the widget. The first real password goes through it that day: it was only tried
   with stand-ins.
 
-## d. Tray icons
-
-- **Design:** `specs/bar-popups.md`: icons in one ink, 24px apart; an arrow lists
-  every program.
-- **Differs, or is not said:**
-  - who has a place in the bar is `[bar] tray` and the pin in the list: neither is
-    in the core;
-  - a colored icon becomes one ink through its lightness, or a letter: not built,
-    iced tints SVGs only;
-  - with the list open each row says a name and a state, which is the tooltip's text
-    (see f).
-  - Not said: a mark laid over an icon.
-
-The icons programs put in a tray (Steam, a VPN, a chat). Quickshell has them in the
-bar.
-
-- **Shows:** a list in the order the programs came. One today on this machine; 1
-  to 8 is usual; the core takes 64. For each: an icon, or none; a small mark laid
-  over it (rare); a special icon for "look here", or none; quiet, active or needs
-  attention; a name (`steam`, up to 80 characters) and a title (up to 120, often
-  empty); whether it has a menu, and whether it has only that.
-- **Lets you:** left button: what the program does, or its menu when it does
-  nothing; middle: its second action; right: its menu; wheel: sent to the program.
-  Quickshell: left, right and a tooltip. It also has an arrow button with the
-  icons kept out of the bar (only `Fcitx` in your config), and pin and unpin in
-  each menu. That split is not built: say whether you want it.
-- **States:** none; a few; more than fit beside the cells; an item without an icon;
-  one that needs attention, with and without an icon for it; quiet ones
-  (Quickshell could hide them, you have that off); the one whose menu is open.
-  An icon may change at any time, also quickly.
-- **Limits:** at most about 24px in a bar of 32. Most icons are in the program's
-  own colors and cannot be tinted; some are one-color SVGs and can. So: their
-  colors, or a tint for those that allow it? A one-color version of the others
-  needs a small shader. The bar is on every monitor, and so are the icons.
-- **Lives:** in the bar. **Nearest part:** its status cell, right end
-  (`specs/bar.md`).
-- **Ready:** `Tray`, `Item` (`press`, `shown`, `name`), `Icon`, `Order` in
-  `hyprshell-core/src/tray/mod.rs`; `State::tray`; `Message::TrayOrder`. The
-  switch is `hosts_tray` in `view.rs`.
-
-## e. Tray menu
-
-- **Design:** `specs/bar-popups.md`: rows like those of the readout.
-- **Differs, or is not said:**
-  - the reference shows short menus of one level. **Not said:** a level inside a
-    level, a check or a radio mark, a row that is off, a menu longer than the
-    screen. The core has all four.
-- **Shows:** the rows of the open level. Usually 4 to 12, 20 to 30 in chat and VPN
-  programs, up to three levels seen (the core allows 1000 rows and nine levels).
-  For each: a label up to 120 characters, as the program wrote it, in any
-  language and with capitals (`Start at login`); on or greyed out; a dividing
-  line; a check or a radio mark, on, off or half; an icon (few have one); whether
-  it opens another level.
-- **Lets you:** pick a row (the program acts, the menu closes, for checks too);
-  open a level; go back; close. In Quickshell a level takes the place of the list,
-  with a `back` row on top; right click or the mouse's back button goes back; a
-  click outside closes.
-- **States:** closed; open at any level; no rows at all; rows change while it is
-  open; the program quits (it closes); mixed rows, with and without icons and
-  marks. There is no loading state: it comes when the program has answered, at
-  once as a rule, never when it hangs.
-- **Limits:** it cannot be in the bar's surface. Levels that fly out sideways
-  need a surface wide enough for all of them; a list that is replaced needs only a
-  changing height. More rows than fit need a scroll. Closing on a click elsewhere
-  needs a surface over the whole screen, or the keyboard for Esc, or the pointer
-  leaving. `lowercase everywhere` against labels of other programs is your call.
-- **Lives:** `top` or `overlay`, above the icon. One menu at a time.
-- **Nearest part:** the little menus of the control menu (`specs/control.md`), and
-  the readout for its place above the bar.
-- **Ready:** `Menu` (`shown`, `path`), `Row`, `Toggle` in
-  `hyprshell-core/src/tray/menu.rs`; `Order::{Click, Under, Back, Close}`;
-  `State::tray.menu`.
-
-## f. Tray tooltip
-
-- **Design:** `specs/bar-popups.md`: the pointer shows the name and what the program
-  says.
-- **Differs, or is not said:**
-  - Not said: how a text of up to 500 characters is cut.
-- **Shows:** a name (up to 120 characters: `Steam`) and a text (up to 500, one
-  line, often empty). Quickshell writes `name • text`.
-- **Lets you:** nothing; it is there while the pointer rests on an icon.
-- **States:** a name only; a name and a long text; no text at all (possible, not
-  seen); the text changes while it shows.
-- **Limits:** needs a surface of its own above the bar. Does it arrive with a
-  motion or at once?
-- **Lives:** `top`, above the icon, no input.
-- **Nearest part:** the readout of a vital (`specs/vitals.md`).
-- **Ready:** `Item::name()`, `Item::tooltip` in `hyprshell-core/src/tray/mod.rs`.
-
 ## g. Wallpaper picker
 
 - **Design:** `specs/wallpaper-menu.md`: slats under a field.
@@ -823,68 +725,6 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 - **Ready:** `OskView`, `KeyView`, `Hand`, the switch `shown()` in
   `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
   are not in the data. Missing: the role and the widget.
-
-## i. Notifications grouped by app
-
-- **Design:** `specs/control.md` for the list, `specs/notifications.md` for the cards.
-- **Differs, or is not said:**
-  - programs with something urgent come first, then the newest; the core sorts by
-    the newest only;
-  - a folded card shows the newest note in full, its cross takes all of them;
-  - 200 are kept, the core keeps 100;
-  - on screen a program that speaks again changes its own card, with a count: not
-    built.
-- **Shows:** one group per app, the one that spoke last on top. The app's name (up
-  to 40 characters, cut to 160px); how many notes (1 to 100, and 100 in all
-  groups together); whether one of them is urgent; open or folded. Each note as
-  today: app, `now` or `14:05`, title up to 120 characters, text up to 500, one
-  action or none.
-- **Lets you:** fold and unfold a group, dismiss a whole one, and everything a
-  note can do today. Quickshell: right click unfolds, middle click dismisses the
-  group, dragging a folded group dismisses it. No keys.
-- **States:** no notes; a group of one; a folded group (how many of its notes stay
-  in sight?); a long unfolded one; one with an urgent note; an app without a name.
-  After a restart every group is folded and old notes have no action. Notes of
-  earlier days show only the hour: must the day appear?
-- **Limits:** a group cannot fade as a whole.
-- **Lives:** in the control menu's list, perhaps the cards too.
-- **Nearest part:** that list (`specs/control.md`, `specs/notifications.md`).
-- **Ready:** `GroupView`, `note_groups(&State)` in `hyprshell-core/src/view.rs`;
-  `Notes::{groups, fold, dismiss_app}` in `hyprshell-core/src/notify/model.rs`.
-  Missing: `note_groups` in `ControlView`, the touches, the drawing.
-
-## j. Three buttons: power, game mode, anti-flash
-
-- **Design:** `specs/control.md`: six rows, with icons for all three.
-- **Differs, or is not said:**
-  - the first is called `saver`; `performance` alone fills the button; an arrow
-    opens the three with the time each would last, and `saver below 20%`: not built;
-  - **game mode is more than the core's:** also the paint at rest, quiet and the
-    performance profile, a menu of what belongs to it, and a start with a game;
-  - **anti-flash is another thing than the core's:** a shade over a bright window,
-    measured from a capture, not a shader of Hyprland. What is built has to be
-    replaced.
-
-Quickshell has them in its right sidebar. `hyprshellctl profile next`, `gamemode`
-and `flashbang` do them today.
-
-- **Shows:** for each, on (filled with the accent) or off. Power has a second line:
-  `power saver`, `balanced` or `performance`, and is on when it is not balanced.
-  The names are working names, and **no icons exist** for the three.
-- **Lets you:** a click on power goes to the next profile, one on the others
-  switches them.
-- **States:** power: not known yet (empty line); no daemon, which is this machine
-  today (a click does nothing); known. The others: on or off, at once, and back
-  if Hyprland refuses.
-- **Limits:** the buttons stand in four rows of 2, 2, 3 and 4 in 320px, with no
-  free place. A fifth row (46px and a gap of 8) takes its room from the
-  notifications, or the rows are arranged anew. A name is never cut, a second
-  line is.
-- **Lives:** in the control menu. **Nearest part:** its buttons
-  (`specs/control.md`).
-- **Ready:** `Tile::{PowerProfile, GameMode, Flashbang}` in
-  `hyprshell-core/src/controls.rs`: listed in `Tile::ROWS` they show and work.
-  Icons go into `hyprshell/src/control.rs`.
 
 ## k. Pomodoro page
 
@@ -1098,51 +938,6 @@ The assistant is told to write plain text today.
 - **Lives:** in the bar. **Nearest part:** the updates cell.
 - **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
   `ViewModel::layout`.
-
-## u. Warning line in the quit menu
-
-- **Design:** `specs/quit.md`: a caption on `swirl-3`, and the entry asks `sure?`.
-- **Differs, or is not said:**
-  - what runs comes from logind's inhibitors as well, by name; the core knows
-    package managers and downloads only.
-
-One of the shell's cards says it today while the menu is open.
-
-- **Shows:** 0 to 2 lines: `your package manager is running`, `a download may be in
-  progress`.
-- **Lets you:** nothing.
-- **States:** none, one, both. They come a moment after the menu opens: does the
-  menu grow, or is their place kept?
-- **Limits:** the card is 612 x 306 with five rows of 44px and no free line. Red is
-  for critical load only.
-- **Lives:** in the quit menu. **Nearest part:** the small line of its selected
-  row (`unsaved work is lost`).
-- **Ready:** `QuitView::warnings` is filled already; `Warning::text()` in
-  `hyprshell-core/src/session.rs`. When it is drawn, the card goes
-  (`State::quit_warned`).
-
-## v. Hibernate and firmware in the quit menu
-
-- **Design:** `specs/quit.md`: seven entries with icons, `hibernate` and `firmware`
-  among them.
-- **Differs, or is not said:**
-  - what the machine cannot do is left out: the core does not ask logind yet. Here
-    that is `hibernate`.
-
-`hyprshellctl session hibernate` and `session firmware` do them today.
-
-- **Shows:** two more rows: `hibernate`, with `windows stay where they are`, and
-  `restart to firmware`, with `every window closes`.
-- **Lets you:** what the other rows do.
-- **States:** selected or not. Hibernating is impossible on this machine today,
-  because it has no swap: is such a row left out or dimmed? The core does not ask
-  yet.
-- **Limits:** in Slate Grid at 30px `restart to firmware` takes about 440px and
-  runs into the small text on the right. Two more rows make the card 394px high.
-- **Lives:** in the quit menu. **Nearest part:** its rows (`specs/menu-list.md`).
-- **Ready:** add `Action::{Hibernate, Firmware}` to `Action::ALL` in
-  `hyprshell-core/src/session.rs`. The size of the card in
-  `hyprshell/src/quit.rs` is fixed for five.
 
 ## w. Clock and date over a picture
 

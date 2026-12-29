@@ -115,9 +115,9 @@ pub fn panels(vm: &ViewModel, name: &str) -> Vec<(String, Rect)> {
     for r in vm.run.iter().filter(|r| r.output == name) {
         all.extend(run::boxes(r).map(|(name, b)| (name, Rect { x: b.x + (w - run::SIZE.0 as i32) / 2, ..b })));
     }
-    if vm.quit.as_ref().is_some_and(|q| q.output == name) {
-        let (wide, tall) = (quit::SIZE.0 as i32, quit::SIZE.1 as i32);
-        all.push(("quit menu", Rect { x: (w - wide) / 2, y: quit::top(h as u32), w: wide, h: tall }));
+    if let Some(q) = vm.quit.as_ref().filter(|q| q.output == name) {
+        let (wide, tall) = quit::size(q.entries.len());
+        all.push(("quit menu", Rect { x: (w - wide as i32) / 2, y: quit::top(h as u32, tall), w: wide as i32, h: tall as i32 }));
     }
     for g in vm.game.iter().filter(|g| g.output == name) {
         all.extend(g.cards.iter().map(|((x, y), card)| {

@@ -22,11 +22,15 @@ pub enum Place {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Peek {
     pub shown: bool,
+    /// Nothing keeps it any more: it goes then, in shell time.
+    pub until: Option<Duration>,
     pub motion: BarMotion,
 }
 
 /// Super shows the bars after this long, as in Quickshell: a shortcut does not.
 const HELD: Duration = Duration::from_millis(240);
+/// The bar stays this long after the last reason to be there.
+const LINGERS: Duration = Duration::from_millis(350);
 /// A corner that has just appeared under a pointer at rest was not pointed at.
 const REST: Duration = Duration::from_millis(400);
 
@@ -46,15 +50,16 @@ impl State {
         self.peek_at = down.then_some(self.now + HELD);
     }
 
-    /// When a held Super shows the bars, in shell time.
+    /// When a held Super shows the bars, or one of them goes, in shell time.
     pub(crate) fn peek_next(&self) -> Option<Duration> {
-        self.peek_at.filter(|at| self.config.bar.autohide && self.visible && *at > self.now)
+        let shows = self.peek_at.filter(|at| self.bar_hides() && self.visible && *at > self.now);
+        self.peeks.values().filter_map(|p| p.until).chain(shows).min()
     }
 
     /// Show and hide the bars that hide by themselves. Called before every
     /// view-model.
     pub fn settle_bars(&mut self) {
-        if !self.config.bar.autohide {
+        if !self.bar_hides() {
             // Those that were away come as they do at start.
             if !self.peeks.is_empty() && self.visible {
                 self.bar = BarMotion::opening(self.now, self.config.motion.pace());
@@ -66,9 +71,14 @@ impl State {
         let (now, pace) = (self.now, self.config.motion.pace());
         self.peeks.retain(|name, _| self.monitors.contains_key(name));
         for name in self.monitors.keys() {
-            let wanted = self.bar_wanted(name);
+            let (possible, held) = self.bar_wanted(name);
             // From the bar that stands, when this was just turned on.
-            let peek = self.peeks.entry(name.clone()).or_insert(Peek { shown: true, motion: self.bar });
+            let peek = self.peeks.entry(name.clone()).or_insert(Peek { shown: true, until: None, motion: self.bar });
+            peek.until = (possible && peek.shown && !held).then(|| peek.until.unwrap_or(now + LINGERS));
+            let wanted = possible && (held || peek.until.is_some_and(|until| now < until));
+            if !wanted {
+                peek.until = None;
+            }
             if peek.shown != wanted {
                 peek.shown = wanted;
                 match wanted {
@@ -83,21 +93,24 @@ impl State {
         }
     }
 
-    /// The pointer is there, or a menu is open on this monitor.
-    fn bar_wanted(&self, name: &str) -> bool {
+    /// Whether the bar can be there at all, and whether something keeps it: the
+    /// pointer, or a menu that is open on this monitor.
+    fn bar_wanted(&self, name: &str) -> (bool, bool) {
         let pointed = [Place::Edge, Place::Bar].iter().any(|place| self.bar_under.contains(&(name.to_string(), *place)));
         let menu = self.sides.values().any(|p| p.open && p.output == name)
             || self.run.as_ref().is_some_and(|r| r.open && r.output == name)
             || self.quit.as_ref().is_some_and(|q| q.open && q.output == name)
             || self.game.as_ref().is_some_and(|g| g.open && g.output == name)
-            || self.readout.as_ref().is_some_and(|r| r.output == name);
-        self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen) && (pointed || menu || self.peek_at.is_some_and(|at| self.now >= at))
+            || self.readout.as_ref().is_some_and(|r| r.output == name)
+            || self.tray_pop.as_ref().is_some_and(|p| p.output == name);
+        let possible = self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen);
+        (possible, pointed || menu || self.peek_at.is_some_and(|at| self.now >= at))
     }
 
     /// The bar of a monitor as it is now: whether it has its cells, and its
     /// motion. `None` while it is away.
     pub(crate) fn bar_on(&self, name: &str) -> Option<(bool, BarMotion)> {
-        let (shown, motion) = match self.config.bar.autohide {
+        let (shown, motion) = match self.bar_hides() {
             true => self.peeks.get(name).map(|p| (p.shown, p.motion))?,
             false => (self.visible, self.bar),
         };
@@ -106,7 +119,7 @@ impl State {
 
     /// The monitors whose bottom edge feels the pointer.
     pub(crate) fn edges(&self) -> impl Iterator<Item = &String> {
-        let on = self.visible && self.config.bar.autohide;
+        let on = self.visible && self.bar_hides();
         self.monitors.iter().filter(move |(_, m)| on && !m.fullscreen).map(|(name, _)| name)
     }
 
@@ -148,6 +161,8 @@ mod tests {
         s.monitor_added("DP-3", (3440, 1440));
         s.config.bar.autohide = true;
         vm(&mut s, 0);
+        vm(&mut s, 350);
+        vm(&mut s, 60);
         s
     }
 
@@ -178,6 +193,28 @@ mod tests {
     }
 
     #[test]
+    fn it_waits_a_moment_for_the_pointer_to_come_back() {
+        let mut s = state();
+        s.bar_pointer("DP-3", Place::Edge, true);
+        vm(&mut s, 2000);
+        s.bar_pointer("DP-3", Place::Edge, false);
+        assert_eq!(vm(&mut s, 0).wake, Some(s.now + LINGERS));
+        assert_eq!(bars(&vm(&mut s, 349)), [("DP-3", true)]);
+        s.bar_pointer("DP-3", Place::Bar, true);
+        assert_eq!(vm(&mut s, 0).wake, None);
+        s.bar_pointer("DP-3", Place::Bar, false);
+        assert_eq!(bars(&vm(&mut s, 0)), [("DP-3", true)]);
+        assert_eq!(bars(&vm(&mut s, 349)), [("DP-3", true)], "it counts from the last time");
+        assert_eq!(bars(&vm(&mut s, 1)), [("DP-3", false)]);
+        // Hidden and covered do not wait.
+        s.bar_pointer("DP-3", Place::Edge, true);
+        vm(&mut s, 0);
+        vm(&mut s, 2000);
+        s.set_fullscreen_monitors(&["DP-3".to_string()]);
+        assert_eq!(bars(&vm(&mut s, 0)), [("DP-3", false)]);
+    }
+
+    #[test]
     fn it_leaves_in_60_ms_and_turns_around_without_a_jump() {
         let mut s = state();
         s.bar_pointer("DP-3", Place::Edge, true);
@@ -187,13 +224,15 @@ mod tests {
         s.bar_pointer("DP-3", Place::Bar, true);
         assert_eq!(bars(&vm(&mut s, 2000)), [("DP-3", true)]);
         s.bar_pointer("DP-3", Place::Bar, false);
-        assert_eq!(bars(&vm(&mut s, 0)), [("DP-3", false)]);
+        vm(&mut s, 0);
+        assert_eq!(bars(&vm(&mut s, 350)), [("DP-3", false)]);
         let half = vm(&mut s, 30).bars["DP-3"].rise;
         assert!((half - 0.5).abs() < 0.01, "{half}");
         s.bar_pointer("DP-3", Place::Edge, true);
         assert_eq!(vm(&mut s, 0).bars["DP-3"].rise, half);
         s.bar_pointer("DP-3", Place::Edge, false);
         vm(&mut s, 1000);
+        vm(&mut s, 350);
         assert_eq!(bars(&vm(&mut s, 60)), []);
     }
 
@@ -204,6 +243,7 @@ mod tests {
         assert_eq!(bars(&vm(&mut s, 0)), [("DP-2", true)]);
         s.close_side(Side::Right);
         vm(&mut s, 0);
+        vm(&mut s, 350);
         assert_eq!(bars(&vm(&mut s, 60)), []);
         s.open_quit("DP-3");
         assert_eq!(bars(&vm(&mut s, 0)), [("DP-3", true)]);
@@ -219,7 +259,8 @@ mod tests {
         assert_eq!(bars(&vm(&mut s, 1)), [("DP-2", true), ("DP-3", true)]);
         assert_eq!(vm(&mut s, 2000).wake, None);
         s.peek(false);
-        assert_eq!(bars(&vm(&mut s, 0)), [("DP-2", false), ("DP-3", false)]);
+        vm(&mut s, 0);
+        assert_eq!(bars(&vm(&mut s, 350)), [("DP-2", false), ("DP-3", false)]);
         s.peek(true);
         vm(&mut s, 100);
         s.peek(false);
@@ -250,7 +291,8 @@ mod tests {
         assert_eq!(bars(&vm(&mut s, 1000)).len(), 2);
         assert_eq!(vm(&mut s, 3000).bars["DP-2"].rise, 0.0);
         s.config.bar.autohide = true;
-        assert_eq!(bars(&vm(&mut s, 0)), [("DP-2", false), ("DP-3", false)], "on their way out");
+        vm(&mut s, 0);
+        assert_eq!(bars(&vm(&mut s, 350)), [("DP-2", false), ("DP-3", false)], "on their way out");
         assert_eq!(bars(&vm(&mut s, 60)), []);
         s.config.bar.autohide = false;
         let back = vm(&mut s, 0);

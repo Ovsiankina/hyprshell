@@ -165,7 +165,7 @@ impl Host {
     /// Blocking, for a few round trips on the session bus. Registers as a
     /// host: only call it while something shows the icons.
     pub fn connect() -> Result<Host, TrayError> {
-        Self::at(Address::session()?, crate::control::dry_run())
+        Self::at(Address::session()?, !crate::control::dry::session_allowed())
     }
 
     fn at(address: Address, dry: bool) -> Result<Host, TrayError> {

@@ -39,7 +39,7 @@ impl Side {
             Side::Left => vec![2, 1, crate::ask::QUESTIONS.len(), 0, 1],
             // Sliders, buttons, the line above the list, the list, the mark
             // in what is left, the agenda. No more notes fit than ten.
-            Side::Right => vec![3, 11, 1, notes.min(10), 0, 11],
+            Side::Right => vec![3, 15, 1, notes.min(10), 0, 11],
         }
     }
 

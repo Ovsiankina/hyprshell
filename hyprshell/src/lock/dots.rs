@@ -11,7 +11,13 @@ pub struct Dots {
     pub ground: Rgba,
     /// Of the design's 640 ms.
     pub t_ms: f32,
+    /// How much its left and its right edge closed in on the way out, and how
+    /// far it was lifted, in logical pixels.
+    pub away: [f32; 3],
 }
+
+/// With this time the sheet is flat.
+pub const FLAT: f32 = 640.0;
 
 impl<Message> shader::Program<Message> for Dots {
     type State = ();
@@ -57,7 +63,7 @@ impl shader::Primitive for Dots {
         let uniforms = Uniforms {
             ground: self.ground.premultiplied(),
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],
-            time: [self.t_ms, 0.0, 0.0, 0.0],
+            time: [self.t_ms, self.away[0] * s, self.away[1] * s, self.away[2] * s],
         };
         queue.write_buffer(&p.slot.0, 0, bytemuck::bytes_of(&uniforms));
     }

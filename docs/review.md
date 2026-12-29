@@ -9,7 +9,7 @@ design from him first, and where the new design and the code differ, is in
 
 ## State
 
-- 938 tests pass, 16 are ignored (they need a bus or a bench); the release build has no warnings.
+- 1006 tests pass, 17 are ignored (they need a bus or a bench); the release build has no warnings.
 - Every surface was opened on a test bench (a nested Hyprland, headless
   1920 x 1080 output) and looked at beside its reference picture.
 - **Nothing has run on the real monitors, the real session bus, a real
@@ -29,8 +29,8 @@ design from him first, and where the new design and the code differ, is in
 ## Look at these first: they act on the real machine and were never run for real
 
 - **Quit menu:** lock, sleep, log out, restart, shut down were only ever logged.
-  Lock and sleep end in hypridle's `lock_cmd`: Quickshell's lock until
-  `docs/binds.md` section 5 is done.
+  Lock is the shell's own lock screen; try that one first, by the list below.
+  Sleep and hibernate lock before they sleep.
 - **Run:** no app, command or web search was ever started for real.
 - **Game menu, system panel:** terminate, kill, send and nice were only tried on
   a `sleep` started for the test. Send and nice act at once, without asking.
@@ -78,15 +78,17 @@ Then:
 5. Lock again, type one wrong password, on purpose and only one. The caption
    must say `wrong password, 2 tries left`. Then the right one: it opens, and
    `faillock --user $USER` is empty again.
-6. While locked: caps lock (a caption must say `caps lock is on`: **this one
-   was never seen**, the bench cannot press that key), Escape (clears the
+6. While locked: caps lock (a caption must say `caps lock is on`), Escape (clears the
    field), a click on `night mode` and back (the shell follows when you are
    back in), a click on `unlock`.
 6a. The look, with music playing in any player: the player's plate must show
    title, artist, cover (or a piece of paint), and its three controls and the
    seek line must act on the player. Stop the player and lock again: the plate
    must be gone and the password plate must hang right above `night mode`.
-   The readings must be cpu, gpu and mem, with heartbeats that move.
+   The readings must be cpu, gpu, mem and temp, with heartbeats that move.
+   The password plate, `night mode` and the emblem are on the monitor that had
+   the focus; the other one has the clock, the readings and the player. Keys
+   count on both.
 6b. The motion, beside `docs/design/lock/lock-unlock.mp4`: dots from the
    bottom left, the column falls, the plates come out from under the rail, the
    swirls are uncovered last; letters land torn in red and cyan; a wrong word
@@ -201,18 +203,18 @@ end of a pomodoro, anti-flash, a click on the bar's name.
 - **Control menu:** awake at start, keys for the agenda, a wheel for the month;
   by command: power profile, game mode, anti-flash, pomodoro, stopwatch.
 - **Notifications** survive a restart. **Session:** `hyprshellctl session ...`,
-  hibernate and firmware, warnings while the quit menu is open, programs are
+  hibernate and firmware, what runs is named in the quit menu, programs are
   asked to end before the session does.
 - **Ask:** Claude as a second backend, models, kept conversations, a local Ollama
   that proposes changes and waits for your `/approve`.
-- **Also:** `song`, `keys`, `tray` (prints only), and a card when the config
+- **Also:** `song`, `keys`, `tray` (prints; the bar draws it, see "The bar and the tray"), and a card when the config
   cannot be used.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, password card, tray, cheatsheet, on-screen
+The volume popup, media popup, password card, cheatsheet, on-screen
 keyboard, wallpaper picker, translation card and the rest of
-`docs/to-design.md`. Off means off: no tray host, no polkit agent, no question
+`docs/to-design.md`. Off means off: no polkit agent, no question
 for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
 bench: neither name on the bus, no thread, no line in the log.
 
@@ -411,15 +413,12 @@ From the reports of the agents that built them.
 - The wheel is 120 a notch, negative for down, as Plasma sends it
 - `hyprshellctl tray` looks at the bus itself, not at the shell
 - In a dry run orders to a program are logged; reading and `AboutToShow` happen
-- No config keys: which icons are pinned is a question of the design. Cost: your list, one name, is not carried over
 - An item goes with its connection, or with the name it registered
 - 64 items, 1000 rows, 9 levels, labels of 120 and tooltips of 500 characters. Cost: a huge menu is cut without a sign
 
 **Not done or not seen**
 
-- Pins, an overflow, hiding quiet items
 - Beside Quickshell's watcher; with a Qt or an Electron program; with your one real item; on `dbus-broker`, which your session runs
-- The committed shell never ran it: one that was not committed did. No order went through the shell's loop
 - `ContextMenu`, a second action, overlay and attention icons of a real program. `opened` and `closed` are not sent
 - What it costs with real programs
 
@@ -558,7 +557,6 @@ From the reports of the agents that built them.
 - **The programs of all windows are asked to end (SIGTERM) before log out, restart, shut down and firmware,** up to 5 s. This reverses the ruling of the first review. Cost: one block in `App::session`
 - They are not asked to close their window, so one that would ask about unsaved work does not
 - The processes above the shell are spared
-- The warning is a card while the quit menu is open, and gets through quiet
 - `hyprshellctl session ...` does not look for warnings. Cost: a key can shut down during an update
 - The list is written 5 s after a change, without actions, pictures and passing notes; the shell's own cards are kept too
 - Old notes get numbers no program is given
@@ -669,7 +667,7 @@ From the reports of the agents that built them.
 **Risks**
 
 - If the shell is killed with a finger on a key, Hyprland repeats that key until the next one and swallows its next press
-- A stray click on the window's name or a swirl opens a panel now
+- A stray click on the clock or the right swirl opens the control menu
 - Super down and up each start one `hyprshellctl`, once you add the binds
 - In a dry run its keys, and the wheel and clicks on workspaces, are real inside the bench
 
@@ -714,7 +712,7 @@ Deleting one is done in the file only.
   - While the color menu takes the control menu's place, its paint stands on a
     plate of its own, so that its gaps never show the paint below. The design
     has no picture of that moment.
-- **Nobody saw:** the lock's cuts (its agent adds them), `gap` on a real
+- **Nobody saw:** `gap` on a real
   window (the keyboard), a strip under 14 high on a real window (the bar's
   popups), any of it on your own monitors, the code style on a machine
   without `Noto Sans Mono`.
@@ -755,12 +753,136 @@ times slower. Pictures: `slider-*-compare.png` in the scratchpad's `final4`.
   without `max-gamma`). The reference has volume first: the control menu's
   layout is separate work.
 
-**Not seen.** David's monitors. The lock's position slider, which draws the
-dots now through the old name `options::dash` (the lock's own files were left
-alone). The game menu's sliders at scale 1.25 (covered
+**Not seen.** David's monitors. The game menu's sliders at scale 1.25 (covered
 by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.
+
+## The lock screen as designed now
+
+Try it only in the order of "The lock: try it yourself". Side by side with the
+design, mine on the left:
+`/tmp/claude-1000/s/490133829970/scratchpad/final4/lock-day-compare.png`,
+`lock-night-compare.png` and `lock-wrong-day-compare.png`.
+
+**What is new.** The paint of the column is cut, what plays has the slider of
+dots, the fourth reading is the temperature (no battery here), the field is on
+one monitor, a jpeg cover shows, and an unlock before the lock has fully arrived
+turns around in place. Three keys: `[lock] info`, `media`, `shapes`.
+
+**Rulings**
+
+- The field goes to the monitor that had the focus when it locked, and stays
+  there. The spec says one output, not which. Cost if wrong: `lock::has_field`
+- Without the field the player's plate hangs where the lowest plate ends. The
+  design has no picture of the second monitor. Cost: one line in `place.rs`
+- The line of `temp` names the busiest process, as the design says, on a locked
+  screen. If that is too much to show: leave `bat` out of `info`. Cost: none
+- The shell leaves the name of the player it shows in a file beside Hyprland's
+  sockets, for the lock. Without a running shell the lock picks by itself
+- `lock before sleep` stays hypridle's (`docs/binds.md`, section 5), and the quit
+  menu's own. The lock holds no inhibitor. Cost if wrong: a `PrepareForSleep`
+  listener in the shell; until then a suspend without hypridle is unlocked
+- The player's plate starts after 400 ms also when it is the first of the plates
+- A shape list may have one name; then every letter looks the same
+
+**Not seen.** Your monitors, your keyboard, PAM (never asked). A battery cell.
+Plain ground when a still comes late. A cover the shell had fetched from the web
+(a test holds that a file without an ending is read). Two monitors in motion.
+
+**Risk.** With `temp` shown the lock reads all processes once a second; at rest it
+took 8 to 9 ms of CPU per second more than before on the bench.
+
+## The bar and the tray
+
+The bar is as designed on 2026-12-29: updates as two counts with their icons, the
+battery as a number, a paused song in the quiet ink, a stroke through the bell when
+quiet, and the tray. Its icons are in one ink. The arrow lists every program; the pin
+writes `[bar] tray`.
+
+**Try it:** next to Quickshell both show the same icons. Point at one, press left,
+right, middle, turn the wheel; press the arrow, pin one, look at `hyprshell.toml`.
+
+**Rulings**
+
+- A hidden bar (`autohide`) keeps the tray's host. Cost if wrong: one function, `view::hosts_tray`
+- The menu's rows, checks, radios and submenus are made of parts the design has elsewhere; it shows only plain rows. Submenus replace the rows, with the way back on top. Cost if wrong: `option` in `tray.rs`
+- The list and a menu take the keyboard, so that esc works. The window has it back when they close
+- They lie over an open control menu; the design does not say. Cost if wrong: one layer
+- The arrow is lit only while its list is open; the prototype lights it for a name too, as a side effect
+- `[bar] tray` starts empty: a program has no place until you pin it, but one that wants something always shows
+- A clock, weather or swirl click still opens the control menu; the window's name and the left swirl open nothing any more
+
+**Not seen:** a real program of yours (Discord, Nextcloud, Steam), two real monitors. No
+click landed on a row of a menu that had been rolled.
+
+## The control menu
+
+`hyprshellctl control`. Volume is on top, then light and gamma. Six rows of
+buttons: power, game mode, anti-flash, bar and keyboard are new, each with what it
+says; seven have a little menu (the arrow, or a right click). Notifications are
+one card per program with a count and an arrow.
+
+**Try it:** press game mode and look at your windows: no gaps, no blur, square
+corners, the paint stands still and quiet is lit; press again and all of it is
+back. The arrow of game mode chooses what belongs to it. Press bar twice.
+
+**Decided**
+
+- Game mode changes nothing in the config, it lies over it. Cost if wrong: small
+- A part switched in game mode's menu while it is on takes effect at once; in the prototype only at the next start. Cost if wrong: one call
+- Border size and tearing are no longer part of game mode: the spec names six options without them. A game that needs tearing needs it in Hyprland's config
+- Hyprland without all six effects at start counts as game mode left on. Somebody whose own config has all six off would start with game mode on. Yours has not
+- Without power-profiles-daemon there is no power button, as the design says that what a machine cannot do is not shown. That is this machine today: `power-profiles-daemon` and `gamemode` are both not installed
+- The saver gives the profile back at the plug or two points above the limit; the design does not say when
+- `saver below 20%` switches between 20 and 0 in the config; another number you wrote there is lost when you switch it off and on
+- The swirl button (moves, screen, still) is gone, the design has none: `[swirl] mode` in the file
+- `hyprshellctl flashbang` and the button switch `[flash] on`. The shader over the whole screen is gone; until the shade over bright windows is built, it changes only the file
+- The night light's menu has the warmth alone: hyprsunset has no schedule, so the design's `when` is left out
+- A built-in panel is still dimmed with `brightnessctl`, which asks logind for it, not with a call of our own. Cost if wrong: one function in `control/light.rs`
+- Notes of earlier days say `yesterday 22:10` and `3 dec 22:10`
+
+**Not seen by anybody**
+
+- A real power-profiles-daemon, GameMode, battery or laptop panel
+- Game mode on your own monitors, with a game
+- The list of notifications of a whole day; the longest seen had six
+
+## Quit menu
+
+**What exists.** The menu as designed: up to seven entries with an icon each, the
+selected one white on a round beside its outlined word, and on its right what it
+costs. What this machine cannot do is left out; today that is `hibernate` (no
+swap), so you see six. When something would stop halfway, a caption names it and
+the entries that end the session ask `sure?` first. The game menu had one
+difference left: the block behind the crosshair is `well` now.
+
+**Try it.** `hyprshellctl quit`, arrows or `j` and `k`, Esc. To see the caption
+without a risk: `systemd-inhibit --what=shutdown --who=test --mode=block sleep 60`
+in a terminal, then the menu, down to `shut down`, enter **once**: it says
+`sure?`. Move away and it takes the question back. A second enter shuts down.
+Pictures: `quit-*-compare.png` and `game-*-compare.png` in the scratchpad's
+`final4`.
+
+**Rulings.**
+- One program is named, the one that does the most harm: a package manager, the
+  shell's own video, whatever blocks a shutdown in logind, a download. Cost: the
+  others show only after it has ended.
+- `sleep` and `hibernate` wait up to 6 s for the lock. When it does not come the
+  machine stays awake and a card says so. On an empty battery it sleeps anyway.
+  Cost: a broken lock means sleeping by hand.
+- Fewer entries make a lower card, and it stays centred 20 above the middle.
+- logind is asked before the menu opens (4 ms; 17 ms once). If it does not answer,
+  every entry is there.
+- A half file in `~/Downloads` counts for 60 s after it was last written, and
+  `curl` does not count: scripts start it all the time.
+- `hyprshellctl session ...` still acts at once and asks nothing.
+- A long name is cut with three points.
+
+**Nobody saw.** Any entry carried out: all seven were only logged, `lock` too, so
+the wait for the lock before sleeping is tested in the core and never ran. The
+card that says the machine stayed awake. A shutdown that a real program blocks:
+systemd may then ask for your password. Your own monitors.
 
 ## Left unfixed, all minor
 
@@ -1057,13 +1179,13 @@ Written by the agent that built each surface, unedited.
 **Decided**
 
 - The lock is `hyprshell lock`: the same executable, a process of its own, named `hyprshell-lock`. A second binary would have needed the plates, the paint, the fonts and the marks moved into a library first. Cost if wrong: a new `[[bin]]` and that move; the code is already apart in `hyprshell/src/lock/`
-- Every output shows the whole lock with the same state: what is typed on one shows on all. Cost if wrong: one condition in `App::view`
+- Every output shows the same state; the field is on one of them since the new design, see "The lock screen as designed now"
 - A normal build refuses to lock while `HYPRSHELL_DRY_RUN` is set, so that no bench can reach PAM. Cost if wrong: a session that exports it never locks, and `hyprshell lock` says why
-- No environment variable, config key, signal or command opens the lock; `loginctl unlock-session` does nothing to it. Only `[lock] pam` is configurable, and a missing service file refuses to lock rather than lock with something nobody can open
+- No environment variable, config key, signal or command opens the lock; `loginctl unlock-session` does nothing to it. Of the check only `[lock] pam` is configurable, and a missing service file refuses to lock rather than lock with something nobody can open
 - One check at a time: enter during a check is ignored (the prototype starts a second one). Enter before the compositor says `locked` is ignored, letters are kept
 - The password goes to the first hidden prompt only. Anything else a PAM module asks for ends the check as `could not check the password`, never as a success
 - DESIGN: the texts the design does not have: `wrong password, N tries left`, `too many tries. again in m:ss`, `too many tries` (when faillock gives no time), `could not check the password`, `caps lock is on`, and `wait` in the field during the countdown
-- The still under the dots is given up after 400 ms: a lock that comes late is worse than dots over nothing
+- The still under the dots is given up after 50 ms, as the design says (400 before): a lock that comes late is worse than plain ground
 
 **Not done or not seen**
 
@@ -1084,7 +1206,7 @@ Written by the agent that built each surface, unedited.
 
 **Decided**
 
-- No battery: three readings (cpu, gpu, mem) share the row's width, by the prototype's own formula. No fourth cell is made up: a temperature would only repeat the cpu's line, and a process name does not belong on a locked screen. Cost if wrong: one entry in `lock::readings::readings`
+- Overruled by the new design: without a battery the fourth reading is the temperature, and its line names the busiest process. Without a sensor three share the width
 - No player with a title: no player plate, and the password plate hangs directly above the day and night plate, as `lock.js` does. Cost if wrong: an empty plate is one branch in `look.rs`
 - The lock never fetches a cover from the web: a locked screen should not open connections because a player names a URL. It shows a file cover or one the shell fetched before, else a piece of the paint. Cost if wrong: one call to `cover::fetch`
 - The player gets four orders only: play or pause, next, previous, seek. Never `Raise`, never a volume
@@ -1099,8 +1221,7 @@ Written by the agent that built each surface, unedited.
 
 **Not done or not seen**
 
-- `caps lock is on` was never seen on a screen: `wtype` cannot turn caps lock on for Hyprland
-- A cover from a real player was not seen: only a png file named by the stand-in player, day and night. A jpeg is not decoded (the `image` crate's `jpeg` feature is off), so such a cover shows as the paint
+- A cover from a real player was not seen: only a png and a jpeg file named by the stand-in player
 - A battery cell: no battery here. Its text is unit-tested
 - The first frame without motion, and the arrival with every output presenting at once
 - 2560 x 1440 and 3440 x 1440 were seen at rest only, not in motion
@@ -1141,7 +1262,7 @@ Written by the agent that built each surface, unedited.
 
 **Risks**
 
-- Screen lock: the quit menu's lock and suspend end in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd to hyprlock, the screen does not lock and nothing says so. docs/binds.md says this
+- Screen lock: closing the lid ends in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd, the lid does not lock the screen and nothing says so. The quit menu locks by itself. docs/binds.md says this
 - Quickshell must stay for now: polkit prompts (built here without the card, so off), clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
 - The CPU numbers are rough because a game was running: everything closed in panel mode read 31 ms/s in one run and 42 in the next
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
