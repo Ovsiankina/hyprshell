@@ -119,9 +119,8 @@ pub struct ViewModel {
     pub media: Option<MediaView>,
     /// The permission card, on one monitor, until it has left.
     pub auth: Option<AuthView>,
-    /// The on-screen keyboard, on one monitor. `None` until something draws
-    /// it: see [`crate::osk::shown`].
-    pub osk: Option<OskView>,
+    /// The on-screen keyboard, on one monitor, until it has left.
+    pub osk: Option<Arc<OskView>>,
     /// An answer came while the ask panel was closed. Nothing on the bar
     /// shows it yet.
     pub answered: bool,
@@ -1001,6 +1000,8 @@ impl ViewModel {
         let auth = state.auth.as_ref().filter(|c| !c.gone(now));
         let auth_wakes = auth.and_then(|c| c.wake(now));
         let auth = auth.and_then(|c| Some(c.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&c.output)?.size, now)));
+        let osk = state.osk.as_ref().filter(|k| !k.gone(now));
+        let osk = osk.and_then(|k| Some(Arc::new(k.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&k.output)?.size, now))));
         let wake = [state.notes.next_deadline(now), auth_wakes, state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())
@@ -1008,6 +1009,7 @@ impl ViewModel {
             || toasts.is_some()
             || quit.is_some()
             || auth.is_some()
+            || osk.is_some()
             || held
             || state.snip.as_ref().is_some_and(|s| s.painted())
             || (!walls.is_empty() && slate || bars.values().any(|b| b.swirl.is_some())) && state.monitors.values().any(|m| !m.fullscreen);
@@ -1026,6 +1028,7 @@ impl ViewModel {
             || (!walls.is_empty() && slate && state.wall.running(now))
             || state.quit.as_ref().is_some_and(|q| q.running(now))
             || state.auth.as_ref().is_some_and(|c| c.running(now))
+            || state.osk.as_ref().is_some_and(|k| k.running(now))
             || state.game.as_ref().is_some_and(|g| g.running(now))
             || state.run.as_ref().is_some_and(|r| r.running(now))
             || state.snip.as_ref().is_some_and(|s| s.moving(now))
@@ -1061,7 +1064,6 @@ impl ViewModel {
         let wake = wake.into_iter().chain(menu.and_then(|m| m.next_change(now))).min();
         let scanning = menu.is_some_and(|m| m.scanning(now));
         let tray = hosts_tray(state);
-        let osk = state.osk.as_ref().map(|k| k.view());
         let media = media::view::shown(state).then(|| state.media_view());
         let wake = wake.into_iter().chain(media.as_ref().and_then(|_| state.media_next())).min();
         let osd = state.osd.clone().filter(|_| crate::osd::shown(state));

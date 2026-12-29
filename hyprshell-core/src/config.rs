@@ -40,6 +40,7 @@ pub struct Config {
     pub run: Run,
     pub song: Song,
     pub lock: Lock,
+    pub keyboard: Keyboard,
     pub flash: Flash,
 }
 
@@ -105,6 +106,20 @@ impl Shapes {
             Shapes::Word(_) => SHAPES.to_vec(),
             Shapes::Names(own) => own.iter().filter_map(|name| SHAPES.into_iter().find(|s| s == name)).collect(),
         }
+    }
+}
+
+/// The on-screen keyboard.
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Keyboard {
+    /// It comes up by itself when a finger gives a text field the focus.
+    pub touch: bool,
+}
+
+impl Default for Keyboard {
+    fn default() -> Self {
+        Self { touch: true }
     }
 }
 

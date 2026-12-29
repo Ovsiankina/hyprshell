@@ -175,7 +175,7 @@ pub struct State {
     pub(crate) polkit: Polkit,
     /// The card that asks for the password, while it is open or leaving.
     pub(crate) auth: Option<polkit::Card>,
-    /// The on-screen keyboard, while it is open: see [`crate::osk`].
+    /// The on-screen keyboard, until it has left: see [`crate::osk`].
     pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
     pub readout: Option<Readout>,
@@ -372,6 +372,7 @@ impl State {
         }
         self.snip.take_if(|s| s.gone(now));
         self.auth.take_if(|c| c.gone(now));
+        self.osk.take_if(|k| k.gone(now));
         if let Some(card) = &mut self.auth {
             card.advance(now);
         }

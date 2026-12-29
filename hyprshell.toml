@@ -118,6 +118,9 @@ every_s = 4            # listens this long before it asks, and before it asks ag
 timeout_s = 16         # gives up then, at most 120
 recognize = "songrec recognize --json"  # gets the path of a wav file; songrec sends a fingerprint of the sound to Shazam, only when you ask
 
+[keyboard]
+touch = true           # the on-screen keyboard comes up by itself when a finger gives a text field the focus, never for a mouse; nothing listens on a machine without a touchscreen
+
 [lock]
 pam = "hyprlock"       # the PAM service that checks the password of hyprshell lock: the name of a file under /etc/pam.d
 info = ["cpu", "gpu", "mem", "bat"]  # the readings under the clock, in this order; also "temp", which takes the place of bat on a machine without a battery

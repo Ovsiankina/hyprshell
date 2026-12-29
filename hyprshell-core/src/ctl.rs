@@ -73,8 +73,7 @@ pub enum Command {
     Media(Do),
     /// The volume and light keys, for the focused monitor.
     Press(Press),
-    /// Open the on-screen keyboard on the focused monitor, or close it. Not
-    /// before something draws it: `hyprshellctl` says so.
+    /// Open the on-screen keyboard on the focused monitor, or close it.
     Keyboard,
     /// Print the keybinds Hyprland has, all or those with the words behind it.
     /// `hyprshellctl` asks Hyprland itself; the shell is not asked.

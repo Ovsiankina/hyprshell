@@ -56,7 +56,7 @@ minreq = { version = "3", default-features = false }
 pulldown-cmark = { version = "0.13", default-features = false }
 # Signals by descriptor, nice and disk space for the system panel, and a timer
 # on the wall clock. zbus already builds it.
-rustix = { version = "1.1", features = ["fs", "param", "process", "time"] }
+rustix = { version = "1.1", features = ["event", "fs", "param", "process", "time"] }
 # The lock asks PAM through it: safe bindings over libpam, no bindgen, and the
 # only crate for it with a release in the last year.
 nonstick = "0.1"
