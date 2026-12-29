@@ -11,7 +11,8 @@ use std::time::Duration;
 pub const SIZE: u32 = 90;
 /// From the edges of the window to its tips.
 const INSET: i32 = size::SPACE_3 as i32;
-const ALPHA: f32 = 0.5;
+/// White in both modes, as David wants it, and half there.
+const COLOR: Rgba = Rgba::new(1.0, 1.0, 1.0, 0.5);
 /// It stands whole for this long, then it shrinks.
 const HOLD: Duration = Duration::from_millis(70);
 const SHRINK: Duration = Duration::from_millis(150);
@@ -76,7 +77,7 @@ impl State {
         self.visible && !self.game_mode.on && self.config.motion.decor_ms > 0
     }
 
-    pub(crate) fn star_view(&self, color: Rgba) -> Option<StarView> {
+    pub(crate) fn star_view(&self) -> Option<StarView> {
         let f = self.star.flash.as_ref().filter(|f| self.stars() && self.monitors.contains_key(&f.output))?;
         let pace = self.config.motion.pace().decor;
         let gone = self.now.checked_sub(f.from)?.saturating_sub(HOLD.mul_f32(pace)).div_duration_f32(SHRINK.mul_f32(pace));
@@ -84,7 +85,7 @@ impl State {
             output: f.output.clone(),
             at: f.at,
             size: 1.0 - SHUT.at(gone),
-            color: Rgba { a: ALPHA, ..color },
+            color: COLOR,
         })
     }
 
@@ -133,7 +134,7 @@ mod tests {
         assert!(s.star_focus(Some("0x1".into())));
         put(&mut s, 0);
         let v = view(&s).unwrap();
-        assert_eq!((v.output.as_str(), v.at, v.size, v.color.a), ("DP-2", (1007 - 12 - 90, 7 + 12), 1.0, 0.5));
+        assert_eq!((v.output.as_str(), v.at, v.size, v.color), ("DP-2", (1007 - 12 - 90, 7 + 12), 1.0, Rgba::new(1.0, 1.0, 1.0, 0.5)));
         assert!(s.view_model().motion);
         s.advance(ms(9145));
         assert!((0.1..0.9).contains(&view(&s).unwrap().size));
