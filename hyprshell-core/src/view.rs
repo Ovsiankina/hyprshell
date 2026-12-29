@@ -520,10 +520,11 @@ pub struct LevelView {
 
 impl LevelView {
     fn of(state: &State, osd: &Osd, palette: &Palette) -> Option<Self> {
-        // The design has the keyboard over it, so it would only take its touches.
-        let covered = state.osk.as_ref().is_some_and(|k| k.open && k.output == osd.output);
-        let monitor = state.monitors.get(&osd.output).filter(|_| state.visible && !covered)?;
-        let bar = state.bar_on(&osd.output).filter(|_| !monitor.fullscreen);
+        let monitor = state.monitors.get(&osd.output).filter(|_| state.visible)?;
+        // It would take the touches of the keys that lie there.
+        if state.osk.as_ref().is_some_and(|k| k.open && k.output == osd.output && k.over_level(monitor.size, state.now)) {
+            return None;
+        }
         Some(Self {
             output: osd.output.clone(),
             palette: palette.clone(),
@@ -531,7 +532,7 @@ impl LevelView {
             value: osd.value.clone(),
             away: osd.away(state.now),
             open: osd.open(),
-            base: bar.map_or(0.0, |(_, bar)| crate::theme::size::BAR_HEIGHT * (1.0 - bar.rise.value(state.now))),
+            base: state.bar_edge(&osd.output),
         })
     }
 }
@@ -1120,7 +1121,7 @@ impl ViewModel {
         let auth_wakes = auth.and_then(|c| c.wake(now));
         let auth = auth.and_then(|c| Some(c.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&c.output)?.size, now)));
         let osk = state.osk.as_ref().filter(|k| !k.gone(now));
-        let osk = osk.and_then(|k| Some(Arc::new(k.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&k.output)?.size, now))));
+        let osk = osk.and_then(|k| Some(Arc::new(k.view(palette.clone(), state.swirl_mode(), phase, state.monitors.get(&k.output)?.size, state.bar_edge(&k.output), now))));
         let wake = [state.notes.next_deadline(now), auth_wakes, state.snip.as_ref().and_then(|s| s.deadline(now))].into_iter().flatten().min();
         let painted = !sides.is_empty()
             || game.as_ref().is_some_and(|g| g.frame.is_some())

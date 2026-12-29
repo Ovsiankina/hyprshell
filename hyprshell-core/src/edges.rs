@@ -140,7 +140,7 @@ impl State {
             || self.quit.as_ref().is_some_and(|q| q.open && q.output == name)
             || self.game.as_ref().is_some_and(|g| g.open && g.output == name)
             || self.readout.as_ref().is_some_and(|r| r.output == name)
-            || self.osk.as_ref().is_some_and(|k| k.open && k.output == name)
+            || self.osk.as_ref().is_some_and(|k| k.open && k.docked() && k.output == name)
             || self.clock_pop.as_ref().is_some_and(|p| p.output == name)
             || self.tray_pop.as_ref().is_some_and(|p| p.output == name);
         let possible = self.visible && self.monitors.get(name).is_some_and(|m| !m.fullscreen);
@@ -155,6 +155,13 @@ impl State {
             false => (self.visible, self.bar),
         };
         (shown || motion.rise.running(self.now)).then_some((shown, motion))
+    }
+
+    /// How far above the edge of the screen the bar's own edge is. 0 without a
+    /// bar.
+    pub(crate) fn bar_edge(&self, name: &str) -> f32 {
+        let bar = self.bar_on(name).filter(|_| self.monitors.get(name).is_some_and(|m| !m.fullscreen));
+        bar.map_or(0.0, |(_, bar)| crate::theme::size::BAR_HEIGHT * (1.0 - bar.rise.value(self.now)))
     }
 
     /// The monitors whose bottom edge feels the pointer.

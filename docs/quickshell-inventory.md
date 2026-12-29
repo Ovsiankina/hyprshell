@@ -54,7 +54,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | lock screen | in work | `lock/`, designed by David |
 | session menu, warnings, hibernate, firmware | works; entries core | `session.rs` |
 | popup of volume and light | works | `osd.rs`, `levels.rs`: the bar bulges |
-| on-screen keyboard | works | `osk/`; no pin: it always reserves its height |
+| on-screen keyboard | works | `osk/`; no pin: it lies over the windows and can be dragged |
 | cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
 | media popup | works | the readout, `music.rs`; no sound waves (`cava`) |
 | polkit dialog | works | `polkit/`, `permission.rs`; never with the real polkit |

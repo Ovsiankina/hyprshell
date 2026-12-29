@@ -2338,7 +2338,7 @@ Not run on David's own monitors.
 
 - **The two run beside each other.** The bar shows the one used last, the other
   one when that stands at its start, and no cell when both do.
-- **The popup** (`Role::Clock`, `top`) has buttons, so the pointer may cross to it:
+- **The popup** (`Role::Clock`, `overlay`) has buttons, so the pointer may cross to it:
   it stays 180 ms after the pointer left the cell or the popup. A click pins it.
   `State::close_pops` is one function for the readout, the tray and this: whatever
   hangs over the bar goes through it.
@@ -2481,9 +2481,7 @@ history: `answers_polkit` is gone, the subscription always runs.
   it open, 164 without, all of them the bars' heartbeats (`still`).
 - **For the bench:** `examples/polkit_bench.rs` also takes `as UID...`, `pid PID` and
   `action ID`. It keeps the first agent: say `free` before a second shell starts.
-- **For the on-screen keyboard:** the card dims whatever was mapped before it. Map
-  the keyboard after the card (`Role::Auth` comes and goes with `vm.auth`), and
-  let its keys arrive as ordinary key events.
+- **The on-screen keyboard** is raised over the card and its dim (`App::raise_osk`).
 
 ## The wallpaper menu: facts verified (2026-12-29)
 
@@ -2665,17 +2663,34 @@ ever touched it:** there is no touchscreen here. Not run on David's session.
 - **The keys, the letters and the cuts lie on the reference's pixels.** Letters go
   1px up and words 1px down for that (`NUDGE`). It shows more third signs than the
   picture: those the real keymap has.
-- **The surface** (`Role::Osk`, `overlay`, 1360 x 282 at 1920) stands on the bar,
-  takes no keyboard and reserves 282 while it is open: `reserved` went 32, 314, 32
-  and a kitty 1006, 724, 1006 high. The side panels end above it by a margin of
-  their own. The popups of the bar stand on it.
-- **`Role::Osk(true)` is another surface** than `Osk(false)`: while the permission card
-  or the game menu lies over the output it is mapped again, above them. A key that is
-  down then is let go first, because the new surface never hears the release.
-- **A bar that hides by itself has the zone -1 now.** With 0 the keyboard's zone
-  lifted it by 282.
-- **No level shows while the keyboard is open** on its monitor. The prototype has the
-  keyboard over it, where it would only take the touches of the lowest keys.
+- **David changed the spec on 2026-12-29** (`specs/keyboard.md` still has the old
+  words): the keyboard lies over the windows and moves none, can be dragged, sticks to
+  the bar and to nothing else, and opens in the middle of the bar each time.
+- **The surface** (`Role::Osk`, `overlay`) is the whole output, zone -1, no keyboard;
+  only the keyboard's own shape takes the pointer. So a drag moves what is drawn and
+  not the surface. In a recording at 60 fps it was one frame behind the pointer
+  throughout, without a jump. A kitty under it kept its place and size and got the letters.
+- **What is no key is the handle:** the paint, the frame and the gaps between the keys. A
+  key without a sign is neither. A second finger on a key ends the drag.
+- **Stuck or free is one number** (`Osk::stuck`, 110 ms to the bar, 70 off it, the times
+  of `motion.json`): the corners below go flat and then turn the other way, and both
+  directions start from what is on screen. It sticks nearer than 24px, and has to be
+  pulled 40 to come off. 132px of it always stay on its monitor both ways.
+- **While the bar is on its way up the keyboard's plate reaches down to it** and covers the
+  bar's cells for about 100 ms.
+- **`[bar] autohide`:** a keyboard on the bar keeps it, a free one does not, and one that
+  is dropped at the bottom edge brings it.
+- **While it is dragged the whole output is its input region.** Hyprland holds a pressed
+  pointer to its surface only while some window has the focus. On an empty desktop the
+  pointer left the keyboard, and the button that went up elsewhere was never heard.
+  `sheet.rs` takes a pressed pointer that leaves for one that let go: that also ends
+  a key that would have repeated for ever.
+- **The order:** the keyboard goes over whatever comes after it and takes text or the
+  whole screen (`App::raise_osk`: side panels, run, wallpaper menu, quit, game, the
+  card), by `LayerChange` to `top` and back, without a new surface. What hangs over the
+  bar goes over the keyboard, the clock too, which is on `overlay` for that. With a readout
+  pinned the readout has the focus, so what the keys type does not reach the window.
+- **A level shows only where the keyboard is not** (`Osk::over_level`).
 - **Latches as in the spec:** once for the next key, twice until it is touched again,
   with no time limit. A dead key stays lit until the next key. `super` goes down with
   its key only: alone it sent nothing, with `fn` it ran a bind on `SUPER + F12`.
@@ -2739,7 +2754,7 @@ one color. Not run on David's own monitors, and no real browser was used.
   the first frame that showed the window. For a class never seen it came in the fourth.
   Its brightest value before that was 148 of 255.
 - **The order on `top`:** the surface mapped last lies above. When the shade opens, `App`
-  sends the bar, its strip and the clock to `overlay` and back (`LayerChange` commits each
+  sends the bar and its strip to `overlay` and back (`LayerChange` commits each
   time), and they lie above it again. Seen at start and when night mode came later.
   **Whatever else goes on `top` must join that list** (`Message::Opened`).
 - **Clicks go through** to the window below: `wlpointer` changed the focus between two

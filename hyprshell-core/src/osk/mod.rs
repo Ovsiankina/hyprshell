@@ -20,15 +20,36 @@ pub use door::Door;
 use crate::config::SwirlMode;
 use crate::layout::Rules;
 use crate::motion::{FAST, LINEAR, Pace, Tween};
+use crate::osd;
 use crate::state::State;
-use crate::theme::Palette;
+use crate::theme::{Palette, size};
 use std::time::Duration;
 
-/// The room it keeps above the bar.
-pub const HEIGHT: u32 = 282;
+/// As it lies on the monitor.
+pub const HEIGHT: f32 = 282.0;
+const WIDTH: f32 = 1300.0;
 /// Up and down, ms.
 const RISE: u64 = 110;
 const SINK: u64 = 70;
+/// Nearer to its place on the bar than this it sticks, and once it does the
+/// hand has to pull it further to get it off.
+const NEAR: f32 = 24.0;
+const OFF: f32 = 40.0;
+/// So much of it stays on the monitor both ways: one window of paint, to take
+/// it by.
+const GRIP: f32 = 132.0;
+
+/// How wide it is on an output this wide: the hollow corners need room too.
+// shortcut: on an output narrower than 1360 the keys get narrower and their
+// words do not; drop the paint there when somebody has one.
+pub fn wide(output: u32) -> f32 {
+    WIDTH.min(output as f32 - 2.0 * size::CORNER_X)
+}
+
+/// Its upper edge while it stands on the bar.
+fn home(screen: u32) -> f32 {
+    screen as f32 - size::BAR_HEIGHT - HEIGHT
+}
 
 /// How long a modifier stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -41,10 +62,13 @@ pub enum Latch {
     Kept,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hand {
     /// A finger or a button on the key with this [`Key::code`].
     Down(u16),
+    /// On what is no key, here on the monitor: it can be dragged now.
+    Grab(f32, f32),
+    Drag(f32, f32),
     /// It went up, wherever that was.
     Up,
     /// The mouse is over this key, without pressing it.
@@ -75,6 +99,15 @@ pub struct Osk {
     pub open: bool,
     /// 1 behind the bar, 0 home.
     away: Tween,
+    /// Its middle, to the right of the monitor's.
+    x: Tween,
+    /// How far above its place on the bar the hand has it. Nothing shows of
+    /// that while it sticks.
+    lifted: f32,
+    /// 1 on the bar, 0 free.
+    stuck: Tween,
+    /// While it is dragged: the hand, less `x` and `lifted`.
+    grab: Option<(f32, f32)>,
     board: Board,
     mods: [Latch; Mod::ALL.len()],
     caps: bool,
@@ -91,15 +124,59 @@ impl Osk {
     pub fn new(output: String, board: Board, now: Duration, pace: Pace) -> Self {
         let mut away = Tween::still(1.0);
         away.retarget(0.0, now, 0, pace.control(RISE), FAST);
-        Self { output, open: true, away, board, mods: Default::default(), caps: false, function: false, dead: None, held: None, finger: None, over: None }
+        let (x, stuck) = (Tween::still(0.0), Tween::still(1.0));
+        Self { output, open: true, away, x, lifted: 0.0, stuck, grab: None, board, mods: Default::default(), caps: false, function: false, dead: None, held: None, finger: None, over: None }
     }
 
-    /// Back up from wherever it is, with the keys as they are now.
+    /// With the keys as they are now. One that was leaving comes back up from
+    /// wherever it is, to the middle of the bar.
     pub fn again(&mut self, board: Board, now: Duration, pace: Pace) {
-        let away = self.away;
-        *self = Self::new(self.output.clone(), board, now, pace);
-        self.away = away;
-        self.away.retarget(0.0, now, 0, pace.control(RISE), FAST);
+        let was = self.clone();
+        *self = Self { away: was.away, x: was.x, lifted: was.lifted, stuck: was.stuck, grab: was.grab, ..Self::new(was.output, board, now, pace) };
+        if !was.open {
+            for (tween, home) in [(&mut self.away, 0.0), (&mut self.x, 0.0), (&mut self.stuck, 1.0)] {
+                tween.retarget(home, now, 0, pace.control(RISE), FAST);
+            }
+        }
+    }
+
+    /// It sticks to the bar, or is on its way there.
+    pub fn docked(&self) -> bool {
+        self.stuck.target() == 1.0
+    }
+
+    /// Its upper left corner on a monitor of this size.
+    fn at(&self, (w, h): (u32, u32), now: Duration) -> (f32, f32) {
+        let x = (w as f32 - wide(w)) / 2.0 + self.x.value(now);
+        let (away, off) = (self.away.value(now), self.lifted * (1.0 - self.stuck.value(now)));
+        // Behind the bar it is gone, wherever it leaves from.
+        let y = home(h) - off + away * (off + HEIGHT + size::BAR_HEIGHT);
+        (x, y)
+    }
+
+    /// Whether it lies where the level comes up.
+    pub fn over_level(&self, screen: (u32, u32), now: Duration) -> bool {
+        let (_, y) = self.at(screen, now);
+        self.x.value(now).abs() < (wide(screen.0) + osd::WIDTH) / 2.0 && y > home(screen.1) - osd::HEIGHT
+    }
+
+    fn keep_on(&mut self, (w, h): (u32, u32)) {
+        let most = (w as f32 + wide(w)) / 2.0 - GRIP;
+        if self.x.target().abs() > most {
+            self.x = Tween::still(self.x.target().clamp(-most, most));
+        }
+        self.lifted = self.lifted.clamp(0.0, (home(h) + HEIGHT - GRIP).max(0.0));
+    }
+
+    fn drag(&mut self, (x, y): (f32, f32), now: Duration, pace: Pace) {
+        let Some(grab) = self.grab else { return };
+        self.x = Tween::still(x - grab.0);
+        self.lifted = grab.1 - y;
+        match self.docked() {
+            true if self.lifted > OFF => self.stuck.retarget(0.0, now, 0, pace.control(SINK), LINEAR),
+            false if self.lifted < NEAR => self.stuck.retarget(1.0, now, 0, pace.control(RISE), FAST),
+            _ => {}
+        }
     }
 
     pub fn rules(&self) -> &Rules {
@@ -111,7 +188,7 @@ impl Osk {
     }
 
     pub fn running(&self, now: Duration) -> bool {
-        self.away.running(now)
+        [self.away, self.x, self.stuck].iter().any(|t| t.running(now))
     }
 
     pub fn latch(&self, m: Mod) -> Latch {
@@ -127,8 +204,18 @@ impl Osk {
         match hand {
             _ if !self.open => Vec::new(),
             Hand::Down(code) => self.down(code, now, pace),
+            Hand::Grab(x, y) => {
+                let lifted = if self.docked() { 0.0 } else { self.lifted };
+                self.grab = Some((x - self.x.value(now), y + lifted));
+                (self.over, self.finger) = (None, None);
+                self.up()
+            }
+            Hand::Drag(x, y) => {
+                self.drag((x, y), now, pace);
+                Vec::new()
+            }
             Hand::Up => {
-                self.finger = None;
+                (self.finger, self.grab) = (None, None);
                 self.up()
             }
             Hand::Over(key) => {
@@ -141,7 +228,7 @@ impl Osk {
 
     fn close(&mut self, now: Duration, pace: Pace) -> Vec<Stroke> {
         self.open = false;
-        (self.over, self.finger) = (None, None);
+        (self.over, self.finger, self.grab) = (None, None, None);
         self.away.retarget(1.0, now, 0, pace.control(SINK), LINEAR);
         self.up()
     }
@@ -153,7 +240,8 @@ impl Osk {
         if k.kind == Kind::Text && f.is_none() && k.labels[level].is_empty() {
             return Vec::new();
         }
-        self.finger = Some(key);
+        // A second finger types: the first one lets go of the frame.
+        (self.finger, self.grab) = (Some(key), None);
         match k.kind {
             Kind::Mod(m) => {
                 let latch = &mut self.mods[m as usize];
@@ -199,7 +287,8 @@ impl Osk {
         [code].into_iter().chain(mods.into_iter().rev()).map(|code| Stroke { code, down: false }).collect()
     }
 
-    pub fn view(&self, palette: Palette, swirl: SwirlMode, phase: f32, size: (u32, u32), now: Duration) -> OskView {
+    /// `base` is where the bar's upper edge is, above the edge of the screen.
+    pub fn view(&self, palette: Palette, swirl: SwirlMode, phase: f32, size: (u32, u32), base: f32, now: Duration) -> OskView {
         let level = self.level();
         let third = |k: &Key| {
             let third = &k.labels[board::level(false, true, false)];
@@ -227,7 +316,10 @@ impl Osk {
             phase,
             size,
             open: self.open,
-            away: self.away.value(now),
+            at: self.at(size, now),
+            stuck: self.stuck.value(now),
+            base,
+            held: self.grab.is_some(),
             over: self.over,
             rows: self.board.rows.iter().map(|row| row.iter().map(key).collect()).collect(),
         }
@@ -254,7 +346,12 @@ impl State {
     /// What the compositor must hear, in this order.
     pub fn osk_hand(&mut self, hand: Hand) -> Vec<Stroke> {
         let (now, pace) = (self.now, self.config.motion.pace());
-        self.osk.as_mut().map(|k| k.hand(hand, now, pace)).unwrap_or_default()
+        let Some(osk) = &mut self.osk else { return Vec::new() };
+        let strokes = osk.hand(hand, now, pace);
+        if let Some(monitor) = self.monitors.get(&osk.output) {
+            osk.keep_on(monitor.size);
+        }
+        strokes
     }
 }
 
@@ -268,8 +365,15 @@ pub struct OskView {
     /// Of the output.
     pub size: (u32, u32),
     pub open: bool,
-    /// 1 behind the bar, 0 home.
-    pub away: f32,
+    /// Its upper left corner on the output.
+    pub at: (f32, f32),
+    /// 1 on the bar, 0 free.
+    pub stuck: f32,
+    /// How far above the edge of the screen the bar's own edge is: it is cut
+    /// there. 0 without a bar.
+    pub base: f32,
+    /// The hand drags it.
+    pub held: bool,
     /// The key under the mouse.
     pub over: Option<u16>,
     pub rows: Vec<Vec<KeyView>>,
@@ -309,6 +413,9 @@ mod tests {
     const ALT_GR: u16 = 100;
     const CAPS: u16 = 58;
     const FN: u16 = 464;
+    const SCREEN: (u32, u32) = (1920, 1080);
+    /// On the bar in the middle, as in the design's geometry.
+    const HOME: (f32, f32) = (310.0, 766.0);
 
     /// Swiss French, as in the design.
     fn osk() -> Osk {
@@ -326,7 +433,7 @@ mod tests {
     }
 
     fn view(o: &Osk, now: u64) -> OskView {
-        o.view(crate::theme::DAY.clone(), SwirlMode::Still, 0.0, (1920, 1080), at(now))
+        o.view(crate::theme::DAY.clone(), SwirlMode::Still, 0.0, SCREEN, size::BAR_HEIGHT, at(now))
     }
 
     fn key(o: &Osk, code: u16) -> KeyView {
@@ -478,17 +585,123 @@ mod tests {
     #[test]
     fn it_turns_around_from_where_it_is() {
         let mut o = osk();
-        assert_eq!(view(&o, 0).away, 1.0);
-        let half = view(&o, 30).away;
-        assert!(half > 0.0 && half < 1.0);
+        assert_eq!(view(&o, 0).at, (310.0, 1080.0), "behind the bar");
+        let half = view(&o, 30).at;
+        assert!(half.1 > HOME.1 && half.1 < 1080.0);
         o.hand(Hand::Close, at(30), Pace::DESIGN);
-        assert_eq!(view(&o, 30).away, half);
+        assert_eq!(view(&o, 30).at, half);
         assert!(!o.gone(at(99)) && o.gone(at(100)), "70 ms down");
-        let part = view(&o, 60).away;
+        let part = view(&o, 60).at;
         o.again(o.board.clone(), at(60), Pace::DESIGN);
-        assert_eq!((view(&o, 60).away, o.open), (part, true));
+        assert_eq!((view(&o, 60).at, o.open), (part, true));
         assert!(o.running(at(169)) && !o.running(at(170)), "110 ms up");
-        assert_eq!(view(&o, 170).away, 0.0);
+        assert_eq!(view(&o, 170).at, HOME);
+    }
+
+    /// Dragged by the frame from its corner, at rest again.
+    fn drag(s: &mut State, by: (f32, f32)) -> OskView {
+        let (x, y) = s.view_model().osk.unwrap().at;
+        s.osk_hand(Hand::Grab(x, y));
+        s.osk_hand(Hand::Drag(x + by.0, y + by.1));
+        s.osk_hand(Hand::Up);
+        s.advance(s.now + at(200));
+        s.view_model().osk.unwrap().as_ref().clone()
+    }
+
+    fn opened() -> State {
+        let mut s = state();
+        s.open_osk("H1", osk().board);
+        s.advance(at(6000));
+        s
+    }
+
+    #[test]
+    fn it_comes_off_the_bar_and_sticks_to_nothing_else() {
+        let mut s = opened();
+        let v = drag(&mut s, (100.0, -30.0));
+        assert_eq!((v.at, v.stuck), ((410.0, 766.0), 1.0), "along the bar");
+        let v = drag(&mut s, (-90.0, -300.0));
+        assert_eq!((v.at, v.stuck, v.held), ((320.0, 466.0), 0.0, false));
+        let v = drag(&mut s, (-317.0, -463.0));
+        assert_eq!((v.at, v.stuck), ((3.0, 3.0), 0.0), "in a corner");
+        let v = drag(&mut s, (200.0, 745.0));
+        assert_eq!((v.at, v.stuck), ((203.0, 766.0), 1.0), "dropped near the bar, where it is");
+        let v = drag(&mut s, (0.0, 200.0));
+        assert_eq!((v.at, v.stuck), ((203.0, 766.0), 1.0), "never under the bar");
+        // The way it went below does not count.
+        assert_eq!(drag(&mut s, (0.0, -50.0)).at, (203.0, 716.0));
+    }
+
+    #[test]
+    fn it_follows_the_hand_and_the_change_starts_from_what_is_on_screen() {
+        let mut s = opened();
+        let look = |s: &State| s.view_model().osk.map(|v| (v.at, v.stuck)).unwrap();
+        s.osk_hand(Hand::Grab(500.0, 780.0));
+        assert!(s.view_model().osk.unwrap().held);
+        s.osk_hand(Hand::Drag(510.0, 740.0));
+        assert_eq!(look(&s), ((320.0, 766.0), 1.0));
+        s.osk_hand(Hand::Drag(510.0, 739.0));
+        assert_eq!(look(&s), ((320.0, 766.0), 1.0), "it does not jump off");
+        assert!(s.view_model().motion);
+        s.advance(s.now + at(35));
+        let ((_, y), stuck) = look(&s);
+        assert!(y > 725.0 && y < 766.0 && (stuck - 0.5).abs() < 0.01);
+        s.osk_hand(Hand::Drag(510.0, 760.0));
+        assert_eq!(look(&s).1, stuck);
+        s.advance(s.now + at(110));
+        assert_eq!((look(&s), s.view_model().motion), (((320.0, 766.0), 1.0), false));
+        s.osk_hand(Hand::Drag(600.0, 580.0));
+        s.advance(s.now + at(70));
+        assert_eq!(look(&s).0, (410.0, 566.0));
+        s.osk_hand(Hand::Drag(601.0, 579.0));
+        assert_eq!(look(&s).0, (411.0, 565.0), "free, it is where the hand is");
+    }
+
+    #[test]
+    fn a_part_to_take_it_by_stays_on_its_monitor() {
+        let mut s = opened();
+        assert_eq!(drag(&mut s, (9000.0, -9000.0)).at, (1920.0 - 132.0, 132.0 - 282.0));
+        assert_eq!(drag(&mut s, (-10.0, 10.0)).at, (1778.0, -140.0), "the way beyond does not count");
+        assert_eq!(drag(&mut s, (-9000.0, 0.0)).at.0, 132.0 - 1300.0);
+    }
+
+    #[test]
+    fn a_drag_types_nothing_and_a_key_does_not_drag() {
+        let mut o = osk();
+        down(&mut o, A);
+        assert_eq!(said(o.hand(Hand::Grab(320.0, 780.0), at(200), Pace::DESIGN)), "-30");
+        assert_eq!(said(o.hand(Hand::Drag(420.0, 280.0), at(200), Pace::DESIGN)), "");
+        assert_eq!(up(&mut o), "");
+        assert!(!key(&o, A).down);
+        // The second finger is on a key, and what moves then is that one.
+        o.hand(Hand::Grab(320.0, 280.0), at(300), Pace::DESIGN);
+        assert_eq!(down(&mut o, A), "+30");
+        let before = view(&o, 400).at;
+        o.hand(Hand::Drag(900.0, 600.0), at(400), Pace::DESIGN);
+        assert_eq!(view(&o, 400).at, before);
+    }
+
+    #[test]
+    fn it_opens_in_the_middle_of_the_bar_and_another_layout_leaves_it_where_it_is() {
+        let mut s = opened();
+        let free = drag(&mut s, (200.0, -400.0)).at;
+        s.open_osk("H1", osk().board);
+        assert_eq!(s.view_model().osk.unwrap().at, free);
+        s.osk_hand(Hand::Close);
+        s.advance(s.now + at(35));
+        let half = s.view_model().osk.unwrap().at;
+        assert!(half.0 == free.0 && half.1 > free.1);
+        s.open_osk("H1", osk().board);
+        assert_eq!(s.view_model().osk.unwrap().at, half);
+        s.advance(s.now + at(110));
+        assert_eq!(s.view_model().osk.unwrap().at, HOME);
+        drag(&mut s, (200.0, -400.0));
+        s.osk_hand(Hand::Close);
+        s.advance(s.now + at(70));
+        assert!(s.osk.is_none());
+        s.open_osk("H1", osk().board);
+        s.advance(s.now + at(110));
+        assert_eq!(s.view_model().osk.unwrap().at, HOME);
     }
 
     fn state() -> State {
@@ -509,7 +722,7 @@ mod tests {
         assert!(s.osk_open() && s.view_model().motion);
         s.advance(at(5110));
         let vm = s.view_model();
-        assert_eq!((vm.osk.unwrap().away, vm.motion), (0.0, false));
+        assert_eq!((vm.osk.unwrap().at, vm.motion), (HOME, false));
         s.osk_hand(Hand::Close);
         assert!(!s.osk_open() && s.view_model().osk.is_some());
         s.advance(at(5180));
@@ -546,5 +759,27 @@ mod tests {
             bar(&mut s, ms);
         }
         assert!(!bar(&mut s, 10100));
+    }
+
+    #[test]
+    fn a_bar_that_hides_goes_when_the_keyboard_is_free_and_comes_back_with_it() {
+        let mut s = opened();
+        s.config.bar.autohide = true;
+        let bar = |s: &mut State, later| {
+            s.advance(s.now + at(later));
+            s.settle_bars();
+            let vm = s.view_model();
+            (vm.bars.contains_key("H1"), vm.osk.unwrap().base)
+        };
+        bar(&mut s, 0);
+        assert_eq!(bar(&mut s, 5000), (true, size::BAR_HEIGHT));
+        drag(&mut s, (0.0, -300.0));
+        for later in [0, 350] {
+            bar(&mut s, later);
+        }
+        assert_eq!(bar(&mut s, 60), (false, 0.0));
+        drag(&mut s, (0.0, 290.0));
+        assert_eq!(bar(&mut s, 0), (true, 0.0), "it rises under it");
+        assert_eq!(bar(&mut s, 2000), (true, size::BAR_HEIGHT));
     }
 }
