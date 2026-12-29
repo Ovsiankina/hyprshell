@@ -130,6 +130,10 @@ impl Osd {
 }
 
 /// The threads that write are kept this long after a press.
+/// Room for the widest level and its feet, over the middle of the bar.
+pub const WIDTH: f32 = 700.0;
+pub const HEIGHT: f32 = 46.0;
+
 const WRITES: Duration = Duration::from_millis(2000);
 
 /// One step of a key or a notch, in points.
@@ -699,6 +703,13 @@ mod tests {
         s.audio_came(sound(0.5, false));
         s.open_osk("DP-2", crate::osk::Board::of(&Default::default()).unwrap());
         s.press(Press::Volume(Up), "DP-2");
+        assert_eq!(s.view_model().osd, None);
+        s.osk_hand(crate::osk::Hand::Grab(700.0, 1200.0));
+        s.osk_hand(crate::osk::Hand::Drag(700.0, 1000.0));
+        away(&mut s, 110);
+        assert!(s.view_model().osd.is_some(), "it was dragged away from there");
+        s.osk_hand(crate::osk::Hand::Drag(700.0, 1200.0));
+        away(&mut s, 110);
         assert_eq!(s.view_model().osd, None);
         s.osk_hand(crate::osk::Hand::Close);
         assert!(s.view_model().osd.is_some(), "the keyboard went");

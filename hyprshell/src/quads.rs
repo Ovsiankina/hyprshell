@@ -50,20 +50,22 @@ impl<Message, Theme, Renderer: renderer::Renderer> Widget<Message, Theme, Render
 /// its two sides, down to `bottom`. One bar for each column of pixels, and all
 /// of them reach in to the side: bars side by side show seams at a fractional
 /// scale. So `color` must be opaque.
-pub fn flare(left: f32, right: f32, bottom: f32, color: Color) -> Vec<Shape> {
-    let (rx, ry) = (size::CORNER_X, size::CORNER_Y);
+pub fn flare(left: f32, right: f32, bottom: f32, (rx, ry): (f32, f32), color: Color) -> Vec<Shape> {
     let bars = |step: usize| {
-        let hollow = ry * (1.0 - ((step as f32 + 0.5) / rx).powi(2)).sqrt();
+        let hollow = ry * (1.0 - ((step as f32 + 0.5) / rx).min(1.0).powi(2)).sqrt();
         let width = rx - step as f32;
         [left - width, right - 1.0].map(|x| (Rectangle { x, y: hollow, width: width + 1.0, height: bottom - hollow }, 0.0, color))
     };
-    (0..rx as usize).flat_map(bars).collect()
+    (0..rx.ceil() as usize).flat_map(bars).collect()
 }
+
+/// As large as the round corners.
+pub const CORNER: (f32, f32) = (size::CORNER_X, size::CORNER_Y);
 
 /// The same for what hangs from the edge above it.
 pub fn flare_up(left: f32, right: f32, color: Color) -> Vec<Shape> {
     let turned = |(rect, radius, color): Shape| (Rectangle { y: size::CORNER_Y - rect.y - rect.height, ..rect }, radius, color);
-    flare(left, right, size::CORNER_Y, color).into_iter().map(turned).collect()
+    flare(left, right, size::CORNER_Y, CORNER, color).into_iter().map(turned).collect()
 }
 
 /// A column of dots as tall as what stands beside it: a quote's left edge.

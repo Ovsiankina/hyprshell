@@ -393,6 +393,11 @@ impl<V: 'static, S: Copy + PartialEq + 'static, Message, Theme> Widget<Message, 
             mouse::Event::ButtonReleased(Button::Left) if std::mem::take(&mut state.pressed) || self.held => tell(Pointer::Release),
             mouse::Event::CursorMoved { position } if self.held => tell(Pointer::Drag(pair(*position))),
             mouse::Event::CursorMoved { .. } | mouse::Event::CursorLeft => {
+                // Pressed, it leaves only for good: another surface hears of
+                // the button going up.
+                if matches!(event, mouse::Event::CursorLeft) && std::mem::take(&mut state.pressed) {
+                    tell(Pointer::Release);
+                }
                 let over = under.map(|(_, (spot, _))| spot).filter(|_| !matches!(event, mouse::Event::CursorLeft));
                 if state.over != over {
                     state.over = over;

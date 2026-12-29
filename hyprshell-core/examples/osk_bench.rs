@@ -50,7 +50,7 @@ fn main() -> Result<(), String> {
             (die, leave) = (word == "die", word == "leave");
             continue;
         }
-        let view = osk.view(DAY, SwirlMode::Still, 0.0, (0, 0), start.elapsed());
+        let view = osk.view(DAY, SwirlMode::Still, 0.0, (0, 0), 0.0, start.elapsed());
         let code = view.rows.iter().flatten().find(|k| k.label == word || format!("#{}", k.code) == word);
         let code = code.ok_or_else(|| format!("no key shows {word:?} now"))?.code;
         door.send(osk.hand(Hand::Down(code), start.elapsed(), Pace::DESIGN));
