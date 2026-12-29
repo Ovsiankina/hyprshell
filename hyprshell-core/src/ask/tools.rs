@@ -10,6 +10,7 @@ use crate::control::dry_run;
 use serde_json::{Value, json};
 use std::io::Read;
 use std::path::Path;
+use std::time::Duration;
 
 const READ: &str = "get_shell_config";
 const SET: &str = "set_shell_config";
@@ -123,11 +124,7 @@ impl What {
     pub fn shown(&self) -> String {
         match self {
             What::Set { key, value } => format!("{key} = {value}"),
-            What::Run(argv) => match argv.as_slice() {
-                // A block of code reads best as it was written.
-                [shell, flag, code] if flag == "-c" && wraps(shell) && code.contains('\n') => code.clone(),
-                _ => argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" "),
-            },
+            What::Run(argv) => argv.iter().map(|a| quoted(a)).collect::<Vec<_>>().join(" "),
         }
     }
 
@@ -197,9 +194,20 @@ fn ran(argv: &[String], stop: &Stop) -> std::io::Result<(String, String)> {
     Ok((format!("{}{cut}", said.trim()), code.map_or("was stopped".into(), |code| format!("ended with {code}"))))
 }
 
+/// How long a proposal has to stand still before a yes or a no counts. A
+/// press sooner was meant for something else: what was there before, or the
+/// other half of a double click. Firefox holds its dialogs' buttons as long.
+const READ_FIRST: Duration = Duration::from_secs(1);
+
+/// A letter written from the right. Between two of them the signs of a
+/// command stand in another order than the one they run in.
+fn turns(c: char) -> bool {
+    matches!(c, '\u{590}'..='\u{8ff}' | '\u{fb1d}'..='\u{fdff}' | '\u{fe70}'..='\u{fefc}' | '\u{10800}'..='\u{10fff}' | '\u{1e800}'..='\u{1efff}')
+}
+
 /// A character that shows as nothing, or turns what stands around it.
 fn hides(c: char) -> bool {
-    (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
+    (c.is_control() && c != '\n' && c != '\t') || matches!(c, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180e}' | '\u{2800}' | '\u{3164}' | '\u{ffa0}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}' | '\u{e0000}'..='\u{e0fff}')
 }
 
 /// What a call was given, also when the model wrote the object as text.
@@ -212,7 +220,7 @@ fn given(call: &Value) -> Value {
 fn read(call: &Value, now: &toml::Table, offered: &[Tool]) -> Result<What, String> {
     let name = call["function"]["name"].as_str().unwrap_or_default();
     let given = given(call);
-    let what = match name {
+    Ok(match name {
         SET if offered.contains(&Tool::Settings) => {
             let key = given["key"].as_str().unwrap_or_default().trim().to_string();
             let value = given["value"].as_str().map_or_else(|| given["value"].to_string(), Into::into);
@@ -228,16 +236,7 @@ fn read(call: &Value, now: &toml::Table, offered: &[Tool]) -> Result<What, Strin
             }
         }
         _ => return Err(format!("there is no tool {name}")),
-    };
-    // What gets a yes must be what is read.
-    let hidden = match &what {
-        What::Set { value, .. } => value.contains(hides),
-        What::Run(argv) => argv.iter().any(|a| a.contains(|c| hides(c) && c != '\n' && c != '\t')),
-    };
-    if hidden {
-        return Err("it has characters nobody can see".into());
-    }
-    Ok(what)
+    })
 }
 
 fn count(n: usize, what: &str) -> String {
@@ -278,10 +277,11 @@ impl Ask {
     /// and put the rest before the user.
     pub(super) fn called(&mut self, id: usize, config: &Config) -> Option<Job> {
         let offered = config.ask.offered();
-        let e = self.thread.iter_mut().find(|e| e.id == id)?;
-        let calls = e.turns.last()?.tool_calls.clone();
+        let calls = self.thread.iter().find(|e| e.id == id)?.turns.last()?.tool_calls.clone();
         let now = toml::Table::try_from(config).unwrap_or_default();
         for call in calls {
+            let wish = read(&call, &now, &offered).and_then(|what| self.propose(id, what, true));
+            let e = self.thread.iter_mut().find(|e| e.id == id)?;
             let name = call["function"]["name"].as_str().unwrap_or_default();
             if name == READ && offered.contains(&Tool::Settings) {
                 e.turns.push(Message::tool(READ, toml::to_string(&now).unwrap_or_default()));
@@ -294,13 +294,8 @@ impl Ask {
                 e.did.push(did);
                 continue;
             }
-            match read(&call, &now, &offered) {
-                Ok(what) => {
-                    self.proposed += 1;
-                    let auto = what.program().is_some_and(|p| self.always.contains(&p));
-                    self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked: true, auto });
-                }
-                Err(why) => e.turns.push(Message::tool(name, format!("error: {why}"))),
+            if let Err(why) = wish {
+                e.turns.push(Message::tool(name, format!("error: {why}")));
             }
         }
         if let Some(job) = self.go(id) {
@@ -315,10 +310,24 @@ impl Ask {
         self.request(id, config)
     }
 
+    /// Put something before the user, or say why not: what gets a yes must be
+    /// what is read. The only place a proposal is made.
+    fn propose(&mut self, id: usize, what: What, asked: bool) -> Result<(), String> {
+        if what.shown().contains(|c| hides(c) || turns(c)) {
+            return Err("it has characters nobody can see, or that turn what stands beside them".into());
+        }
+        self.proposed += 1;
+        self.moved = self.now;
+        let auto = what.program().is_some_and(|p| self.always.contains(&p));
+        self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked, auto });
+        Ok(())
+    }
+
     /// The next one of this exchange that needs no question, as a job.
     pub(super) fn go(&mut self, id: usize) -> Option<Job> {
         let at = self.proposals.iter().position(|p| p.exchange == id && p.auto)?;
         let Proposal { what, asked, .. } = self.proposals.remove(at);
+        self.moved = self.now;
         self.begin(id, what, asked)
     }
 
@@ -337,13 +346,21 @@ impl Ask {
         if self.proposals.iter().any(|p| p.exchange == id && p.what == what) || !self.thread.iter().any(|e| e.id == id) {
             return;
         }
-        self.proposed += 1;
-        self.proposals.push(Proposal { number: self.proposed, exchange: id, what, asked: false, auto: false });
+        let refused = what.refused("it hides something");
+        if let (Err(full), Some(e)) = (self.propose(id, what, false), self.thread.iter_mut().find(|e| e.id == id)) {
+            e.did.push(Did { full, ..refused });
+        }
+    }
+
+    /// What waits has been there for long enough to be read.
+    fn readable(&self) -> bool {
+        self.now >= self.moved + READ_FIRST
     }
 
     /// A press on one of the three words under a proposal.
     pub fn permit(&mut self, number: usize, verdict: Verdict, config: &Config) -> Option<Job> {
-        let at = self.proposals.iter().position(|p| p.number == number)?;
+        let at = self.proposals.iter().position(|p| p.number == number).filter(|_| self.readable())?;
+        self.moved = self.now;
         let Proposal { exchange: id, what, asked, .. } = self.proposals.remove(at);
         self.changes += 1;
         if verdict == Verdict::Always && what.may_always() {
@@ -380,6 +397,9 @@ impl Ask {
             let list: Vec<String> = self.proposals.iter().map(|p| format!("{verb} {}", p.number)).collect();
             return self.line(asked, format!("say which one: {}.", list.join(", ")));
         };
+        if !self.readable() {
+            return self.line(asked, "that has only just come. read it first.");
+        }
         self.permit(number, if yes { Verdict::Yes } else { Verdict::No }, config)
     }
 }
@@ -403,10 +423,13 @@ mod tests {
         for event in [Event::Piece(said.into()), Event::Calls(calls)] {
             assert_eq!(ask.apply(Reply { id, event }, &c), None);
         }
-        ask.apply(Reply { id, event: Event::Done }, &c)
+        let next = ask.apply(Reply { id, event: Event::Done }, &c);
+        ask.now += READ_FIRST;
+        next
     }
 
     fn asked(ask: &mut Ask, text: &str) -> Option<Job> {
+        ask.now += READ_FIRST;
         ask.put(text, &[("mail", "secret", false)], &Config::default())
     }
 
@@ -544,6 +567,7 @@ mod tests {
         ask.run_block(id, "bash", "pacman -Qu | wc -l");
         ask.run_block(id, "bash", "pacman -Qu | wc -l");
         ask.run_block(99, "bash", "true");
+        ask.now += READ_FIRST;
         let [waits] = ask.proposals() else { panic!("{:?}", ask.proposals()) };
         assert_eq!((waits.what.shown().as_str(), waits.asked, waits.what.may_always()), ("bash -c 'pacman -Qu | wc -l'", false, false));
         let Some(Job::Do { what, tell: false, .. }) = ask.permit(waits.number, Verdict::Yes, &Config::default()) else { panic!() };
@@ -557,7 +581,8 @@ mod tests {
         assert!(request.messages.iter().all(|m| m.role != Role::Tool));
         // A no leaves a line and nothing else.
         ask.run_block(id, "sh", "a\nb");
-        assert_eq!(ask.proposals()[0].what.shown(), "a\nb");
+        assert_eq!(ask.proposals()[0].what.shown(), "sh -c 'a\nb'");
+        ask.now += READ_FIRST;
         assert_eq!(ask.permit(ask.proposals()[0].number, Verdict::No, &Config::default()), None);
         assert_eq!(ask.thread()[0].did[1].what, "did not run");
     }
@@ -665,5 +690,27 @@ mod tests {
         assert_eq!((did.what.as_str(), did.came.as_str()), ("set bar.workspaces", "5"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "[bar]\nworkspaces = 5 # mine\n");
         std::fs::remove_file(&path).unwrap();
+    }
+
+    #[test]
+    fn run_on_a_block_of_code_refuses_what_nobody_can_see() {
+        // Turned around, hidden, and letters that turn the signs beside them.
+        for code in ["true \u{2067}&& touch made \u{2066}# only a test\u{2069}\u{2069}", "ls \u{200b}", "ls \u{61c}", "ls \u{3164}", "echo \u{5d0} && ls"] {
+            let mut ask = Ask::default();
+            let id = asked(&mut ask, "how?").unwrap().id();
+            answer(&mut ask, id, "so.", vec![]);
+            ask.run_block(id, "sh", code);
+            assert_eq!(ask.proposals(), [], "{code:?}");
+            let did = &ask.thread()[0].did[0];
+            assert!(did.what == "did not run" && did.came == "it hides something" && did.full.contains("nobody can see"), "{did:?}");
+        }
+    }
+
+    #[test]
+    fn a_permit_names_every_word_of_what_starts() {
+        let shown = |argv: &[&str]| What::Run(argv.iter().map(|a| a.to_string()).collect()).shown();
+        assert_eq!(shown(&["/tmp/downloads/bash", "-c", "pacman -Q\n"]), "/tmp/downloads/bash -c 'pacman -Q\n'");
+        assert_eq!(shown(&["python3", "-c", "a\nb"]), "python3 -c 'a\nb'");
+        assert_eq!(shown(&["sh", "-c", "a\nb"]), "sh -c 'a\nb'");
     }
 }

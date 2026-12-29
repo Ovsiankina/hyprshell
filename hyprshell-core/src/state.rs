@@ -682,6 +682,8 @@ impl State {
             Side::Right => {
                 self.snip.take_if(|s| s.is_picking());
                 self.close_wall_menu();
+                // Nobody read what came while it was closed.
+                self.ask.moved = self.now;
             }
         }
         let pace = self.config.motion.pace();
@@ -764,6 +766,7 @@ impl State {
         job
     }
 
+        self.ask.now = self.now;
     /// The list over the ask panel comes or goes. `before`: what was there.
     fn turn_list(&mut self, before: Option<ask::MenuView>) {
         let (now, pace) = (self.now, self.config.motion.pace());
@@ -793,6 +796,7 @@ impl State {
             self.mark_ask();
         }
         job
+        self.ask.now = self.now;
     }
 
     /// The conversation of before the restart.

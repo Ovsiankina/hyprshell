@@ -1890,6 +1890,35 @@ mod tests {
     }
 
     #[test]
+    fn a_yes_counts_only_for_a_permit_that_stood_there_long_enough_to_be_read() {
+        use crate::ask::{Event, Hand, Job, Reply, Verdict};
+        let ms = Duration::from_millis;
+        let mut s = state();
+        s.open_side(Side::Left, "DP-2");
+        let Some(Job::Assistant(request)) = s.ask(Some("clean up")) else { panic!() };
+        let call = |argv: &[&str]| serde_json::json!({ "function": { "name": "run_command", "arguments": { "arguments": argv } } });
+        for event in [Event::Calls(vec![call(&["ls", "-l"]), call(&["rm", "-rf", "/home/x/notes"])]), Event::Done] {
+            assert!(s.ask_reply(Reply { id: request.id, event }).is_none());
+        }
+        let numbers: Vec<_> = s.ask.proposals().iter().map(|p| p.number).collect();
+        let yes = |s: &mut State, n: usize| s.ask_hand(Hand::Permit(numbers[n], Verdict::Yes)).is_some();
+        let from = s.now;
+        // It came under a pointer that was about to press something else.
+        s.advance(from + ms(200));
+        assert!(!yes(&mut s, 0));
+        s.advance(from + ms(2000));
+        assert!(yes(&mut s, 0));
+        // The second click of a double click: the other permit is there now.
+        s.advance(from + ms(2120));
+        assert!(!yes(&mut s, 1) && s.ask.proposals().len() == 1);
+        // Typed ahead, it is no yes either.
+        assert!(s.ask(Some("/approve")).is_none());
+        assert_eq!(s.ask.thread().last().unwrap().answer, "that has only just come. read it first.");
+        s.advance(from + ms(4000));
+        assert!(yes(&mut s, 1));
+    }
+
+    #[test]
     fn a_side_panel_needs_a_known_monitor_and_a_visible_shell() {
         let mut s = state();
         s.open_side(Side::Left, "HDMI-9");
