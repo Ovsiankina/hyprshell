@@ -288,7 +288,6 @@ pub enum Message {
     NoteArrived(Note, Option<String>),
     /// Those of before the restart, cut to the width of a card.
     NotesRead(Vec<Note>),
-    /// The list changed a while ago: write it.
     /// The list was at this change a second ago.
     NotesKeep(u64),
     NotesKept,

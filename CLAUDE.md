@@ -1100,8 +1100,8 @@ stop a running answer; a flood of notifications queues without a limit.
 ## The control menu's other functions: facts verified (2026-12-28)
 
 Power profile, game mode, anti-flash, keep awake at start, pomodoro, stopwatch,
-notes. Core, state, view-model, commands and keys; nothing new is drawn: David
-designs it. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
+notes. Core, state, view-model, commands and keys. **The first three are drawn and
+work otherwise now: see "The control menu as designed".** The rest waits. Tried on the bench with `hyprshellctl`, `wtype` and `wlpointer`.
 
 - **What waits for its design is built and not listed.** `Tile::PowerProfile`,
   `GameMode` and `Flashbang` work as every other button does; in `Tile::ROWS`
@@ -2127,6 +2127,70 @@ light and gamma. Not run on David's own monitors.
   stand-in's change is never noticed.
 - **The rows keep their order** (light, volume, gamma). The reference has volume
   first now; the control menu's layout is another piece of work.
+
+## The control menu as designed: facts verified (2026-12-29)
+
+Seen on H1 at 1920 x 1080, day and night, beside `control-day.png`,
+`control-power-day.png`, `control-game-mode-day.png`, `control-bluetooth-day.png`
+and their nights, at 2560 x 1440 beside `control-day-2560.png`, and at scale
+1.25. Every row of buttons and every option of a little menu lies on the
+reference or 1px off it (lettering). Power profiles, GameMode, UPower's battery,
+sound, light and gamma were stand-ins; game mode acted on the bench's own
+Hyprland. Never run with a real power-profiles-daemon, a real `gamemoded` or a
+real battery: this machine has none of the three.
+
+- **Files:** `hyprshell-core/src/game_mode.rs` (game mode, and the saver on a low
+  battery), `control/power.rs` (the profile, its reader, `Drain`), `little.rs`
+  (`Hand`, `OptionView`), `controls.rs` (`Tile::ROWS`, `State::has_tile`);
+  `hyprshell/src/link.rs` is the two dots that join in 250 ms, for every switch.
+- **Game mode lies over the config, it writes nothing into it.** What is drawn
+  asks `State::swirl_mode()` and `State::bar_hides()`, never `config.swirl.mode`
+  or `config.bar.autohide`: **use those two in anything new.** What it took is
+  in memory (`taken`), and a value the user changes meanwhile is let go: it stays.
+- **`State::follow_game_mode()` after every change** of the switch, the config or
+  the number of games; it answers with the orders to carry out. A part switched
+  in its menu while game mode is on takes effect at once.
+- **Effects off** are the six options of the spec in one `hl.config`, back on is a
+  reload of Hyprland. Seen: with game mode on, a reload by somebody else left
+  `animations.enabled` false, because `configreloaded` sets it again. A shell
+  that is killed leaves the effects off, and the next one starts with game mode
+  on: it takes six options that are all off for its own.
+- **The profile from before is remembered when it is set,** and given back only if
+  the profile is still ours. Seen: `profile power-saver` during game mode, then
+  game mode off, left `power-saver`.
+- **The saver** takes over at `[battery] saver_below` (20) while the battery runs
+  down, and gives back at the plug or two points above. Seen: 19%, 21%, charging.
+- **What a machine cannot do is not shown:** no daemon, no power button and no
+  `performance profile` row; no battery, no `saver below 20%`. Night mode then
+  has its row for itself.
+- **How long a profile lasts** is what is left divided by what this machine drew
+  in it before (`Drain`, in `power.json` beside `notifications.json`). The profile
+  in use needs no memory. No number, no second line.
+- **Anti-flash** is `[flash] on`, `strength` and `always`, and nothing else yet:
+  the shader that darkened the whole screen is gone, the shade is another
+  surface. The slider writes the file at each step of 5%.
+- **Notifications by app** (`view::note_groups`): urgent ones first, then the
+  newest. The fold is `Notes::fold`, by the app's name, and not kept over a
+  restart. The cross of a folded card takes all of it, that of an open one its
+  own note. 200 are kept (`[notifications] keep`), written one second after the
+  last change, no longer five after the first.
+- **The side panels have zone -1 and a margin of 32,** so they do not move when
+  the bar hides, comes back or is switched. With zone 0 the margin and the bar's
+  own zone would add up.
+- **The swirl button is gone** from the panel: `[swirl] mode` is in the file only.
+- **`wallpaper` and `keyboard` send `Command::Wallpaper` and `Command::Keyboard`**
+  (`Order::Do`): whoever builds those surfaces changes the commands, not the
+  buttons. The second line of `wallpaper` is the kind in use.
+- **Closed, the panel leaves nothing:** the threads `audio` and `power` and the
+  `pactl` child are gone. `games` stays while `starts = "with a game"`; it blocks
+  on the session bus. Rough, two sittings on a busy machine: 25 ms of CPU per
+  second closed, 47 open, 16 open in game mode.
+- **Testing:** a stand-in for
+  `org.freedesktop.UPower.PowerProfiles` on a private bus named in
+  `DBUS_SYSTEM_BUS_ADDRESS`, one for `com.feralinteractive.GameMode` on the
+  private session bus, `$HYPRSHELL_FAKES/power_supply/BAT0/uevent` with
+  `ENERGY_NOW`, `ENERGY_FULL` and `POWER_NOW`. A dry run turns no profile and
+  listens to no GameMode on the user's own buses.
 
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 

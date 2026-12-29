@@ -471,8 +471,6 @@ Nothing of this is drawn yet.
 | [f](#f-tray-tooltip) | tray: tooltip | `specs/bar-popups.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
-| [i](#i-notifications-grouped-by-app) | notifications grouped by app | `specs/control.md` |
-| [j](#j-three-buttons-power-game-mode-anti-flash) | buttons: power, game mode, anti-flash | `specs/control.md` |
 | [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
 | [l](#l-stopwatch-page) | stopwatch page | `specs/agenda.md` |
 | [m](#m-who-answers-backend-and-model) | ask: who answers, which model | `specs/ask.md` |
@@ -491,7 +489,9 @@ Nothing of this is drawn yet.
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
 VS Code (`specs/app-colors.md`), and updates as two counts with icons
 (`specs/bar.md`). The cut ends of the paint are built: CLAUDE.md, "The cuts of
-the paint". So are the sliders made of dots: CLAUDE.md, "The new slider".
+the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
+with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
+menu as designed".
 
 **Works today, and the design wants it otherwise:**
 
@@ -823,68 +823,6 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 - **Ready:** `OskView`, `KeyView`, `Hand`, the switch `shown()` in
   `hyprshell-core/src/osk/mod.rs`; `ViewModel::osk`; `Message::Osk`. The widths
   are not in the data. Missing: the role and the widget.
-
-## i. Notifications grouped by app
-
-- **Design:** `specs/control.md` for the list, `specs/notifications.md` for the cards.
-- **Differs, or is not said:**
-  - programs with something urgent come first, then the newest; the core sorts by
-    the newest only;
-  - a folded card shows the newest note in full, its cross takes all of them;
-  - 200 are kept, the core keeps 100;
-  - on screen a program that speaks again changes its own card, with a count: not
-    built.
-- **Shows:** one group per app, the one that spoke last on top. The app's name (up
-  to 40 characters, cut to 160px); how many notes (1 to 100, and 100 in all
-  groups together); whether one of them is urgent; open or folded. Each note as
-  today: app, `now` or `14:05`, title up to 120 characters, text up to 500, one
-  action or none.
-- **Lets you:** fold and unfold a group, dismiss a whole one, and everything a
-  note can do today. Quickshell: right click unfolds, middle click dismisses the
-  group, dragging a folded group dismisses it. No keys.
-- **States:** no notes; a group of one; a folded group (how many of its notes stay
-  in sight?); a long unfolded one; one with an urgent note; an app without a name.
-  After a restart every group is folded and old notes have no action. Notes of
-  earlier days show only the hour: must the day appear?
-- **Limits:** a group cannot fade as a whole.
-- **Lives:** in the control menu's list, perhaps the cards too.
-- **Nearest part:** that list (`specs/control.md`, `specs/notifications.md`).
-- **Ready:** `GroupView`, `note_groups(&State)` in `hyprshell-core/src/view.rs`;
-  `Notes::{groups, fold, dismiss_app}` in `hyprshell-core/src/notify/model.rs`.
-  Missing: `note_groups` in `ControlView`, the touches, the drawing.
-
-## j. Three buttons: power, game mode, anti-flash
-
-- **Design:** `specs/control.md`: six rows, with icons for all three.
-- **Differs, or is not said:**
-  - the first is called `saver`; `performance` alone fills the button; an arrow
-    opens the three with the time each would last, and `saver below 20%`: not built;
-  - **game mode is more than the core's:** also the paint at rest, quiet and the
-    performance profile, a menu of what belongs to it, and a start with a game;
-  - **anti-flash is another thing than the core's:** a shade over a bright window,
-    measured from a capture, not a shader of Hyprland. What is built has to be
-    replaced.
-
-Quickshell has them in its right sidebar. `hyprshellctl profile next`, `gamemode`
-and `flashbang` do them today.
-
-- **Shows:** for each, on (filled with the accent) or off. Power has a second line:
-  `power saver`, `balanced` or `performance`, and is on when it is not balanced.
-  The names are working names, and **no icons exist** for the three.
-- **Lets you:** a click on power goes to the next profile, one on the others
-  switches them.
-- **States:** power: not known yet (empty line); no daemon, which is this machine
-  today (a click does nothing); known. The others: on or off, at once, and back
-  if Hyprland refuses.
-- **Limits:** the buttons stand in four rows of 2, 2, 3 and 4 in 320px, with no
-  free place. A fifth row (46px and a gap of 8) takes its room from the
-  notifications, or the rows are arranged anew. A name is never cut, a second
-  line is.
-- **Lives:** in the control menu. **Nearest part:** its buttons
-  (`specs/control.md`).
-- **Ready:** `Tile::{PowerProfile, GameMode, Flashbang}` in
-  `hyprshell-core/src/controls.rs`: listed in `Tile::ROWS` they show and work.
-  Icons go into `hyprshell/src/control.rs`.
 
 ## k. Pomodoro page
 

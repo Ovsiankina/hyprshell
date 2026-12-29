@@ -762,6 +762,38 @@ by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.
 
+## The control menu
+
+`hyprshellctl control`. Volume is on top, then light and gamma. Six rows of
+buttons: power, game mode, anti-flash, bar and keyboard are new, each with what it
+says; seven have a little menu (the arrow, or a right click). Notifications are
+one card per program with a count and an arrow.
+
+**Try it:** press game mode and look at your windows: no gaps, no blur, square
+corners, the paint stands still and quiet is lit; press again and all of it is
+back. The arrow of game mode chooses what belongs to it. Press bar twice.
+
+**Decided**
+
+- Game mode changes nothing in the config, it lies over it. Cost if wrong: small
+- A part switched in game mode's menu while it is on takes effect at once; in the prototype only at the next start. Cost if wrong: one call
+- Border size and tearing are no longer part of game mode: the spec names six options without them. A game that needs tearing needs it in Hyprland's config
+- Hyprland without all six effects at start counts as game mode left on. Somebody whose own config has all six off would start with game mode on. Yours has not
+- Without power-profiles-daemon there is no power button, as the design says that what a machine cannot do is not shown. That is this machine today: `power-profiles-daemon` and `gamemode` are both not installed
+- The saver gives the profile back at the plug or two points above the limit; the design does not say when
+- `saver below 20%` switches between 20 and 0 in the config; another number you wrote there is lost when you switch it off and on
+- The swirl button (moves, screen, still) is gone, the design has none: `[swirl] mode` in the file
+- `hyprshellctl flashbang` and the button switch `[flash] on`. The shader over the whole screen is gone; until the shade over bright windows is built, it changes only the file
+- The night light's menu has the warmth alone: hyprsunset has no schedule, so the design's `when` is left out
+- A built-in panel is still dimmed with `brightnessctl`, which asks logind for it, not with a call of our own. Cost if wrong: one function in `control/light.rs`
+- Notes of earlier days say `yesterday 22:10` and `3 dec 22:10`
+
+**Not seen by anybody**
+
+- A real power-profiles-daemon, GameMode, battery or laptop panel
+- Game mode on your own monitors, with a game
+- The list of notifications of a whole day; the longest seen had six
+
 ## Left unfixed, all minor
 
 - The bar names the last window after the shell was hidden and no window has the focus.
