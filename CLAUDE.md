@@ -2337,6 +2337,46 @@ real session never locked.**
   reading the processes for `temp` is new, whether it is all of it was not
   measured. `info` without `bat` and `temp` reads none.
 
+## The ask panel as designed: facts verified (2026-12-29)
+
+On the bench's H1 beside the six `ask*` pictures, day and night, and on a headless
+output at scale 1.25; clicked, typed at, recorded six times slower. **No real Ollama
+and no real claude was asked:** a loopback server and a script stood in. In the dry
+run nothing that was approved ran. This replaces what the two older sections about
+ask say of its look and of `/save`.
+
+- **Files:** `hyprshell/src/ask.rs` the parts of the panel, `answer.rs` an answer,
+  `ask_lists.rs` the lists over it. In `hyprshell-core/src/ask/`: `md.rs` markdown to
+  `Block`s, `menu.rs` every `Hand` and the lists (`MenuView`), `tools.rs` proposals and
+  verdicts, `chats.rs` a file for each chat. `State::ask_hand` is the one way in.
+- **Position:** controls and lettering lie on the reference to the pixel, except the
+  crosses (half a pixel). `ask::raised` lifts Slate Grid by 1px, not at `MENU_SM`; code
+  on `well` is lifted by 1 too.
+- **A streamed answer:** the finished blocks keep their widgets, only the last one is
+  shaped anew. At 200 pieces a second, 18 to 35 sections in: 190 to 220 ms of CPU per
+  second for the whole shell, 1 ms a piece. The whole answer (60 sections, 31 kB) at
+  rest: 33 ms per second against 20 for a short one. So iced's `lazy` was not turned on.
+- **`answer::Follow`** keeps a scrollable at its end while it grows, until somebody
+  scrolls up, and again once they are back. It works in `layout`, so no message.
+- **Enter reaches the shell also when a `text_input` took it.** `on_submit` in a field
+  of this panel does the same thing twice: enter in `find a chat` opened the chat and
+  sent what stood in the field below. The key path alone acts.
+- **A quad under a plate:** the rule in the list of models is a `Plate`, as a filled
+  container was not seen.
+- **`run` on a block** (sh, bash, zsh, fish) only makes a proposal; the
+  same block twice makes one. It is started as `bash -c` after a yes, and has no
+  `always`. What the assistant asks for is a list of arguments, started without a shell.
+- **`always`** is kept for the path of the program, until the shell ends, and is not
+  offered for a program that starts others (`find`, `env`, `sudo`, shells).
+- **Chats:** one `.jsonl` for each in `[ask] chats`. A dry run has no folder under the
+  user's home. Opening one does not write it.
+- **Tools:** with Claude, or an Ollama that is not on this machine, the button says
+  `no tools` whatever is switched on. `web` and `screen` are switches with nothing behind
+  them: `not yet`.
+- **Escape** closes the list first, then the panel. A list of models or tools takes the
+  arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
+- **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

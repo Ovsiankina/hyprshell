@@ -213,7 +213,7 @@ work. Dragging does not.
 - **Limits:** up and down scroll the thread today. Above the field, inside the
   panel, without taking the field's place.
 - **Lives:** in ask. **Nearest part:** run's list, or ask's three questions.
-- **Ready:** `AskView::{commands, models, chats}`; `Ask::complete()` in
+- **Ready:** `AskView::commands`, and `Ask::models` for the names; `Ask::complete()` in
   `hyprshell-core/src/ask/mod.rs`.
 
 ## 5. Translation card
@@ -470,11 +470,6 @@ Nothing of this is drawn yet.
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
 | [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
 | [l](#l-stopwatch-page) | stopwatch page | `specs/agenda.md` |
-| [m](#m-who-answers-backend-and-model) | ask: who answers, which model | `specs/ask.md` |
-| [n](#n-approve-and-deny) | ask: approve and deny | `specs/ask.md` |
-| [o](#o-kept-conversations) | ask: kept conversations | `specs/ask.md` |
-| [p](#p-markdown-in-answers) | ask: markdown in answers | `specs/ask.md` |
-| [q](#q-buttons-on-a-message) | ask: buttons on a message | `specs/ask.md` |
 | [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
@@ -486,7 +481,9 @@ VS Code (`specs/app-colors.md`). The tray and the updates' icons are built (CLAU
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
 with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
-menu as designed".
+menu as designed". And the ask panel with its chats, models, tools and permission:
+CLAUDE.md, "The ask panel as designed". Quickshell also edits, deletes and shows the
+source of a message; the design has `copy` and `again` only, so they are left out.
 
 **Works today, and the design wants it otherwise:**
 
@@ -776,115 +773,6 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 - **Lives:** in the agenda. **Nearest part:** the timer page.
 - **Ready:** `StopwatchView` in `hyprshell-core/src/stopwatch.rs`,
   `Hand::Stopwatch(Go)`, `Hand::Lap`; `Tab::Stopwatch` as above.
-
-## m. Who answers: backend and model
-
-- **Design:** `specs/ask.md`: a small button under the field with a list above it.
-- **Differs, or is not said:**
-  - the list mixes models with a word on each. The core has a backend and a model
-    apart, Ollama's list and none for Claude;
-  - `effort`, and the tools as switches, are not in the core. Claude gets no tools
-    at all today;
-  - `docs/design/CLAUDE.md` still says that nobody decided who answers. Both are built.
-
-You type `/backend claude` and `/model NAME` today.
-
-- **Shows:** Ollama or Claude; the chosen model, or the default (`qwen3:4b`, at the
-  longest about 40 letters, `hf.co/name/model-GGUF:Q4_K_M`); Ollama's models, 0 to
-  about 20. Claude gives no list: its program names fable, opus and sonnet, and
-  takes full names.
-- **Lets you:** choose who, choose a model, go back to the default.
-- **States:** the list is not read yet; Ollama does not run (`no assistant answers
-  at ...`); no model installed; Claude not installed; the choice is being written;
-  it could not be written.
-- **Limits:** whatever opens must stay inside the panel, 440px wide, and must not
-  take the field's place, or the field loses the keyboard.
-- **Lives:** in ask (`overlay`, left edge, exclusive keyboard). **Nearest part:**
-  the color menu's `harmony` and `preset` rows, or a little menu.
-- **Ready:** `AskView::{backend, model, models}` in `hyprshell-core/src/view.rs`;
-  `State::ask(Some("/backend claude"))`. It also leaves a line in the thread; a
-  silent choice needs a small change.
-
-## n. Approve and deny
-
-- **Design:** `specs/ask.md`: a `wants to run` caption with `run`, `always` and `no`.
-- **Differs, or is not said:**
-  - `always` is not in the core;
-  - **a program is started from its list of arguments, without a shell.** The core
-    hands one line to `sh`, so pipes work;
-  - a change of the config also waits for a yes: the caption for it is not drawn.
-
-A local Ollama can propose a change of the shell's config or a command. You type
-`/approve` or `/deny` today.
-
-- **Shows:** its number; which question it belongs to; either a key and its new
-  value (`bar.workspaces` to `5`) or a shell command, one line to several, without
-  a limit. Usually one, sometimes two or three.
-- **Lets you:** approve or deny each one.
-- **States:** one waits; several wait; being done; done, with what it printed (up
-  to 16 kB); denied; failed. After a restart or `/clear` none waits.
-- **Limits:** the whole command must be readable before you approve it: it may
-  wrap, never be cut.
-- **Lives:** in ask's thread. **Nearest part:** an answer there, with the words of
-  a notification's action.
-- **Ready:** `AskView::proposals` (`Proposal`, `What::Set`, `What::Run` in
-  `hyprshell-core/src/ask/tools.rs`); `State::ask(Some("/approve 2"))`.
-
-## o. Kept conversations
-
-- **Design:** `specs/ask.md`.
-- **Differs, or is not said:**
-  - every conversation is a file of its own, named after its first question, and can
-    be searched. The core keeps the running one, and others only when you `/save`
-    them.
-
-`/save NAME`, `/load`, `/load NAME` today.
-
-- **Shows:** names in alphabetical order, 0 to perhaps 50, at most 100 bytes each.
-  No date and no preview.
-- **Lets you:** open one (it takes the place of the thread without asking); keep
-  this one under a name (it replaces one of that name). Deleting is not built,
-  nor in Quickshell.
-- **States:** none kept; not read yet; one that cannot be read (`nothing is kept
-  as X`).
-- **Limits:** as for the model. The list is read when it is asked for.
-- **Lives:** in ask. **Nearest part:** the to do list, or a little menu.
-- **Ready:** `AskView::chats`; the typed commands through `State::ask`.
-
-## p. Markdown in answers
-
-- **Design:** `specs/ask.md`, with code on `well`.
-- **Differs, or is not said:**
-  - `pulldown-cmark` instead of iced's own viewer; `run` on a block of code.
-
-The assistant is told to write plain text today.
-
-- **Shows:** headings, bold, slanted, code, links, lists in lists, tables, quotes
-  and blocks of code, in answers of a few words to several kB. Quickshell also has
-  folded "thinking" parts, formulas, and copy and save on code.
-- **Lets you:** nothing yet; links and code buttons would need orders of their own.
-- **States:** still arriving (half a block of code already looks like one);
-  complete; broken off.
-- **Limits:** iced's own markdown is fast enough. It has one text size and takes
-  fonts and colors from us; blocks, tables and quotes in slate's look need a
-  viewer of ours. Colored code needs one more part of iced. No formulas. None of
-  our fonts has a slanted face. Text cannot be selected.
-- **Lives:** in ask's thread. **Nearest part:** an answer there (`specs/ask.md`).
-- **Ready:** not built; `Exchange::answer` is the plain text.
-
-## q. Buttons on a message
-
-- **Design:** `specs/ask.md`: `copy` and `again` under the last answer.
-- **Differs, or is not said:**
-  - editing, deleting and showing the source are left out. `stop` in place of `send`
-    is new: the core stops an answer with `/clear` only.
-- **Shows:** each question and answer, and how it ended.
-- **Lets you:** in Quickshell: copy, ask again, edit, show the source, delete.
-- **States:** arriving; complete; failed; answered by the shell itself.
-- **Limits:** no popup that leaves the panel.
-- **Lives:** in ask's thread. **Nearest part:** a notification's action word.
-- **Ready:** the orders are not built. `Exchange` in
-  `hyprshell-core/src/ask/mod.rs`; `controls::Order::Copy` can copy.
 
 ## r. Weather popup
 
