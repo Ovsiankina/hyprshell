@@ -255,6 +255,8 @@ impl BarMotion {
 
     /// The fastest motion in the shell.
     pub(crate) fn leave(&mut self, now: Duration) {
+        // It goes as it is: half open windows do not go on opening.
+        self.wide = Tween::still(self.wide.value(now));
         self.rise.retarget(1.0, now, 0, 60, LINEAR);
         self.drop.retarget(1.0, now, 0, 60, LINEAR);
     }

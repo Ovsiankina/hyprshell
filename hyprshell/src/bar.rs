@@ -19,11 +19,14 @@ use hyprshell_core::readout::{Cell, Touch};
 use hyprshell_core::vitals::trace::Trace;
 use hyprshell_core::vitals::{Level, Vital};
 use hyprshell_core::workspaces::{WorkspaceDot, WorkspaceState};
+use iced::advanced::layout::{self, Layout};
+use iced::advanced::renderer;
+use iced::advanced::widget::{Tree, Widget};
 use iced::alignment::{Horizontal, Vertical};
 use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
 use iced::widget::{Space, button, container, mouse_area, responsive, row, shader, stack, svg, text};
-use iced::{Background, Border, Color, Element, Font, Length, Padding, Rectangle, Size, border};
+use iced::{Background, Border, Color, Element, Font, Length, Padding, Rectangle, Renderer, Size, Theme, border, mouse};
 
 pub const HEIGHT: u32 = size::BAR_HEIGHT as u32;
 
@@ -191,25 +194,27 @@ pub fn view<'a, Message: Clone + 'a>(
     let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
 
     // The cells are there from the first frame and gone at once; only the
-    // sheet and the windows move.
+    // sheet and the windows move. A cell that is gone keeps its room, or the
+    // windows would fill it on their way out.
     let cells = v.cells;
+    let kept = |cell: Element<'a, Message>| if cells { cell } else { Gone(cell).into() };
     let left = row![
-        cells.then_some(title),
+        kept(title.into()),
         window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right)),
-        media.filter(|_| cells),
-        (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, v.open, &on_cell)),
+        media.map(|m| kept(m.into())),
+        (!v.vitals.is_empty()).then(|| kept(vitals(p, &v.vitals, v.open, &on_cell))),
     ]
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
-        recording.filter(|_| cells),
-        timer.filter(|_| cells),
-        cells.then(|| mouse_area(clock).on_press(on_status.clone())),
-        weather.filter(|_| cells),
+        recording.map(|r| kept(r.into())),
+        timer.map(|t| kept(t.into())),
+        kept(mouse_area(clock).on_press(on_status.clone()).into()),
+        weather.map(|w| kept(w.into())),
         mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_status.clone()),
-        updates.filter(|_| cells),
-        tray.filter(|_| cells),
-        cells.then_some(status),
+        updates.map(|u| kept(u.into())),
+        tray.map(kept),
+        kept(status),
     ]
     .spacing(size::SPACE_2)
     .padding(Padding::ZERO.right(EDGE));
@@ -248,6 +253,35 @@ pub fn view<'a, Message: Clone + 'a>(
         // Also between its cells, or the pointer would leave it there.
         Some(on) => stack![mouse_area(bar).on_enter(on(true)).on_exit(on(false)), Hit].into(),
         None => bar.into(),
+    }
+}
+
+/// A cell of a leaving bar: its room, and nothing in it.
+struct Gone<'a, Message>(Element<'a, Message>);
+
+impl<Message> Widget<Message, Theme, Renderer> for Gone<'_, Message> {
+    fn children(&self) -> Vec<Tree> {
+        vec![Tree::new(&self.0)]
+    }
+
+    fn diff(&self, tree: &mut Tree) {
+        tree.diff_children(std::slice::from_ref(&self.0));
+    }
+
+    fn size(&self) -> Size<Length> {
+        self.0.as_widget().size()
+    }
+
+    fn layout(&mut self, tree: &mut Tree, renderer: &Renderer, limits: &layout::Limits) -> layout::Node {
+        self.0.as_widget_mut().layout(&mut tree.children[0], renderer, limits)
+    }
+
+    fn draw(&self, _: &Tree, _: &mut Renderer, _: &Theme, _: &renderer::Style, _: Layout<'_>, _: mouse::Cursor, _: &Rectangle) {}
+}
+
+impl<'a, Message: 'a> From<Gone<'a, Message>> for Element<'a, Message> {
+    fn from(gone: Gone<'a, Message>) -> Self {
+        Element::new(gone)
     }
 }
 
@@ -567,4 +601,46 @@ pub fn line<'a>(words: impl text::IntoFragment<'a>, font: Font, (size, height): 
 
 pub fn ink(c: Rgba) -> Color {
     Color::from_rgba(c.r, c.g, c.b, c.a)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use hyprshell_core::clock::ClockTime;
+    use hyprshell_core::config::Config;
+    use hyprshell_core::state::State;
+    use hyprshell_core::updates::Updates;
+    use iced::advanced::renderer::Headless;
+    use std::time::Duration;
+
+    /// Every part of the two sides, as the bar lays them out.
+    fn parts(v: &BarView) -> Vec<Rectangle> {
+        let renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))).unwrap();
+        let mut bar = view(v, |_| (), |_, _| (), |_| (), |_| (), (), (), (), |_| (), |_, _| (), (), |_| (), None::<fn(bool)>);
+        let mut tree = Tree::new(&bar);
+        let limits = layout::Limits::new(Size::ZERO, Size::new(v.output.0 as f32, size::BAR_HEIGHT));
+        let node = bar.as_widget_mut().layout(&mut tree, &renderer, &limits);
+        let sides = node.children()[1].children();
+        [&sides[0], &sides[2]].iter().flat_map(|side| side.children()[0].children()).map(|part| part.bounds()).collect()
+    }
+
+    #[test]
+    fn nothing_in_a_leaving_bar_changes_its_width() {
+        let mut s = State::new(Config::parse("[bar]\nautohide = false\n").unwrap(), ClockTime::hms(10, 9, 0), chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+        s.monitor_added("DP-2", (1920, 1080));
+        s.updates = Updates { pacman: Some(12), aur: None };
+        for at in [5000, 9400] {
+            s.now = Duration::from_millis(at);
+            let stands = parts(&s.view_model().bars["DP-2"]);
+            assert!(stands.len() >= 6 && stands.iter().all(|r| r.width > 0.0), "{stands:?}");
+            s.toggle();
+            for more in [0, 20, 40, 59] {
+                s.now = Duration::from_millis(at + more);
+                assert_eq!(parts(&s.view_model().bars["DP-2"]), stands, "{more} ms after it left");
+            }
+            // The next one leaves when its windows are half open.
+            s.now = Duration::from_millis(9000);
+            s.toggle();
+        }
+    }
 }

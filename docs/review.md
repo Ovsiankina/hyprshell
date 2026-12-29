@@ -1785,3 +1785,12 @@ stays the last one mapped there.
   and only for slate and swirl, which are then the only two there are
 - The folder is made when the menu opens, not at start: nothing is written for
   somebody who never opens it
+
+### The bar on its way out
+
+The flash of wide paint was the bar's cells leaving their room to the two windows.
+The cells keep it now, and windows that are still opening stop where they are.
+
+- Without the `no_anim` rule of `docs/binds.md` Hyprland fades and slides every
+  surface of the shell once more, over the shell's own motion. Your config has no
+  such rule: add it, or the bar leaves slower than its 60 ms

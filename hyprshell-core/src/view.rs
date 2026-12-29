@@ -2012,6 +2012,26 @@ mod tests {
     }
 
     #[test]
+    fn a_bar_that_leaves_before_its_windows_are_open_opens_them_no_further() {
+        let mut s = state();
+        s.now = ms(5000);
+        s.toggle();
+        s.now = ms(9000);
+        s.toggle();
+        s.now = ms(9400);
+        let open = s.view_model().bars["DP-2"].wide;
+        assert!(open > 0.0 && open < 1.0, "{open}");
+        s.toggle();
+        s.now = ms(9455);
+        assert_eq!(s.view_model().bars["DP-2"].wide, open);
+        // Back again before it was gone, they go on from there.
+        s.toggle();
+        assert_eq!(s.view_model().bars["DP-2"].wide, open);
+        s.now = ms(9455 + 1160);
+        assert_eq!(s.view_model().bars["DP-2"].wide, 0.0);
+    }
+
+    #[test]
     fn showing_the_bar_again_halfway_never_jumps() {
         let mut s = state();
         s.now = ms(5000);

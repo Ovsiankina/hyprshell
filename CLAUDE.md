@@ -387,6 +387,11 @@ inside the nested compositor without moving David's pointer.
   clock, pending updates, a bell. Its cells are there in the first frame; the
   sheet rises and the two swirl windows open after them. Hiding unmaps it
   within 120 ms of the command (the motion is 60 ms).
+- **A leaving bar keeps the room of its cells** (`Gone` in `bar.rs`): without
+  them the two windows, which take what is left, grew to double their width for
+  the 60 ms. `BarMotion::leave` also stops windows that are still opening. A test
+  lays the bar out and holds every width over the exit; seen at 60 fps for a leave
+  from rest, from halfway, and of a bar that hides by itself (2026-12-29).
 - **Small shapes are one widget.** `quads.rs` draws a list of rounded
   rectangles with `fill_quad`: the dots of a trace, the dots of the
   workspaces. `snap: false` is required, or a 2.5px dot becomes a square.
