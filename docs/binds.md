@@ -5,8 +5,9 @@ were that day. Nothing there was changed, and none of the lines below has run
 on the real session: the commands and the layer rule were tried in the nested
 test compositor, the edits to Quickshell were not tried at all.
 
-**Do not remove Quickshell yet.** It still asks for the password of programs
-that want root, and it draws the lock screen until section 5 is done and tried. The last
+**Do not remove Quickshell yet.** It draws the lock screen until section 5 is
+done and tried, and it asks for the password of programs that want root until
+you have tried hyprshell's card (step 5 of section 3). The last
 table lists everything that would be gone.
 
 ## 1. Install and start
@@ -56,8 +57,8 @@ nothing. Two binds on one key both run, so comment the old line out in
 | Super+Shift+U | OCR and translate | `hyprshellctl ocr translate`: German to English, the English is copied. Sends the text to Google |
 | Super+Shift+A | image search | `hyprshellctl snip search`: off until `[snip] search_host` names a host. Uploads the picture there |
 | Super+Shift+D | a script that waits for Quickshell's file, then `pinta` | `hyprshellctl snip edit`: opens in `[snip] other_editor`, `pinta` |
-| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper`: slate, swirl and your picture in turn. The picker waits for its design; `hyprshellctl wallpaper FILE` shows a picture |
-| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder` |
+| Ctrl+Super+T | `wallpaperSelectorToggle` (broken: no `kdialog`), and a fallback line | `hyprshellctl wallpaper` opens the wallpaper menu, and closes it. It no longer goes round slate, swirl and picture: they are the first slats of the menu. `hyprshellctl wallpaper FILE` shows a picture on every screen |
+| Ctrl+Super+Alt+T | `wallpaperSelectorRandom` | `hyprshellctl wallpaper random`: another picture out of `[wallpaper] folder`, without the menu. In the menu ctrl+r does it |
 | Super+F9 | none: buttons and pages of Quickshell's right sidebar | `hyprshellctl gamemode`, and a button: what `[game.mode] does` names, that is the paint at rest, no gaps, blur, shadow, rounding or motion, only urgent notifications, the performance profile; again to undo. By itself with a game when GameMode is installed |
 | Super+F10 | same | `hyprshellctl flashbang`, and a button: `[flash] on`, the shade over bright windows; again to undo |
 | Super+F11 | same | `hyprshellctl profile next` (or `power-saver`, `balanced`, `performance`). It needs `power-profiles-daemon`, which is not installed today; until then a card says so and the control menu has no button for it |
@@ -94,7 +95,7 @@ hl.bind("SUPER + SHIFT + T", hl.dsp.exec_cmd("hyprshellctl ocr"), { description 
 hl.bind("SUPER + SHIFT + U", hl.dsp.exec_cmd("hyprshellctl ocr translate"), { description = "Translate a part of the screen" })
 hl.bind("SUPER + SHIFT + A", hl.dsp.exec_cmd("hyprshellctl snip search"), { description = "Search for a part of the screen" })
 hl.bind("SUPER + SHIFT + D", hl.dsp.exec_cmd("hyprshellctl snip edit"), { description = "Part of the screen into Pinta" })
-hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Other wallpaper" })
+hl.bind("CTRL + SUPER + T", hl.dsp.exec_cmd("hyprshellctl wallpaper"), { description = "Wallpaper menu" })
 hl.bind("CTRL + SUPER + ALT + T", hl.dsp.exec_cmd("hyprshellctl wallpaper random"), { description = "Random picture as wallpaper" })
 hl.bind("SUPER + F9", hl.dsp.exec_cmd("hyprshellctl gamemode"), { description = "Game mode" })
 hl.bind("SUPER + F10", hl.dsp.exec_cmd("hyprshellctl flashbang"), { description = "Darken a bright screen" })
@@ -198,7 +199,14 @@ Quickshell reads its files again when they are saved.
    nothing is lost: Quickshell shows them.
 4. **The menus**: comment out `RegionSelector {}` and `TranslationResult {}`, and `SidebarRight {}`, `SidebarLeft {}`,
    `Overlay {}` and `SessionScreen {}`, once their binds point to hyprshell.
-5. **Keep**: `Lock {}`, `Polkit {}`,
+5. **The permission card**: comment out `PanelLoader { component: Polkit {} }`
+   in the same file and let Quickshell read it again, then `hyprshellctl reload`:
+   a session has room for one agent. The log says
+   `polkit: this shell is the agent of session N`. While Quickshell still is the
+   agent it says `no polkit agent: ... An authentication agent already exists
+   for the given subject`, and nothing is lost: Quickshell asks. Then follow
+   "The permission card" in `review.md`: the first try has a safe order.
+6. **Keep**: `Lock {}`,
    `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
    `Cheatsheet {}`, `WallpaperSelector {}`. `ScreenCorners {}` can go: without
    the side panels of step 4 its corners do nothing, and `[corners] enabled`
@@ -212,16 +220,8 @@ Quickshell reads its files again when they are saved.
   Quickshell's lock. Without Quickshell **the lid does not lock the screen and
   nothing says so**. Do section 5 first, and try `loginctl lock-session` after it.
 - **The polkit agent.** Without one, programs that ask for root fail without a
-  word. Quickshell is the agent today (`Polkit {}`) and stays it until
-  hyprshell's card is designed and built: the shell has everything of an agent
-  but the card, and does not register (`hyprshell-core/src/polkit`). A session
-  has room for one agent, so once the card exists: comment out
-  `PanelLoader { component: Polkit {} }` in the same file, let Quickshell read
-  it again, then `hyprshellctl reload`. The log then says
-  `polkit: this shell is the agent of session N`. While Quickshell still is the
-  agent it says `no polkit agent: ... An authentication agent already exists
-  for the given subject`, and nothing is lost: Quickshell asks. Try it with
-  `pkexec true`, and turn the line back on if no card comes.
+  word. Hyprshell is one now (step 5 above), and **its card has only ever asked
+  a stand-in**. If no card comes, turn Quickshell's line back on.
 - **The clipboard watchers** in `hyprland/execs.lua` call `qs ... ipc` after
   `cliphist store`. Leave out that second half.
 
@@ -236,7 +236,7 @@ when Quickshell goes.
 | Function | State |
 |---|---|
 | lock screen | `hyprshell lock`, section 5. It locks and unlocks with the finished look and motion, and **its password check has never run**: `docs/review.md` says how to try it. `hyprlock` is installed as the way back |
-| polkit agent | **Built, waiting for its design.** The shell can be the session's agent: it takes polkit's requests, asks PAM through polkit's own helper and answers (`hyprshell-core/src/polkit`), all of it tried against stand-ins only. It draws no card for the password, so it does not register and Quickshell's `Polkit {}` stays the agent |
+| polkit agent | works against stand-ins: the permission card asks for the password. **No real password ever went through it**: `docs/review.md` says how to try it. Quickshell's `Polkit {}` stays the agent until you take it out |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
 | volume and brightness popup | **Built, waiting for its design.** The keys and the wheel work (section 2); what a popup would say is known (`hyprshell-core/src/osd.rs`), and nothing shows it. While nothing does, keep Quickshell's `OnScreenDisplay {}`: it shows changes of the volume, not those `hyprshellctl light` makes |
@@ -246,8 +246,8 @@ when Quickshell goes.
 | clicks on the media cell | work: middle plays or pauses, right is the next track. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead. Left does nothing until there is a popup |
 | media popup | **Built, waiting for its design.** Every player with its times, cover and what it can do, and the orders for it (`hyprshell-core/src/media/view.rs`). Not built: the sound waves behind it (`cava`) |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
-| wallpaper picker | **Built, waiting for its design** (`hyprshell-core/src/picker.rs`) |
-| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. Colors of the shell itself out of a picture: **NO REPLACEMENT** |
+| wallpaper picker | works: `hyprshellctl wallpaper`. One folder, no paths typed, no history |
+| colors for GTK, Qt, kitty, VS Code | works, off until `[colors] apply` has a command: `docs/colors.md` has the line that runs Quickshell's script. Never run for real. The shell's own colors out of a picture: `its colors` in the wallpaper menu |
 | cheatsheet | **Built, waiting for its design**; `hyprshellctl keys` prints it. A bind with no `description` shows its command, and the remark behind it in the config is not read: put it into `description` to see it. The periodic table is not carried over |
 | on-screen keyboard | **Built, waiting for its design** (`hyprshell-core/src/osk`): the keys of your own layout with what each types, modifiers that wait for the next key, and a virtual keyboard that types into the focused window. Nothing draws the keys |
 | settings and welcome apps | **NO REPLACEMENT**, by decision. The settings are `hyprshell.toml` and the menus that write it. Without another home: 12-hour time, other languages |
@@ -255,7 +255,7 @@ when Quickshell goes.
 | a sign on the bar that an answer came | **Built, waiting for its design** (`ViewModel::answered`) |
 | a config that cannot be used | works: a card says what is wrong with it |
 | unit conversion, functions | works in run, through `qalc`: `10 cm to inch`, `=sqrt(2)`. Without `=` a line has to start like a number |
-| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the next kind), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
+| the `/` actions | work in run: `/accentcolor [hex]`, `/dark`, `/light`, `/superpaste N[i]`, `/todo text`, `/wallpaper` (the menu), `/wipeclipboard`, and any executable file in `~/.config/hyprshell/actions/`. `/konachanwallpaper`: **NO REPLACEMENT** |
 | sub-actions of apps | work: rows of run, found by their own name or the app's |
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |

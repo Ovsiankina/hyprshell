@@ -47,7 +47,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | record: region, screen, sound | works | `snip/video.rs` |
 | game menu: crosshair, recorder, mixer, graphs | works | `game/`; the crosshair has shapes of its own, not Valorant codes |
 | game menu: floating picture, notes, resize, click through | no; notes core | a design |
-| wallpaper: pictures, random; picker | works; core | `picker.rs` |
+| wallpaper: pictures, random; picker | works | `hyprshellctl wallpaper` |
 | wallpaper: parallax, blur on public networks, upscale offer | no | zoom is 1 today, so the first does nothing |
 | desktop: clock to drag, weather | no | the design has its own clock; `weather::More` has the data |
 | lock screen | in work | `lock/`, designed by David |
@@ -56,7 +56,7 @@ tested, and drawn by nothing until David designs it; **no**: not there.
 | on-screen keyboard | core | `osk/` |
 | cheatsheet; periodic table | core; no | `keys.rs`, `hyprshellctl keys` |
 | media popup | core | `media/view.rs`; no sound waves (`cava`) |
-| polkit dialog | core | `polkit/` |
+| polkit dialog | works | `polkit/`, `permission.rs`; never with the real polkit |
 | corners | works | `[corners]`, one pixel |
 | battery warnings, suspend, sounds | works | `battery.rs`; never seen with a real battery |
 | offer to kill other daemons | no | the log says who has the name of the notifications |
@@ -88,7 +88,7 @@ Most used first, as far as the keybinds tell.
 | Function in Quickshell | Nearest place in slate | Note |
 |---|---|---|
 | lock screen (PAM, fingerprint), called by hypridle | quit menu's `lock` | the design only names the word. A session lock is security code: `hyprlock` is already installed and is the safe default |
-| polkit agent (`pkexec` prompts) | none | without one, programs that ask for root silently fail. Built without its card (`hyprshell-core/src/polkit`), off until the card is designed |
+| polkit agent (`pkexec` prompts) | none | without one, programs that ask for root silently fail. Built since: the permission card |
 | clipboard history (Super+V), emoji (Super+E) | run, as two more kinds of result | capture stays with `wl-paste` and `cliphist` |
 | OCR, OCR and translate, image search (Super+Shift+T, U, A) | snip, as more actions on a box | image search uploads the picture to a public host |
 | volume and brightness popup (OSD), brightness keys | none | the keys would call `hyprshellctl` |

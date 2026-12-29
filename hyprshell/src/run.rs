@@ -8,7 +8,7 @@
 use crate::hit::Hit;
 use crate::options::NOTCH;
 use crate::plate::Plate;
-use crate::quads::{Quads, Shape};
+use crate::quads::{Quads, Shape, flare};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
@@ -237,19 +237,11 @@ impl Bar<'_> {
 }
 
 /// The bar flares out into the plate under it: a strip as wide as the bar at
-/// `x`, and a hollow corner on each side of it, one column of pixels at a time.
+/// `x`, and a hollow corner on each side of it.
 pub fn join(color: Rgba, x: f32) -> Vec<Shape> {
     let color = ink(color, 1.0);
-    let (rx, ry) = (size::CORNER_X, size::CORNER_Y);
     let mut join: Vec<Shape> = vec![(Rectangle { x, y: 0.0, width: BAR_W, height: JOIN + 1.0 }, 0.0, color)];
-    for step in 0..rx as usize {
-        let far = step as f32 + 0.5;
-        let hollow = ry * (1.0 - (far / rx).powi(2)).sqrt();
-        // Under the next one too, or a line shows between them at a scale of 1.25.
-        for left in [x - rx + step as f32, x + BAR_W + rx - 2.0 - step as f32] {
-            join.push((Rectangle { x: left, y: hollow, width: 2.0, height: JOIN + 1.0 - hollow }, 0.0, color));
-        }
-    }
+    join.extend(flare(x, x + BAR_W, JOIN + 1.0, color));
     join
 }
 

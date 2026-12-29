@@ -15,7 +15,7 @@ What it is told is in its environment:
 | `HYPRSHELL_CHANGED` | `picture`, `accent` or `mode`: why it runs |
 | `HYPRSHELL_ACCENT` | such as `#6F1FD0`: yours, or the design's |
 | `HYPRSHELL_MODE` | `light` by day, `dark` at night |
-| `HYPRSHELL_PICTURE` | the image file, or empty when no picture is the wallpaper |
+| `HYPRSHELL_PICTURE` | the image file, or empty when no picture is the wallpaper (`[wallpaper] show`; what one screen has for itself is not told) |
 
 The command is not given to a shell: write `sh -c '...'` for `$` and `;`.
 

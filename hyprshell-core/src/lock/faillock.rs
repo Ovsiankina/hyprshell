@@ -4,6 +4,7 @@
 //! password and a locked account with the same code; this tells them apart.
 //! Read only, never written.
 
+use super::auth::{Outcome, Verdict, verdict};
 use std::path::{Path, PathBuf};
 
 pub const CONF: &str = "/etc/security/faillock.conf";
@@ -92,4 +93,15 @@ pub fn read(user: &str) -> (Rules, Tally) {
     let rules = Rules::parse(&conf);
     let tally = std::fs::read(record_of(user, &conf)).map(|bytes| Tally::parse(&bytes, &rules)).unwrap_or_default();
     (rules, tally)
+}
+
+/// Tries before the account is locked, just after a wrong password; 0 when
+/// that locked it. `None` when nobody knows.
+pub fn left(user: &str) -> Option<u32> {
+    let (rules, tally) = read(user);
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    match verdict(Outcome::AuthError, &rules, &tally, now) {
+        Verdict::Wrong { left } => left,
+        _ => Some(0),
+    }
 }

@@ -465,17 +465,14 @@ Nothing of this is drawn yet.
 |---|---|---|
 | [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
 | [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
-| [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
-| [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
 | [r](#r-weather-popup) | bar: weather popup | `specs/bar-popups.md` |
 | [s](#s-muted-speaker-and-microphone-on-the-bar) | bar: muted speaker and microphone | `specs/levels.md` |
 | [t](#t-keyboard-layout-on-the-bar) | bar: keyboard layout | `specs/bar.md` |
-| [w](#w-clock-and-date-over-a-picture) | clock and date over a picture | `specs/wallpaper-menu.md` |
-| [x](#x-colors-from-the-picture) | colors from the picture | `specs/wallpaper-menu.md` |
 
 **Designed, and with little or nothing in the code:** colors for GTK, Qt, kitty and
-VS Code (`specs/app-colors.md`). The tray and the updates' icons are built (CLAUDE.md,
+VS Code (`specs/app-colors.md`). The wallpaper menu is built, and with it the colors of a picture: CLAUDE.md, "The
+wallpaper menu". The tray and the updates' icons are built (CLAUDE.md,
 "The bar and the tray"). The cut ends of the paint are built: CLAUDE.md, "The cuts of
 the paint". So are the sliders made of dots: CLAUDE.md, "The new slider", and the control menu
 with its buttons, little menus and grouped notifications: CLAUDE.md, "The control
@@ -577,113 +574,6 @@ hyprshell yet. The middle button (play or pause) and the right one (next) work.
   `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
   start with the switch.
 
-## c. The password card (polkit)
-
-- **Design:** `specs/permission.md`: hangs from the top edge, three parts.
-- **Differs, or is not said:**
-  - it counts the tries and goes after the last one; the core asks for as long as
-    PAM does, and has no count. The lock reads one from faillock
-    (`hyprshell-core/src/lock/faillock.rs`);
-  - each letter is a shape, as on the lock screen: the length is there (`typed`),
-    the shapes are the lock's;
-  - a request waits while the screen is locked: not built;
-  - it names the program and its parent, the core has one of them.
-  - **The design has no place yet for:** another user to choose; a second question,
-    or one whose answer may be read (a one-time code); a remark of PAM such as
-    `place your finger`; a helper that does not work. They can happen.
-
-A program asks for root, and this card asks you for the password. Quickshell is
-that agent today. **The most important one on this list:** without it Quickshell
-cannot go.
-
-- **Shows:**
-  - the sentence of the action, in the session's language, up to 300
-    characters: ``Authentication is needed to run `/usr/bin/true' as the super
-    user``. With a long path it takes several lines;
-  - the action's id, up to 200 characters without a blank, so it cannot wrap at
-    a word: `org.freedesktop.policykit.exec`;
-  - an icon's name, often empty;
-  - the program that asks, at most 15 characters, or none. For `pkexec` it is
-    what started it (`zsh`), not what will run;
-  - the users that may answer: at least one, here likely one or two, up to 64
-    characters each, and which is chosen;
-  - what is asked for, usually `Password`, up to 200 characters, and whether the
-    typed text may be read or must be hidden;
-  - how many characters are typed;
-  - an error: empty, `authentication failed`, or a sentence up to 200 characters
-    such as `The account is locked due to 3 failed logins. (10 minutes left to
-    unlock)`;
-  - a remark, mostly empty, up to 200 characters (`place your finger ...`);
-  - whether it is working, and how many more requests wait (usually 0).
-- **Lets you:** type; send (Quickshell: enter and an ok button; an empty answer is
-  sent too); cancel (Esc and a button); choose another user, which starts over
-  and empties the field (Quickshell cannot).
-- **States:** just arrived, nothing asked yet (milliseconds, or as long as a
-  fingerprint reader waits); asking; checking (the field is empty; about 2 s
-  after a wrong password); wrong, and asking again, without a limit; a second
-  question after the first, such as a one-time code, perhaps readable; several
-  programs at once (one card, then the next); the program gave up (the card goes);
-  the check itself is broken (the card goes and **nothing says why**: do you want
-  a word for it?).
-- **Limits:** the error and the remark must have a place that is always there,
-  even when empty, or the field loses the keyboard when they come. The texts come
-  as polkit and PAM write them, with capitals and in your language: decide about
-  lowercase. It cannot lie over the lock screen, and should not. While it is
-  there nothing else may take the keyboard. It should show even while the shell
-  is hidden, or a request waits unseen.
-- **Lives:** `overlay`, exclusive keyboard from the first frame. Which monitor is
-  open: run and quit take the focused one.
-- **Nearest part:** the quit menu's card (`reference/geometry/quit.txt`), or the
-  password plate of your lock screen.
-- **Ready:** `PolkitView`, `Prompt`, `Hand` in `hyprshell-core/src/polkit/mod.rs`,
-  `ViewModel::auth`, `State::polkit.typed()` for the field,
-  `Message::PolkitHand`. The switch is `answers_polkit()` in `view.rs`; it must
-  not be turned on without the card. Missing: a role, its place in `places()`,
-  the widget. The first real password goes through it that day: it was only tried
-  with stand-ins.
-
-## g. Wallpaper picker
-
-- **Design:** `specs/wallpaper-menu.md`: slats under a field.
-- **Differs, or is not said:**
-  - one folder, `[wallpaper] folder`. The core also walks through folders and takes
-    a path: not needed then;
-  - the first two slats are `slate` and `swirl`, and one of them stands open at 568
-    by 320: thumbnails are smaller today;
-  - `fit` (the picture in the slate column), `change` (every hour, day, at login),
-    `on` (one screen or both) and the slats a picture arrives in are not built.
-
-Ctrl+Super+T. In Quickshell it is broken today. Until it exists that key goes to the
-next
-kind of wallpaper, and `hyprshellctl wallpaper FILE` and `wallpaper random` work.
-
-- **Shows:** the folder's path (20 to 120 characters); the typed filter; 0 to
-  several hundred entries, folders first, then pictures, newest first. Each has a
-  file name (5 to 80 characters, capitals as on disk), is a folder, a picture
-  still being made small, a picture, or a broken one, and may be selected (one)
-  or the wallpaper of now. Also how many small pictures are done (`12 of 140`),
-  and whether back and forward are possible.
-- **Lets you:** filter by typing (every word must be in the name); move with the
-  arrows, by one or by a row; point; choose, or enter a folder (enter, click); go
-  up (alt+up), back and forward (alt+left, alt+right, or the mouse's side
-  buttons); type or paste a path, where a file leads to its folder. Quickshell
-  also has `/` for the filter, ctrl+L for the path, Esc, shortcuts to home,
-  documents, downloads, pictures, videos and wallpapers, a light and dark switch
-  and a random button. All of that is possible.
-- **States:** the folder is being read; it cannot be read (`No such file or
-  directory (os error 2)`); empty; a filter that finds nothing; small pictures
-  arriving one by one; a picture that cannot be read; the wallpaper of now is, or
-  is not, in this folder.
-- **Limits:** a small picture keeps its own shape and can be cut to any; size and
-  columns are free. Its corners cannot be the design's ellipses without a frame
-  over them. Very large folders may need rows built only where they are seen.
-- **Lives:** `overlay`, focused monitor, exclusive keyboard.
-- **Nearest part:** run with its previews (`specs/run.md`), or the color menu,
-  which is a page of the control menu.
-- **Ready:** `Picker`, `PickerView`, `Cell`, `What`, `Go`, `Then`, `list`,
-  `thumbnails` in `hyprshell-core/src/picker.rs`; `State::choose_picture` in
-  `hyprshell-core/src/wall.rs`. Missing: the field in the state, the command, the
-  messages.
 
 ## h. On-screen keyboard
 
@@ -775,48 +665,3 @@ Super+K. `hyprshellctl keyboard` says today that it waits for its design.
 - **Ready:** `Layout` and the switch `shown()` in `hyprshell-core/src/layout.rs`;
   `ViewModel::layout`.
 
-## w. Clock and date over a picture
-
-- **Design:** `specs/wallpaper-menu.md`: **no clock and no dots over a picture.**
-  That is what is there today.
-- **Differs, or is not said:**
-  - with `fit = column` the picture stands in the slate wallpaper's column, date and
-    clock included: not built.
-
-A question first: with a picture as wallpaper there is nothing else on the desktop
-today. Keep it so, put the date in the swirl column over it, or draw a clock of its
-own?
-
-- **Shows:** the time (`11:39`), the day (`wednesday` is the longest) and the date
-  (`30 september`).
-- **Lets you:** nothing. Quickshell's clock could be dragged; that is not built.
-- **States:** over a light, a dark, a busy picture; day and night; on both
-  monitors.
-- **Limits:** the slate wallpaper's ghost clock would vanish on many pictures. A
-  swirl over the picture costs frames all the time; a clock costs one a minute.
-- **Lives:** in the wallpaper (`background`, under the windows).
-- **Nearest part:** the slate wallpaper (`specs/desktop.md`).
-- **Ready:** `WallView` in `hyprshell-core/src/view.rs` leaves the three texts
-  empty for a picture; `hyprshell/src/wall.rs` draws the picture only.
-
-## x. Colors from the picture
-
-- **Design:** `specs/wallpaper-menu.md` (`its colors`, with the rule) and
-  `specs/color.md` (`take the picture's`).
-- **Differs, or is not said:**
-  - not built. The next picture brings its own colors until you move a dot by hand.
-
-Quickshell takes its colors from each new wallpaper (`matugen`, which you have on
-monochrome).
-
-- **Shows:** an accent, four inks, perhaps a text color, and the picture they come
-  from.
-- **Lets you:** take them; or take them with every new picture.
-- **States:** no picture is the wallpaper; being worked out (well under a second);
-  a grey picture; taken; changed by hand afterwards.
-- **Limits:** three decisions: a button, a preset named after the picture, or a
-  switch? By which rule? And what a grey picture gives.
-- **Lives:** in the color menu. **Nearest part:** its `preset` row
-  (`specs/color.md`).
-- **Ready:** the working out is not built. `pictures::decode` gives the pixels,
-  `State::recolor` sets the colors, `Order::Save` keeps them.

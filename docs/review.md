@@ -120,9 +120,9 @@ asks for the finger; PAM waits for it after enter. Say if you want it shown.
 - **The three unknown buttons of the old game overlay:** not built.
 - **Quickshell functions with no place in this design:** what needs no look is
   built. For most of the rest your design of 2026-12-29 is there and not yet
-  drawn, the password card among it; 17 things still have none
+  drawn; 17 things still have none
   (`docs/to-design.md`).
-  Quickshell must stay until that card exists and the lock is tried. The table of
+  Quickshell must stay until the permission card and the lock are tried. The table of
   all functions is in `docs/binds.md`, section 4.
 - **Slate Grid on fractional x:** vertical strokes have a grey column on both
   sides at 30px, as in the browser. Whole pixels need other font metrics.
@@ -212,11 +212,11 @@ anti-flash, a click on the bar's name.
 
 ### What is built, not drawn, and off
 
-The volume popup, media popup, password card, cheatsheet, on-screen
-keyboard, wallpaper picker, translation card and the rest of
-`docs/to-design.md`. Off means off: no polkit agent, no question
+The volume popup, media popup, cheatsheet, on-screen
+keyboard, translation card and the rest of
+`docs/to-design.md`. Off means off: no question
 for the keyboard layout or the longer weather, no virtual keyboard. Seen on the
-bench: neither name on the bus, no thread, no line in the log.
+bench: no thread, no line in the log.
 
 ### Checked at the end, all tracks together
 
@@ -329,7 +329,7 @@ From the reports of the agents that built them.
 
 **Not done or not seen**
 
-- `/konachanwallpaper`. A picker behind `/wallpaper`
+- `/konachanwallpaper`
 - `/accentcolor`, `/dark` and `/light` color the shell only, unless `[colors] apply` is set
 - A floating window dropped inside its own workspace does not move there
 - The Lens button in the search bar. Quickshell's sum for any text (`kitty` gives `0 t²`), left out on purpose
@@ -493,20 +493,17 @@ From the reports of the agents that built them.
 **Decided**
 
 - The kind and the picture are in the config, not forgotten at a restart
-- The tile, the command and `/wallpaper` pass over the picture when there is none
-- A picture comes at once, without a motion: a motion is a design
+- What the tile, the command and `/wallpaper` do, and how a picture arrives, changed: see "The wallpaper menu"
 - One that cannot be read shows slate and a card, and stays in the config. Cost: a card at each start
 - `random` never takes the current one and passes over broken files
 - `[colors] apply` runs for the accent, the mode and the picture only. Cost: other programs keep a picture's colors until the next change
 - Of several changes it names picture, then accent, then mode
 - It gets its values in the environment and is no shell line. Colors edited by hand do not run it until the shell saves next
 - Thumbnails are in the shell's own cache. avif is read through ImageMagick
-- Ctrl+Super+T stays on the next kind until there is a picker
 
 **Not done or not seen**
 
 - `apply` ran a script that prints, and a stand-in for matugen. Nothing was recolored
-- The picker is not in the state, and no command opens it
 - What a picture costs under a fullscreen window. A rotated output. An SVG on a second monitor
 - Moving with the workspaces, blur on public networks, videos, the offer to enlarge, Konachan and osu!, dragging the clock
 - `random` in folders inside the folder. A picture replaced under its name needs a `reload`
@@ -515,7 +512,6 @@ From the reports of the agents that built them.
 
 - While Quickshell runs, its wallpaper covers this one
 - With `apply` set, Quickshell's scripts also change a running Quickshell and Hyprland's borders. They need Quickshell's folder and its Python environment to stay
-- Several very large pictures within a second are read side by side: 161 MB after such a run
 - Thumbnails of deleted files stay, about 100 kB each
 
 #### Control menu and agenda
@@ -613,31 +609,7 @@ From the reports of the agents that built them.
 
 #### The password agent (polkit)
 
-**Decided**
-
-- It does not register without its card. Quickshell stays the agent
-- A wrong password is asked again without a limit; PAM counts. Cost: a card that never gives up, and Esc
-- A helper that ends before it got an answer fails the request. Cost: a fingerprint that times out fails it too
-- Only users from `/etc/passwd`, no groups. You first
-- The sender is not checked: the bus lets only polkit send. Cost: a forged card, whose answer still goes to the real helper
-- The session is logind's. An answer has at most 510 bytes
-- The card names the program that asks, not the command
-- What is typed is not in the view-model. No command for polkit
-
-**Not done or not seen**
-
-- **The real polkit, helper and PAM were never asked.** The protocol is from polkit's source
-- No answer was ever typed into a shell. A fingerprint, a second question, a locked account
-- Giving the agent back in good order: unit tests only
-- A word when the helper is broken. The helper in another place than Arch's
-
-**Risks**
-
-- The first real password goes through it on the day the card is built. If the source was read wrongly, a right password would not count
-- Turned on without a card, every program that asks for root hangs
-- Typed text is wiped now, the wifi password too, but not the copies iced makes
-- One older test (`control::awake`) failed once in six runs; it looks like a race in the test
-- Six files of polkit's source were fetched from GitHub. The requests said nothing about you
+It has its card now: see "The permission card".
 
 #### On-screen keyboard, clicks on the bar, the sweep
 
@@ -792,6 +764,65 @@ Plain ground when a still comes late. A cover the shell had fetched from the web
 **Risk.** With `temp` shown the lock reads all processes once a second; at rest it
 took 8 to 9 ms of CPU per second more than before on the bench.
 
+## The permission card
+
+A program that wants root now gets hyprshell's card, once Quickshell gives up its
+place. **No real password ever went through it.** Everything was seen in the nested
+compositor against stand-ins that take `right`.
+
+**Try it, in this order.** Three wrong passwords lock the account for ten minutes,
+for `sudo` and the login too.
+
+1. `faillock --user $USER` must show no failures. Keep a root shell open in a
+   second terminal (`sudo -i`) as the way back.
+2. Comment out `PanelLoader { component: Polkit {} }` in Quickshell's `shell.qml`,
+   let it read the file again, then `hyprshellctl reload`. The log must say
+   `polkit: this shell is the agent of session N`.
+3. `pkexec true`, then Esc. The card must go and `pkexec` must say that it was
+   dismissed. Nothing was asked of PAM yet.
+4. `pkexec true`, the right password once, enter. The card goes and `pkexec` ends
+   without a word. **If it says `wrong password`, press Esc and stop.** Then
+   `faillock --user $USER --reset` in the root shell, and Quickshell's line back.
+5. `pkexec true` with one wrong password on purpose: `wrong password, 2 tries left`.
+   Then the right one.
+6. With both monitors on: the card must be on the one you work on, and what you
+   type afterwards must go to the window you were in.
+
+**Decided**
+
+- Three tries for one request, then the program hears no. PAM's record can make
+  it fewer. Cost: a program that has to ask again after three slips
+- The large name is the parent, `from` is the program that asks, as the design's
+  example has it. `systemctl` in a terminal therefore says `zsh from systemctl`,
+  not `kitty`. Cost: a shell's name tells you little. Skipping shells is a guess,
+  and the design says never to guess
+- Another user: Tab, or a click on the line with the action. Nothing says so.
+  Cost: you may not find it. It starts with you
+- The plates ride on each other. The prototype's own numbers leave them hanging
+  in the air for a moment. Cost: none in time, the path differs
+- The card closes run, ask and the other menus. Cost: what was typed into run is
+  gone; a conversation in ask stays
+- An empty password is not sent. Cost: an account without a password cannot allow
+- A second question of PAM whose answer may be read shows as shapes too. Cost: a
+  one-time code is typed blind
+- The remarks of PAM (`place your finger`) stand in the yellow caption
+- The shapes break up after `cancel` too, over the desktop, for 0.12 s
+
+**Not done or not seen**
+
+- The real polkit, helper and PAM. A fingerprint, a locked account, a second
+  question: unit tests only
+- A notification that arrives while the card is there lies over the dim. On a
+  monitor under about 1500 wide it may cover the card's right side
+- The on-screen keyboard over the card: the keyboard has no surface yet
+- A real keyboard, a dead key or compose in the field, David's monitors
+
+**Risks**
+
+- `WAYLAND_DEBUG=1` on the shell prints key codes, those of a password too. The lock
+  removes that variable, the shell does not
+- Letters pass through strings of iced and xkb that nobody overwrites
+
 ## The bar and the tray
 
 The bar is as designed on 2026-12-29: updates as two counts with their icons, the
@@ -942,6 +973,59 @@ Rulings, and what each costs if it is wrong:
 
 **Nobody saw:** a real model's answers, a command that ran, the exit of one that fails,
 the panel on your own monitors.
+
+## The wallpaper menu
+
+**What exists.** `hyprshellctl wallpaper` (Ctrl+Super+T, `/wallpaper` in run, the
+`wallpaper` button of the control menu) opens a menu at the top: slate, swirl and
+every picture of `[wallpaper] folder` as slats, the selected one open. A picture
+comes in as slats of 64px and then costs nothing. `its colors` gives the shell the
+picture's inks.
+
+**First.** The folder in the config is `~/Pictures/Wallpapers`, and you have no such
+folder: the menu then shows slate and swirl only. Name yours in `[wallpaper]
+folder`. If your config has `kind` or `picture` under `[wallpaper]`, take them out:
+they are `show` now, and a file with an unknown key is refused.
+
+**Try it.**
+
+1. `hyprshellctl wallpaper`, then hold the right arrow, type a part of a name, press
+   enter. Shift+enter uses it and stays. Ctrl+r takes a random one.
+2. Press `fit`, `its colors`, `change` and `on`. The dots under `its colors` are what
+   you would get, before you press.
+3. Choose a second picture while the first still arrives.
+
+Pictures beside the design: `wallpaper-menu-*` and `wallpaper-picture-*-compare.png`
+in the scratchpad's `final4`.
+
+**Rulings.**
+
+- `hyprshellctl wallpaper` opens the menu and no longer goes round the kinds. Why: the
+  menu is what the design has. Cost if wrong: a command of its own
+- `kind` and `picture` became the design's `show`, with no way to read the old keys.
+  Cost: a config that has them is refused until they are out
+- What one screen has for itself is in `[wallpaper.on]`, a key the design does not
+  have: its `on` has to be kept somewhere. Cost: one key
+- `on` counts for the next one you use. Turned back to `both screens`, this screen's
+  wallpaper goes to all of them. With any number of screens but two it says `all screens`
+- The inks of a picture are written into `swirl` and `accent`, so the lock and other
+  programs have them. Colors of your own that are no preset are saved as one first.
+  Turning it off gives yours back, but not after a restart: then the design's
+- A color moved by hand in the color menu turns `its colors` off. The text color does not
+- `change` counts from when you set it. What was missed while the shell was off or
+  hidden comes once
+- The commands act on every screen
+- A file that cannot be read stays in the row without a picture, says `cannot be
+  read`, and cannot be used. The design has no words for it
+- The old and the new picture are two draws, not one as the spec says. Why: the same
+  pixels, and it also works over slate, swirl and a third choice in between. Cost: none seen
+- The menu and the control menu close each other: they would overlap
+
+**Not seen.** Your monitors, a real keyboard, a real bind, one of your pictures, a
+rotated output, avif, a picture that changes at midnight or at a real login.
+
+**Risks.** While Quickshell runs, its wallpaper covers this one. The small pictures in
+`~/.cache/hyprshell/thumbnails` are never swept, up to 200 kB each.
 
 ## Left unfixed, all minor
 
@@ -1322,7 +1406,7 @@ Written by the agent that built each surface, unedited.
 **Risks**
 
 - Screen lock: closing the lid ends in Quickshell's lock through hypridle. If David removes Quickshell before changing lock_cmd, the lid does not lock the screen and nothing says so. The quit menu locks by itself. docs/binds.md says this
-- Quickshell must stay for now: polkit prompts (built here without the card, so off), clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
+- Quickshell must stay for now: clipboard history, OCR, tray, volume popup and more have no replacement. The list is in docs/binds.md
 - The CPU numbers are rough because a game was running: everything closed in panel mode read 31 ms/s in one run and 42 in the next
 - The clipboard thread wakes with every Wayland event, about 375 times per second in panel mode and 100 in still
 - Readers of Hyprland's events and MPRIS now retry every 3 s without end when their socket is gone; before, they gave up after five tries

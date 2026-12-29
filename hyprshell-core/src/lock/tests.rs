@@ -3,6 +3,7 @@
 use super::auth::{Outcome, Verdict, verdict};
 use super::faillock::{Rules, Tally};
 use super::*;
+use crate::shapes::{caret, shift};
 use crate::config::{Colors, Mode};
 use crate::motion::Pace;
 
@@ -104,11 +105,11 @@ fn thirteen_fit_then_the_row_shifts() {
     typed(&mut l, "1234567890123", ms(0));
     let v = l.view(ms(1000));
     let fit = place::place(1920.0, 1080.0, 4, true, true).fit;
-    assert_eq!((place::shift(v.shapes.len(), fit), place::caret(v.shapes.len(), fit), v.caret), (0.0, 13.0 * 48.0 + 1.0, true));
+    assert_eq!((shift(v.shapes.len(), fit), caret(v.shapes.len(), fit), v.caret), (0.0, 13.0 * 48.0 + 1.0, true));
     assert_eq!(v.shapes[12].x, 12.0 * 48.0);
     typed(&mut l, "45", ms(1000));
     let v = l.view(ms(1000));
-    assert_eq!((place::shift(v.shapes.len(), fit), place::caret(v.shapes.len(), fit)), (-96.0, 13.0 * 48.0 + 1.0));
+    assert_eq!((shift(v.shapes.len(), fit), caret(v.shapes.len(), fit)), (-96.0, 13.0 * 48.0 + 1.0));
     assert_eq!(v.shapes.len(), 15);
 }
 
