@@ -677,7 +677,7 @@ fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
     let asks = vm.auth.as_ref().is_some_and(|a| a.open);
     let open = match role {
         Role::Auth => asks,
-        Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Tray(_) if asks => false,
+        Role::Side(_) | Role::Run | Role::Walls | Role::Quit | Role::Game | Role::Tray(_) | Role::Readout(_) if asks => false,
         Role::Side(side) => {
             let v = vm.sides.get(&(name.clone(), *side))?;
             if v.open && v.typing {

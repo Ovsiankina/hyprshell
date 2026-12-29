@@ -196,6 +196,8 @@ pub struct State {
     pub(crate) polkit: Polkit,
     /// The card that asks for the password, while it is open or leaving.
     pub(crate) auth: Option<polkit::Card>,
+    /// Until then what is typed was begun for a request that is gone.
+    pub(crate) auth_deaf: Duration,
     /// The on-screen keyboard, until it has left: see [`crate::osk`].
     pub osk: Option<Osk>,
     /// The readout above a cell of the bar, while one is open.
@@ -377,6 +379,7 @@ impl State {
             tray_asked: None,
             polkit: Polkit::default(),
             auth: None,
+            auth_deaf: Duration::ZERO,
             osk: None,
             readout: None,
             clock_pop: None,

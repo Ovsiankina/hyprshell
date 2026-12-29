@@ -18,6 +18,8 @@ use std::time::Duration;
 const CLOSE_MS: u64 = 260;
 /// How many of its own heights a plate leaves above its place.
 const OFF: f32 = 1.8;
+/// Without a key for this long, what was begun for a withdrawn request is over.
+const PAUSE: Duration = Duration::from_secs(1);
 
 /// Where the parts are.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -202,7 +204,11 @@ impl State {
     /// opens; without one, any.
     #[must_use = "polkit waits until it is obeyed"]
     pub fn polkit_take(&mut self, event: Event, focused: Option<&str>) -> Vec<Order> {
+        let withdrawn = matches!(event, Event::Withdrawn(_));
         let orders = self.polkit.take(event);
+        if withdrawn && orders.contains(&Order::Hang) {
+            self.auth_deaf = self.now + PAUSE;
+        }
         self.show_auth(focused);
         orders
     }
@@ -211,6 +217,12 @@ impl State {
     #[must_use = "polkit waits until it is obeyed"]
     pub fn polkit_hand(&mut self, hand: Hand) -> Vec<Order> {
         if !self.auth_open() {
+            return Vec::new();
+        }
+        // The hand still types for the request that was taken back. Until it
+        // pauses or says enter, nothing of it is for the next one.
+        if self.now < self.auth_deaf && matches!(hand, Hand::Text(_) | Hand::Backspace | Hand::Clear | Hand::Submit) {
+            self.auth_deaf = if hand == Hand::Submit { self.now } else { self.now + PAUSE };
             return Vec::new();
         }
         let orders = self.polkit.hand(hand);
@@ -465,5 +477,68 @@ mod tests {
         assert!(card(&s).shapes.iter().all(|shape| shape.glitch == Glitch::WHOLE));
         let _ = s.polkit_hand(Hand::Cancel);
         assert_eq!(s.view_model().auth, None);
+    }
+
+    #[test]
+    fn a_press_on_the_bar_pins_nothing_over_the_card() {
+        use crate::readout::{Cell, Touch};
+        use crate::vitals::{Reading, Vital};
+        let mut s = asked();
+        s.vitals = vec![Reading::new(Vital::Cpu, Some(10.0), false)];
+        for touch in [Touch::Press, Touch::Press, Touch::Enter, Touch::Press] {
+            s.touch_cell("DP-2", Cell::Vital(Vital::Cpu), touch, 0.0);
+            assert!(s.auth_open() && s.readout.as_ref().is_some_and(|r| !r.pinned), "{touch:?}");
+        }
+    }
+
+    #[test]
+    fn what_was_begun_for_a_request_never_answers_another() {
+        let gone = |cookie: &str| Event::Withdrawn(Secret(cookie.into()));
+        let begun = |typed: &str| {
+            let mut s = asked();
+            let _ = s.polkit_take(begin("c2"), None);
+            types(&mut s, typed);
+            let _ = s.polkit_take(gone("c1"), None);
+            let _ = s.polkit_take(asks(2), None);
+            s
+        };
+        let sends = |s: &mut State| s.polkit_hand(Hand::Submit).len();
+        // The rest of it goes nowhere, and neither does its enter; nor does
+        // one that was about to be typed.
+        for (typed, rest) in [("hunt", "er2"), ("", "hunter2")] {
+            let mut s = begun(typed);
+            types(&mut s, rest);
+            assert_eq!((card(&s).says.typed, sends(&mut s)), (0, 0));
+            // After that enter it is about the one on screen.
+            types(&mut s, "hunter2");
+            assert_eq!(s.polkit_hand(Hand::Submit), [Order::Answer(Secret("hunter2".into()))]);
+        }
+        // So it is after a second without a key.
+        let mut s = begun("hunt");
+        for at in [2900, 3800] {
+            s.advance(ms(at));
+            types(&mut s, "e");
+        }
+        s.advance(ms(4900));
+        types(&mut s, "ab");
+        assert_eq!(card(&s).says.typed, 2);
+        // Also when the other one comes only then; and esc works at once.
+        let mut s = asked();
+        types(&mut s, "hunt");
+        let _ = s.polkit_take(gone("c1"), None);
+        s.advance(ms(2100));
+        let _ = s.polkit_take(begin("c2"), None);
+        types(&mut s, "er2");
+        assert_eq!((card(&s).says.typed, sends(&mut s)), (0, 0));
+        types(&mut s, "x");
+        let _ = s.polkit_hand(Hand::Cancel);
+        assert!(!s.auth_open());
+        // One that only waited changes nothing.
+        let mut s = asked();
+        let _ = s.polkit_take(begin("c2"), None);
+        types(&mut s, "hunt");
+        let _ = s.polkit_take(gone("c2"), None);
+        types(&mut s, "er2");
+        assert_eq!(card(&s).says.typed, 7);
     }
 }

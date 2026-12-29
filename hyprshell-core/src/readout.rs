@@ -129,6 +129,8 @@ impl State {
     /// open at a time.
     pub fn touch_cell(&mut self, output: &str, cell: Cell, touch: Touch, x: f32) {
         let now = self.now;
+        // Pinned it would take the keyboard from a card that asks for a password.
+        let touch = if touch == Touch::Press && self.auth_open() { Touch::Enter } else { touch };
         let same = |r: &Readout| r.output == output && r.cell() == cell;
         if let Some(open) = self.readout.as_mut().filter(|r| same(r)) {
             open.on_cell = touch != Touch::Leave;

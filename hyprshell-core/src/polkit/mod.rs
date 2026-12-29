@@ -289,7 +289,7 @@ impl Polkit {
             },
             Hand::Text(_) | Hand::Backspace | Hand::Clear | Hand::Submit => {}
             Hand::Cancel => return self.finish(Outcome::Cancelled),
-            Hand::Next if request.identities.len() > 1 => {
+            Hand::Next if open && request.identities.len() > 1 => {
                 talk.chosen = (talk.chosen + 1) % request.identities.len();
                 talk.error.clear();
                 return self.converse();
@@ -663,6 +663,14 @@ mod tests {
         p.begin(Request { identities: vec![Identity { uid: 0, name: "root".into() }], ..request("c1") });
         assert_eq!(p.hand(Hand::Next), []);
         assert!(!p.view().unwrap().others);
+    }
+
+    #[test]
+    fn nobody_else_is_asked_while_a_password_is_checked() {
+        let mut p = asked();
+        send(&mut p, "right");
+        assert_eq!(p.hand(Hand::Next), []);
+        assert_eq!(p.said(1, Line::Success), [Order::Hang, reply("c1", Outcome::Done)]);
     }
 
     #[test]
