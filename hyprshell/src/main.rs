@@ -384,7 +384,6 @@ pub enum Message {
     /// A finger gave a text field the focus. `None`: nobody listens any more.
     OskTouched(Option<()>),
     OskPointer(sheet::Pointer<u16>),
-    #[allow(dead_code)] // No widget sends it: the keys wait for their design.
     Osk(OskHand),
     /// A hand on the control menu.
     Touch(control::Touch),
@@ -490,8 +489,8 @@ enum Role {
     Level,
     /// A top corner that opens a panel.
     Corner(Side),
-    /// The permission card. The last of them that takes
-    /// the keyboard: see [`App::regrab`].
+    /// The permission card. The last of them that takes the
+    /// keyboard: see [`App::regrab`].
     Auth,
     /// The on-screen keyboard. Another surface when something else lies over
     /// the whole output: the last one mapped lies on top, and that one wants
