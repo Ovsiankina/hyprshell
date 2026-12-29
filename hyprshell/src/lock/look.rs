@@ -9,6 +9,7 @@
 use super::dots::{Dots, FLAT};
 use super::{Message, Stroke};
 use crate::bar::level_ink;
+use crate::cd;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
 use crate::graph::Graph;
@@ -19,6 +20,7 @@ use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
 use crate::shapes::{self, slab, tinted};
 use crate::swirl::Swirl;
+use hyprshell_core::cd::{self as cd_core, CdView};
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::feed::Line;
@@ -31,6 +33,7 @@ use hyprshell_core::media::{Do, Playback, PlayerView};
 use hyprshell_core::snip::Rect;
 use hyprshell_core::theme::{Palette, size, text as type_};
 use hyprshell_core::vitals::trace::Trace;
+use hyprshell_core::wall::Base;
 use hyprshell_core::{Rgba, dots};
 use iced::alignment::Horizontal;
 use iced::font::{Family, Weight};
@@ -67,6 +70,9 @@ pub struct Scene<'a> {
     pub field: bool,
     pub vitals: &'a Vitals,
     pub player: Option<&'a Player>,
+    /// The player in the paint, and the cover cut round for it.
+    pub cd: Option<&'a CdView>,
+    pub disc: Option<&'a cd::Cut>,
     /// How long until the machine hibernates.
     pub battery: Option<&'a str>,
     /// The dots behind the plates, once it is known which output this is.
@@ -290,15 +296,27 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     };
     let rail = |slot, height, radii| shader(Plate { slot, color: p.plate, radii, inset: [0.0; 4], slits: [[0.0; 2]; 2], ring: 0.0 }).width(RAIL).height(height);
     let title = container(words("locked".into(), type_::LETTERING, type_::TITLE, faded(p.ink, 1.0 - a.title))).width(lw - 2.0).height(NOTCH - 2.0 * RAISE).align_x(Horizontal::Right).center_y(NOTCH - 2.0 * RAISE);
+    // The lower paint makes room for the player, as slate's does.
+    let wide = lw + 2.0 * RAIL;
+    let cd = s.cd.and_then(|c| Some((c, cd_core::place(&Base::Slate, (wide, h))?, c.open * (1.0 - a.swirl_bottom))));
+    let lower = cd_core::part([RAIL, top + NOTCH, lw, below], [true, true, false, false], [a.swirl_bottom * below, 0.0, 0.0, 0.0], cd.map(|(_, place, open)| (place, open)));
+    // The player's plate has slot 2.
+    let lower = lower.into_iter().zip([1, 3]).map(|(([x, y, w, h], round, inset), slot)| {
+        let paint = window(slot, round.map(|r| big.map(|v| v * r)), inset);
+        // The cut faces the title.
+        let paint: Element<'a, Message> = if slot == 1 { shader(paint.cut(Kind::Two, End::Up)).width(w).height(h).into() } else { shader(paint).width(w).height(h).into() };
+        pin(paint).x(x).y(y).into()
+    });
     let column = stack![
         pin(rail(10, (h * 0.82).round(), [none, none, none, [RAIL, size::CORNER_Y]])).x(0.0),
         pin(rail(11, h - 38.0, [none, [RAIL, size::CORNER_Y], none, none])).x(RAIL + lw).y(38.0),
         pin(slab(p.plate, lw, h)).x(RAIL),
         pin(shader(window(0, [none, none, big, big], [0.0, 0.0, a.swirl_top * top, 0.0]).cut(Kind::Slash, End::Down)).width(lw).height(top)).x(RAIL),
         pin(title).x(RAIL).y(top),
-        pin(shader(window(1, [big, big, none, none], [a.swirl_bottom * below, 0.0, 0.0, 0.0]).cut(Kind::Two, End::Up)).width(lw).height(below)).x(RAIL).y(top + NOTCH),
+        stack(lower),
+        cd.map(|(c, place, open)| cd::view(c, place, open, s.disc, p, (wide, h))),
     ]
-    .width(lw + 2.0 * RAIL)
+    .width(wide)
     .height(h);
 
     // Top right: the date, the time in dots, the readings. The block fades

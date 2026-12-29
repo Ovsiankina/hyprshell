@@ -1,9 +1,9 @@
 //! The player in the wallpaper: while there is a track, the largest paint
 //! parts, and in the gap a case holds the cover, cut round, that turns while
 //! the music plays (`docs/design/specs/cd.md`). An arm lies on it, and leaves
-//! in a pause. It takes no input.
+//! in a pause. It takes no input. The lock has the same one in its column.
 
-use crate::config::SwirlMode;
+use crate::config::{Motion, SwirlMode};
 use crate::media::Playback;
 use crate::motion::{EASE, Pace, SLOW, Tween};
 use crate::sheets::{Box4, Sheets};
@@ -22,7 +22,7 @@ pub const COVER: f32 = 0.868;
 const GAP: f32 = 12.0;
 /// The case, as wide as slate's paint and of that size on every wallpaper; how
 /// far its middle is above slate's floor, and the most it takes of a low screen.
-const CASE: f32 = 296.0;
+pub const CASE: f32 = 296.0;
 const ABOVE: f32 = 280.0;
 const MOST: f32 = 0.4;
 
@@ -165,32 +165,70 @@ impl Cd {
             self.arm.retarget(arm, now, pace.decor(wait), pace.decor(480), EASE);
         }
     }
+
+    /// After every change of the players: whether there is a track, whether it
+    /// plays.
+    pub fn settle(&mut self, status: Option<Playback>, mode: SwirlMode, motion: &Motion, now: Duration) {
+        let status = status.filter(|status| *status != Playback::Stopped);
+        let pace = match mode {
+            // A window that changes its size keeps a texture for each in
+            // `screen`, and `still` moves nothing.
+            SwirlMode::Screen | SwirlMode::Still => Pace { decor: 0.0, ..motion.pace() },
+            SwirlMode::Panel => motion.pace(),
+        };
+        self.head(status.is_some(), status == Some(Playback::Playing), now, pace);
+    }
+
+    /// While the music plays. Nothing turns before the arm lies on it.
+    pub fn step(&mut self, seconds: f64, now: Duration) {
+        if self.arm.value(now) <= 0.0 {
+            self.turn = (self.turn + seconds / TURN).fract();
+        }
+    }
+
+    pub fn view(&self, now: Duration) -> Option<CdView> {
+        let open = self.open.value(now);
+        (open > 0.0).then(|| CdView { open, arm: self.arm.value(now), turn: self.turn as f32, disc: self.here.clone() })
+    }
+
+    /// The cover it should have: given back when it has to be cut now, once
+    /// for each.
+    pub fn want(&mut self, disc: Option<Disc>) -> Option<Disc> {
+        if disc == self.asked {
+            return None;
+        }
+        self.asked = disc.clone();
+        if disc.is_none() {
+            self.here = None;
+        }
+        disc
+    }
+
+    /// It was cut, or could not be. One that nobody waits for is dropped.
+    pub fn came(&mut self, disc: Disc, good: bool) -> bool {
+        let wanted = self.asked.as_ref() == Some(&disc);
+        if wanted {
+            self.here = good.then_some(disc);
+        }
+        wanted && good
+    }
 }
 
 impl State {
-    /// After every change of the players: whether there is a track, whether it
-    /// plays.
     pub(crate) fn settle_cd(&mut self) {
-        let status = self.playing().map(|m| m.status).filter(|status| *status != Playback::Stopped);
-        let pace = match self.swirl_mode() {
-            // A window that changes its size keeps a texture for each in
-            // `screen`, and `still` moves nothing.
-            SwirlMode::Screen | SwirlMode::Still => Pace { decor: 0.0, ..self.config.motion.pace() },
-            SwirlMode::Panel => self.config.motion.pace(),
-        };
-        self.cd.head(status.is_some(), status == Some(Playback::Playing), self.now, pace);
+        let status = self.playing().map(|m| m.status);
+        self.cd.settle(status, self.swirl_mode(), &self.config.motion, self.now);
     }
 
     /// The disc turns with the paint, for as long.
     pub(crate) fn step_cd(&mut self, seconds: f64) {
         if self.visible && self.dots_move() && self.playing().is_some_and(|m| m.status == Playback::Playing) {
-            self.cd.turn = (self.cd.turn + seconds / TURN).fract();
+            self.cd.step(seconds, self.now);
         }
     }
 
     pub(crate) fn cd_view(&self) -> Option<CdView> {
-        let open = self.cd.open.value(self.now);
-        (open > 0.0).then(|| CdView { open, arm: self.cd.arm.value(self.now), turn: self.cd.turn as f32, disc: self.cd.here.clone() })
+        self.cd.view(self.now)
     }
 
     /// The cover that has to be cut now, once for each. One on the web is
@@ -209,23 +247,11 @@ impl State {
             })
             .collect();
         let want = of.zip(sizes.last().copied()).map(|((file, title), size)| Disc { file, title, size });
-        if want == self.cd.asked {
-            return None;
-        }
-        self.cd.asked = want.clone();
-        if want.is_none() {
-            self.cd.here = None;
-        }
-        want
+        self.cd.want(want)
     }
 
-    /// It was cut, or could not be. One that nobody waits for is dropped.
     pub fn disc_came(&mut self, disc: Disc, good: bool) -> bool {
-        let wanted = self.cd.asked.as_ref() == Some(&disc);
-        if wanted {
-            self.cd.here = good.then_some(disc);
-        }
-        wanted && good
+        self.cd.came(disc, good)
     }
 }
 
@@ -372,6 +398,15 @@ mod tests {
         s.step_cd(TURN / 4.0);
         let view = s.cd_view().unwrap();
         assert_eq!((view.open, view.arm, view.turn), (1.0, 1.0, 0.25), "it stops where it is, the arm leaves");
+
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        s.now += Duration::from_millis(200);
+        s.step_cd(TURN / 4.0);
+        let view = s.cd_view().unwrap();
+        assert!(view.arm > 0.0 && view.turn == 0.25, "it waits for the arm");
+        s.now += Duration::from_secs(1);
+        s.step_cd(TURN / 4.0);
+        assert_eq!(s.cd_view().unwrap().turn, 0.5);
 
         s.set_media(playing(vec![]));
         s.now += Duration::from_secs(20);

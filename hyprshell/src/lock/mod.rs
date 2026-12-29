@@ -43,7 +43,9 @@ use hyprshell_core::clock::ClockTime;
 use hyprshell_core::config::{self, Config, Look, SwirlMode};
 use hyprshell_core::lock::readings::{Info, Vitals, readings, shown_on};
 use hyprshell_core::lock::{self as core, Authenticator, Key, Lock, LockView, Password, Verdict, place};
-use hyprshell_core::media::{self, Cover, Do, Media, MediaReader, PlayerView};
+use crate::cd;
+use hyprshell_core::cd::{CASE, COVER, Cd, CdView, Disc};
+use hyprshell_core::media::{self, Cover, Do, Media, MediaReader, Playback, PlayerView};
 use hyprshell_core::system;
 use hyprshell_core::view::{PAINT_PERIOD, PAINT_SPEED};
 use hyprshell_core::vitals::fans::{Fans, Speeds};
@@ -291,6 +293,8 @@ pub enum Message {
     Media(media::Playing),
     /// The picture of this cover, or none that can be shown.
     Cover(Cover, Option<iced::widget::image::Handle>),
+    /// The cover cut round, or why it cannot be.
+    Disc(Disc, Result<iced::widget::image::Handle, String>),
     /// One of the player's three controls.
     Player(Do),
     /// The knob of the player's line: to this part of the track, or by so
@@ -353,6 +357,7 @@ struct Shown {
     mode: &'static str,
     vitals: Vitals,
     player: Option<look::Player>,
+    cd: Option<CdView>,
     /// `hibernates in 42 s`.
     battery: Option<String>,
     jokes: Vec<Line>,
@@ -405,6 +410,9 @@ struct App {
     widths: Mutex<BTreeMap<window::Id, usize>>,
     /// The player that counts, and its picture.
     media: Option<(Media, Option<iced::widget::image::Handle>)>,
+    /// The player in the column's paint, and the cover on it.
+    cd: Cd,
+    disc: Option<cd::Cut>,
     seeking: Seeking,
     /// The first frame was built: the arrival's time runs.
     begun: bool,
@@ -460,6 +468,8 @@ impl App {
             vitals: Vitals::default(),
             widths: Mutex::default(),
             media: None,
+            cd: Cd::default(),
+            disc: None,
             seeking: Seeking::default(),
             begun: false,
             asleep: false,
@@ -531,6 +541,15 @@ impl App {
                     && m.cover.as_ref() == Some(&cover)
                 {
                     *shown = picture;
+                }
+                Task::none()
+            }
+            Message::Disc(disc, made) => {
+                if let Err(e) = &made {
+                    tracing::warn!("lock: a cover cannot be cut: {e}");
+                }
+                if self.cd.came(disc.clone(), made.is_ok()) {
+                    self.disc = made.ok().map(|picture| (disc, picture));
                 }
                 Task::none()
             }
@@ -693,6 +712,18 @@ impl App {
         Some(look::Player { at: hand.or(view.part), view, cover: picture.clone(), phase })
     }
 
+    /// The cover to cut round, once its file is there and is a picture. Twice
+    /// as large as it is shown at a scale of 1: one for every monitor.
+    fn wanted_disc(&self) -> Option<Disc> {
+        let (m, picture) = self.media.as_ref()?;
+        picture.as_ref()?;
+        let file = match m.cover.as_ref()? {
+            Cover::File(path) => path.clone(),
+            Cover::Remote(url) => media::cover::kept(url, &media::cover::folder()?),
+        };
+        Some(Disc { file, title: m.title.clone(), size: (2.0 * CASE * COVER) as u32 })
+    }
+
     fn check(&self, password: Password) -> Task<Message> {
         let auth = self.auth.clone();
         // A check that cannot be carried out is a failure, never a success.
@@ -777,7 +808,12 @@ impl App {
             // Asked, not tracked, and with the minute's own wake.
             tasks.push(blocking(|| hypr::monitors().unwrap_or_default()).map(Message::Monitors));
         }
-        self.moving = self.lock.running(now) || self.exit != Exit::No;
+        let status = self.media.as_ref().map(|(m, _)| m.status);
+        self.cd.settle(status, self.config.swirl.mode, &self.config.motion, now);
+        if let Some(disc) = self.cd.want(self.wanted_disc()) {
+            tasks.push(blocking(move || (cd::cut(&disc), disc)).map(|(made, disc)| Message::Disc(disc, made)));
+        }
+        self.moving = self.lock.running(now) || self.cd.running(now) || self.exit != Exit::No;
         let second = self.media.as_ref().filter(|_| !self.asleep).and_then(|(m, _)| m.next_second(Instant::now())).map(|left| now + left);
         let hand = self.seeking.hand.map(|(_, until)| until).filter(|until| *until > now);
         let clock = std::time::SystemTime::now();
@@ -803,6 +839,9 @@ impl App {
             let field = self.fields.entry(name.clone()).or_insert_with(|| Field::new(&look::FIELD, living::seed()));
             field.step(if go { gap } else { 0.0 });
         }
+        if go && status == Some(Playback::Playing) {
+            self.cd.step(gap, now);
+        }
         let local = chrono::Local::now();
         let shown = Shown {
             view,
@@ -814,6 +853,7 @@ impl App {
             mode: core::mode_label(self.config.colors.mode),
             vitals: self.vitals.clone(),
             player: self.player(now),
+            cd: self.cd.view(now),
             battery: battery.and_then(|b| b.says(clock)),
             jokes: self.jokes.last(JOKES),
             dots: self.fields.iter().map(|(name, field)| (name.clone(), field.drawn())).collect(),
@@ -855,6 +895,8 @@ impl App {
                     field,
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
+                    cd: shown.cd.as_ref(),
+                    disc: self.disc.as_ref(),
                     battery: shown.battery.as_deref(),
                     jokes: &shown.jokes,
                     living: here.and_then(|name| shown.dots.get(name)),
