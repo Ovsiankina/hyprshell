@@ -19,9 +19,9 @@ const TURN: f64 = 9.0;
 pub const COVER: f32 = 0.868;
 /// Plate between the case and the paint.
 const GAP: f32 = 12.0;
-/// The case on slate, how far its middle is above the floor, and the most it
+/// The case on slate, as wide as the paint; how far its middle is above the floor, and the most it
 /// takes of a low screen.
-const CASE: f32 = 360.0;
+const CASE: f32 = 296.0;
 const ABOVE: f32 = 280.0;
 const MOST: f32 = 0.4;
 
@@ -226,47 +226,68 @@ impl State {
 }
 
 /// What does not turn, under the cover, over it, and the arm: SVGs in parts of
-/// the case, 100 a side.
+/// the case, 100 a side. Each has one color and is to be drawn in it: iced
+/// darkens the soft edges of an SVG that brings its own.
 pub mod draw {
     use super::Exit;
+    use crate::color::Rgba;
     use crate::theme::Palette;
 
+    pub type Layer = (Rgba, String);
+
     fn svg(wide: f32, high: f32, unit: f32, body: &str) -> String {
-        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {wide} {high}">{body}</svg>"#, wide * unit, high * unit)
+        format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {wide} {high}" fill="none">{body}</svg>"#, wide * unit, high * unit)
     }
 
     /// The case and the bare disc. `unit` is a hundredth of its side.
-    pub fn case(p: &Palette, unit: f32) -> String {
-        let (plate, ink, disc, line) = (p.plate.hex(), p.ink.hex(), p.well.hex(), p.on_well.hex());
-        svg(100.0, 100.0, unit, &format!(
-            r#"<rect x=".6" y=".6" width="98.8" height="98.8" rx="8" fill="{plate}" stroke="{ink}" stroke-width="1.2"/><circle cx="50" cy="50" r="47.2" fill="{disc}"/><circle cx="50" cy="50" r="45.4" fill="none" stroke="{line}" stroke-width="1"/>"#
-        ))
+    pub fn case(p: &Palette, unit: f32) -> [Layer; 4] {
+        let draw = |color, body: &str| (color, svg(100.0, 100.0, unit, body));
+        [
+            draw(p.plate, r#"<rect width="100" height="100" rx="8" fill="red"/>"#),
+            draw(p.ink, r#"<rect x=".6" y=".6" width="98.8" height="98.8" rx="7.4" stroke="red" stroke-width="1.2"/>"#),
+            draw(p.well, r#"<circle cx="50" cy="50" r="47.5" fill="red"/>"#),
+            draw(p.on_well, r#"<circle cx="50" cy="50" r="44.5" stroke="red" stroke-width="2.6"/>"#),
+        ]
     }
+
+    const RINGS: &str = r#"<circle cx="50" cy="50" r="13.3" stroke="red" stroke-width="1.2"/><circle cx="50" cy="50" r="9.8" stroke="red" stroke-width="2"/>"#;
 
     /// The hole of the disc, and shade that stands still on it.
-    pub fn hub(p: &Palette, unit: f32) -> String {
-        let (disc, line) = (p.well.hex(), p.on_well.hex());
-        svg(100.0, 100.0, unit, &format!(
-            r#"<path d="M50 50L79.500 21.500A41 41 0 0 1 90.500 44Z" opacity=".12"/><path d="M50 50L20.500 78.500A41 41 0 0 1 9.500 56Z" opacity=".07"/><circle cx="50" cy="50" r="13" fill="{disc}" stroke="{line}" stroke-width="1"/><circle cx="50" cy="50" r="9" fill="none" stroke="{line}" stroke-width="2"/>"#
-        ))
+    pub fn hub(p: &Palette, unit: f32) -> [Layer; 3] {
+        let draw = |color, body: &str| (color, svg(100.0, 100.0, unit, body));
+        [
+            draw(
+                Rgba::new(0.0, 0.0, 0.0, 1.0),
+                r#"<path d="M50 50L79.500 21.500A41 41 0 0 1 90.500 44Z" fill="red" opacity=".12"/><path d="M50 50L20.500 78.500A41 41 0 0 1 9.500 56Z" fill="red" opacity=".07"/>"#,
+            ),
+            draw(p.well, r#"<circle cx="50" cy="50" r="13.3" fill="red"/>"#),
+            draw(p.on_well, RINGS),
+        ]
     }
 
-    /// The arm, as wide and high as it has to be from the case's corner to
-    /// where it comes from, and so far `away`, from 0 to 1. It is moved in here:
-    /// iced makes a widget smaller that would reach over the edge.
-    pub fn arm(p: &Palette, unit: f32, exit: Exit, (wide, high): (f32, f32), away: f32) -> String {
-        let (plate, arm, line) = (p.plate.hex(), p.well.hex(), p.on_well.hex());
-        let (dx, dy) = match exit {
-            Exit::Right => (away * wide, 0.0),
-            Exit::Floor => (0.0, away * high),
+    /// The arm, as long as it has to be from the case's corner to where it
+    /// comes from, and so far `away`, from 0 to 1. It is moved in here: iced
+    /// makes a widget smaller that would reach over the edge.
+    ///
+    /// It is drawn as it goes to the right. To the floor it is the same one
+    /// with x and y changed over, so it is straight there too.
+    pub fn arm(p: &Palette, unit: f32, exit: Exit, (wide, high): (f32, f32), away: f32) -> [Layer; 4] {
+        let (long, turn) = match exit {
+            Exit::Right => (wide, "1 0 0 1 0 0"),
+            Exit::Floor => (high, "0 1 1 0 0 0"),
         };
-        let out = match exit {
-            Exit::Right => format!("H{0}V101.500H84", wide + 2.0),
-            Exit::Floor => format!("H107Q121 83 121 94V{0}H103V101.500H84", high + 2.0),
-        };
-        svg(wide, high, unit, &format!(
-            r#"<g transform="translate({dx} {dy})"><path d="M66.500 43.500L72.800 38 98.800 66V83H92.500L67 57Z M36.200 75.500L42 69.800 57 71 86 98.800H58.500Z" fill="{plate}"/><circle cx="69.500" cy="40.800" r="4.300" fill="{plate}"/><circle cx="39" cy="72.500" r="4.300" fill="{plate}"/><circle cx="69.500" cy="40.800" r="2" fill="{arm}"/><circle cx="39" cy="72.500" r="2" fill="{arm}"/><path d="M44 30.500Q50 27.500 56 30.500L65 39.500Q68 43 67.500 48L68.500 57 92.500 83{out}L56.500 71.800 45 69.500 33 57.500Q29.500 53 31 47Z" fill="{arm}" stroke="{line}" stroke-width="1" stroke-linejoin="round"/><circle cx="50" cy="50" r="13" fill="none" stroke="{line}" stroke-width="1"/><circle cx="50" cy="50" r="9" fill="none" stroke="{line}" stroke-width="2.200"/><g stroke-linecap="round" fill="none"><path d="M66.500 67.500L78.500 81.500" stroke="{line}" stroke-width="3"/><path d="M66.500 67.500h.01M72.500 74.500h.01M78.500 81.500h.01" stroke="{line}" stroke-width="7"/><path d="M66.500 67.500L78.500 81.500" stroke="{arm}" stroke-width="1.200"/><path d="M66.500 67.500h.01M72.500 74.500h.01M78.500 81.500h.01" stroke="{arm}" stroke-width="5.200"/></g></g>"#
-        ))
+        let draw = |color, body: &str| (color, svg(wide, high, unit, &format!(r#"<g transform="matrix({turn}) translate({} 0)" stroke-linecap="round">{body}</g>"#, away * long)));
+        let arm = format!("M67.800 57C66 52 66.800 46 64.400 42L57 34.400C52 29.200 45 29.200 40 34L33 41C28 46 28 55 33 62L42 69.700 54.300 72 83.700 101.400H{0}V83.500H92.400Z", long + 2.0);
+        let (chain, dots) = ("M63.800 66.800L77.300 81.300", "M63.800 66.800h.01M70.500 74h.01M77.300 81.300h.01");
+        [
+            draw(
+                p.plate,
+                r#"<path d="M65.500 43L73.500 43.500 74.800 47 100.600 73V84.500H92L67 58ZM37 77L42.500 76.500 44.600 78.600 66 100.600H84L54.500 71 41 68.500Z" fill="red"/><circle cx="69.500" cy="41" r="4.600" fill="red"/><circle cx="39.200" cy="72.900" r="4.600" fill="red"/>"#,
+            ),
+            draw(p.well, &format!(r#"<path d="{arm}" fill="red"/><circle cx="69.500" cy="41" r="2.100" fill="red"/><circle cx="39.200" cy="72.900" r="2.100" fill="red"/>"#)),
+            draw(p.on_well, &format!(r#"<path d="{arm}" stroke="red" stroke-width="1.200" stroke-linejoin="round"/>{RINGS}<path d="{chain}" stroke="red" stroke-width="4.400"/><path d="{dots}" stroke="red" stroke-width="6.800"/>"#)),
+            draw(p.well, &format!(r#"<path d="{chain}" stroke="red" stroke-width="2.400"/><path d="{dots}" stroke="red" stroke-width="4.800"/>"#)),
+        ]
     }
 }
 
@@ -292,13 +313,14 @@ mod tests {
                     let [wx, wy, w, h] = sheets.place(sheets.design().paint[1].at, size);
                     let (cx, cy) = (x + place.side / 2.0, y + place.side / 2.0);
                     assert!(cx > wx && cx < wx + w && cy > wy && cy < wy + h, "{base:?} on {size:?}");
+                    assert!(place.side <= w.min(h) + 1.0, "no wider than the paint: {base:?} on {size:?}");
                 }
             }
         }
         assert_eq!(place(&Base::Swirl, SIZES[0]), None);
         let slate = place(&Base::Slate, (2560.0, 1440.0)).unwrap();
-        assert_eq!((slate.at, slate.side), ([1100.0, 980.0], 360.0));
-        assert!(slate.side > COLUMN, "it sticks out");
+        assert_eq!((slate.at, slate.side), ([1132.0, 1012.0], 296.0));
+        assert_eq!(slate.side, COLUMN - 24.0, "as wide as the paint");
     }
 
     #[test]
@@ -353,7 +375,7 @@ mod tests {
         let mut s = state();
         s.set_media(playing(vec![track(Playback::Playing)]));
         let disc = s.next_disc().unwrap();
-        assert_eq!((disc.size, s.next_disc()), (312, None));
+        assert_eq!((disc.size, s.next_disc()), (257, None));
         assert!(s.disc_came(disc, true));
         let mut other = track(Playback::Playing);
         other.title = Some("two".into());

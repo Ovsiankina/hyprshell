@@ -7,7 +7,7 @@ use hyprshell_core::Rgba;
 use hyprshell_core::cd::{COVER, CdView, Disc, Exit, Place, draw};
 use hyprshell_core::theme::Palette;
 use iced::widget::{Space, container, image, pin, stack, svg};
-use iced::{ContentFit, Element, Length, Radians};
+use iced::{Color, ContentFit, Element, Length, Radians};
 use std::f32::consts::TAU;
 
 /// A cover that is ready to be shown.
@@ -39,7 +39,13 @@ pub fn view<'a, Message: 'a>(v: &CdView, place: Place, open: f32, disc: Option<&
     let alpha = (open * 2.0 - 1.0).clamp(0.0, 1.0);
     let (side, unit) = (place.side, place.side / 100.0);
     let [x, y] = place.at;
-    let still = |picture: String, w: f32, h: f32| svg(svg::Handle::from_memory(picture.into_bytes())).width(w).height(h).opacity(alpha);
+    let still = |layers: Vec<draw::Layer>, w: f32, h: f32| {
+        let layer = |(color, picture): draw::Layer| {
+            let color = Color::from_rgb(color.r, color.g, color.b);
+            svg(svg::Handle::from_memory(picture.into_bytes())).width(w).height(h).opacity(alpha).style(move |_: &iced::Theme, _| svg::Style { color: Some(color) }).into()
+        };
+        pin(stack(layers.into_iter().map(layer))).x(x).y(y)
+    };
     let across = side * COVER;
     let cover = disc.filter(|(of, _)| v.disc.as_ref() == Some(of)).map(|(_, picture)| {
         let turning = image(picture.clone()).width(across).height(across).content_fit(ContentFit::Fill).rotation(Radians(v.turn * TAU)).opacity(alpha);
@@ -47,17 +53,17 @@ pub fn view<'a, Message: 'a>(v: &CdView, place: Place, open: f32, disc: Option<&
     });
     let (wide, tall) = match place.exit {
         Exit::Right => (w - x, side * 1.03),
-        Exit::Floor => (side * 1.23, h - y),
+        Exit::Floor => (side * 1.03, h - y),
     };
-    let arm = (v.arm < 1.0).then(|| pin(still(draw::arm(p, unit, place.exit, (wide / unit, tall / unit), v.arm), wide, tall)).x(x).y(y));
+    let arm = (v.arm < 1.0).then(|| still(draw::arm(p, unit, place.exit, (wide / unit, tall / unit), v.arm).into(), wide, tall));
     let all = stack![
         Space::new().width(Length::Fill).height(Length::Fill),
-        pin(still(draw::case(p, unit), side, side)).x(x).y(y),
+        still(draw::case(p, unit).into(), side, side),
         cover,
         // iced joins layers of pictures and then draws every SVG under the
         // cover. A layer that begins with a quad is not joined to the last one.
         wall::slab(Rgba { a: 0.0, ..p.plate }, 1.0, 1.0),
-        pin(still(draw::hub(p, unit), side, side)).x(x).y(y),
+        still(draw::hub(p, unit).into(), side, side),
         arm,
     ];
     container(all).width(w).height(h).clip(true).into()
