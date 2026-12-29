@@ -185,11 +185,13 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
     page.spot((534.0, 9.0, FILTER_SIZE.width, FILTER_SIZE.height), Spot::Filter);
 
     // Each column's name, its left edge, its width, and whether it ends
-    // there. The user has 16 more than in the reference, taken from the
-    // program: a name longer than `david` was cut.
+    // there. The user has 16 more than in the reference and the pid 8, taken
+    // from the program: a name longer than `david` was cut, and a pid of
+    // seven digits touched the program.
+    const PROGRAM: f32 = 84.0;
     let columns = [
         (Column::Pid, "pid", 22.0, 46.0, false),
-        (Column::Program, "program", 76.0, 272.0, false),
+        (Column::Program, "program", PROGRAM, 348.0 - PROGRAM, false),
         (Column::Threads, "threads", 356.0, 52.0, true),
         (Column::User, "user", 416.0, 64.0, false),
         (Column::Memory, "memory", 488.0, 66.0, true),
@@ -226,7 +228,7 @@ fn processes(page: &mut Page, pen: &Pen, v: &SystemView, joins: [f32; 3], typing
         let line = y + 2.0;
         page.left(22.0, line, row.pid.to_string(), SMALL, ink);
         // A branch moves 14 to the right, up to where half the room is left.
-        let (mut x, end) = (76.0 + 14.0 * row.depth.min(10) as f32, 348.0);
+        let (mut x, end) = (PROGRAM + 14.0 * row.depth.min(10) as f32, 348.0);
         if row.depth > 0 {
             page.block((x, y + 6.0, 1.0, 8.0), 0.0, quiet);
             page.block((x, y + 13.0, 8.0, 1.0), 0.0, quiet);

@@ -20,7 +20,7 @@ pub fn bus_allowed() -> bool {
 
 /// The same for the session bus. Its variable is set for everybody, so a dry
 /// run looks at where it leads: never to the bus of the user's own session.
-pub(crate) fn session_allowed() -> bool {
+pub fn session_allowed() -> bool {
     !dry_run() || private(&std::env::var("DBUS_SESSION_BUS_ADDRESS").unwrap_or_default())
 }
 

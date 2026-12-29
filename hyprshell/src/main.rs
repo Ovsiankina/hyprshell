@@ -63,7 +63,7 @@ use hyprshell_core::battery::{self, Handover};
 use hyprshell_core::edges;
 use hyprshell_core::flash;
 use hyprshell_core::osd::{Need, Part, Press, Step, Value, What};
-use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner};
+use hyprshell_core::control::{Audio, Awake, Drain, Light, Night, Power, Write, Writer, awake, bus_allowed, dry_run, night, runner, session_allowed};
 use hyprshell_core::agenda::{self as paper, Agenda, Tab};
 use hyprshell_core::controls::{Field, Order, Tile};
 use hyprshell_core::jotter;
@@ -3263,7 +3263,8 @@ impl App {
                 Some(file) => subscriptions::battery(file.clone()),
                 None => Subscription::none(),
             },
-            match self.vm.tray {
+            // Not even asked for on the user's own bus by a test bench.
+            match self.vm.tray && session_allowed() {
                 true => subscriptions::tray(),
                 false => Subscription::none(),
             },

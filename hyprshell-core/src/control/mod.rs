@@ -51,7 +51,7 @@ mod tests;
 
 pub use audio::{Audio, AudioReader, Channel, Node};
 pub use awake::Awake;
-pub use dry::{Dry, bus_allowed, dry_run, runner, stand_in};
+pub use dry::{Dry, bus_allowed, dry_run, runner, session_allowed, stand_in};
 pub use light::Light;
 pub use night::Night;
 pub use power::{Drain, Power, PowerReader};

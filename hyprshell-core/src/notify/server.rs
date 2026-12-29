@@ -40,6 +40,9 @@ pub enum NotifyError {
     /// Another program shows the notifications of this session.
     #[error("another notification daemon is running")]
     Taken,
+    /// A test bench never shows the notifications of the user's session.
+    #[error("a dry run asks only on a session bus of its own")]
+    Dry,
     #[error("session d-bus: {0}")]
     Bus(#[from] zbus::Error),
 }
@@ -174,6 +177,9 @@ impl Iterator for Events {
 impl Server {
     /// Blocking, for a few round trips on the session bus.
     pub fn start() -> Result<(Server, Events), NotifyError> {
+        if !crate::control::session_allowed() {
+            return Err(NotifyError::Dry);
+        }
         Self::on(crate::sysbus::builder(zbus::Address::session()?)?.0)
     }
 

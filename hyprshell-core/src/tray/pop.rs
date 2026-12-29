@@ -151,13 +151,16 @@ impl State {
 
     pub(crate) fn tray_view(&self, output: &str) -> Option<TrayView> {
         let pins = &self.config.bar.tray;
-        let cells = self.tray.items.iter().filter_map(|i| {
+        // In the order of the config: programs register in another order at every start.
+        let mut cells: Vec<_> = self.tray.items.iter().filter_map(|i| {
             let wants = i.status == Status::NeedsAttention;
-            let there = wants || pins.iter().any(|word| i.is_called(word));
-            there.then(|| TrayCell { key: i.key.clone(), ink: i.ink.clone(), letter: i.letter(), wants })
-        });
+            let pin = pins.iter().position(|word| i.is_called(word)).unwrap_or(pins.len());
+            let there = wants || pin < pins.len();
+            there.then(|| (pin, TrayCell { key: i.key.clone(), ink: i.ink.clone(), letter: i.letter(), wants }))
+        }).collect();
+        cells.sort_by_key(|(pin, _)| *pin);
         let all = self.tray_pop.as_ref().is_some_and(|p| p.output == output && p.at == At::All);
-        (!self.tray.items.is_empty()).then(|| TrayView { cells: cells.collect(), all })
+        (!self.tray.items.is_empty()).then(|| TrayView { cells: cells.into_iter().map(|(_, cell)| cell).collect(), all })
     }
 
     /// What hangs over the tray, and over which of the cells.
@@ -242,6 +245,15 @@ mod tests {
         assert_eq!(cells(&s.view_model()), [("mail".into(), false), ("disk".into(), true)], "in the order they came");
         s.tray.items.clear();
         assert_eq!(s.view_model().bars["DP-2"].tray, None, "no program, no cell");
+    }
+
+    #[test]
+    fn the_icons_stand_in_the_order_of_the_config() {
+        let mut s = state();
+        s.config.bar.tray = vec!["mail".into(), "chat".into()];
+        s.tray.items[2].status = Status::NeedsAttention;
+        let cells = s.tray_view("DP-2").unwrap().cells;
+        assert_eq!(cells.iter().map(|c| c.key.as_str()).collect::<Vec<_>>(), ["mail", "chat", "disk"]);
     }
 
     #[test]

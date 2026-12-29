@@ -6,6 +6,7 @@
 //! answers. So only the first press reads what is true now; the next ones
 //! count on from what was asked for last.
 
+use crate::config::Wheel;
 use crate::control::{Audio, Light, Night, Write, light::Via};
 use crate::controls::{Line, Order, Slider};
 use crate::motion::{FAST, LINEAR, Tween};
@@ -420,7 +421,11 @@ impl State {
     pub fn wheel(&mut self, left: bool, up: f32) -> Option<(Press, u32)> {
         let whole = self.notches(if left { Part::Left } else { Part::Right }, up);
         let turn = if whole > 0 { Turn::Up } else { Turn::Down };
-        (whole != 0).then(|| (if left { Press::Light(turn) } else { Press::Volume(turn) }, whole.unsigned_abs()))
+        let press = match self.config.bar.scroll[usize::from(!left)] {
+            Wheel::Light => Press::Light(turn),
+            Wheel::Volume => Press::Volume(turn),
+        };
+        (whole != 0).then(|| (press, whole.unsigned_abs()))
     }
 
     /// The whole notches the wheel has turned over one part.
@@ -737,5 +742,7 @@ mod tests {
         let volume = |turn| Press::Volume(turn);
         let got = [(false, 1.0), (false, 0.4), (false, 0.4), (false, 0.4), (false, -0.4), (true, 0.5), (true, -2.5)].map(|(left, up)| s.wheel(left, up));
         assert_eq!(got, [Some((volume(Up), 1)), None, None, Some((volume(Up), 1)), None, None, Some((Press::Light(Down), 2))]);
+        s.config.bar.scroll = [Wheel::Volume, Wheel::Volume];
+        assert_eq!(s.wheel(true, 1.0), Some((volume(Up), 1)), "the config says what a half moves");
     }
 }

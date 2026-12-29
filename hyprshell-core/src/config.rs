@@ -372,8 +372,17 @@ pub struct Bar {
     /// The programs with a place in the bar, by their name. The others are
     /// behind the arrow. The pin of the list writes it.
     pub tray: Vec<String>,
+    /// What the wheel moves over the left half and over the right one.
+    pub scroll: [Wheel; 2],
     /// How many points a volume or light key and a notch of the wheel move.
     pub step: u32,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Wheel {
+    Light,
+    Volume,
 }
 
 impl Default for Bar {
@@ -385,6 +394,7 @@ impl Default for Bar {
             updates_minutes: 60,
             autohide: false,
             tray: Vec::new(),
+            scroll: [Wheel::Light, Wheel::Volume],
             step: 5,
         }
     }
@@ -422,7 +432,7 @@ pub struct Corners {
     pub top_right: Opens,
     /// How long the pointer is held there.
     pub hold_ms: u32,
-    /// The wheel in the left one is light, in the right one volume.
+    /// The wheel in one does what it does on that half of the bar.
     pub scroll: bool,
 }
 
@@ -1454,6 +1464,12 @@ mod tests {
         let e = Config::parse("[bar]\nstep = 0\n[levels]\nlife_ms = 0\n[corners]\nhold_ms = 0").unwrap_err().to_string();
         assert!(["bar.step", "levels.life_ms", "corners.hold_ms"].iter().all(|key| e.contains(key)), "{e}");
         assert!(Config::parse("[corners]\ntop_left = \"quit\"").is_err());
+    }
+
+    /// The design's own file: every key of it is one of the shell's.
+    #[test]
+    fn the_file_of_the_design_is_accepted() {
+        Config::parse(include_str!("../../docs/design/tokens/slate.toml")).unwrap();
     }
 
     #[test]
