@@ -14,7 +14,6 @@ use crate::hypr::Layer;
 use crate::inks::Inks;
 use crate::motion::{Pace, SLOW, Tween};
 use crate::state::State;
-use crate::wheel::Wheel;
 use chrono::{DateTime, DurationRound, Local, TimeDelta};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeSet;
@@ -441,9 +440,7 @@ impl State {
             self.own_inks = Some((colors.swirl, colors.accent));
             // Only a preset survives a restart. It does nothing when they are
             // one already, or the design's.
-            let mut wheel = Wheel::new(colors);
-            wheel.save_preset();
-            *colors = wheel.colors().clone();
+            colors.save_preset();
         }
         self.recolor_from(Some(inks.swirl), Some(inks.accent));
     }

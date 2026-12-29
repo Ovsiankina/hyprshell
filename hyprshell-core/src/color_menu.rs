@@ -11,14 +11,13 @@ use crate::mark::{Mark, MarkView};
 use crate::side::Panel;
 use crate::state::State;
 use crate::view::PlateView;
-use crate::wheel::{Arrow, Dot, Group, Harmony, Wheel};
+use crate::wheel::{Arrow, Chip, Dot, Harmony, Swatch, Wheel};
 
 /// What a hand did in the color menu.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Hand {
-    Pick(Group),
-    /// The number of a swirl ink, from 0.
-    Select(usize),
+    /// Put this color on the wheel.
+    Pick(Swatch),
     /// The pointer on the wheel, from its middle.
     Press(f64, f64),
     Drag(f64, f64),
@@ -33,6 +32,8 @@ pub enum Hand {
     /// Take what was typed.
     Enter,
     Harmony,
+    /// The background by itself in both modes, or each by hand.
+    Manual,
     Night,
     /// The next way the paint moves.
     Moves,
@@ -40,10 +41,8 @@ pub enum Hand {
     Programs,
     /// Take the colors of the picture on the wallpaper.
     Picture,
-    /// The preset after the one that shows.
-    NextPreset,
-    /// Keep the colors as a new preset.
-    SavePreset,
+    /// Open the list of presets.
+    Presets,
     Revert,
     Back,
     /// On nothing in particular.
@@ -70,10 +69,15 @@ pub struct ColorView {
     pub fade: f32,
     pub plates: Vec<PlateView>,
     pub mark: Option<MarkView>,
-    pub group: Group,
+    /// Every color there is, and the one on the wheel.
+    pub chips: Vec<Chip>,
+    pub swatch: Swatch,
     pub dots: Vec<Dot>,
+    /// The number of the dot in the hand.
     pub selected: usize,
     pub harmony: Harmony,
+    /// Each mode has a background of its own.
+    pub manual: bool,
     pub lightness: f64,
     /// The arrow keys move the lightness.
     pub light: bool,
@@ -85,13 +89,14 @@ pub struct ColorView {
     pub moves: SwirlMode,
     /// How many programs follow.
     pub programs: String,
-    /// The little menu with the programs, until it has left.
+    /// The little menu with the programs or the presets, until it has left.
     pub little: Option<LittleView>,
     /// There is a picture whose colors it could take.
     pub picture: bool,
     /// The preset the colors are, or that they are none.
     pub preset: String,
-    pub can_save: bool,
+    /// The word that reverts what is on the wheel, and whether it can.
+    pub reverts: &'static str,
     pub can_revert: bool,
 }
 
@@ -113,8 +118,8 @@ impl ColorMenu {
 impl State {
     /// A hand in the color menu.
     pub fn colors(&mut self, hand: Hand) -> Order {
-        // The arrows are not the wheel's while the list of programs lies over it.
-        let covered = self.controls.menu.as_ref().is_some_and(|m| m.open && m.tile == Tile::Colors);
+        // The arrows are not the wheel's while a little menu lies over it.
+        let covered = self.little_of_colors() && self.controls.menu.as_ref().is_some_and(|m| m.open);
         if !self.color_open() || covered && matches!(hand, Hand::Key(_)) {
             return Order::Nothing;
         }
@@ -126,13 +131,12 @@ impl State {
         {
             wheel.set_hex(&typed);
         }
-        if matches!(hand, Hand::Light(_) | Hand::LightStep(_) | Hand::Press(..) | Hand::Select(_) | Hand::Pick(_) | Hand::Type) {
+        if matches!(hand, Hand::Light(_) | Hand::LightStep(_) | Hand::Press(..) | Hand::Pick(_) | Hand::Type) {
             menu.light = matches!(hand, Hand::Light(_) | Hand::LightStep(_));
         }
         let mut order = Order::Nothing;
         match hand {
-            Hand::Pick(group) => wheel.pick(group),
-            Hand::Select(dot) => wheel.select(dot),
+            Hand::Pick(swatch) => wheel.pick(swatch),
             Hand::Press(x, y) => wheel.press(x, y),
             Hand::Drag(x, y) => wheel.drag(x, y),
             // They are the field's.
@@ -157,10 +161,9 @@ impl State {
                 Mode::Day => Mode::Night,
                 Mode::Night => Mode::Day,
             }),
-            Hand::NextPreset => wheel.next_preset(),
-            Hand::SavePreset => wheel.save_preset(),
+            Hand::Manual => wheel.turn_manual(),
             Hand::Revert => wheel.revert(),
-            Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back | Hand::Moves | Hand::Programs | Hand::Picture => {}
+            Hand::Enter | Hand::Rest | Hand::LetGo | Hand::Back | Hand::Moves | Hand::Programs | Hand::Presets | Hand::Picture => {}
         }
         self.config.colors = wheel.colors().clone();
         match hand {
@@ -172,22 +175,23 @@ impl State {
                 self.config.swirl.mode = SwirlMode::ALL[at % SwirlMode::ALL.len()];
                 order = Order::Save;
             }
-            Hand::Programs => self.open_programs(),
+            Hand::Programs => self.open_over_colors(Tile::Colors),
+            Hand::Presets => self.open_over_colors(Tile::Presets),
             Hand::Picture => {
                 self.colors_from_picture(true, None);
                 self.sync_colors();
                 order = Order::Save;
             }
-            // Nothing goes up after these, and a preset is kept at once.
-            Hand::LetGo | Hand::Enter | Hand::LightStep(_) | Hand::SavePreset if self.colors_changed() => order = Order::Save,
+            // Nothing goes up after these.
+            Hand::LetGo | Hand::Enter | Hand::LightStep(_) if self.colors_changed() => order = Order::Save,
             _ => {}
         }
         order
     }
 
     /// The little menu that is there is the color menu's.
-    pub(crate) fn programs_there(&self) -> bool {
-        self.controls.menu.as_ref().is_some_and(|m| m.tile == Tile::Colors)
+    pub(crate) fn little_of_colors(&self) -> bool {
+        self.controls.menu.as_ref().is_some_and(|m| matches!(m.tile, Tile::Colors | Tile::Presets))
     }
 
     /// Whether the file has to follow. It says so once.
@@ -212,10 +216,12 @@ impl State {
             fade,
             plates: PlateView::all(page, self.now),
             mark: page.mark.as_ref().and_then(Mark::view),
-            group: wheel.group(),
+            chips: wheel.chips(),
+            swatch: wheel.swatch(),
             dots: wheel.dots(),
             selected: wheel.selected(),
             harmony: wheel.harmony(),
+            manual: wheel.manual(),
             lightness: wheel.lightness(),
             light: menu.light,
             hex: menu.typed.clone().unwrap_or_else(|| wheel.hex()),
@@ -224,10 +230,10 @@ impl State {
             night: self.config.colors.mode == Mode::Night,
             moves: self.swirl_mode(),
             programs: self.config.apps.says(),
-            little: self.controls.little_view(&panel.output, self.now, &self.config).filter(|_| self.programs_there()),
+            little: self.controls.little_view(&panel.output, self.now, &self.config).filter(|_| self.little_of_colors()),
             picture: self.picture_shows(),
-            preset: wheel.preset().to_string(),
-            can_save: wheel.can_save(),
+            preset: self.config.colors.preset_in_use().to_string(),
+            reverts: wheel.reverts(),
             can_revert: wheel.can_revert(),
         })
     }
@@ -237,8 +243,10 @@ impl State {
 mod tests {
     use super::*;
     use crate::clock::ClockTime;
-    use crate::config::Config;
+    use crate::color::Rgba;
+    use crate::config::{Config, Preset, PresetEdit};
     use crate::controls::Tile;
+    use crate::little::Hand as Little;
     use crate::side::Side;
     use std::time::Duration;
 
@@ -278,7 +286,7 @@ mod tests {
     #[test]
     fn a_drag_recolors_everything_and_the_file_follows_on_release() {
         let mut s = open();
-        s.colors(Hand::Pick(Group::Accent));
+        s.colors(Hand::Pick(Swatch::Accent));
         assert_eq!(s.colors(Hand::LetGo), Order::Nothing, "nothing changed");
         assert_eq!(s.colors(Hand::Press(58.0, 0.0)), Order::Nothing);
         assert_eq!(s.colors(Hand::Drag(0.0, 58.0)), Order::Nothing);
@@ -307,7 +315,7 @@ mod tests {
 
     #[test]
     fn the_list_of_programs_lies_over_the_menu_and_esc_takes_it_away_first() {
-        use crate::little::{Choice, Hand as Little};
+        use crate::little::Choice;
         use crate::programs::Program;
         let mut s = open();
         assert_eq!((view(&s).programs.as_str(), view(&s).little.is_some()), ("all 4", false));
@@ -319,7 +327,7 @@ mod tests {
         assert_eq!(rows[0], ("gtk", Choice::Says { on: true, word: "when a program opens" }, false));
         assert_eq!(rows[3], ("vs code", Choice::Says { on: true, word: "at once" }, false));
         assert_eq!(rows[4], ("editors stay dark", Choice::Switch { on: true, narrow: false }, true));
-        assert_eq!(little.small, Some("kitty and vs code keep their dark ground by day."));
+        assert_eq!(little.small, Some("kitty and vs code keep the background of the night."));
         assert_eq!(s.little(Little::Follow(Program::Qt)), Order::Save);
         assert_eq!(s.little(Little::EditorsDark), Order::Save);
         assert_eq!((view(&s).programs.as_str(), s.config.apps.editors_dark), ("3 of 4", false));
@@ -353,29 +361,108 @@ mod tests {
         assert!(!view(&s).can_revert);
     }
 
+    fn preset(name: &str, accent: &str) -> Preset {
+        Preset { name: name.into(), swirl: None, text: None, accent: Some(Rgba::parse_hex(accent).unwrap()), ground: None }
+    }
+
+    /// The names of the rows, a star before one that is in use.
+    fn rows(s: &State) -> Vec<String> {
+        let rows = view(s).little.unwrap().groups.remove(0).1;
+        rows.into_iter().map(|r| format!("{}{}", if r.on { "*" } else { "" }, r.name)).collect()
+    }
+
+    fn actions(s: &State, name: &str) -> Vec<&'static str> {
+        let rows = view(s).little.unwrap().groups.remove(0).1;
+        rows.into_iter().find(|r| r.name == name).unwrap().actions.iter().map(|a| a.0).collect()
+    }
+
     #[test]
-    fn a_preset_is_written_once_and_shown_at_once() {
+    fn presets_are_tried_on_in_their_menu_and_the_unsaved_colors_come_back() {
         let mut s = open();
-        assert_eq!((view(&s).preset.as_str(), view(&s).can_save), ("default", false));
-        assert_eq!(s.colors(Hand::SavePreset), Order::Nothing, "there is nothing to keep");
-        s.colors(Hand::Pick(Group::Accent));
-        s.colors(Hand::Type);
-        s.colors(Hand::Typed("123456".into()));
-        assert_eq!(s.colors(Hand::SavePreset), Order::Save, "what stands in the field counts");
+        s.config.colors.preset = vec![preset("sea", "#123456"), preset("moss", "#5A8F29")];
+        s.sync_colors();
+        assert_eq!(s.colors(Hand::Presets), Order::Nothing);
+        assert_eq!(rows(&s), ["*default", "sea", "moss"]);
+        let row = view(&s).little.unwrap().groups[0].1[1].clone();
+        let day = crate::theme::DAY;
+        assert_eq!(row.swatches, [&day.swirl[..], &[day.ink, Rgba::parse_hex("#123456").unwrap(), day.ground]].concat(), "what is left out is the design's");
+        assert_eq!(s.little(Little::Wear("sea".into())), Order::Save);
+        assert_eq!((rows(&s), view(&s).preset.as_str()), (vec!["default".into(), "*sea".to_string(), "moss".into()], "sea"));
         assert_eq!(s.colors(Hand::LetGo), Order::Nothing, "the button's way up has no second write");
-        assert_eq!((view(&s).preset.as_str(), view(&s).can_save), ("preset 1", false));
-        assert_eq!(s.colors(Hand::NextPreset), Order::Nothing);
-        assert_eq!((view(&s).preset.as_str(), s.config.colors.accent), ("default", None), "it shows before it is written");
+        s.back();
+        s.colors(Hand::Pick(Swatch::Accent));
+        s.colors(Hand::Type);
+        s.colors(Hand::Typed("ABCDEF".into()));
+        s.colors(Hand::Presets);
+        s.config.colors.from_picture = true;
+        assert_eq!(rows(&s), ["default", "*not saved", "sea", "moss"]);
+        assert_eq!(s.little(Little::Wear("free".into())), Order::Nothing, "they are on");
+        for name in ["moss", "default"] {
+            assert_eq!(s.little(Little::Wear(name.into())), Order::Save);
+        }
+        assert_eq!((rows(&s), s.config.colors.from_picture), (vec!["*default".into(), "not saved".into(), "sea".into(), "moss".to_string()], false));
+        assert_eq!(s.little(Little::SavePreset), Order::Nothing, "the design's are there already");
+        assert_eq!(s.little(Little::Wear("free".into())), Order::Save);
+        assert_eq!((view(&s).hex.as_str(), s.config.colors.from_picture), ("#ABCDEF", true));
+        assert_eq!((view(&s).little.unwrap().save, s.little(Little::SavePreset)), (Some(true), Order::Save));
+        assert_eq!((rows(&s), view(&s).little.unwrap().save), (vec!["default".into(), "sea".into(), "moss".into(), "*preset 1".to_string()], Some(false)));
+        let before = s.config.colors.clone();
+        s.colors(Hand::Key(Arrow::Right));
+        assert_eq!(s.config.colors, before, "the wheel is covered");
+    }
+
+    #[test]
+    fn a_preset_gets_another_name_or_goes_on_the_second_press() {
+        let mut s = open();
+        s.config.colors.preset = vec![preset("sea", "#123456"), preset("moss", "#5A8F29")];
+        s.sync_colors();
+        s.colors(Hand::Presets);
+        assert_eq!(s.little(Little::Rename), Order::Nothing, "none is open");
+        s.little(Little::Fold("sea".into()));
+        assert_eq!((actions(&s, "sea"), actions(&s, "moss")), (vec!["rename", "delete"], vec![]));
+        assert_eq!(s.little(Little::Rename), Order::Type(Field::Preset));
+        assert!(s.view_model().sides[&("H1".to_string(), Side::Right)].typing);
+        for (no, says) in [("", vec![]), ("moss", vec!["taken"]), ("free", vec![]), ("default", vec![])] {
+            s.little(Little::Named(no.into()));
+            assert_eq!((actions(&s, "sea"), s.little(Little::Name)), (says, Order::Nothing), "{no:?}");
+        }
+        s.little(Little::Named(" deep sea ".into()));
+        assert_eq!(actions(&s, "sea"), ["keep"]);
+        assert_eq!(s.little(Little::Name), Order::Preset(PresetEdit::Rename { name: "sea".into(), to: "deep sea".into() }));
+        assert_eq!(rows(&s), ["*default", "deep sea", "moss"]);
+        assert_eq!(actions(&s, "deep sea"), ["rename", "delete"]);
+
+        s.little(Little::Wear("deep sea".into()));
+        assert_eq!(s.little(Little::Delete), Order::Nothing);
+        assert_eq!(actions(&s, "deep sea"), ["rename", "sure?"]);
+        s.little(Little::Wear("deep sea".into()));
+        assert_eq!(s.little(Little::Delete), Order::Nothing, "another hand was a no");
+        assert_eq!(s.little(Little::Delete), Order::Preset(PresetEdit::Delete("deep sea".into())));
+        assert_eq!(rows(&s), ["default", "*not saved", "moss"], "its colors stay on");
+        // The wheel does not bring it back with the next write.
+        s.back();
+        s.colors(Hand::Press(58.0, 0.0));
         assert_eq!(s.colors(Hand::LetGo), Order::Save);
-        assert_eq!(s.colors(Hand::LetGo), Order::Nothing);
-        s.colors(Hand::NextPreset);
-        assert_eq!(s.view_model().bars["H1"].palette.accent_fill.hex(), "#123456");
-        // Renamed in the file while the menu is open.
-        s.colors(Hand::LetGo);
-        let mut config = s.config.clone();
-        config.colors.preset[0].name = "sea".into();
-        s.set_config(Ok(config));
-        assert_eq!(view(&s).preset, "sea");
+        assert_eq!(s.config.colors.preset, [preset("moss", "#5A8F29")]);
+    }
+
+    #[test]
+    fn the_background_is_set_for_each_mode_by_hand() {
+        let mut s = open();
+        s.colors(Hand::Pick(Swatch::Ground(Mode::Day)));
+        assert!(!view(&s).manual);
+        s.colors(Hand::Manual);
+        assert_eq!((view(&s).manual, view(&s).chips.len(), s.colors(Hand::LetGo)), (true, 8, Order::Save));
+        s.colors(Hand::Pick(Swatch::Ground(Mode::Night)));
+        s.colors(Hand::Type);
+        s.colors(Hand::Typed("000000".into()));
+        assert_eq!(s.colors(Hand::Enter), Order::Save);
+        assert_eq!(s.view_model().bars["H1"].palette.ground, crate::theme::DAY.ground, "it is day");
+        s.colors(Hand::Night);
+        assert_eq!(s.view_model().bars["H1"].palette.ground.hex(), "#000000");
+        assert_eq!((view(&s).reverts, view(&s).can_revert), ("revert background", true));
+        s.colors(Hand::Revert);
+        assert_eq!(s.config.colors.ground, None);
     }
 
     #[test]

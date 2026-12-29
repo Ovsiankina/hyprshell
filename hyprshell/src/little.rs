@@ -9,7 +9,8 @@ use crate::quads::Quads;
 use hyprshell_core::controls::Slider;
 use hyprshell_core::little::{Choice, Hand, LittleView, OptionView, RowView, Secret};
 use hyprshell_core::notify::fit;
-use hyprshell_core::theme::{Palette, text as type_};
+use hyprshell_core::Rgba;
+use hyprshell_core::theme::{Palette, size, text as type_};
 use iced::alignment::Vertical;
 use iced::widget::scrollable::{Direction, Scrollbar};
 use iced::widget::{Column, Row, Space, column, container, opaque, row, scrollable, stack};
@@ -17,6 +18,8 @@ use iced::{Color, Element, Length, Padding, Radians, Rectangle, Size};
 
 /// The password field of the open row.
 pub const FIELD: &str = "password";
+/// The one for the new name of a preset.
+pub const NAME_FIELD: &str = "preset";
 
 /// From the top of the panel, and how much of the panel's height it leaves.
 pub const TOP: f32 = 220.0;
@@ -52,9 +55,14 @@ const ACT: (f32, f32) = (20.0, 30.0);
 const SLOT: u32 = 600;
 const OPTION_SLOT: u32 = 700;
 const ROW_SLOT: u32 = 1000;
-const ROW_SLOTS: u32 = 5;
+const ROW_SLOTS: u32 = 6;
 /// Never more actions on a row than this.
-const _: () = assert!(ROW_SLOTS == 3 + 2);
+const _: () = assert!(ROW_SLOTS == 4 + 2);
+/// The colors of a preset: one of them, the gap between two, and the gap
+/// between those that are not of a kind.
+const SWATCH: Size = Size::new(30.0, 14.0);
+const BETWEEN: (f32, f32) = (4.0, 12.0);
+const SWATCHES: f32 = 20.0;
 
 /// As wide as the plate `hung`, with the ring around it: put it `RING` up and
 /// left of its place. `height` is the panel's.
@@ -113,7 +121,7 @@ pub fn view<'a, Message: Clone + 'a>(
         let small = words(small.into(), type_::TEXT, type_::SMALL, ink(p.ink_2));
         body.push(Face::new(container(small).padding(Padding { top: 8.0, right: TEXT, bottom: 2.0, left: TEXT })).drop(next()).into());
     }
-    let fixed = PAD.top + HEADER + FOOTER + PAD.bottom + if v.scan.is_some() { SCAN.1 + SCAN_BELOW } else { 0.0 };
+    let fixed = PAD.top + HEADER + FOOTER + PAD.bottom + if v.scan.is_some() { SCAN.1 + SCAN_BELOW } else { 0.0 } + if v.save.is_some() { FOOTER } else { 0.0 };
     let body = scrollable(Column::with_children(body)).direction(Direction::Vertical(Scrollbar::hidden())).width(WIDTH);
     let body = container(body).max_height((height - LEAVES - fixed).max(0.0));
 
@@ -123,12 +131,22 @@ pub fn view<'a, Message: Clone + 'a>(
         Face::new(word).hover(chip(SLOT + 3 + i, p.plate_hi)).on_press(Some(on(hand))).drop(drop)
     };
     let again = v.scan.map(|_| button(0, "scan", Hand::Scan, 2));
+    let save = v.save.map(|can| match can {
+        true => button(0, "save as preset", Hand::SavePreset, 2),
+        // Nothing to do: dimmed, and no light under the pointer.
+        false => {
+            let word = words("save as preset".into(), type_::LETTERING, type_::MENU_SM, faded(p.accent, 0.45));
+            Face::new(container(word).padding([2.0, 6.0])).drop(v.drops.len().checked_sub(2).map_or(0.0, drop))
+        }
+    });
     let footer = row![again, Space::new().width(Length::Fill), button(1, "done", Hand::Back, 1)]
         .padding(Padding { top: 10.0, right: 8.0, bottom: 0.0, left: 8.0 })
         .height(FOOTER);
+    // Too long to stand beside `done`.
+    let save = save.map(|save| container(save).padding(Padding { top: 10.0, left: 8.0, ..Padding::ZERO }).height(FOOTER));
 
     let scan = v.scan.map(|at| dots(p, at));
-    let all = column![header, scan, body, footer].width(WIDTH);
+    let all = column![header, scan, body, save, footer].width(WIDTH);
     let plate = Face::new(container(all).padding(PAD).width(WIDTH + PAD.left + PAD.right)).plate(Plate { slot: SLOT + 1, ..hung });
     let grown = hung.radii.map(|r| if r == [0.0; 2] { r } else { r.map(|r| r + RING) });
     let ring = Plate { slot: SLOT, color: p.ground, radii: grown, slits: [[0.0; 2]; 2], ..hung };
@@ -185,25 +203,39 @@ fn device<'a, Message: Clone + 'a>(p: &Palette, slot: u32, r: &RowView, on: impl
         true => words(r.line.clone(), type_::DOTS, (type_::QUIET_SM.0, LINE.1), color),
         false => words(r.line.clone(), type_::TEXT, LINE, line_color),
     });
-    let arrow = r.unfolded.map(|open| {
+    let arrow = r.unfolded.map(|open| -> Element<'a, Message> {
         let turn = if open { std::f32::consts::PI } else { 0.0 };
-        icon(include_bytes!("../assets/icons/down.svg"), ICON, color).rotation(Radians(turn))
+        let arrow = icon(include_bytes!("../assets/icons/down.svg"), ICON, color).rotation(Radians(turn));
+        match &r.fold {
+            // It does something else than the row: a button in the padding.
+            Some(fold) => container(Face::new(container(arrow).center(CROSS)).hover(light(slot + 5)).on_press(Some(on(fold.clone()))))
+                .padding(Padding::ZERO.right((ICON - CROSS) / 2.0))
+                .into(),
+            None => arrow.into(),
+        }
     });
-    let height = if line.is_some() { 46.0 } else { 40.0 };
-    let main = row![column![words(name, type_::TEXT, NAME, color), line].width(Length::Fill), arrow]
+    let swatches = (!r.swatches.is_empty()).then(|| swatches(&r.swatches, if r.on { p.on_accent } else { p.ink_2 }));
+    let height = if swatches.is_some() { 54.0 } else if line.is_some() { 46.0 } else { 40.0 };
+    let main = row![column![words(name, type_::TEXT, NAME, color), line, swatches].width(Length::Fill), arrow]
         .padding([0.0, TEXT])
         .width(WIDTH)
         .height(height)
         .align_y(Vertical::Center);
     let main = Face::new(main).hover(light(slot + 1)).on_press(r.press.clone().map(on));
 
-    let password = r.password.as_ref().map(|Secret(typed)| {
-        let connect = r.actions.iter().find(|(name, _)| *name == "connect").map(|(_, hand)| hand.clone());
-        let submit = on(connect.unwrap_or(Hand::Password(Secret::default())));
+    let connect = r.actions.iter().find(|(name, _)| *name == "connect").map(|(_, hand)| hand.clone());
+    let typed = match (&r.password, &r.renamed) {
+        (Some(Secret(typed)), _) => Some((typed, FIELD, "password", connect.unwrap_or(Hand::Password(Secret::default())))),
+        (None, Some(typed)) => Some((typed, NAME_FIELD, "name", Hand::Name)),
+        (None, None) => None,
+    };
+    let secret = r.password.is_some();
+    let has_field = typed.is_some();
+    let typed = typed.map(|(typed, id, quiet, submit)| {
         // `connect` needs 106px.
         let room = WIDTH - 2.0 * TEXT - if r.actions.is_empty() { 0.0 } else { 114.0 };
-        let typing = move |text| on(Hand::Password(Secret(text)));
-        let field = field(p, FIELD, typed, "password", type_::QUIET_SM, type_::OPTION, room - 2.0 * TEXT, true, typing, submit);
+        let typing = move |text| on(if secret { Hand::Password(Secret(text)) } else { Hand::Named(text) });
+        let field = field(p, id, typed, quiet, type_::QUIET_SM, type_::OPTION, room - 2.0 * TEXT, secret, typing, on(submit));
         Face::new(container(field).padding([0.0, TEXT]).width(room).center_y(ACT.1)).plate(chip(slot + 2, p.ground))
     });
     let actions = r.actions.iter().enumerate().map(|(i, (name, hand))| {
@@ -211,9 +243,23 @@ fn device<'a, Message: Clone + 'a>(p: &Palette, slot: u32, r: &RowView, on: impl
         Face::new(word).hover(light(slot + 3 + i as u32)).on_press(Some(on(hand.clone()))).into()
     });
     let open = (r.unfolded == Some(true)).then(|| {
-        let actions = Row::new().push(password).extend(actions).spacing(if r.password.is_some() { 4.0 } else { 16.0 });
+        let actions = Row::new().push(typed).extend(actions).spacing(if has_field { 4.0 } else { 16.0 });
         container(actions).padding(Padding { top: 2.0, right: TEXT, bottom: 8.0, left: TEXT })
     });
     let all = Face::new(column![main, open].width(WIDTH));
     if r.on { all.plate(chip(slot, p.accent_fill)) } else { all }
+}
+
+/// The colors of a preset in a line, each with an outline.
+fn swatches<'a, Message: 'a>(colors: &[Rgba], outline: Rgba) -> Element<'a, Message> {
+    let mut x = 0.0;
+    let mut shapes = Vec::new();
+    for (i, c) in colors.iter().enumerate() {
+        let box_of = |by: f32| Rectangle { x: x + by, y: SWATCHES - SWATCH.height + by - 2.0, width: SWATCH.width - 2.0 * by, height: SWATCH.height - 2.0 * by };
+        shapes.extend([(box_of(0.0), size::CELL, ink(outline)), (box_of(1.0), size::CELL - 1.0, ink(*c))]);
+        // The four inks, then the text and the accent, then the ground.
+        x += SWATCH.width + if matches!(i, 3 | 5) { BETWEEN.1 } else { BETWEEN.0 };
+    }
+    let size = Size::new(x, SWATCHES);
+    stack![Space::new().width(size.width).height(size.height), Quads { size, shapes }].into()
 }

@@ -9,7 +9,11 @@ editors_dark = true
 ```
 
 The color menu writes both under `other programs`. A program that is not listed has its
-own colors again. `editors_dark` keeps kitty and VS Code on their dark ground by day.
+own colors again. `editors_dark` keeps kitty and VS Code on their dark ground by day;
+without it they stand on the shell's background of the day.
+
+With a background of your own, `[colors] ground`, that dark ground is exactly the shell's
+background at night. Without one it is the design's, `#17121F`.
 
 | Program | A file of the shell's own | What changes in yours | Takes it |
 |---|---|---|---|

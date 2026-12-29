@@ -5,8 +5,8 @@
 //! Wiring: every view takes its palette from [`Palette::of`] with
 //! `config.colors`, which the open color menu changes during a drag.
 
-use crate::color::Rgba;
-use crate::config::{Colors, Mode};
+use crate::color::{Hsl, Rgba};
+use crate::config::{Colors, Ground, Mode};
 
 /// Every color of one mode. Fields carry the token's name.
 #[derive(Clone, PartialEq, Debug)]
@@ -38,7 +38,8 @@ pub struct Palette {
     /// Text and dots on red.
     pub on_red: Rgba,
     /// The dark ground of code in both modes: code in ask, terminals, the crosshair's preview.
-    /// The user's colors do not move it, nor the two below.
+    /// With a ground of the user's it is the one of the night. No other color of theirs moves it,
+    /// nor the two below.
     pub well: Rgba,
     /// Text on well.
     pub on_well: Rgba,
@@ -72,6 +73,14 @@ impl Palette {
             Mode::Day => DAY,
             Mode::Night => NIGHT,
         };
+        if let Some(ground) = colors.ground {
+            p.stand(ground, colors.mode);
+            let mut night = NIGHT;
+            night.stand(ground, Mode::Night);
+            p.well = night.ground;
+            p.on_well = p.on_well.readable(&[p.well], TEXT_RATIO);
+            p.on_well_2 = p.on_well_2.readable(&[p.well], ACCENT_RATIO);
+        }
         let grounds = [p.plate, p.ground, p.plate_hi];
         if let Some(swirl) = colors.swirl {
             p.swirl = swirl;
@@ -88,6 +97,62 @@ impl Palette {
             p.on_accent = accent.letters();
         }
         p
+    }
+
+    fn stand(&mut self, ground: Ground, mode: Mode) {
+        match (ground, ground.picked(mode)) {
+            (Ground::One(picked), _) => self.stand_on(picked),
+            (Ground::Each { .. }, Some(picked)) => self.stand_exactly_on(picked),
+            (Ground::Each { .. }, None) => {}
+        }
+    }
+
+    /// The ground the user set for this mode, never moved: the text and the
+    /// accent move instead. The sheet, the light and the rules are as far from
+    /// it in lightness as the design has them, on the other side where there is
+    /// no room or where text reads better that way.
+    fn stand_exactly_on(&mut self, picked: Rgba) {
+        let from = self.ground.hsl().l;
+        let [plate, plate_hi, slit] = [self.plate, self.plate_hi, self.slit].map(|c| c.hsl().l - from);
+        let own = picked.hsl();
+        let room = |far: f64| (0.0..=1.0).contains(&(own.l + far));
+        let shade = |far: f64| Hsl { l: own.l + far, ..own }.rgba();
+        let mut best = 0.0;
+        for side in [1.0, -1.0] {
+            let grounds = [shade(side * plate), picked, shade(side * plate_hi)];
+            let reads = Rgba::farthest(&grounds).worst_on(&grounds).min(TEXT_RATIO);
+            if room(side * plate_hi) && reads > best {
+                best = reads;
+                [self.plate, self.ground, self.plate_hi] = grounds;
+                self.slit = shade(if room(side * slit) { side * slit } else { -side * slit });
+            }
+        }
+        let grounds = [self.plate, self.ground, self.plate_hi];
+        self.ink = self.ink.readable(&grounds, TEXT_RATIO);
+        self.ink_2 = self.ink_2.readable(&grounds, ACCENT_RATIO);
+        self.accent = self.accent.readable(&grounds, ACCENT_RATIO);
+    }
+
+    /// The user's one ground for both modes, and the sheet, the light and the rules as far from it
+    /// in lightness as the design has them. It is moved in lightness only,
+    /// until the mode's own text reads on all of them and none is cut off at white.
+    fn stand_on(&mut self, picked: Rgba) {
+        let from = self.ground.hsl().l;
+        let [plate, plate_hi, slit] = [self.plate, self.plate_hi, self.slit].map(|c| c.hsl().l - from);
+        let step = if self.ink.luminance() > 0.5 { -0.01 } else { 0.01 };
+        let picked = picked.hsl();
+        let shade = |l: f64| Hsl { l: l.clamp(0.0, 1.0), ..picked }.rgba();
+        let mut l = picked.l.min(1.0 - plate_hi);
+        for _ in 0..100 {
+            (self.ground, self.plate, self.plate_hi, self.slit) = (shade(l), shade(l + plate), shade(l + plate_hi), shade(l + slit));
+            if [self.ground, self.plate, self.plate_hi].iter().all(|g| self.ink.contrast(*g) >= TEXT_RATIO) {
+                break;
+            }
+            l = (l + step).clamp(0.0, 1.0 - plate_hi);
+        }
+        let grounds = [self.plate, self.ground, self.plate_hi];
+        self.ink_2 = self.ink_2.readable(&grounds, ACCENT_RATIO);
+        self.accent = self.accent.readable(&grounds, ACCENT_RATIO);
     }
 
     /// The same colors, all of them this much there: 1 is unchanged. For a
@@ -120,7 +185,7 @@ pub const DAY: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
-    well: Rgba::new(0.105882, 0.062745, 0.14902, 1.0),
+    well: Rgba::new(0.090196, 0.070588, 0.121569, 1.0),
     on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
     on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
     scrim: Rgba::new(0.082353, 0.062745, 0.101961, 0.5),
@@ -151,7 +216,7 @@ pub const NIGHT: Palette = Palette {
     on_swirl_3: Rgba::new(0.082353, 0.062745, 0.101961, 1.0),
     red: Rgba::new(0.827451, 0.12549, 0.227451, 1.0),
     on_red: Rgba::new(1.0, 1.0, 1.0, 1.0),
-    well: Rgba::new(0.105882, 0.062745, 0.14902, 1.0),
+    well: Rgba::new(0.090196, 0.070588, 0.121569, 1.0),
     on_well: Rgba::new(0.92549, 0.909804, 0.796078, 1.0),
     on_well_2: Rgba::new(0.654902, 0.607843, 0.721569, 1.0),
     scrim: Rgba::new(0.031373, 0.019608, 0.047059, 0.62),
@@ -275,17 +340,27 @@ mod tests {
     #[test]
     fn code_stands_on_the_same_dark_well_in_both_modes() {
         for p in [DAY, NIGHT] {
-            assert_eq!([p.well.hex(), p.on_well.hex(), p.on_well_2.hex()], ["#1B1026", "#ECE8CB", "#A79BB8"]);
+            assert_eq!([p.well.hex(), p.on_well.hex(), p.on_well_2.hex()], ["#17121F", "#ECE8CB", "#A79BB8"]);
+            assert_eq!(p.well, NIGHT.ground, "a terminal has the shell's background");
             assert!(contrast(p.on_well, p.well) >= 7.0 && contrast(p.on_well_2, p.well) >= 4.5);
         }
     }
 
     #[test]
-    fn the_users_colors_do_not_move_the_well() {
+    fn only_the_users_ground_moves_the_well() {
         let c = Some(hex("#D3203A"));
         for mode in [Mode::Day, Mode::Night] {
             let p = Palette::of(&Colors { mode, text: c, accent: c, swirl: Some([hex("#FFFFFF"); 4]), ..Colors::default() });
             assert_eq!((p.well, p.on_well, p.on_well_2), (DAY.well, DAY.on_well, DAY.on_well_2), "{mode:?}");
+            for (ground, well) in [
+                (Ground::One(hex("#000000")), "#000000"),
+                (Ground::Each { day: c, night: Some(hex("#1A0505")) }, "#1A0505"),
+                (Ground::Each { day: c, night: None }, "#17121F"),
+            ] {
+                let p = Palette::of(&Colors { mode, ground: Some(ground), ..Colors::default() });
+                assert_eq!((p.well.hex(), p.on_well), (well.into(), DAY.on_well), "{mode:?}");
+                assert!(p.on_well_2.contrast(p.well) >= 4.6);
+            }
         }
     }
 
@@ -354,6 +429,67 @@ mod tests {
                 "{accent} in {mode:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_custom_ground_is_exact_where_text_reads_and_brings_its_sheet() {
+        let on = |mode, ground: &str| Palette::of(&Colors { mode, ground: Some(Ground::One(hex(ground))), ..Colors::default() });
+        let p = on(Mode::Night, "#101820");
+        assert_eq!(p.ground.hex(), "#101820");
+        assert!(p.plate.luminance() > p.ground.luminance() && p.plate_hi.luminance() > p.plate.luminance());
+        assert_eq!((p.ink, p.well, p.swirl), (NIGHT.ink, p.ground, NIGHT.swirl));
+        assert_eq!(on(Mode::Day, "#C8D8E8").ground.hex(), "#C8D8E8");
+        assert_ne!(on(Mode::Day, "#101820").ground.hex(), "#101820", "dark text does not read on it");
+    }
+
+    #[test]
+    fn everything_reads_on_any_custom_ground() {
+        for (mode, stock) in [(Mode::Day, DAY), (Mode::Night, NIGHT)] {
+            for i in 0..216u8 {
+                let c = Rgba::from_rgba8(i / 36 * 51, i / 6 % 6 * 51, i % 6 * 51, 255);
+                let own = Some(hex("#12B5CE"));
+                for (text, accent) in [(None, None), (own, own)] {
+                    let p = Palette::of(&Colors { mode, ground: Some(Ground::One(c)), text, accent, ..Colors::default() });
+                    for ground in [p.ground, p.plate, p.plate_hi] {
+                        assert!(p.ink.contrast(ground) >= 7.0, "{c} in {mode:?}");
+                        assert!(p.ink_2.contrast(ground) >= 4.6, "{c} in {mode:?}");
+                        assert!(p.accent.contrast(ground) >= 4.6, "{c} in {mode:?}");
+                    }
+                    let shades = [p.ground, p.plate, p.plate_hi, p.slit];
+                    assert!((0..4).all(|a| (0..a).all(|b| shades[a] != shades[b])), "{c} in {mode:?}: {shades:?}");
+                    assert_eq!(p.red, stock.red);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_ground_set_by_hand_is_exact_and_everything_else_moves() {
+        let grid = (0..216u8).map(|i| [i / 36 * 51, i / 6 % 6 * 51, i % 6 * 51]);
+        let own = Some(hex("#12B5CE"));
+        for [r, g, b] in grid.chain((0..=255).map(|v| [v; 3])) {
+            let c = Rgba::from_rgba8(r, g, b, 255);
+            for (mode, day, night) in [(Mode::Day, Some(c), None), (Mode::Night, None, Some(c))] {
+                for (text, accent) in [(None, None), (own, own)] {
+                    let p = Palette::of(&Colors { mode, ground: Some(Ground::Each { day, night }), text, accent, ..Colors::default() });
+                    assert_eq!(p.ground, c, "{mode:?}");
+                    let grounds = [p.ground, p.plate, p.plate_hi];
+                    let most = Rgba::farthest(&grounds).worst_on(&grounds);
+                    assert!(p.ink.worst_on(&grounds) >= most.min(7.0), "{c} in {mode:?}");
+                    assert!(p.ink_2.worst_on(&grounds) >= most.min(4.6), "{c} in {mode:?}");
+                    assert!(p.accent.worst_on(&grounds) >= most.min(4.6), "{c} in {mode:?}");
+                    assert!(most >= 3.5, "{c} in {mode:?}: {most}");
+                    let shades = [p.ground, p.plate, p.plate_hi, p.slit];
+                    assert!((0..4).all(|a| (0..a).all(|b| shades[a] != shades[b])), "{c} in {mode:?}: {shades:?}");
+                    let most = Rgba::farthest(&[p.well]).contrast(p.well);
+                    assert!(p.on_well.contrast(p.well) >= most.min(7.0) && p.on_well_2.contrast(p.well) >= most.min(4.6), "{c} in {mode:?}");
+                    assert_eq!(p.well, night.unwrap_or(NIGHT.ground));
+                }
+            }
+        }
+        // The other mode is the design's.
+        let p = Palette::of(&Colors { ground: Some(Ground::Each { day: None, night: own }), ..Colors::default() });
+        assert_eq!((p.ground, p.plate, p.ink), (DAY.ground, DAY.plate, DAY.ink));
     }
 
     #[test]

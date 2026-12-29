@@ -80,7 +80,7 @@ What is only content (your 24 threads and five disks, no battery, the time) is l
 |---|---|---|
 | control | `gamma` 1.00 fills the slider; in the picture it is half full | 1.00 is the most hyprsunset gives without `max-gamma` |
 | control, power | `saver` and `performance` have no time | only the profile in use can be measured |
-| color | a row `preset` and the word `save as preset`; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
+| color | one page without tabs, and a row `preset` that opens a list; the brain stands beside `back` at 1080 | you asked for presets, the design came without them |
 | ask | no version behind `claude sonnet`; the field stays free while something waits for a yes | see "The ask panel" |
 | battery | one card at a time, the picture has two | a new warning takes the place of the last |
 | system panel | the user's column is 16 wider, the pid's 8, the program's narrower | `ovsiankina` and long pids |
@@ -810,25 +810,23 @@ It has its card now: see "The permission card".
 
 ## Color presets
 
-**Exists:** in the color menu, a `preset` row under `night mode` and `save as
-preset` above `revert to default`. A preset is swirl, text and accent together,
-kept as `[[colors.preset]]` at the end of `hyprshell.toml`.
+**Exists:** in the color menu, a `preset` row that opens a list: every preset with its
+colors, `default`, and what is not saved. A preset is swirl, text, accent and background
+together, kept as `[[colors.preset]]` at the end of `hyprshell.toml`.
 
-**Try it:** `hyprshellctl control`, `colors`, move a dot, `save as preset`. Move
-it again and save again. Click the `preset` row: `default`, `preset 1`,
-`preset 2`, and round. Change a `name` in the file while the menu is open.
-Deleting one is done in the file only.
+**Try it:** `hyprshellctl control`, `colors`, move a dot, `preset`, `save as preset`. Click
+through the rows; the arrow of a row has `rename` and `delete`.
 
 **Decided**
 
 - The row says `free` when the colors are no preset's, the word `harmony` has. Cost if wrong: one constant
-- From `free` a click goes to `default`; colors that were not saved are gone, as with `revert to default`. Cost if wrong: one line
+- Colors that are no preset are the row `not saved` while the list is open; they are gone once it closes with a preset on. Cost if wrong: small
 - `save as preset` is dimmed when the colors are a preset already, or when there are 32. Cost if wrong: small
 - A group left at the design's colors stays the design's in the preset, so it follows day and night
 - `default` and `free` are no names for a preset, and two cannot share a name: the shell refuses such a file and says so. A long name is cut with `…` in the row
 - Day or night is not part of a preset, and picking one sets `harmony` to `free`
 
-**Not checked:** David's real monitors and his real config file; more than two presets on screen; the slide of the two new rows in a recording.
+**Not checked:** David's real monitors and his real config file.
 
 ## The cuts of the paint, the new colors, the code style and the icons
 
@@ -1210,7 +1208,7 @@ line to your `gtk.css` (both) and one to `kitty.conf`, which is a link into your
 **Decided**
 
 - `[colors] apply` stays beside `[apps]`: it is your own command, and off. Cost if wrong: delete `apply.rs`
-- `preset` is the last row under `night mode`, and `save as preset` the first word under it (`take the picture's` stands above it), so the design's own rows keep their places. Cost: two lines
+- `preset` is the last row under `night mode`, so the design's own rows keep their places. Cost: two lines
 - The brain stands beside `back` at 1080, and is not there when `take the picture's` is. Cost: one condition
 - `swirl moves` says what you see: `still` in game mode. A press takes the paint back from game mode. Cost: small
 - Notes of different urgency do not share a card. Cost: one comparison

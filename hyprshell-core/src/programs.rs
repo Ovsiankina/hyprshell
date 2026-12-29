@@ -61,7 +61,7 @@ impl Program {
 #[serde(default, deny_unknown_fields)]
 pub struct Apps {
     pub follow: Vec<Program>,
-    /// kitty and VS Code keep the dark ground of code by day.
+    /// kitty and VS Code keep the dark ground of code by day, else they have the ground of the day.
     pub editors_dark: bool,
 }
 
@@ -110,7 +110,7 @@ struct Code<'a> {
 
 impl<'a> Code<'a> {
     fn of(p: &'a Palette, dark: bool) -> Self {
-        let (bg, fg, fg_2) = if dark { (p.well, p.on_well, p.on_well_2) } else { (p.plate, p.ink, p.ink_2) };
+        let (bg, fg, fg_2) = if dark { (p.well, p.on_well, p.on_well_2) } else { (p.ground, p.ink, p.ink_2) };
         let bg_2 = bg.mix(fg, 0.07);
         let reads = |c: Rgba, ratio: f64| c.readable(&[bg, bg_2], ratio);
         let (accent, cyan) = (p.accent_fill.hsl(), p.swirl[1].hsl());
@@ -657,7 +657,7 @@ fn prefer(on: bool, night: bool, home: &Home, run: &dyn Runner) -> Result<(), cr
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::config::Colors;
+    use crate::config::{Colors, Ground};
     use crate::control::RunError;
     use std::sync::Mutex;
 
@@ -678,9 +678,31 @@ mod tests {
             let gtk_said = says("gtk").split_once('\n').unwrap().1;
             assert_eq!(gtk_4(&p), gtk_said, "{name}");
             assert_eq!(qt(&p), says("qt"), "{name}");
+            assert!(gtk_3(&p).starts_with(&format!("@define-color window_bg_color {};\n", p.ground.hex())));
+            // The prototype has them on the plate by day and on a well of its own, David wants the ground.
+            let p = Palette { ground: p.plate, well: hex("#1B1026"), ..p };
             assert_eq!(Code::of(&p, dark).kitty(), says("kitty"), "{name}");
             assert_eq!(Edit::Json(Code::of(&p, dark).vscode()).put("").unwrap(), says("vscode"), "{name}");
-            assert!(gtk_3(&p).starts_with(&format!("@define-color window_bg_color {};\n", p.ground.hex())));
+        }
+    }
+
+    #[test]
+    fn kitty_and_vscode_stand_on_the_shells_ground() {
+        let swirl = Some(["#000000", "#520800", "#801100", "#C72400"].map(hex));
+        let own = Colors { mode: Mode::Night, swirl, accent: Some(hex("#AD1100")), ground: Some(Ground::One(hex("#000000"))), ..Colors::default() };
+        let each = Ground::Each { day: Some(hex("#F4E8E8")), night: Some(hex("#1A0505")) };
+        for (colors, dark, ground) in [
+            (own.clone(), true, "#000000"),
+            (Colors { mode: Mode::Day, ..own.clone() }, true, "#000000"),
+            (Colors { ground: Some(each), ..own.clone() }, true, "#1A0505"),
+            (Colors { mode: Mode::Day, ground: Some(each), ..own }, false, "#F4E8E8"),
+            (Colors::default(), false, "#DFDEC0"),
+            (Colors { mode: Mode::Night, ..Colors::default() }, true, "#17121F"),
+        ] {
+            let p = Palette::of(&colors);
+            assert!(Code::of(&p, dark).kitty().contains(&format!("\nbackground {}\n", ground.to_lowercase())), "{ground}");
+            assert!(Code::of(&p, dark).vscode()[0].1.contains(&format!("\"editor.background\": \"{ground}\"")), "{ground}");
+            assert!(colors.mode == Mode::Day && dark || p.ground.hex() == ground);
         }
     }
 
@@ -774,7 +796,7 @@ mod tests {
             format!("[Appearance]\ncustom_palette=true\ncolor_scheme_path={}\nstyle=Fusion\n\n[Fonts]\ncustom_palette=no\n", scheme.display())
         );
         let settings = bench.get("Code/User/settings.json").unwrap();
-        assert!(settings.starts_with("// mine\n{\n  \"workbench.colorCustomizations\": {\n    \"editor.background\": \"#1B1026\""), "{settings}");
+        assert!(settings.starts_with("// mine\n{\n  \"workbench.colorCustomizations\": {\n    \"editor.background\": \"#17121F\""), "{settings}");
         assert!(settings.contains("  \"a\": [1, 2,], // one\n  \"editor.tokenColorCustomizations\": {\n    \"keywords\""), "{settings}");
         assert_eq!(run.since(), [
             "gsettings get org.gnome.desktop.interface color-scheme",

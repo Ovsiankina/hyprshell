@@ -786,6 +786,7 @@ impl State {
             panel.swap(&COLOR_ROWS, self.now, pace);
             self.color = Some(ColorMenu::new(&self.config.colors));
             self.controls.focus = None;
+            self.controls.unsaved = None;
             self.typing = false;
         }
         self.mark_control();

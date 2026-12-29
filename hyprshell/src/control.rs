@@ -193,7 +193,7 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::Flashbang => Some(icons::GLARE),
         Tile::Bar => Some(icons::DOCK),
         Tile::Keyboard => Some(icons::KEYS),
-        Tile::Colors | Tile::Wallpaper => None,
+        Tile::Colors | Tile::Presets | Tile::Wallpaper => None,
     };
     Button {
         icon,

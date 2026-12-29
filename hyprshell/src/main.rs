@@ -809,6 +809,8 @@ struct App {
     awake: Option<Arc<Awake>>,
     /// The look the config file gets, while it is being written.
     saving: Option<Look>,
+    /// What was done to its presets and is not written yet.
+    preset_edits: Vec<config::PresetEdit>,
     /// Where paint time starts.
     epoch: Instant,
     /// Writes what the sliders say, one value at a time. Two threads, only
@@ -903,6 +905,7 @@ impl App {
             letting_go: Default::default(),
             awake: None,
             saving: None,
+            preset_edits: Vec::new(),
             epoch,
             writer: None,
             battery: None,
@@ -2194,7 +2197,7 @@ impl App {
             }
             Message::Saved(look, kept) => match self.saving.take() {
                 // It was changed again while the file was written.
-                Some(newer) if newer != look => self.save(newer),
+                Some(newer) if newer != look || !self.preset_edits.is_empty() => self.save(newer),
                 // What is not in the file is nobody else's either.
                 _ if !kept => Task::none(),
                 _ => {
@@ -2835,9 +2838,10 @@ impl App {
                     Field::Password => little::FIELD,
                     Field::Task => agenda::FIELD,
                     Field::Hex => color::FIELD,
+                    Field::Preset => little::NAME_FIELD,
                 };
                 let all = match field {
-                    Field::Hex => iced::widget::operation::select_all(id),
+                    Field::Hex | Field::Preset => iced::widget::operation::select_all(id),
                     _ => Task::none(),
                 };
                 let kept = self.keep_agenda();
@@ -2885,6 +2889,10 @@ impl App {
                 let orders = self.state.follow_game_mode();
                 // Another rhythm changes a round that stands.
                 Task::batch([self.keep_look(), self.keep_agenda(), self.obey_all(orders)])
+            }
+            Order::Preset(edit) => {
+                self.preset_edits.push(edit);
+                self.keep_look()
             }
             Order::Menu(tile) => {
                 let order = self.state.open_little(tile);
@@ -2979,7 +2987,14 @@ impl App {
     fn save(&mut self, look: Look) -> Task<Message> {
         self.saving = Some(look.clone());
         let path = self.config_path.clone();
+        let edits = std::mem::take(&mut self.preset_edits);
         let write = move || {
+            // Before the look, which adds every preset the file does not have.
+            for edit in edits {
+                if let Err(e) = edit.write(&path) {
+                    tracing::error!("the preset in the file stays as it is: {e}");
+                }
+            }
             let kept = config::write_look(&path, &look).map_err(|e| tracing::error!("the look is not kept: {e}")).is_ok();
             (look, kept)
         };

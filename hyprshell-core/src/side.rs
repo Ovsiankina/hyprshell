@@ -16,9 +16,10 @@ const OUT_Y: f32 = 1.01;
 const CLOSE_MS: u64 = 500;
 /// A part the closing does not name returns in this when the panel reopens.
 const RETURN_MS: u64 = 110;
-/// How many controls each plate of the color menu holds: the tabs, the wheel
-/// and what is under it, night mode to the preset, the words that end it.
-pub const COLOR_ROWS: [usize; 4] = [1, 6, 4, 4];
+/// How many controls each plate of the color menu holds: the two lines of
+/// swatches, the wheel and what is under it, night mode to the preset, the
+/// words that end it.
+pub const COLOR_ROWS: [usize; 4] = [2, 5, 4, 3];
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Side {

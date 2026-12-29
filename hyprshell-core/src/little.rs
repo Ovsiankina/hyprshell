@@ -1,19 +1,22 @@
 //! The little menus of the control menu: internet, bluetooth, audio, night
-//! light, power, game mode and anti-flash. One at a time; it slides out from behind the swirl column over the
+//! light, power, game mode and anti-flash; and those of the color menu, the
+//! programs and the presets. One at a time; it slides out from behind the swirl column over the
 //! panel, and the rest dims. Plain data, as [`crate::controls`]: a [`Hand`]
 //! goes in, an [`Order`] comes out.
 
 use crate::bluetooth::{self, Bluetooth};
+use crate::color::Rgba;
 use crate::color_menu::ColorMenu;
-use crate::config::{Config, Does, Starts};
+use crate::config::{Colors, Config, DEFAULT, Does, FREE, Own, PresetEdit, Starts};
 use crate::control::{Audio, Channel, Node, Power};
-use crate::controls::{Controls, Field, Line, Order, Slider, Tile, strength};
+use crate::controls::{Controls, Field, Line, Order, Slider, Tile, Unsaved, strength};
 use crate::game_mode::Turn;
 use crate::motion::{EASE, FAST, OUT, Pace, Tween, cascade};
 use crate::net::{self, Net};
 use crate::programs::Program;
 use crate::state::State;
 use crate::sysbus::{Call, Join, Row};
+use crate::theme::Palette;
 use std::time::Duration;
 
 /// How long a scan runs.
@@ -81,6 +84,16 @@ pub enum Hand {
     /// Whether this program has the shell's colors.
     Follow(Program),
     EditorsDark,
+    /// Put on the preset of this name, `default`, or with `free` the colors
+    /// from before one was put on.
+    Wear(String),
+    SavePreset,
+    /// Give the open preset another name: ask for it, type it, take it.
+    Rename,
+    Named(String),
+    Name,
+    /// Delete the open preset. The first press asks.
+    Delete,
     /// Done, the cross, or a click outside.
     Back,
 }
@@ -99,6 +112,10 @@ pub struct Little {
     unfolded: Option<String>,
     /// The field of the open row, once `connect` asked for it.
     password: Option<Secret>,
+    /// The new name of the open preset, while it is typed.
+    name: Option<String>,
+    /// `delete` was pressed once.
+    sure: bool,
     /// When the last scan began.
     scan: Option<Duration>,
 }
@@ -116,6 +133,8 @@ impl Little {
             drops: vec![away; parts],
             unfolded: None,
             password: None,
+            name: None,
+            sure: false,
             scan: None,
         };
         little.slide.retarget(0.0, now, 0, c(130), FAST);
@@ -161,7 +180,7 @@ impl Little {
 
     /// It has a field that wants the keyboard.
     pub fn typing(&self) -> bool {
-        self.open && self.password.is_some()
+        self.open && (self.password.is_some() || self.name.is_some())
     }
 
     /// Something stands in it.
@@ -170,7 +189,7 @@ impl Little {
     }
 
     pub(crate) fn end_typing(&mut self) {
-        self.password = None;
+        (self.password, self.name) = (None, None);
     }
 }
 
@@ -188,6 +207,8 @@ pub struct LittleView {
     pub drops: Vec<f32>,
     /// `None` where there is nothing to scan with. Then how far the dots are.
     pub scan: Option<Option<u32>>,
+    /// `save as preset`, and whether it has something to do.
+    pub save: Option<bool>,
     pub slider: Option<(Slider, Line)>,
     /// Lists of rows, some under a header.
     pub groups: Vec<(Option<&'static str>, Vec<RowView>)>,
@@ -235,8 +256,14 @@ pub struct RowView {
     /// Whether its actions show; `None` for a row that has none.
     pub unfolded: Option<bool>,
     pub press: Option<Hand>,
+    /// What the arrow does, where it is not what the row does.
+    pub fold: Option<Hand>,
+    /// In the place of the line: the inks, the text, the accent, the ground.
+    pub swatches: Vec<Rgba>,
     pub actions: Vec<(&'static str, Hand)>,
     pub password: Option<Secret>,
+    /// A name that is typed, in the place of the password.
+    pub renamed: Option<String>,
 }
 
 impl Controls {
@@ -371,6 +398,7 @@ impl Controls {
             dim: menu.dim.value(now),
             drops: menu.drops.iter().map(|t| t.value(now)).collect(),
             scan: (!self.scan_calls(menu.tile).0.is_empty()).then(|| menu.sweep(now)),
+            save: (menu.tile == Tile::Presets).then(|| config.colors.can_save()),
             slider: match menu.tile {
                 Tile::NightLight => Some((Slider::Warmth, self.line(Slider::Warmth, output))),
                 Tile::Flashbang => Some((Slider::Strength, strength(&config.flash))),
@@ -378,7 +406,7 @@ impl Controls {
             },
             groups,
             options: self.options(menu.tile, config),
-            small: (menu.tile == Tile::Colors).then_some("kitty and vs code keep their dark ground by day."),
+            small: (menu.tile == Tile::Colors).then_some("kitty and vs code keep the background of the night."),
             portal: menu.tile == Tile::Internet && self.net.as_ref().is_some_and(Net::open),
             quiet,
         })
@@ -442,6 +470,7 @@ impl Controls {
                 return vec![(Some("when"), rows)];
             }
             Tile::GameMode | Tile::NightLight | Tile::Colors => return Vec::new(),
+            Tile::Presets => return vec![(None, presets(menu, self.unsaved, &config.colors))],
             _ => {}
         }
         if menu.tile == Tile::Audio {
@@ -481,10 +510,46 @@ impl Controls {
                 actions: if unfolded == Some(true) { actions } else { Vec::new() },
                 password,
                 name: r.name,
+                ..RowView::default()
             }
         };
         vec![(None, self.devices(menu.tile).into_iter().map(row).collect())]
     }
+}
+
+/// `default`, the colors that are none, and every preset.
+fn presets(menu: &Little, unsaved: Option<Unsaved>, colors: &Colors) -> Vec<RowView> {
+    let row = |name: &str, own: Own| {
+        let mut worn = Colors { mode: colors.mode, ..Colors::default() };
+        worn.wear(own);
+        let p = Palette::of(&worn);
+        RowView {
+            name: name.into(),
+            on: own == colors.own(),
+            press: Some(Hand::Wear(name.into())),
+            swatches: p.swirl.into_iter().chain([p.ink, p.accent_fill, p.ground]).collect(),
+            ..RowView::default()
+        }
+    };
+    let free = match colors.preset_in_use() {
+        FREE => Some(colors.own()),
+        _ => unsaved.map(|u| u.own).filter(|own| colors.preset.iter().all(|p| p.own() != *own)),
+    };
+    let free = free.map(|own| RowView { name: "not saved".into(), ..row(FREE, own) });
+    let kept = colors.preset.iter().map(|preset| {
+        let open = menu.unfolded.as_ref() == Some(&preset.name);
+        let renamed = menu.name.clone().filter(|_| open);
+        let actions = match &renamed {
+            _ if !open => Vec::new(),
+            Some(to) if colors.can_rename(&preset.name, to) => vec![("keep", Hand::Name)],
+            Some(to) if colors.preset.iter().any(|p| p.name == to.trim()) => vec![("taken", Hand::Named(to.clone()))],
+            Some(_) => Vec::new(),
+            None => vec![("rename", Hand::Rename), (if menu.sure { "sure?" } else { "delete" }, Hand::Delete)],
+        };
+        let fold = Some(Hand::Fold(preset.name.clone()));
+        RowView { unfolded: Some(open), fold, actions, renamed, ..row(&preset.name, preset.own()) }
+    });
+    [row(DEFAULT, Own::default())].into_iter().chain(free).chain(kept).collect()
 }
 
 impl State {
@@ -496,9 +561,9 @@ impl State {
         self.lay_over(tile)
     }
 
-    /// The programs that follow the colors, over the color menu.
-    pub(crate) fn open_programs(&mut self) {
-        self.lay_over(Tile::Colors);
+    /// The programs that follow the colors, or the presets, over the color menu.
+    pub(crate) fn open_over_colors(&mut self, tile: Tile) {
+        self.lay_over(tile);
     }
 
     fn lay_over(&mut self, tile: Tile) -> Order {
@@ -512,7 +577,7 @@ impl State {
         let v = c.little_view("", now, &self.config);
         let parts = v.map_or(0, |v| {
             let rows: usize = v.groups.iter().map(|(title, rows)| usize::from(title.is_some()) + rows.len()).sum();
-            1 + rows.min(20) + v.options.len() + usize::from(v.slider.is_some() || v.quiet.is_some()) + usize::from(v.small.is_some()) + if v.scan.is_some() { 2 } else { 1 }
+            1 + rows.min(20) + v.options.len() + usize::from(v.slider.is_some() || v.quiet.is_some()) + usize::from(v.small.is_some()) + if v.scan.is_some() || v.save.is_some() { 2 } else { 1 }
         });
         c.menu = Some(Little::opening(tile, parts, now, pace));
         c.scan(now)
@@ -536,9 +601,11 @@ impl State {
         let c = &mut self.controls;
         let Some(menu) = c.little() else { return Order::Nothing };
         let tile = menu.tile;
+        // Any other hand is a no.
+        let sure = std::mem::take(&mut menu.sure);
         match hand {
             Hand::Fold(id) => {
-                menu.password = None;
+                menu.end_typing();
                 menu.unfolded = (menu.unfolded.as_ref() != Some(&id)).then_some(id);
                 Order::Nothing
             }
@@ -609,6 +676,73 @@ impl State {
             Hand::EditorsDark => {
                 self.config.apps.editors_dark ^= true;
                 Order::Save
+            }
+            Hand::Wear(name) => {
+                menu.end_typing();
+                let colors = &self.config.colors;
+                let free = colors.preset_in_use() == FREE;
+                let preset = |own| Unsaved { own, from_picture: false, inks: None };
+                let on = match name.as_str() {
+                    DEFAULT => preset(Own::default()),
+                    // They are on already.
+                    FREE if free => return Order::Nothing,
+                    FREE => match self.controls.unsaved {
+                        Some(unsaved) => unsaved,
+                        None => return Order::Nothing,
+                    },
+                    name => match colors.preset.iter().find(|p| p.name == name) {
+                        Some(p) => preset(p.own()),
+                        None => return Order::Nothing,
+                    },
+                };
+                if free {
+                    self.controls.unsaved = Some(Unsaved { own: colors.own(), from_picture: colors.from_picture, inks: self.own_inks });
+                }
+                self.recolor(|c| {
+                    c.wear(on.own);
+                    c.from_picture = on.from_picture;
+                });
+                self.own_inks = on.inks;
+                Order::Save
+            }
+            Hand::SavePreset if self.config.colors.can_save() => {
+                menu.end_typing();
+                self.recolor(Colors::save_preset);
+                Order::Save
+            }
+            Hand::SavePreset => Order::Nothing,
+            Hand::Rename => {
+                menu.name = menu.unfolded.clone();
+                if menu.name.is_some() { Order::Type(Field::Preset) } else { Order::Nothing }
+            }
+            Hand::Named(typed) => {
+                if let Some(name) = &mut menu.name {
+                    *name = typed;
+                }
+                Order::Nothing
+            }
+            Hand::Name => {
+                let (Some(name), Some(to)) = (menu.unfolded.clone(), menu.name.clone()) else { return Order::Nothing };
+                // The field stays until the name is one.
+                if !self.config.colors.can_rename(&name, &to) {
+                    return Order::Nothing;
+                }
+                let to = to.trim().to_string();
+                (menu.name, menu.unfolded) = (None, Some(to.clone()));
+                if name == to {
+                    return Order::Nothing;
+                }
+                self.recolor(|c| c.preset.iter_mut().filter(|p| p.name == name).for_each(|p| p.name = to.clone()));
+                Order::Preset(PresetEdit::Rename { name, to })
+            }
+            Hand::Delete if !sure => {
+                menu.sure = menu.unfolded.is_some();
+                Order::Nothing
+            }
+            Hand::Delete => {
+                let Some(name) = menu.unfolded.take() else { return Order::Nothing };
+                self.recolor(|c| c.preset.retain(|p| p.name != name));
+                Order::Preset(PresetEdit::Delete(name))
             }
             Hand::Details | Hand::Portal => {
                 let argv: &[&str] = match hand {

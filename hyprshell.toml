@@ -3,23 +3,26 @@
 
 [colors]
 mode = "day"           # day | night
-# The color menu writes these three; without them the design's colors are used.
+# The color menu writes these four; without them the design's colors are used.
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]  # the four inks, most to least
 # text = "#15101A"     # moved in lightness, never in hue, until it reads
 # accent = "#6F1FD0"   # the same as lettering; exact as a fill
+# ground = "#DFDEC0"   # the background of the wallpaper, bar and panels, by day and at night; moved in lightness, never in hue, until text reads on it
+# ground = { day = "#DFDEC0", night = "#17121F" }  # or each by hand: exactly these, and text and accent move instead; a side left out is the design's
 from_picture = false   # true: swirl and accent are those of the picture on the wallpaper, and the next one brings its own
 # apply = ""           # a command of your own that runs after a change of them, see docs/colors.md; empty: none
-# "save as preset" in the color menu adds these at the end of the file, 32 at most. Rename or
-# delete them there; a color that is left out is the design's.
+# "save as preset" in the color menu adds these at the end of the file, 32 at most, and its
+# list of presets renames and deletes them; a color that is left out is the design's.
 # [[colors.preset]]
 # name = "preset 1"
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
 # text = "#15101A"
 # accent = "#6F1FD0"
+# ground = "#DFDEC0"   # or { day = "#DFDEC0", night = "#17121F" }
 
 [apps]                 # these programs get the colors above; the color menu writes both, docs/colors.md says which files change
 follow = ["gtk", "qt", "kitty", "vscode"]  # one that is not listed has its own colors again
-editors_dark = true    # kitty and vs code keep their dark ground by day
+editors_dark = true    # kitty and vs code keep the ground of the night by day; false: the ground of the day
 
 [swirl]
 mode = "panel"         # panel: each panel has its own eye | screen: one eye per monitor, half the detail | still: one frame

@@ -5,7 +5,7 @@
 
 
 use crate::bluetooth::Bluetooth;
-use crate::config::{Does, Flash, Mode};
+use crate::config::{Does, Flash, Mode, PresetEdit};
 use crate::osd::{Value, What};
 use crate::control::power::PERFORMANCE;
 use crate::control::{Audio, Drain, Light, Night, Node, Power, Write, night::KELVIN};
@@ -91,6 +91,8 @@ pub enum Tile {
     Bar,
     Keyboard,
     Colors,
+    /// No button: it names the list of presets in the color menu.
+    Presets,
     Wallpaper,
     PowerProfile,
     GameMode,
@@ -118,6 +120,7 @@ impl Tile {
             Tile::Quiet => "quiet",
             Tile::Mic => "mic",
             Tile::Colors => "colors",
+            Tile::Presets => "presets",
             Tile::Bar => "bar",
             Tile::Keyboard => "keyboard",
             Tile::Wallpaper => "wallpaper",
@@ -186,6 +189,8 @@ pub enum Order {
     /// Write what changed in the config, see [`crate::config::write_look`],
     /// and let game mode follow it.
     Save,
+    /// The same, after this was done to a preset in the file.
+    Preset(PresetEdit),
     /// Open the little menu of this button.
     Menu(Tile),
 }
@@ -198,6 +203,8 @@ pub enum Field {
     Task,
     /// Of a color, in the color menu.
     Hex,
+    /// The name of a preset, in its little menu.
+    Preset,
 }
 
 /// The right end of a slider's row.
@@ -234,6 +241,15 @@ fn warmth(night: &Night) -> u32 {
     if KELVIN.contains(&night.kelvin) { night.kelvin } else { WARMTH }
 }
 
+/// Colors that were no preset when one was put on. Kept while the color menu is open.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(crate) struct Unsaved {
+    pub own: crate::config::Own,
+    pub from_picture: bool,
+    /// What the user had before the picture's.
+    pub inks: Option<crate::wall::Own>,
+}
+
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Controls {
     /// The outputs that can be dimmed; `None` before the search has ended.
@@ -254,6 +270,7 @@ pub struct Controls {
     pub(crate) touched: Option<(Slider, Duration)>,
     /// The little menu, while it is open or still leaving.
     pub menu: Option<Little>,
+    pub(crate) unsaved: Option<Unsaved>,
     /// The rows of it the shell is connecting.
     pub(crate) busy: BTreeSet<String>,
     /// The last one asked for, until it is known how that went.
@@ -487,6 +504,7 @@ impl State {
                 };
                 Order::Save
             }
+            Tile::Presets => Order::Nothing,
             Tile::Keyboard => Order::Do(Command::Keyboard),
             Tile::Wallpaper => Order::Do(Command::Wallpaper),
             Tile::Colors => {
@@ -538,7 +556,7 @@ impl State {
             Tile::Bar => (false, Some(if self.bar_hides() { "hides" } else { "stays" }.into())),
             Tile::Keyboard => (false, None),
             Tile::Quiet => (self.notes.quiet(), None),
-            Tile::Colors => (false, None),
+            Tile::Colors | Tile::Presets => (false, None),
             Tile::Wallpaper => (false, Some(self.config.wallpaper.show.name())),
         };
         TileView { tile, on, line }

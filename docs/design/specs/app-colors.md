@@ -4,9 +4,9 @@ The colors of the shell for the programs beside it: GTK, Qt, kitty and VS Code. 
 
 `HyprSlate.appFile("gtk" | "qt" | "kitty" | "vscode")` returns the text of the file as it is now. `HyprSlate.appColors()` returns the values. `HyprSlate.programs(el, changed)` is the list of switches, `HyprSlate.appWindows(el)` the four windows.
 
-- **They follow at once:** the four inks, the text, the accent, day and night. Everything goes through the same correction, so text in a terminal is as readable as in the shell.
+- **They follow at once:** the four inks, the text, the accent, the background, day and night. Everything goes through the same correction, so text in a terminal is as readable as in the shell.
 - **Each can be turned off,** in the color menu under `other programs`. Off means its file is no longer written, and what was in it before comes back.
-- **Editors stay dark:** kitty and VS Code stand on `well`, the dark ground of code, by day too. Turn it off and they follow the mode.
+- **Editors stay dark:** kitty and VS Code stand on `well`, the dark ground of code, by day too. With a background of the user's, `well` is exactly their background at night. Turn it off and they follow the mode, on `ground` by day.
 - **Shape is theirs.** Only colors go over. No fonts, no corners, no lettering in other people's windows.
 - **The 16 terminal colors** come from the inks where the hue fits, and are tuned to the same lightness where it does not: red, green, yellow, blue, magenta and cyan stay what they are called. Red in a terminal is an error, so it is not the shell's `red`.
 

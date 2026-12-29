@@ -14,6 +14,7 @@ use crate::vitals::Vital;
 use crate::wall::{Change, Fit, Show};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 /// Environment variable that overrides the config path (useful while the
@@ -566,17 +567,19 @@ pub struct Colors {
     pub swirl: Option<[Rgba; 4]>,
     pub text: Option<Rgba>,
     pub accent: Option<Rgba>,
+    /// The field behind everything; the sheets on it follow.
+    pub ground: Option<Ground>,
     /// `swirl` and `accent` are those of the picture on the wallpaper, and
     /// the next picture brings its own.
     pub from_picture: bool,
-    /// Kept by the color menu, renamed and deleted in the file only.
+    /// Kept by the color menu, see [`rename_preset`] and [`delete_preset`].
     pub preset: Vec<Preset>,
     /// A command that colors other programs, see [`crate::apply`]. Empty: none.
     pub apply: String,
 }
 
-/// The three things the color menu changes, under a name. `None` is the
-/// design's, which for text and accent is not the same by day and at night.
+/// The four things the color menu changes, under a name. `None` is the
+/// design's, which for all but the swirl is not the same by day and at night.
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Preset {
@@ -587,20 +590,133 @@ pub struct Preset {
     pub text: Option<Rgba>,
     #[serde(default)]
     pub accent: Option<Rgba>,
+    #[serde(default)]
+    pub ground: Option<Ground>,
 }
 
-/// Swirl, text and accent.
-pub type Own = (Option<[Rgba; 4]>, Option<Rgba>, Option<Rgba>);
+/// The user's background. One key with two spellings, so that the file cannot
+/// say both.
+#[derive(Clone, Copy, PartialEq, Debug, Serialize)]
+#[serde(untagged)]
+pub enum Ground {
+    /// Automatic: one color for both modes, moved in lightness until the
+    /// mode's text reads on it.
+    One(Rgba),
+    /// Manual: each exactly as it is here. `None` is the design's.
+    Each { day: Option<Rgba>, night: Option<Rgba> },
+}
+
+impl Ground {
+    /// The color the user chose for this mode, before any correction.
+    pub fn picked(self, mode: Mode) -> Option<Rgba> {
+        match (self, mode) {
+            (Self::One(c), _) => Some(c),
+            (Self::Each { day, .. }, Mode::Day) => day,
+            (Self::Each { night, .. }, Mode::Night) => night,
+        }
+    }
+
+    /// Puts a color in: for this mode when each has its own, else for both.
+    pub fn pick(ground: &mut Option<Self>, mode: Mode, color: Rgba) {
+        match (ground, mode) {
+            (Some(Self::Each { day, .. }), Mode::Day) => *day = Some(color),
+            (Some(Self::Each { night, .. }), Mode::Night) => *night = Some(color),
+            (ground, _) => *ground = Some(Self::One(color)),
+        }
+    }
+
+    fn toml(self) -> toml_edit::Value {
+        match self {
+            Self::One(c) => c.hex().into(),
+            Self::Each { day, night } => {
+                let sides = [("day", day), ("night", night)];
+                toml_edit::InlineTable::from_iter(sides.into_iter().filter_map(|(side, c)| Some((side, c?.hex())))).into()
+            }
+        }
+    }
+}
+
+// By hand: the error of an untagged enum does not name the key that is wrong.
+impl<'de> Deserialize<'de> for Ground {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Default, Deserialize)]
+        #[serde(default, deny_unknown_fields)]
+        struct Each {
+            day: Option<Rgba>,
+            night: Option<Rgba>,
+        }
+        struct Either;
+        impl<'de> serde::de::Visitor<'de> for Either {
+            type Value = Ground;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a color such as \"#000000\", or { day = \"#FFFFFF\", night = \"#000000\" }")
+            }
+
+            fn visit_str<E: serde::de::Error>(self, s: &str) -> Result<Ground, E> {
+                Rgba::parse_hex(s).map(Ground::One).map_err(E::custom)
+            }
+
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Ground, A::Error> {
+                let Each { day, night } = Each::deserialize(serde::de::value::MapAccessDeserializer::new(map))?;
+                Ok(Ground::Each { day, night })
+            }
+        }
+        d.deserialize_any(Either)
+    }
+}
+
+/// Swirl, text, accent and ground.
+pub type Own = (Option<[Rgba; 4]>, Option<Rgba>, Option<Rgba>, Option<Ground>);
 
 impl Colors {
     pub fn own(&self) -> Own {
-        (self.swirl, self.text, self.accent)
+        (self.swirl, self.text, self.accent, self.ground)
     }
+
+    /// Puts on the colors of a preset. A picture has no part in them.
+    pub fn wear(&mut self, own: Own) {
+        (self.swirl, self.text, self.accent, self.ground) = own;
+        self.from_picture = false;
+    }
+
+    /// The name of the preset the colors are, [`DEFAULT`] for the design's, or
+    /// [`FREE`]. A preset is all four groups; day or night is no part of it.
+    pub fn preset_in_use(&self) -> &str {
+        match self.own() {
+            own if own == Own::default() => DEFAULT,
+            own => self.preset.iter().find(|p| p.own() == own).map_or(FREE, |p| &p.name),
+        }
+    }
+
+    /// Whether [`Colors::save_preset`] has something to do.
+    pub fn can_save(&self) -> bool {
+        self.preset_in_use() == FREE && self.preset.len() < PRESETS
+    }
+
+    /// Keeps the colors under the first free number.
+    pub fn save_preset(&mut self) {
+        if !self.can_save() {
+            return;
+        }
+        let name = (1..).map(|n| format!("preset {n}")).find(|name| self.preset.iter().all(|p| p.name != *name));
+        let (swirl, text, accent, ground) = self.own();
+        self.preset.extend(name.map(|name| Preset { name, swirl, text, accent, ground }));
+    }
+
+    /// Whether the preset `name` can be called `to`.
+    pub fn can_rename(&self, name: &str, to: &str) -> bool {
+        is_preset_name(to.trim()) && self.preset.iter().all(|p| p.name == name || p.name != to.trim())
+    }
+}
+
+fn is_preset_name(name: &str) -> bool {
+    !name.trim().is_empty() && !name.contains(char::is_control) && ![DEFAULT, FREE].contains(&name)
 }
 
 impl Preset {
     pub fn own(&self) -> Own {
-        (self.swirl, self.text, self.accent)
+        (self.swirl, self.text, self.accent, self.ground)
     }
 }
 
@@ -609,7 +725,7 @@ impl Preset {
 pub const DEFAULT: &str = "default";
 pub const FREE: &str = "free";
 
-/// As many presets as there can be: the menu shows one at a time.
+/// As many presets as there can be.
 pub const PRESETS: usize = 32;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Serialize, Deserialize)]
@@ -782,17 +898,21 @@ impl Config {
         }
         let own = [("colors.".to_string(), self.colors.own())];
         let presets = &self.colors.preset;
-        for (of, (swirl, text, accent)) in own.into_iter().chain(presets.iter().map(|s| (format!("colors.preset {:?} ", s.name), s.own()))) {
+        for (of, (swirl, text, accent, ground)) in own.into_iter().chain(presets.iter().map(|s| (format!("colors.preset {:?} ", s.name), s.own()))) {
             let swirl = swirl.into_iter().flatten().map(|c| ("swirl", c));
-            let single = [("text", text), ("accent", accent)];
-            for (name, c) in swirl.chain(single.into_iter().filter_map(|(n, c)| Some((n, c?)))) {
+            let ground = match ground {
+                Some(Ground::Each { day, night }) => [("ground.day", day), ("ground.night", night)],
+                one => [("ground", one.and_then(|g| g.picked(Mode::Day))), ("", None)],
+            };
+            let single = [("text", text), ("accent", accent)].into_iter().chain(ground);
+            for (name, c) in swirl.chain(single.filter_map(|(n, c)| Some((n, c?)))) {
                 if c.a < 1.0 {
                     p.push(format!("{of}{name} must be opaque, got {c}"));
                 }
             }
         }
         for (i, name) in presets.iter().map(|s| &s.name).enumerate() {
-            if name.trim().is_empty() || name.contains(char::is_control) || [DEFAULT, FREE].contains(&name.as_str()) {
+            if !is_preset_name(name) {
                 p.push(format!("colors.preset needs a name of its own on one line, not {DEFAULT:?} or {FREE:?}, got {name:?}"));
             }
             if presets[..i].iter().any(|s| s.name == *name) {
@@ -954,7 +1074,7 @@ impl ParseError {
 /// comments, order, spacing. A color that is `None` loses its key, not its
 /// comment. A missing file is created, one the shell rejects is left as it
 /// is. A preset whose name the file does not have is added; none is ever
-/// changed or taken out. Blocking; one call waits for another.
+/// changed or taken out here. Blocking; one call waits for another.
 pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
@@ -1065,6 +1185,7 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
         ("swirl", colors.swirl.map(|s| s.iter().map(|c| c.hex()).collect())),
         ("text", colors.text.map(|c| c.hex().into())),
         ("accent", colors.accent.map(|c| c.hex().into())),
+        ("ground", colors.ground.map(Ground::toml)),
         ("from_picture", Some(colors.from_picture.into())),
     ];
 
@@ -1074,20 +1195,24 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
     let section = old.get("colors");
     if let Some(section) = section.filter(|s| !s.is_inline_table()) {
         let table = section.as_table_like().ok_or("colors is not a table")?;
-        let mut cuts: Vec<_> = wanted
-            .iter()
-            .filter(|(_, value)| value.is_none())
-            .filter_map(|(name, _)| {
-                let (key, item) = table.get_key_value(name)?;
-                let start = text[..key.span()?.start].rfind('\n').map_or(0, |i| i + 1);
-                let end = item.span()?.end;
-                Some(start..text[end..].find('\n').map_or(text.len(), |i| end + i + 1))
-            })
-            .collect();
-        cuts.sort_by_key(|c| std::cmp::Reverse(c.start));
-        for cut in cuts {
-            kept.replace_range(cut, "");
+        let mut cuts = Vec::new();
+        for (name, value) in &wanted {
+            let Some((key, item)) = table.get_key_value(name) else { continue };
+            match (value, item.as_table()) {
+                (None, _) => cuts.extend(lines(text, key, item)),
+                // `[colors.ground]` or `ground.day`: a side goes, or both for one color.
+                (Some(value), Some(old)) => {
+                    let stays = |side: &str| value.as_inline_table().is_some_and(|new| new.contains_key(side));
+                    if value.is_inline_table() {
+                        cuts.extend(old.iter().filter(|(side, _)| !stays(side)).filter_map(|(side, _)| old.get_key_value(side)).flat_map(|(k, i)| lines(text, k, i)));
+                    } else {
+                        cuts.extend(lines(text, key, item));
+                    }
+                }
+                (Some(_), None) => {}
+            }
         }
+        kept = without(text, cuts);
     }
 
     let mut doc: toml_edit::DocumentMut = kept.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
@@ -1098,6 +1223,7 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
             "mode" => now.mode == colors.mode,
             "swirl" => now.swirl == colors.swirl,
             "text" => now.text == colors.text,
+            "ground" => now.ground == colors.ground,
             "from_picture" => now.from_picture == colors.from_picture,
             _ => now.accent == colors.accent,
         });
@@ -1105,17 +1231,16 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
             continue;
         }
         match value {
-            Some(mut value) => {
+            Some(value) => {
                 let table = doc.entry("colors").or_insert(toml_edit::table());
                 let table = table.as_table_like_mut().ok_or("colors is not a table")?;
-                match table.get_mut(name).and_then(toml_edit::Item::as_value_mut) {
-                    Some(old) => {
-                        *value.decor_mut() = old.decor().clone();
-                        *old = value;
+                match (value.as_inline_table(), table.get_mut(name).and_then(toml_edit::Item::as_table_mut)) {
+                    (Some(new), Some(old)) => {
+                        let gone: Vec<_> = old.iter().map(|(side, _)| side.to_string()).filter(|side| !new.contains_key(side)).collect();
+                        gone.iter().for_each(|side| drop(old.remove(side)));
+                        new.iter().for_each(|(side, color)| set(old, side, color.clone()));
                     }
-                    None => {
-                        table.insert(name, value.into());
-                    }
+                    _ => set(table, name, value),
                 }
             }
             None => {
@@ -1133,9 +1258,9 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
         if let Some(swirl) = preset.swirl {
             table.insert("swirl", toml_edit::value(swirl.iter().map(|c| c.hex()).collect::<toml_edit::Array>()));
         }
-        for (name, color) in [("text", preset.text), ("accent", preset.accent)] {
+        for (name, color) in [("text", preset.text.map(|c| c.hex().into())), ("accent", preset.accent.map(|c| c.hex().into())), ("ground", preset.ground.map(Ground::toml))] {
             if let Some(color) = color {
-                table.insert(name, toml_edit::value(color.hex()));
+                table.insert(name, toml_edit::value::<toml_edit::Value>(color));
             }
         }
         if let Some(section) = doc.get_mut("colors").and_then(toml_edit::Item::as_inline_table_mut) {
@@ -1162,6 +1287,128 @@ fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
     Ok(text)
 }
 
+/// What the menu does to a preset that is in the file.
+#[derive(Clone, PartialEq, Debug)]
+pub enum PresetEdit {
+    Delete(String),
+    Rename { name: String, to: String },
+}
+
+impl PresetEdit {
+    /// Blocking.
+    pub fn write(&self, path: &Path) -> Result<(), ConfigError> {
+        match self {
+            Self::Delete(name) => delete_preset(path, name),
+            Self::Rename { name, to } => rename_preset(path, name, to),
+        }
+    }
+}
+
+/// Takes the preset of this name out of the file. Same rules as
+/// [`write_colors`]; the others and what was edited meanwhile stay.
+pub fn delete_preset(path: &Path, name: &str) -> Result<(), ConfigError> {
+    edit(path, |text| preset_gone(text, name))
+}
+
+/// Gives the preset of this name another one. Same rules as [`write_colors`]:
+/// a name the file may not have is an error, and nothing is written.
+pub fn rename_preset(path: &Path, name: &str, to: &str) -> Result<(), ConfigError> {
+    edit(path, |text| preset_named(text, name, to))
+}
+
+fn preset_gone(text: &str, name: &str) -> Result<String, String> {
+    let doc = toml_edit::Document::parse(text).map_err(|e| e.to_string())?;
+    let (all, i) = preset_at(&doc, name)?;
+    if let Some(table) = all.as_array_of_tables().and_then(|all| all.get(i)) {
+        return Ok(without(text, section(text, table)));
+    }
+    let mut cut = all.as_array().and_then(|all| all.get(i)?.span()).ok_or("the preset has no place in the file")?;
+    let rest = &text[cut.end..];
+    if rest.trim_start().starts_with(',') {
+        cut.end += rest.len() - rest.trim_start().len() + 1;
+    }
+    let line = whole_lines(text, &cut);
+    let behind = text[cut.end..line.end].trim_start();
+    if text[line.start..cut.start].trim().is_empty() && (behind.is_empty() || behind.starts_with('#')) {
+        cut = line;
+    }
+    Ok(without(text, vec![cut]))
+}
+
+fn preset_named(text: &str, name: &str, to: &str) -> Result<String, String> {
+    let doc = toml_edit::Document::parse(text).map_err(|e| e.to_string())?;
+    let (all, i) = preset_at(&doc, name)?;
+    let said = all.get(i).and_then(|preset| preset.get("name")?.span());
+    let said = said.or_else(|| all.as_array()?.get(i)?.as_inline_table()?.get("name")?.span()).ok_or("the preset has no place in the file")?;
+    let mut text = text.to_string();
+    text.replace_range(said, &toml_edit::Value::from(to.trim()).to_string());
+    Ok(text)
+}
+
+/// All presets as the file has them, and which one has the name.
+fn preset_at<'a>(doc: &'a toml_edit::Document<&str>, name: &str) -> Result<(&'a toml_edit::Item, usize), String> {
+    let all = doc.get("colors").and_then(|colors| colors.get("preset"));
+    let is = |said: Option<&str>| said == Some(name);
+    let at = |all: &toml_edit::Item| match all {
+        toml_edit::Item::ArrayOfTables(all) => all.iter().position(|p| is(p.get("name").and_then(toml_edit::Item::as_str))),
+        all => all.as_array()?.iter().position(|p| is(p.as_inline_table().and_then(|p| p.get("name")?.as_str()))),
+    };
+    all.and_then(|all| Some((all, at(all)?))).ok_or_else(|| format!("no color preset is called {name:?}"))
+}
+
+/// The span and what else is on its lines.
+fn whole_lines(text: &str, span: &Range<usize>) -> Range<usize> {
+    let start = text[..span.start].rfind('\n').map_or(0, |i| i + 1);
+    start..text[span.end..].find('\n').map_or(text.len(), |i| span.end + i + 1)
+}
+
+/// The lines of a key.
+fn lines(text: &str, key: &toml_edit::Key, item: &toml_edit::Item) -> Vec<Range<usize>> {
+    match item.as_table() {
+        Some(table) => section(text, table),
+        None => key.span().zip(item.span()).map(|(key, value)| whole_lines(text, &(key.start..value.end))).into_iter().collect(),
+    }
+}
+
+/// The lines of a section, from the empty one above its header to its last
+/// key, and those of the sections in it, which may be anywhere below.
+fn section(text: &str, table: &toml_edit::Table) -> Vec<Range<usize>> {
+    let (mut keys, mut others) = (Vec::new(), Vec::new());
+    for (key, item) in table.iter().filter_map(|(name, _)| table.get_key_value(name)) {
+        let own = item.as_table().is_none_or(toml_edit::Table::is_dotted);
+        if own { &mut keys } else { &mut others }.extend(lines(text, key, item));
+    }
+    match table.span().filter(|_| !table.is_dotted()) {
+        Some(header) => {
+            let header = whole_lines(text, &(header.start..header.start));
+            let start = header.start - usize::from(text[..header.start].ends_with("\n\n"));
+            others.push(start..keys.iter().map(|k| k.end).fold(header.end, usize::max));
+        }
+        None => others.extend(keys),
+    }
+    others
+}
+
+fn without(text: &str, mut cuts: Vec<Range<usize>>) -> String {
+    let mut text = text.to_string();
+    cuts.sort_by_key(|c| std::cmp::Reverse(c.start));
+    cuts.into_iter().for_each(|cut| text.replace_range(cut, ""));
+    text
+}
+
+/// The value in the place of the old one, with its remark, or as a new key.
+fn set(table: &mut dyn toml_edit::TableLike, key: &str, mut value: toml_edit::Value) {
+    match table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
+        Some(old) => {
+            *value.decor_mut() = old.decor().clone();
+            *old = value;
+        }
+        None => {
+            table.insert(key, value.into());
+        }
+    }
+}
+
 fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
     let now = Config::parse(text).map_err(|e| e.to_string())?.wallpaper;
     let mut text = text.to_string();
@@ -1186,21 +1433,13 @@ fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
 
 /// The text with this value in the place of the old one, or as a new key.
 /// A section inside another is written `game.mode`.
-fn put(text: &str, section: &str, key: &str, mut value: toml_edit::Value) -> Result<String, String> {
+fn put(text: &str, section: &str, key: &str, value: toml_edit::Value) -> Result<String, String> {
     let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
     let mut table: &mut dyn toml_edit::TableLike = doc.as_table_mut();
     for part in section.split('.') {
         table = table.entry(part).or_insert(toml_edit::table()).as_table_like_mut().ok_or(format!("{section} is not a table"))?;
     }
-    match table.get_mut(key).and_then(toml_edit::Item::as_value_mut) {
-        Some(old) => {
-            *value.decor_mut() = old.decor().clone();
-            *old = value;
-        }
-        None => {
-            table.insert(key, value.into());
-        }
-    }
+    set(table, key, value);
     Ok(doc.to_string())
 }
 
@@ -1657,7 +1896,7 @@ mod tests {
 
     #[test]
     fn every_way_to_write_the_section_can_be_edited() {
-        let set = Colors { swirl: Some(["#000001", "#000002", "#000003", "#000004"].map(hex)), text: Some(hex("#010203")), ..Colors::default() };
+        let set = Colors { swirl: Some(["#000001", "#000002", "#000003", "#000004"].map(hex)), text: Some(hex("#010203")), ground: Some(Ground::One(hex("#040506"))), ..Colors::default() };
         let old = "swirl = [\n  \"#111111\", \"#222222\", # two\n  \"#333333\", \"#444444\",\n]\naccent = \"#555555\"\n";
         for file in [
             String::new(),
@@ -1799,7 +2038,7 @@ mod tests {
     #[test]
     fn presets_parse_and_are_checked_like_the_colors() {
         let c = Config::parse("[[colors.preset]]\nname = \"sea\"\naccent = \"#123456\"\n").unwrap().colors;
-        assert_eq!(c.preset, [Preset { name: "sea".into(), swirl: None, text: None, accent: Some(hex("#123456")) }]);
+        assert_eq!(c.preset, [Preset { name: "sea".into(), swirl: None, text: None, accent: Some(hex("#123456")), ground: None }]);
         let problems = |text: &str| match Config::parse(text) {
             Err(ParseError::Invalid(p)) => p,
             other => panic!("{other:?}"),
@@ -1821,8 +2060,46 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_preset_is_the_current_colors_and_editing_leaves_it_alone() {
+        let mut c = Colors { mode: Mode::Night, ..Colors::default() };
+        assert_eq!((c.preset_in_use(), c.can_save()), ("default", false), "the design's colors are there already");
+        c.save_preset();
+        assert!(c.preset.is_empty());
+        c.accent = Some(hex("#123456"));
+        assert_eq!((c.preset_in_use(), c.can_save()), ("free", true));
+        c.save_preset();
+        assert_eq!((c.preset_in_use(), c.can_save()), ("preset 1", false));
+        let kept = Preset { name: "preset 1".into(), swirl: None, text: None, accent: Some(hex("#123456")), ground: None };
+        assert_eq!(c.preset, [kept.clone()], "what is the design's stays the design's, by day and at night");
+        c.save_preset();
+        assert_eq!(c.preset.len(), 1, "once is enough");
+        c.accent = Some(hex("#654321"));
+        assert_eq!((c.preset_in_use(), &c.preset[..]), ("free", &[kept.clone()][..]));
+        (c.mode, c.from_picture) = (Mode::Day, true);
+        c.wear(kept.own());
+        assert_eq!((c.preset_in_use(), c.mode, c.from_picture), ("preset 1", Mode::Day, false), "day or night is no part of it");
+    }
+
+    #[test]
+    fn the_smallest_free_number_names_a_preset_until_there_are_enough() {
+        let named = |name: &str, accent: &str| Preset { name: name.into(), swirl: None, text: None, accent: Some(hex(accent)), ground: None };
+        let preset = vec![named("preset 1", "#000001"), named("sea", "#000002"), named("preset 3", "#000003")];
+        let mut c = Colors { preset, ..Colors::default() };
+        for n in 4..=PRESETS {
+            c.text = Some(hex(&format!("#0000{n:02}")));
+            c.save_preset();
+        }
+        let names: Vec<_> = c.preset.iter().map(|p| p.name.as_str()).collect();
+        assert_eq!((names[3], names[4], names.len()), ("preset 2", "preset 4", PRESETS));
+        c.text = Some(hex("#abcdef"));
+        assert!(!c.can_save());
+        c.save_preset();
+        assert_eq!(c.preset.len(), PRESETS);
+    }
+
+    #[test]
     fn a_new_preset_goes_to_the_end_and_touches_nothing_else() {
-        let kept = |name: &str, accent: &str| Preset { name: name.into(), swirl: None, text: None, accent: Some(hex(accent)) };
+        let kept = |name: &str, accent: &str| Preset { name: name.into(), swirl: None, text: None, accent: Some(hex(accent)), ground: None };
         let mut c = Config::parse(FILE).unwrap().colors;
         c.preset.push(Preset { swirl: Some([hex("#abcdef"); 4]), ..kept("preset 1", "#222222") });
         let one = edit_colors(FILE, &c).unwrap();
@@ -1841,7 +2118,7 @@ mod tests {
 
     #[test]
     fn a_preset_fits_every_way_to_write_the_section() {
-        let new = Preset { name: "preset 1".into(), swirl: Some([hex("#abcdef"); 4]), text: None, accent: Some(hex("#222222")) };
+        let new = Preset { name: "preset 1".into(), swirl: Some([hex("#abcdef"); 4]), text: None, accent: Some(hex("#222222")), ground: None };
         for file in [
             "",
             "[bar]\nworkspaces = 5",
@@ -1861,5 +2138,130 @@ mod tests {
             assert_eq!(Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}")), want, "{text}");
             assert!(!file.contains("# mine") || text.contains("# mine"), "{text}");
         }
+    }
+
+    fn both(day: &str, night: &str) -> Ground {
+        Ground::Each { day: Some(hex(day)), night: Some(hex(night)) }
+    }
+
+    #[test]
+    fn a_ground_is_one_color_or_one_for_each_mode() {
+        let ground = |text: &str| Config::parse(text).map(|c| c.colors.ground.unwrap());
+        assert_eq!(ground("[colors]\nground = \"#000000\"\n").unwrap(), Ground::One(hex("#000000")));
+        for file in [
+            "[colors]\nground = { day = \"#F4E8E8\", night = \"#1A0505\" }\n",
+            "[colors.ground]\nday = \"#F4E8E8\"\nnight = \"#1A0505\"\n",
+            "[colors]\nground.day = \"#F4E8E8\"\nground.night = \"#1A0505\"\n",
+        ] {
+            assert_eq!(ground(file).unwrap(), both("#F4E8E8", "#1A0505"), "{file}");
+        }
+        let preset = Config::parse("[[colors.preset]]\nname = \"a\"\nground = { night = \"#1A0505\" }\n").unwrap();
+        assert_eq!(preset.colors.preset[0].ground, Some(Ground::Each { day: None, night: Some(hex("#1A0505")) }));
+        assert_eq!(Config::parse(&toml::to_string(&preset).unwrap()).unwrap(), preset);
+        for (bad, says) in [
+            ("[colors]\nground = { dya = \"#F4E8E8\" }\n", "unknown field `dya`"),
+            ("[colors]\nground = 5\n", "expected a color such as"),
+            ("[colors]\nground = \"red\"\n", "#RRGGBB"),
+            ("[colors]\nground = { day = \"red\" }\n", "#RRGGBB"),
+            ("[colors]\nground = \"#00000080\"\n", "colors.ground must be opaque"),
+            ("[colors]\nground = { night = \"#00000080\" }\n", "colors.ground.night must be opaque"),
+        ] {
+            let said = Config::parse(bad).unwrap_err().to_string();
+            assert!(said.contains(says), "{said}");
+        }
+    }
+
+    #[test]
+    fn a_ground_changes_its_spelling_and_the_comments_stay() {
+        let files = [
+            "# mine\n[colors]\nmode = \"day\" # day\n# end\n\n# bar\n[bar]\nworkspaces = 5\n",
+            "# mine\n[colors]\n# above\nground = \"#000000\"\n# end\n",
+            "# mine\n[colors]\nground = { day = \"#111111\", night = \"#222222\" }\n# end\n[bar]\n",
+            "# mine\n[colors]\nmode = \"day\"\n# above\n\n[colors.ground]\nday = \"#111111\"\nnight = \"#222222\"\n# end\n\n# bar\n[bar]\n",
+            "# mine\n[colors.ground]\nnight = \"#222222\"\n\n# end\n[[colors.preset]]\nname = \"a\" # a\n",
+            "# mine\n[colors]\nground.day = \"#111111\"\nground.night = \"#222222\"\ntext = \"#333333\" # text\n# end\n",
+            "# mine\ncolors.ground.day = \"#111111\"\n# end\n[bar]\n",
+            "# mine\ncolors = { ground = { day = \"#111111\" } }\n# end\n",
+        ];
+        let one = |day, night| Some(Ground::Each { day, night });
+        for file in files {
+            let before = Config::parse(file).unwrap();
+            assert_eq!(edit_colors(file, &before.colors).unwrap(), file, "right already");
+            for ground in [None, Some(Ground::One(hex("#ABCDEF"))), Some(both("#ABCDEF", "#FEDCBA")), one(Some(hex("#ABCDEF")), None), one(None, None)] {
+                let want = Colors { ground, ..before.colors.clone() };
+                let text = edit_colors(file, &want).unwrap();
+                let after = Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}"));
+                assert_eq!(after, Config { colors: want, ..before.clone() }, "{text}");
+                for comment in ["# mine", "# day", "# above", "# end", "# bar", "# a", "# text"] {
+                    assert_eq!(file.contains(comment), text.contains(comment), "{comment} in\n{text}");
+                }
+            }
+        }
+        // A remark on the line of a side stays while the side does.
+        let file = "[colors.ground]\nday = \"#111111\" # paper\nnight = \"#222222\" # ink\n";
+        let set = |ground| edit_colors(file, &Colors { ground, ..Colors::default() }).unwrap();
+        assert_eq!(set(Some(both("#ABCDEF", "#222222"))), file.replace("#111111", "#ABCDEF"));
+        assert_eq!(set(one(None, Some(hex("#222222")))), file.replace("day = \"#111111\" # paper\n", ""));
+        assert_eq!(set(None), "");
+    }
+
+    const PRESET_FILES: [&str; 6] = [
+        "# mine\n[colors]\nmode = \"day\" # day\n# one\n[[colors.preset]]\nname = \"a\" # a\n\n# two\n[[colors.preset]]\nname = \"b\"\naccent = \"#123456\"\n# three\n\n[[colors.preset]]\nname = \"c\" # c\n\n# bar\n[bar]\nworkspaces = 5\n",
+        "[[colors.preset]]\nname = \"b\"\n[bar] # mine\nworkspaces = 5\n[colors.preset.ground]\nday = \"#111111\"\n# three\n[[colors.preset]]\nname = \"c\"\n",
+        "[colors]\npreset = [\n  { name = \"a\" }, # a\n  { name = \"b\", ground = { day = \"#111111\" } },\n  # three\n  { name = \"c\" } # c\n]\n# end\n",
+        "[colors]\npreset = [{ name = \"a\" }, { accent = \"#123456\", name = 'b' }] # end\n",
+        "colors = { preset = [{ name = \"b\" }], mode = \"night\" } # end\n",
+        "colors.preset = [{ name = \"b\" }, { name = \"c\" }] # end\n",
+    ];
+
+    #[test]
+    fn a_preset_is_deleted_by_its_name_and_nothing_else_goes() {
+        for file in PRESET_FILES {
+            let mut want = Config::parse(file).unwrap();
+            want.colors.preset.retain(|p| p.name != "b");
+            let text = preset_gone(file, "b").unwrap();
+            assert_eq!(Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}")), want, "{text}");
+            for comment in ["# mine", "# day", "# one", "# a", "# two", "# three", "# c", "# bar", "# end"] {
+                assert_eq!(file.contains(comment), text.contains(comment), "{comment} in\n{text}");
+            }
+            assert!(preset_gone(&text, "b").unwrap_err().contains("\"b\""));
+        }
+        assert!(preset_gone("", "b").is_err());
+        // Saved and deleted again, the file is what it was.
+        let mut c = Config::parse(FILE).unwrap().colors;
+        c.preset.push(Preset { name: "b".into(), swirl: None, text: None, accent: None, ground: Some(both("#111111", "#222222")) });
+        let kept = edit_colors(FILE, &c).unwrap();
+        assert!(kept.ends_with("\nground = { day = \"#111111\", night = \"#222222\" }\n"), "{kept}");
+        assert_eq!(preset_gone(&kept, "b").unwrap(), FILE);
+    }
+
+    #[test]
+    fn a_preset_is_renamed_in_its_place() {
+        for file in PRESET_FILES {
+            let mut want = Config::parse(file).unwrap();
+            want.colors.preset.iter_mut().filter(|p| p.name == "b").for_each(|p| p.name = "my \"red\"".into());
+            let text = preset_named(file, "b", " my \"red\" ").unwrap();
+            assert_eq!(Config::parse(&text).unwrap_or_else(|e| panic!("{e} in\n{text}")), want, "{text}");
+            assert_eq!(text.lines().count(), file.lines().count());
+            assert_eq!(text.lines().zip(file.lines()).filter(|(a, b)| a != b).count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_preset_in_the_file_changes_only_to_what_the_shell_accepts() {
+        let path = std::env::temp_dir().join(format!("hyprshell-presets-{}.toml", std::process::id()));
+        std::fs::write(&path, PRESET_FILES[0]).unwrap();
+        for to in ["", "  ", "a", "default", "free", "x\ny"] {
+            assert!(rename_preset(&path, "b", to).is_err(), "{to:?}");
+        }
+        assert!(rename_preset(&path, "nobody", "d").is_err() && delete_preset(&path, "nobody").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), PRESET_FILES[0]);
+        // An edit by hand that the shell has not read yet survives both.
+        std::fs::write(&path, PRESET_FILES[0].replace("#123456", "#654321")).unwrap();
+        rename_preset(&path, "b", "red").unwrap();
+        delete_preset(&path, "a").unwrap();
+        let c = Config::load(&path).unwrap().colors;
+        assert_eq!(c.preset.iter().map(|p| (p.name.as_str(), p.accent)).collect::<Vec<_>>(), [("red", Some(hex("#654321"))), ("c", None)]);
+        std::fs::remove_file(&path).unwrap();
     }
 }

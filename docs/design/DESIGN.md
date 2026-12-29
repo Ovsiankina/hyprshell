@@ -41,7 +41,7 @@ Two modes, `day` and `night`. Night is the dark plum of the slate menu's own swi
 | job | token | rule |
 | --- | --- | --- |
 | field | `ground` | Wallpaper, bar, panel bodies. |
-| code | `well` with `on-well`, `on-well-2` | Code, terminals, the crosshair's preview. Dark in both modes, and its other inks are measured against it. |
+| code | `well` with `on-well`, `on-well-2` | Code, terminals, the crosshair's preview. The same in both modes: dark, or the user's own `ground` of the night. Its other inks are measured against it. |
 | sheet | `plate`, `plate-hi` | Everything that holds content. `plate-hi` only under the pointer or on the selected match. |
 | words | `ink`, `ink-2` | On `ground`, `plate` and `plate-hi`. |
 | action | `accent` | Lettering you can press, dot traces, marks, focus. |
@@ -51,7 +51,7 @@ Two modes, `day` and `night`. Night is the dark plum of the slate menu's own swi
 | critical | `red` with `on-red` | Load from 90%, battery to 15%, the last battery warning. Nothing else is red, except the glitch of an arriving mark or password shape. |
 
 - `swirl-2` and `swirl-3` are never text on the sheet. By day both are under 2:1.
-- **The user can change the four swirl inks, `ink` and `accent`** in the color menu. So never write a literal color, and always use the `on-` token of a fill. `ground`, `plate` and `red` stay.
+- **The user can change the four swirl inks, `ink`, `accent` and `ground`** in the color menu. So never write a literal color, and always use the `on-` token of a fill. `plate` follows `ground`, `red` stays.
 - **They reach further than the shell:** GTK, Qt, kitty and VS Code can follow them, see AppColors.
 - **They can come from a picture.** They pass the same correction as a color picked by hand.
 - Text and accent are corrected in lightness, never in hue, so that they stay readable in both modes.
@@ -172,7 +172,7 @@ change = "never"        # never | hour | day | login
 
 [apps]
 follow = ["gtk", "qt", "kitty", "vscode"]
-editors_dark = true     # kitty and vs code keep the dark ground by day
+editors_dark = true     # kitty and vs code keep the ground of the night by day
 
 [levels]
 life_ms = 1200

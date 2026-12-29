@@ -1,11 +1,11 @@
-//! What hangs in the color menu: the three groups, the wheel with its dots
-//! and what sets the chosen one, night mode, how the paint moves, the programs
+//! What hangs in the color menu: a swatch for every color, the wheel with its
+//! dots and what sets the chosen one, night mode, how the paint moves, the programs
 //! that follow and the preset, and the words that end it.
 //! `side.rs` draws the frame and slides these in under it.
 
 use crate::control::hung;
 use crate::face::Face;
-use crate::lettering::{chip, faded_rgba, field, icon, ink, outlined, words};
+use crate::lettering::{chip, faded_rgba, field, icon, ink, words};
 use crate::options::{self, dots};
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
@@ -13,8 +13,9 @@ use crate::sheet::{self, fit};
 use hyprshell_core::Rgba;
 use hyprshell_core::color::Hsl;
 use hyprshell_core::color_menu::{ColorView, Hand};
+use hyprshell_core::config::Mode;
 use hyprshell_core::theme::{Palette, size, text as type_};
-use hyprshell_core::wheel::{self, Group, Harmony};
+use hyprshell_core::wheel::{self, Chip, Harmony, Swatch};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, Widget, tree};
@@ -22,7 +23,7 @@ use iced::advanced::{Clipboard, Shell};
 use iced::alignment::Vertical;
 use iced::font::{Family, Weight};
 use iced::widget::text::{LineHeight, Wrapping};
-use iced::widget::{Column, Space, column, container, pin, row, stack, text};
+use iced::widget::{Space, column, container, pin, row, stack, text};
 use iced::{Element, Event, Font, Length, Padding, Rectangle, Renderer, Size, Theme, mouse};
 
 /// The field of the hex value.
@@ -35,11 +36,12 @@ const TEXT: f32 = 12.0;
 const NAME: f32 = 162.0;
 const VALUE: f32 = 134.0;
 const GAP: f32 = size::SPACE_3;
-const TABS: f32 = 50.0;
-/// The swirl's plate, and what the other two groups have no use for: the four
-/// inks and the harmony.
-const WHEEL: f32 = 472.0;
-const INKS: f32 = 42.0;
+/// What a swatch is, above it.
+const LABEL: f32 = type_::SMALL.1;
+/// A line of swatches with their labels and the room for the ring.
+const LINE: f32 = LABEL + 2.0 * RING + SWATCH.height + 2.0 * RING;
+const SWATCHES: f32 = 16.0 + 2.0 * LINE;
+const WHEEL: f32 = 16.0 + OVER + wheel::SIZE as f32 + UNDER + 3.0 * options::ROW + NOTE;
 /// Night mode to the preset.
 const NIGHT: f32 = 16.0 + 4.0 * options::ROW;
 /// The arrow of a row that opens a list.
@@ -48,15 +50,17 @@ const NEXT: f32 = 16.0;
 pub const WORD: f32 = 38.0 + 8.0;
 /// Where the values of the rows end, from the left of a plate.
 pub const RIGHT: f32 = PAD.left + INNER - TEXT;
-/// What is above the wheel and below it, down to the ring of a chosen ink.
+/// What is above the wheel and below it.
 const OVER: f32 = 6.0;
-const UNDER: f32 = 10.0 - 2.0 * RING;
+const UNDER: f32 = 10.0;
 const NOTE: f32 = 50.0;
 /// Radius of a dot of the matrix.
 const DOT: f32 = 3.6;
-/// The ring around a chosen ink: the sheet, then the ink.
+/// The ring around the chosen swatch: the sheet, then the ink.
 const RING: f32 = 3.0;
-const INK: Size = Size::new(69.5, 34.0);
+const SWATCH: Size = Size::new(69.5, 34.0);
+/// The dot on a color that is the user's: its radius, and how far it is from the corner.
+const OWN: (f32, f32) = (2.5, 8.0);
 const HEX: (f32, f32) = (18.0, 28.0);
 const HEX_WIDTH: f32 = 110.0;
 const NUMBER: (f32, f32) = (15.0, 15.0);
@@ -78,19 +82,11 @@ pub fn plates<'a, Message: Clone + 'a>(
     let plate = |slot: u32, height: f32, what: Element<'a, Message>| -> Element<'a, Message> {
         Face::new(container(what).padding(PAD).width(width).height(height)).plate(hung(p, SLOT + slot, width)).into()
     };
-    let swirl = v.group == Group::Swirl;
-
-    let tab = |i: u32, group: Group, name: &'static str| -> Element<'a, Message> {
-        let at = type_::MENU_SM;
-        let face = match v.group == group {
-            true => Face::new(outlined(name, (at.0, at.1 + 4.0), ink(p.on_accent), ink(p.accent_fill))),
-            false => Face::new(container(words(name.into(), type_::LETTERING, at, ink(p.accent))).padding([2.0, 4.0])).hover(chip(SLOT + 10 + i, p.plate_hi)),
-        };
-        face.on_press(Some(on(Hand::Pick(group)))).into()
-    };
-    let grow = || Space::new().width(Length::Fill);
-    let tabs = row![tab(0, Group::Swirl, "swirl"), grow(), tab(1, Group::Text, "text"), grow(), tab(2, Group::Accent, "accent")];
-    let tabs = Face::new(container(tabs).padding(Padding { left: TEXT, right: 8.0, ..Padding::ZERO }).width(INNER)).drop(drop(0, 0));
+    let (inks, others) = v.chips.split_at(4);
+    let lines = column![
+        Face::new(swatches(p, v, inks, on)).drop(drop(0, 0)),
+        Face::new(swatches(p, v, others, on)).drop(drop(0, 1)),
+    ];
 
     let percent = words(format!("{:.0}%", v.lightness * 100.0), type_::TEXT, type_::SMALL, ink(p.ink_2));
     let line = dots(p, SLOT + 14, VALUE, v.lightness as f32, false, move |to| on(Hand::Light(to)), move |by| on(Hand::LightStep(by)));
@@ -108,7 +104,14 @@ pub fn plates<'a, Message: Clone + 'a>(
     let hex = option("hex", p, None, hex.into()).hover(chip(SLOT + 15, p.plate_hi));
 
     let value = |text: &str| words(text.into(), type_::TEXT, type_::OPTION, ink(p.ink));
-    let harmony = option("harmony", p, None, value(v.harmony.name()).into()).hover(chip(SLOT + 17, p.plate_hi)).on_press(Some(on(Hand::Harmony)));
+    let tie = |p: &Palette, name, says: &str| option(name, p, None, words(says.into(), type_::TEXT, type_::OPTION, ink(p.ink)).into());
+    let light_up = chip(SLOT + 17, p.plate_hi);
+    let tie = match v.swatch {
+        Swatch::Ink(_) => tie(p, "harmony", v.harmony.name()).hover(light_up).on_press(Some(on(Hand::Harmony))),
+        Swatch::Ground(_) => tie(p, "day and night", if v.manual { "manual" } else { "automatic" }).hover(light_up).on_press(Some(on(Hand::Manual))),
+        // One color alone has nothing to go with; the row keeps its place.
+        Swatch::Text | Swatch::Accent => tie(&p.faded(REVERT), "harmony", v.harmony.name()),
+    };
 
     let note = text(v.note.clone())
         .font(Font::with_name(type_::TEXT))
@@ -118,26 +121,21 @@ pub fn plates<'a, Message: Clone + 'a>(
         .color(ink(p.ink_2));
     let note = container(note).padding(Padding { top: 6.0, right: TEXT, bottom: 4.0, left: TEXT }).width(INNER).height(NOTE);
 
-    let mut dots = Column::new().push(Face::new(disc(p, v, on)).drop(drop(1, 0)));
-    dots = match swirl {
-        true => dots.push(Face::new(inks(p, v, on)).drop(drop(1, 1))),
-        false => dots.push(Space::new().height(2.0 * RING)),
-    };
-    dots = dots.push(light.drop(drop(1, 2))).push(hex.drop(drop(1, 3)));
-    if swirl {
-        dots = dots.push(harmony.drop(drop(1, 4)));
-    }
-    let dots = dots.push(Face::new(note).drop(drop(1, 5)));
-    let dots_h = if swirl { WHEEL } else { WHEEL - INKS - options::ROW };
+    let dots = column![
+        Face::new(disc(p, v, on)).drop(drop(1, 0)),
+        light.drop(drop(1, 1)),
+        hex.drop(drop(1, 2)),
+        tie.drop(drop(1, 3)),
+        Face::new(note).drop(drop(1, 4)),
+    ];
 
     let night = option("night mode", p, None, options::switch(p, v.night)).hover(chip(SLOT + 18, p.plate_hi)).on_press(Some(on(Hand::Night)));
     // A name from the file can be as long as the user likes.
-    let name = fit(&v.preset, (sheet::TEXT, type_::OPTION), VALUE);
-    let preset = option("preset", p, None, value(&name).into()).hover(chip(SLOT + 19, p.plate_hi)).on_press(Some(on(Hand::NextPreset)));
+    let name = fit(&v.preset, (sheet::TEXT, type_::OPTION), VALUE - NEXT - 8.0);
+    let opens = |says: &str| row![value(says), icon(include_bytes!("../assets/icons/next.svg"), NEXT, ink(p.ink))].spacing(8.0).align_y(Vertical::Center);
+    let preset = option("preset", p, None, opens(&name).into()).hover(chip(SLOT + 19, p.plate_hi)).on_press(Some(on(Hand::Presets)));
     let moves = option("swirl moves", p, None, value(v.moves.says()).into()).hover(chip(SLOT + 24, p.plate_hi)).on_press(Some(on(Hand::Moves)));
-    let next = icon(include_bytes!("../assets/icons/next.svg"), NEXT, ink(p.ink));
-    let programs = row![value(&v.programs), next].spacing(8.0).align_y(Vertical::Center);
-    let programs = option("other programs", p, None, programs.into()).hover(chip(SLOT + 25, p.plate_hi)).on_press(Some(on(Hand::Programs)));
+    let programs = option("other programs", p, None, opens(&v.programs).into()).hover(chip(SLOT + 25, p.plate_hi)).on_press(Some(on(Hand::Programs)));
     let night = column![night.drop(drop(2, 0)), moves.drop(drop(2, 1)), programs.drop(drop(2, 2)), preset.drop(drop(2, 3))];
 
     let word = |i: u32, name: &'static str, color: Rgba| {
@@ -154,24 +152,23 @@ pub fn plates<'a, Message: Clone + 'a>(
     };
     let from = u32::from(v.picture);
     let take = v.picture.then(|| maybe(0, "take the picture's", true, Hand::Picture));
-    let save = maybe(from, "save as preset", v.can_save, Hand::SavePreset);
-    let revert = maybe(from + 1, "revert to default", v.can_revert, Hand::Revert);
-    let (back, light) = word(from + 2, "back", p.accent);
-    let foot = column![take, save, revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
+    let revert = maybe(from, v.reverts, v.can_revert, Hand::Revert);
+    let (back, light) = word(from + 1, "back", p.accent);
+    let foot = column![take, revert, back.hover(light).on_press(Some(on(Hand::Back)))].spacing(8.0);
     let foot = container(foot).padding(Padding { top: 18.0, left: TEXT, ..Padding::ZERO }).width(width);
 
-    let below = top + TABS + GAP;
+    let below = top + SWATCHES + GAP;
     [
-        (top, plate(0, TABS, tabs.into())),
-        (below, plate(1, dots_h, dots.into())),
-        (below + dots_h + GAP, plate(2, NIGHT, night.into())),
-        (below + dots_h + GAP + NIGHT, Face::new(foot).into()),
+        (top, plate(0, SWATCHES, lines.into())),
+        (below, plate(1, WHEEL, dots.into())),
+        (below + WHEEL + GAP, plate(2, NIGHT, night.into())),
+        (below + WHEEL + GAP + NIGHT, Face::new(foot).into()),
     ]
 }
 
 /// Where the last word ends, at most.
 pub fn height(picture: bool) -> f32 {
-    TABS + GAP + WHEEL + GAP + NIGHT + 18.0 + 3.0 * WORD - 8.0 + if picture { WORD } else { 0.0 }
+    SWATCHES + GAP + WHEEL + GAP + NIGHT + 18.0 + 2.0 * WORD - 8.0 + if picture { WORD } else { 0.0 }
 }
 
 /// A row: what it is, and its value in a column of its own.
@@ -198,7 +195,7 @@ fn disc<'a, Message: Clone + 'a>(p: &Palette, v: &ColorView, on: impl Fn(Hand) -
     let there = 1.0 - v.fade;
     let mut shapes: Vec<Shape> =
         wheel::matrix().map(|(x, y, c)| circle(middle + x as f32, middle + y as f32, DOT, faded_rgba(c, there))).collect();
-    if v.group == Group::Swirl && v.harmony != Harmony::Free {
+    if matches!(v.swatch, Swatch::Ink(_)) && v.harmony != Harmony::Free {
         // iced has no lines at an angle without its canvas: beads, close
         // enough to be one.
         for (a, b) in [(0, 1), (1, 2), (2, 0)] {
@@ -223,7 +220,7 @@ fn disc<'a, Message: Clone + 'a>(p: &Palette, v: &ColorView, on: impl Fn(Hand) -
             circle(x, y, radius + gap, p.plate),
             circle(x, y, radius, faded_rgba(dot.color, there)),
         ];
-        // The text or the accent has one dot, without a number.
+        // Every color but an ink has one dot, without a number.
         let number = (v.dots.len() > 1).then(|| pin(container(number(i, faded_rgba(dot.letters, there), NUMBER)).center(2.0 * radius)).x(x - radius).y(y - radius));
         all = all.push(stack![Space::new().width(side).height(side), Quads { size, shapes }, number]);
     }
@@ -248,33 +245,51 @@ pub fn small<'a, Message: 'a>(p: &Palette, color: Hsl, side: f32, on: impl Fn(f6
     stack![Quads { size: Size::new(side, side), shapes }, Element::new(pad)].into()
 }
 
-/// The four inks by their numbers. The ring of the chosen one reaches into
-/// what is above.
-fn inks<'a, Message: Clone + 'a>(p: &Palette, v: &ColorView, on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
+/// A line of swatches under what they are: the inks by their numbers, or the
+/// text, the accent and the background, which fills the line.
+fn swatches<'a, Message: Clone + 'a>(p: &Palette, v: &ColorView, line: &[Chip], on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
     let there = 1.0 - v.fade;
     let around = 2.0 * RING;
+    let top = LABEL + around;
+    let size = Size::new(INNER, LINE);
     let mut shapes = Vec::new();
+    let mut labels = stack![Space::new().width(size.width).height(size.height)];
     let mut chips = row![].spacing(size::SPACE_2);
-    for (i, dot) in v.dots.iter().enumerate() {
-        let x = TEXT + i as f32 * (INK.width + size::SPACE_2);
+    for (i, c) in line.iter().enumerate() {
+        let x = TEXT + i as f32 * (SWATCH.width + size::SPACE_2);
+        let width = match c.swatch {
+            Swatch::Ground(_) if !v.manual => 2.0 * SWATCH.width + size::SPACE_2,
+            _ => SWATCH.width,
+        };
         let mut grown = |by: f32, color: Rgba| {
-            let rect = Rectangle { x: x - by, y: around - by, width: INK.width + 2.0 * by, height: INK.height + 2.0 * by };
+            let rect = Rectangle { x: x - by, y: top - by, width: width + 2.0 * by, height: SWATCH.height + 2.0 * by };
             shapes.push((rect, size::CELL + by, ink(color)));
         };
-        if i == v.selected {
+        if c.swatch == v.swatch {
             grown(around, p.ink);
             grown(RING, p.plate);
-            grown(0.0, faded_rgba(dot.color, there));
+            grown(0.0, faded_rgba(c.color, there));
         } else {
             grown(0.0, p.slit);
-            grown(-1.0, faded_rgba(dot.color, there));
+            grown(-1.0, faded_rgba(c.color, there));
         }
-        let number = container(number(i, faded_rgba(dot.letters, there), type_::BODY)).center_x(INK.width).center_y(INK.height);
-        chips = chips.push(Face::new(number).on_press(Some(on(Hand::Select(i)))));
+        let letters = faded_rgba(c.letters, there);
+        if c.own {
+            shapes.push(circle(x + width - OWN.1, top + OWN.1, OWN.0, letters));
+        }
+        let (label, says) = match c.swatch {
+            Swatch::Ink(i) => ((i == 0).then_some("swirl"), Some(number(i, letters, type_::BODY))),
+            Swatch::Text => (Some("text"), None),
+            Swatch::Accent => (Some("accent"), None),
+            Swatch::Ground(_) if !v.manual => (Some("background"), None),
+            Swatch::Ground(Mode::Day) => (Some("background"), Some(words("day".into(), type_::TEXT, type_::BODY, ink(letters)))),
+            Swatch::Ground(Mode::Night) => (None, Some(words("night".into(), type_::TEXT, type_::BODY, ink(letters)))),
+        };
+        labels = labels.push(label.map(|label| pin(words(label.into(), type_::TEXT, type_::SMALL, ink(p.ink_2))).x(x)));
+        let face = container(says.map_or_else(|| Space::new().into(), Element::from)).center_x(width).center_y(SWATCH.height);
+        chips = chips.push(Face::new(face).on_press(Some(on(Hand::Pick(c.swatch)))));
     }
-    let size = Size::new(INNER, INKS + around);
-    let all = stack![Space::new().width(size.width).height(size.height), Quads { size, shapes }, pin(chips).x(TEXT).y(around)];
-    all.into()
+    stack![labels, Quads { size, shapes }, pin(chips).x(TEXT).y(top)].into()
 }
 
 /// The pointer on the wheel: down, and moved while it is down, from the middle.

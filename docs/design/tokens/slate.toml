@@ -6,6 +6,8 @@ mode = "day"            # day | night
 # swirl = ["#6F1FD0", "#12B5CE", "#FFD91F", "#ECE8CB"]
 # text = "#15101A"      # missing means the default of the mode
 # accent = "#6F1FD0"
+# ground = "#DFDEC0"    # the field behind everything, for both modes; the sheets on it follow
+# ground = { day = "#DFDEC0", night = "#17121F" }   # or one for each mode, never moved
 
 [swirl]
 mode = "panel"          # panel | screen | still
@@ -55,7 +57,7 @@ change = "never"        # never | hour | day | login
 
 [apps]
 follow = ["gtk", "qt", "kitty", "vscode"]
-editors_dark = true     # kitty and vs code keep the dark ground by day
+editors_dark = true     # kitty and vs code keep the ground of the night by day
 
 [levels]
 life_ms = 1200

@@ -1268,7 +1268,7 @@ fn control(state: &State, output: &str) -> ControlView {
         count: state.notes.history().len(),
         notes: note_groups(state),
         page: state.page(),
-        little: c.little_view(output, state.now, &state.config).filter(|_| !state.programs_there()),
+        little: c.little_view(output, state.now, &state.config).filter(|_| !state.little_of_colors()),
     }
 }
 

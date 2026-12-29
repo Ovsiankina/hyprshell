@@ -102,13 +102,25 @@ impl Rgba {
         Self::from_channels(std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t))
     }
 
+    /// Its contrast on the ground where it reads worst.
+    pub fn worst_on(self, grounds: &[Self]) -> f64 {
+        grounds.iter().map(|g| self.contrast(*g)).fold(f64::INFINITY, f64::min)
+    }
+
+    /// White or black, the one that reads better on all of these.
+    pub fn farthest(grounds: &[Self]) -> Self {
+        let (white, black) = (Self::new(1.0, 1.0, 1.0, 1.0), Self::new(0.0, 0.0, 0.0, 1.0));
+        if white.worst_on(grounds) >= black.worst_on(grounds) { white } else { black }
+    }
+
     /// This color, moved in lightness and never in hue until it has `ratio` on
-    /// every ground: lighter on dark grounds, darker on light ones.
+    /// every ground: lighter on dark grounds, darker on light ones. Where no
+    /// color has it, white or black.
     pub fn readable(self, grounds: &[Self], ratio: f64) -> Self {
-        let step = if grounds.iter().any(|g| g.luminance() < 0.2) { 0.01 } else { -0.01 };
+        let step = if Self::farthest(grounds).r > 0.5 { 0.01 } else { -0.01 };
         let (mut hsl, mut out) = (self.hsl(), self);
         for _ in 0..100 {
-            if grounds.iter().all(|g| out.contrast(*g) >= ratio) {
+            if out.worst_on(grounds) >= ratio {
                 break;
             }
             hsl.l = (hsl.l + step).clamp(0.0, 1.0);
