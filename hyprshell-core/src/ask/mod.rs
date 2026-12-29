@@ -508,7 +508,6 @@ pub struct Ask {
     models: Vec<Installed>,
     /// The claude program was there when it was last looked for.
     claude: bool,
-    chats: Vec<String>,
     /// The kept chats, as last read.
     entries: Vec<Entry>,
     changes: u64,
@@ -567,11 +566,6 @@ impl Ask {
     /// Ollama's models, as last listed.
     pub fn models(&self) -> &[Installed] {
         &self.models
-    }
-
-    /// The names of the conversations kept with `/save`, as last listed.
-    pub fn chats(&self) -> &[String] {
-        &self.chats
     }
 
     /// The kept chats of the page, newest first, as last read.
@@ -935,7 +929,6 @@ impl Ask {
                     _ => format!("kept:\n\n- {}", names.iter().map(|n| md::plain(n)).collect::<Vec<_>>().join("\n- ")),
                 });
                 e.status = Status::Done;
-                self.chats = names;
             }
             Event::Loaded(chat) => self.adopt(chat),
             // The state's config has it already.

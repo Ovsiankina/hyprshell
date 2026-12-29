@@ -188,8 +188,6 @@ pub mod size {
     pub const SIDE_WIDTH: f32 = 440.0;
     /// Swirl column on the outer edge of a side panel.
     pub const COLUMN_WIDTH: f32 = 56.0;
-    /// Grid of the dot field on the wallpaper.
-    pub const DOT_PITCH: f32 = 20.0;
     /// Search field and match list of run.
     pub const RUN_WIDTH: f32 = 640.0;
     /// Horizontal radius of every corner.
@@ -210,8 +208,6 @@ pub mod text {
     pub const DOTS: &str = "Slate Dots";
     pub const TEXT: &str = "Gemunu Libre";
 
-    /// LETTERING, weight 400. Cover and lock screen only.
-    pub const MENU_XL: (f32, f32) = (50.0, 60.0);
     /// LETTERING, weight 400. The header of a surface, in ink.
     pub const TITLE: (f32, f32) = (30.0, 40.0);
     /// LETTERING, weight 400. Every header inside a surface, in ink: sections, the month, the app a notification comes from, the window name in the bar.
@@ -242,19 +238,6 @@ pub mod text {
 
 /// Durations in milliseconds. `docs/design/motion.json` has every part.
 pub mod motion {
-    /// A control sliding or dropping in. It takes input from the first frame.
-    pub const CONTROL: u64 = 90;
-    /// Step between two controls in a cascade, before the cap below.
-    pub const CASCADE_STEP: u64 = 16;
-    /// A cascade never starts its last control later than this.
-    pub const CASCADE_MAX: u64 = 180;
-    /// Leaving, controls first.
-    pub const CONTROL_OUT: u64 = 100;
-    /// The bar leaves at once: cells in the first frame, the rest in this time.
-    pub const BAR_OUT: u64 = 60;
-    /// Snip: how long each of the two tips stays, and the flash after a picture.
-    pub const SNIP_TIP: u64 = 1400;
-    pub const SNIP_FLASH: u64 = 200;
     /// A notification that is not urgent.
     pub const NOTIFICATION_LIFE: u64 = 6000;
 }

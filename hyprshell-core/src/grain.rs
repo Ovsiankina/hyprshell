@@ -12,9 +12,6 @@ pub const PITCH: f32 = 5.0;
 pub const TAIL: f32 = 14.0;
 /// A dot's radius as a part of the pitch: 2.2px at 5.
 pub const RADIUS: f32 = 0.44;
-/// How thin a neck is drawn towards: the control point of its curve, as a
-/// part of the radius. In the middle that leaves 0.7 of the dot's width.
-pub const NECK: f32 = 0.4;
 /// How many columns the edge is ragged over.
 const RAG: f64 = 5.0;
 

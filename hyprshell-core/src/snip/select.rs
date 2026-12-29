@@ -151,10 +151,6 @@ impl Selection {
         self.at
     }
 
-    pub fn screens(&self) -> &[Screen] {
-        &self.screens
-    }
-
     /// For the next [`Selection::new`].
     pub fn tips(&self) -> usize {
         self.tips + 1
@@ -201,11 +197,6 @@ impl Selection {
             Some(p) => self.take(if p.dragging { own } else { p.lit.map(|l| l.rect) }, p.how),
             None => Act::None,
         }
-    }
-
-    /// The compositor took the pointer away.
-    pub fn cancel(&mut self) {
-        self.press = None;
     }
 
     pub fn scroll(&mut self, bigger: bool) {
