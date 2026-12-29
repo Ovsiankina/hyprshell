@@ -40,30 +40,19 @@ every key with its default, and saving the file applies it.
 
 ## Features
 
-Done is ticked. The rest is still wanted.
-
-- [x] Menubar at the bottom
-- [ ] Menubar (top, left, right)
-- [ ] apps as wallpaper
-- [x] app picker (`hyprshellctl run`)
-- [ ] Latest Hyprshell api call status displayed in the background... "baked in the
-    wallpaper" (can be moved, like the weather widget of end4)
-- [x] A proper, beautifully made, TOML for simplicity.
-- [ ] Customizability in a dedicated GUI menu (the color menu does the colors, and writes them to the TOML)
-- [ ] vim keybinds as the default, with a dedicated configurable super key
-    (ctrl j and k in the menus, h j k l in snip; the binds are Hyprland's own)
-- [ ] Widgets made with simple descriptors, to allow fast, easy style switch
-- [ ] Style picker (like color picker)
-- [x] Color wheel with color theory settings (triade, complements, etc) available for quick change, like in zen-browser
-- [x] side panels
-- [ ] Dashboard (the control menu and the system panel have parts of it)
-- [x] shader support
-- [ ] Ascii prerender
-- [ ] Inherits Hyprland's styling (borders, rounding, gaps, colors) when applicable
-    (not read: the slate design has its own)
-- [x] `hyprshellctl` CLI, so Hyprland binds can drive the shell
+- Menubar at the bottom
+- app picker (`hyprshellctl run`)
+- A proper, beautifully made, TOML for simplicity.
+- Color wheel with color theory settings (triade, complements, etc) available for quick change, like in zen-browser
+- side panels
+- shader support
+- `hyprshellctl` CLI, so Hyprland binds can drive the shell
     (`hl.bind("SUPER + P", hl.dsp.exec_cmd("hyprshellctl run"))`)
-- [x] notifications, snip and record, wallpaper, quit menu, game menu
+- notifications, snip and record, wallpaper, quit menu, game menu
+
+### Later
+
+- Hyprland itself in slate: its borders, rounding, gaps and colors follow hyprshell's design system
 
 ## Architecture
 
