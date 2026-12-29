@@ -21,6 +21,7 @@ mod mark;
 mod options;
 mod plate;
 mod quads;
+mod permission;
 mod quit;
 mod readout;
 mod wall;
@@ -33,6 +34,7 @@ mod hit;
 mod icons;
 mod run;
 mod sheet;
+mod shapes;
 mod side;
 mod snip;
 mod subscriptions;
@@ -243,7 +245,7 @@ pub enum Message {
     /// A click that no widget of this surface took.
     Pressed(window::Id),
     /// A key went down or up on a surface, or the keyboard came or left.
-    Key(window::Id, iced::Event),
+    Key(window::Id, Pressed),
     /// The focused monitor when the quit menu is to open, what the machine
     /// can do, and what runs.
     QuitAt(Option<String>, Option<(Vec<session::Action>, Vec<String>)>, session::Running),
@@ -285,8 +287,9 @@ pub enum Message {
     Capture(Kind, Extent),
     /// The shell is the polkit agent of the session, or `None`: no more.
     PolkitDoor(Option<polkit::Door>),
-    /// From polkit or from the helper that asks PAM.
-    Polkit(polkit::Event),
+    /// From polkit or from the helper that asks PAM, and for a new request the
+    /// monitor in use.
+    Polkit(polkit::Event, Option<String>),
     /// A hand on the card that asks for a password.
     #[allow(dead_code)] // No widget sends it: the card waits for its design.
     PolkitHand(polkit::Hand),
@@ -428,6 +431,8 @@ enum Role {
     /// One pixel that opens and closes this panel. Another surface while the
     /// panel is there: the last one mapped lies on top.
     Corner(Side, bool),
+    /// The permission card. The last of them: see [`App::regrab`].
+    Auth,
 }
 
 /// Output name and role.
@@ -531,7 +536,10 @@ fn places(vm: &ViewModel) -> BTreeMap<Key, Place> {
             ((name.clone(), Role::Corner(side, there)), Place { size: LayerSize::px(1, 1), anchor, margin: Margin::default(), zone: -1 })
         })
     });
-    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).collect()
+    let auth = vm.auth.iter().map(|a| {
+        ((a.output.clone(), Role::Auth), Place { size: LayerSize::FILL, anchor: Anchor::all(), margin: Margin::default(), zone: -1 })
+    });
+    edges.chain(corners).chain(sides).chain(run).chain(bars).chain(readout).chain(tray).chain(away).chain(walls).chain(quit).chain(game).chain(toasts).chain(snips).chain(auth).collect()
 }
 
 fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
@@ -542,6 +550,7 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
         Role::Readout(_) => a.readout == b.readout,
         Role::Wall => a.walls.get(name) == b.walls.get(name),
         Role::Quit => a.quit == b.quit,
+        Role::Auth => a.auth == b.auth,
         Role::Game => a.game == b.game,
         Role::Toasts => a.toasts == b.toasts,
         // The place in the pattern follows the bar's cells.
@@ -554,7 +563,11 @@ fn same_view(a: &ViewModel, b: &ViewModel, (name, role): &Key) -> bool {
 /// How a surface that takes input wants the keyboard. A leaving one lets go
 /// of it, and of the pointer.
 fn holds(vm: &ViewModel, (name, role): &Key) -> Option<KeyboardInteractivity> {
+    // A card that asks for a password shares the keyboard with nothing.
+    let asks = vm.auth.as_ref().is_some_and(|a| a.open);
     let open = match role {
+        Role::Auth => asks,
+        Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Tray(_) if asks => false,
         Role::Side(side) => {
             let v = vm.sides.get(&(name.clone(), *side))?;
             if v.open && v.typing {
@@ -1220,8 +1233,11 @@ impl App {
                 tracing::info!("hyprshellctl session: {}", action.name());
                 self.session(action, false)
             }
-            Message::Key(id, event) => {
+            Message::Key(id, Pressed(event)) => {
                 let event = self.down.mark(event);
+                if let Some((_, Role::Auth)) = self.names.get(&id) {
+                    return auth_key(event).map_or_else(Task::none, |hand| self.update(Message::PolkitHand(hand)));
+                }
                 if let (Some((_, Role::Side(Side::Right))), Some(key)) = (self.names.get(&id), agenda_key(&event)) {
                     let order = self.state.agenda_key(key);
                     return self.obey(order);
@@ -1524,17 +1540,17 @@ impl App {
             }
             Message::PolkitDoor(door) => {
                 if door.is_none() {
-                    self.state.polkit.lost();
+                    self.state.polkit_lost();
                 }
                 self.polkit = door;
                 self.reconcile()
             }
-            Message::Polkit(event) => {
-                let orders = self.state.polkit.take(event);
+            Message::Polkit(event, focused) => {
+                let orders = self.state.polkit_take(event, focused.as_deref());
                 self.polkit_obey(orders)
             }
             Message::PolkitHand(hand) => {
-                let orders = self.state.polkit.hand(hand);
+                let orders = self.state.polkit_hand(hand);
                 self.polkit_obey(orders)
             }
             Message::NotesServer(server) => {
@@ -2543,8 +2559,6 @@ impl App {
             .fold(Task::none(), Task::chain)
     }
 
-    /// Re-derive the view-model and turn the difference into surface actions:
-    /// open, close, re-layout, or redraw exactly the surfaces that changed.
     /// The helper and polkit hear what the state decided.
     fn polkit_obey(&mut self, orders: Vec<polkit::Order>) -> Task<Message> {
         if let Some(door) = &self.polkit {
@@ -2553,6 +2567,8 @@ impl App {
         self.reconcile()
     }
 
+    /// Re-derive the view-model and turn the difference into surface actions:
+    /// open, close, re-layout, or redraw exactly the surfaces that changed.
     fn reconcile(&mut self) -> Task<Message> {
         // Their pictures are freed with them.
         if self.state.snip.as_ref().is_none_or(|s| !s.is_picking()) {
@@ -2563,12 +2579,6 @@ impl App {
             orders.send(programs::Order::Close);
         }
         let mut new = self.state.view_model();
-        // An agent that may show no card is none: polkit hears a dismissal
-        // for what waits, and the next agent of the session gets the rest.
-        if !new.polkit && self.polkit.take().is_some() {
-            self.state.polkit.lost();
-            new.auth = None;
-        }
         // What was down goes up with it.
         if new.osk.is_none() {
             self.osk = None;
@@ -2618,7 +2628,7 @@ impl App {
                                 Role::Wall => Layer::Background,
                                 Role::Edge | Role::Bar | Role::Readout(_) => Layer::Top,
                                 // The tray's sheets lie where the control menu may be, and over it.
-                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) => Layer::Overlay,
+                                Role::Away | Role::Tray(_) | Role::Side(_) | Role::Run | Role::Quit | Role::Game | Role::Toasts | Role::Snip | Role::Snipped | Role::Corner(..) | Role::Auth => Layer::Overlay,
                             },
                             anchor: place.anchor,
                             exclusive_zone: Some(place.zone),
@@ -2628,7 +2638,7 @@ impl App {
                             // Empty input region: the pointer never enters,
                             // so mouse motion never wakes the loop. The bar
                             // and run take it where they hold a `Hit`.
-                            events_transparent: !matches!(key.1, Role::Side(_) | Role::Quit),
+                            events_transparent: !matches!(key.1, Role::Side(_) | Role::Quit | Role::Auth),
                             namespace: Some(NAMESPACE.to_string()),
                             ..Default::default()
                         },
@@ -2650,7 +2660,7 @@ impl App {
                         let (was, is) = (was != gone, is != gone);
                         // Run and the game menu tell their own region; see
                         // `run::view` and `game::view`.
-                        if was != is && matches!(key.1, Role::Side(_) | Role::Quit) {
+                        if was != is && matches!(key.1, Role::Side(_) | Role::Quit | Role::Auth) {
                             let callback = iced_exwlshell::actions::RegionActionCB::new(move |region: &mut iced_exwlshell::actions::InputRegion| {
                                 if is {
                                     let _ = region.add(0, 0, i32::MAX, i32::MAX);
@@ -2745,6 +2755,7 @@ impl App {
             }),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
+            Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),
             Role::Snip | Role::Snipped => self.vm.snips.get(name).map(|v| snip::view(v, self.frozen.get(name), Message::SnipStop)),
             Role::Game => self.vm.game.as_ref().map(|g| game::view(g, Message::GamePointer, Message::GameFilter)),
             Role::Toasts => self.vm.toasts.as_ref().map(|t| toasts::view(t, Message::NoteClick, Message::NotePointer)),
@@ -2770,7 +2781,7 @@ impl App {
             iced::event::listen_with(|event, _, id| {
                 use iced::{Event, keyboard::Event as K, window::Event as W};
                 matches!(event, Event::Keyboard(K::KeyPressed { .. } | K::KeyReleased { .. }) | Event::Window(W::Focused | W::Unfocused))
-                    .then_some(Message::Key(id, event))
+                    .then_some(Message::Key(id, Pressed(event)))
             }),
             match self.state.side_open(Side::Left) {
                 true => iced::event::listen_with(|event, status, id| match event {
@@ -2828,10 +2839,7 @@ impl App {
                 true => subscriptions::tray(),
                 false => Subscription::none(),
             },
-            match self.vm.polkit {
-                true => subscriptions::polkit(self.polkit_attempt),
-                false => Subscription::none(),
-            },
+            subscriptions::polkit(self.polkit_attempt),
             Subscription::batch(self.vm.media.iter().flat_map(|m| m.wanted.clone()).map(subscriptions::cover)),
             match self.vm.power {
                 true => subscriptions::power(),
@@ -2906,9 +2914,38 @@ const COPIED: Duration = Duration::from_millis(1200);
 fn keyboard(role: Role) -> KeyboardInteractivity {
     match role {
         // Run and ask are for typing. Control takes keys only once it is clicked.
-        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) => KeyboardInteractivity::Exclusive,
+        Role::Run | Role::Side(Side::Left) | Role::Quit | Role::Game | Role::Snip | Role::Tray(true) | Role::Auth => KeyboardInteractivity::Exclusive,
         Role::Side(Side::Right) => KeyboardInteractivity::OnDemand,
         _ => KeyboardInteractivity::None,
+    }
+}
+
+/// A key or a change of focus. Not printed: it may be a letter of a password.
+#[derive(Clone)]
+pub struct Pressed(iced::Event);
+
+impl std::fmt::Debug for Pressed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Pressed")
+    }
+}
+
+/// The keys of the permission card. A held key goes on typing, but only a new
+/// press sends or cancels.
+fn auth_key(event: iced::Event) -> Option<polkit::Hand> {
+    use iced::keyboard::{Event::KeyPressed, Key, key::Named};
+    if let iced::Event::Keyboard(KeyPressed { key: Key::Named(named @ (Named::Escape | Named::Enter | Named::Tab)), repeat, .. }) = &event {
+        return (!repeat).then_some(match named {
+            Named::Escape => polkit::Hand::Cancel,
+            Named::Enter => polkit::Hand::Submit,
+            _ => polkit::Hand::Next,
+        });
+    }
+    match lock::stroke(event)? {
+        lock::Stroke::Text(text) => Some(polkit::Hand::Text(text)),
+        lock::Stroke::Backspace => Some(polkit::Hand::Backspace),
+        lock::Stroke::Clear => Some(polkit::Hand::Clear),
+        lock::Stroke::Enter | lock::Stroke::Caps => None,
     }
 }
 
@@ -3359,6 +3396,28 @@ mod tests {
 
     fn named(name: key::Named) -> Key {
         Key::Named(name)
+    }
+
+    #[test]
+    fn a_letter_for_the_permission_card_is_in_no_printout() {
+        use iced::{Event, keyboard};
+        let typed = |letter: &str| match key(Key::Character(letter.into()), false) {
+            Event::Keyboard(KeyPressed { key, modified_key, physical_key, location, modifiers, repeat, .. }) => {
+                Event::Keyboard(KeyPressed { key, modified_key, physical_key, location, modifiers, repeat, text: Some(letter.into()) })
+            }
+            other => other,
+        };
+        let hand = auth_key(typed("ß")).unwrap();
+        assert!(matches!(&hand, polkit::Hand::Text(text) if text.0 == "ß"));
+        let printed = format!("{:?} {:?}", Message::Key(window::Id::unique(), Pressed(typed("ß"))), Message::PolkitHand(hand));
+        assert!(!printed.contains('ß'), "{printed}");
+        // Held down, enter and esc act once; ctrl u is no letter.
+        let named = |name, repeat| auth_key(key(Key::Named(name), repeat));
+        assert_eq!(named(keyboard::key::Named::Escape, false), Some(polkit::Hand::Cancel));
+        assert_eq!(named(keyboard::key::Named::Enter, false), Some(polkit::Hand::Submit));
+        assert_eq!(named(keyboard::key::Named::Tab, false), Some(polkit::Hand::Next));
+        assert_eq!((named(keyboard::key::Named::Escape, true), named(keyboard::key::Named::Enter, true)), (None, None));
+        assert_eq!(named(keyboard::key::Named::Backspace, true), Some(polkit::Hand::Backspace));
     }
 
     #[test]

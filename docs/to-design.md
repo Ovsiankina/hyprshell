@@ -465,7 +465,6 @@ Nothing of this is drawn yet.
 |---|---|---|
 | [a](#a-volume-and-light-popup) | volume and light popup | `specs/levels.md` |
 | [b](#b-media-popup) | media popup | `specs/bar-popups.md` |
-| [c](#c-the-password-card-polkit) | password card (polkit) | `specs/permission.md` |
 | [g](#g-wallpaper-picker) | wallpaper picker | `specs/wallpaper-menu.md` |
 | [h](#h-on-screen-keyboard) | on-screen keyboard | `specs/keyboard.md` |
 | [k](#k-pomodoro-page) | pomodoro page | `specs/agenda.md` |
@@ -578,71 +577,6 @@ hyprshell yet. The middle button (play or pause) and the right one (next) work.
   `hyprshell-core/src/media/view.rs`; `ViewModel::media`;
   `Message::MediaDo(Some(key), media::Do)`. The step per second and the covers
   start with the switch.
-
-## c. The password card (polkit)
-
-- **Design:** `specs/permission.md`: hangs from the top edge, three parts.
-- **Differs, or is not said:**
-  - it counts the tries and goes after the last one; the core asks for as long as
-    PAM does, and has no count. The lock reads one from faillock
-    (`hyprshell-core/src/lock/faillock.rs`);
-  - each letter is a shape, as on the lock screen: the length is there (`typed`),
-    the shapes are the lock's;
-  - a request waits while the screen is locked: not built;
-  - it names the program and its parent, the core has one of them.
-  - **The design has no place yet for:** another user to choose; a second question,
-    or one whose answer may be read (a one-time code); a remark of PAM such as
-    `place your finger`; a helper that does not work. They can happen.
-
-A program asks for root, and this card asks you for the password. Quickshell is
-that agent today. **The most important one on this list:** without it Quickshell
-cannot go.
-
-- **Shows:**
-  - the sentence of the action, in the session's language, up to 300
-    characters: ``Authentication is needed to run `/usr/bin/true' as the super
-    user``. With a long path it takes several lines;
-  - the action's id, up to 200 characters without a blank, so it cannot wrap at
-    a word: `org.freedesktop.policykit.exec`;
-  - an icon's name, often empty;
-  - the program that asks, at most 15 characters, or none. For `pkexec` it is
-    what started it (`zsh`), not what will run;
-  - the users that may answer: at least one, here likely one or two, up to 64
-    characters each, and which is chosen;
-  - what is asked for, usually `Password`, up to 200 characters, and whether the
-    typed text may be read or must be hidden;
-  - how many characters are typed;
-  - an error: empty, `authentication failed`, or a sentence up to 200 characters
-    such as `The account is locked due to 3 failed logins. (10 minutes left to
-    unlock)`;
-  - a remark, mostly empty, up to 200 characters (`place your finger ...`);
-  - whether it is working, and how many more requests wait (usually 0).
-- **Lets you:** type; send (Quickshell: enter and an ok button; an empty answer is
-  sent too); cancel (Esc and a button); choose another user, which starts over
-  and empties the field (Quickshell cannot).
-- **States:** just arrived, nothing asked yet (milliseconds, or as long as a
-  fingerprint reader waits); asking; checking (the field is empty; about 2 s
-  after a wrong password); wrong, and asking again, without a limit; a second
-  question after the first, such as a one-time code, perhaps readable; several
-  programs at once (one card, then the next); the program gave up (the card goes);
-  the check itself is broken (the card goes and **nothing says why**: do you want
-  a word for it?).
-- **Limits:** the error and the remark must have a place that is always there,
-  even when empty, or the field loses the keyboard when they come. The texts come
-  as polkit and PAM write them, with capitals and in your language: decide about
-  lowercase. It cannot lie over the lock screen, and should not. While it is
-  there nothing else may take the keyboard. It should show even while the shell
-  is hidden, or a request waits unseen.
-- **Lives:** `overlay`, exclusive keyboard from the first frame. Which monitor is
-  open: run and quit take the focused one.
-- **Nearest part:** the quit menu's card (`reference/geometry/quit.txt`), or the
-  password plate of your lock screen.
-- **Ready:** `PolkitView`, `Prompt`, `Hand` in `hyprshell-core/src/polkit/mod.rs`,
-  `ViewModel::auth`, `State::polkit.typed()` for the field,
-  `Message::PolkitHand`. The switch is `answers_polkit()` in `view.rs`; it must
-  not be turned on without the card. Missing: a role, its place in `places()`,
-  the widget. The first real password goes through it that day: it was only tried
-  with stand-ins.
 
 ## g. Wallpaper picker
 

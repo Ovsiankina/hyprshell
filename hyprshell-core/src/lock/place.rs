@@ -3,7 +3,7 @@
 //! (`docs/design/lock/HOWTO.md`, "What is on screen"; `source/lock.css` and
 //! `tick()` in `lock.js` for the rest). Whole pixels, so nothing is blurred.
 
-use super::PITCH;
+use crate::shapes::PITCH;
 
 pub const RAIL: f32 = 20.0;
 /// The gap in the column that holds the title, and the date's line.
@@ -63,19 +63,10 @@ pub fn place(w: f32, h: f32, cells: usize, player: bool, field: bool) -> Place {
     Place { lx, lw, right, top: (h * 0.096).round(), pitch, cols, password, player, mode, shrink, fit }
 }
 
-/// How far the row of `n` shapes is moved when `fit` of them fit.
-pub fn shift(n: usize, fit: usize) -> f32 {
-    -(n.saturating_sub(fit) as f32) * PITCH
-}
-
-/// Where the caret stands, from the first place of the row.
-pub fn caret(n: usize, fit: usize) -> f32 {
-    if n == 0 { 0.0 } else { n.min(fit) as f32 * PITCH + 1.0 }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shapes::{caret, shift};
 
     fn near(a: f32, b: f32) -> bool {
         (a - b).abs() <= 0.5

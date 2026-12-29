@@ -8,6 +8,7 @@ use crate::little::Secret;
 
 /// The typed password. It is not printed, not cloned, never grows into a new
 /// buffer, and is overwritten when it goes.
+#[derive(PartialEq)]
 pub struct Password(Secret);
 
 impl Password {
@@ -34,6 +35,16 @@ impl Password {
 
     pub fn is_empty(&self) -> bool {
         self.0.0.is_empty()
+    }
+
+    /// How many letters.
+    pub fn letters(&self) -> usize {
+        self.0.0.chars().count()
+    }
+
+    /// The whole of it, for the one it is sent to. The field is empty then.
+    pub fn take(&mut self) -> Secret {
+        std::mem::replace(&mut self.0, room())
     }
 
     /// For the authenticator alone.
@@ -69,8 +80,12 @@ impl Secret {
 
 impl Default for Password {
     fn default() -> Self {
-        Password(Secret(String::with_capacity(Self::ROOM)))
+        Password(room())
     }
+}
+
+fn room() -> Secret {
+    Secret(String::with_capacity(Password::ROOM))
 }
 
 impl Drop for Password {

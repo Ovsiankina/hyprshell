@@ -11,16 +11,17 @@ use super::{Message, Stroke};
 use crate::bar::trace;
 use crate::face::Face;
 use crate::freeze::{Freeze, Frozen};
-use crate::lettering::{caption, chip, faded, faded_rgba, icon, ink, known_width, small, words};
+use crate::lettering::{caption, chip, faded, icon, known_width, small, words};
 use crate::options;
 use crate::plate::Plate;
 use crate::quads::{Quads, Shape};
+use crate::shapes::{self, slab, tinted};
 use crate::swirl::Swirl;
 use hyprshell_core::config::SwirlMode;
 use hyprshell_core::cut::{End, Kind};
 use hyprshell_core::lock::place::{self, BEAT_PITCH, CELL_GAP, MODE, NOTCH, PASSWORD, PLAYER, Place, RAIL};
 use hyprshell_core::lock::readings::{Reading, Vitals};
-use hyprshell_core::lock::{Glitch, LockView, ShapeView, Sheet};
+use hyprshell_core::lock::{LockView, Sheet};
 use hyprshell_core::mark::MARGIN;
 use hyprshell_core::media::{Do, Playback, PlayerView};
 use hyprshell_core::snip::Rect;
@@ -30,7 +31,7 @@ use hyprshell_core::{Rgba, dots};
 use iced::alignment::Horizontal;
 use iced::font::{Family, Weight};
 use iced::widget::{Space, column, container, image, pin, row, shader, stack, svg};
-use iced::{Color, ContentFit, Element, Font, Length, Padding, Rectangle, Size};
+use iced::{ContentFit, Element, Font, Length, Padding, Rectangle, Size};
 use std::sync::{Arc, LazyLock, Mutex};
 
 /// What plays, as the player's plate shows it.
@@ -71,27 +72,12 @@ const COVER_UNITS: f32 = 60.0;
 const COVER: f32 = 92.0;
 /// Slate Grid at 30px sits 1px lower in iced than in the browser.
 const RAISE: f32 = 1.0;
-/// A shape, and how far a copy of it may lie beside it.
-const SHAPE: f32 = 40.0;
-const BESIDE: f32 = 20.0;
 /// The two slits of a plate: 3 wide, 13 and 25 from the rail.
 const SLITS: [[f32; 2]; 2] = [[10.0, 3.0], [22.0, 3.0]];
 /// The lock's own dot field.
 const FIELD: [&str; 5] = [r"....\.o.o\..o", r".....oo/..o.o", r"....o/o/.....", r"o.\./...o....", r"...o.o......."];
 const CONTRAST: &[u8] = include_bytes!("../../assets/icons/contrast.svg");
 
-macro_rules! shapes {
-    ($($name:literal),*) => {
-        [$(($name, include_bytes!(concat!("../../assets/shapes/", $name, ".svg")).as_slice())),*]
-    };
-}
-static SHAPES: LazyLock<Vec<(&'static str, svg::Handle)>> = LazyLock::new(|| {
-    let files: [(&str, &[u8]); 20] = shapes![
-        "blob", "splat", "puddle", "drip", "bean", "pair", "trio", "clover", "petal", "slab", "leaf", "tri", "kite", "hex", "star",
-        "burst", "arch", "pill", "step", "cross"
-    ];
-    files.into_iter().map(|(name, bytes)| (name, svg::Handle::from_memory(bytes))).collect()
-});
 /// The player's two arrows: the shell's icons with the lock's heavier line.
 static ARROWS: LazyLock<[svg::Handle; 2]> = LazyLock::new(|| {
     let heavy = |bytes: &[u8]| svg::Handle::from_memory(String::from_utf8_lossy(bytes).replace("stroke-width=\"1.5\"", "stroke-width=\"2.4\"").into_bytes());
@@ -119,46 +105,8 @@ fn clock(time: &str, pitch: f64) -> Picture {
     }
 }
 
-fn slab(color: Rgba, w: f32, h: f32) -> Quads {
-    let shape: Shape = (Rectangle::with_size(Size::new(w, h)), 0.0, ink(color));
-    Quads { size: Size::new(w, h), shapes: vec![shape] }
-}
-
-fn tinted<'a>(handle: svg::Handle, w: f32, h: f32, color: Color) -> svg::Svg<'a> {
-    // The filter takes the color and leaves its alpha.
-    svg(handle).width(w).height(h).opacity(color.a).style(move |_, _| svg::Style { color: Some(color) })
-}
-
 fn bold() -> Font {
     Font { family: Family::Name(type_::TEXT), weight: Weight::Semibold, ..Font::DEFAULT }
-}
-
-/// One shape in one held frame: itself, with a red and a cyan copy beside it
-/// under it, all three cut to one band. It takes `SHAPE + 2 * BESIDE` across.
-fn shape<'a>(one: &ShapeView, p: &Palette, alpha: f32) -> Element<'a, Message> {
-    let Some(handle) = SHAPES.iter().find(|(n, _)| *n == one.name).map(|(_, h)| h.clone()) else { return Space::new().into() };
-    let Glitch { red, cyan, top, bottom } = one.glitch;
-    let (cut, band) = ((SHAPE * top).round(), (SHAPE * (1.0 - top - bottom)).round().max(0.0));
-    let copy = |color: Rgba, by: f32| pin(tinted(handle.clone(), SHAPE, SHAPE, faded(color, alpha))).x(BESIDE + by).y(-cut);
-    let mut all = stack![Space::new().width(SHAPE + 2.0 * BESIDE).height(band)];
-    if cyan != 0.0 {
-        all = all.push(copy(p.glitch_cyan, cyan));
-    }
-    if red != 0.0 {
-        all = all.push(copy(p.glitch_red, red));
-    }
-    // The shape itself is the last layer, and it is never empty.
-    let all = all.push(copy(p.accent_fill, 0.0));
-    pin(container(all).width(SHAPE + 2.0 * BESIDE).height(band).clip(true)).y(cut).into()
-}
-
-/// The row of shapes, from `BESIDE` left of its first place.
-fn shapes<'a>(all: &[ShapeView], shift: f32, p: &Palette, alpha: f32) -> iced::widget::Stack<'a, Message> {
-    let mut row = stack![Space::new().width(Length::Fill).height(SHAPE)];
-    for one in all {
-        row = row.push(pin(shape(one, p, alpha)).x(one.x + shift));
-    }
-    row
 }
 
 /// One reading: its name and its value, its heartbeat, a line below.
@@ -369,23 +317,15 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     let floor = (h * 0.44).round();
     let content = |i: usize| (1.0 - a.content[i], a.content[i]);
     let password_w = PASSWORD.0 - pl.shrink;
-    let n = v.shapes.len();
     let (field_alpha, field_drop) = content(0);
-    let mut letters = stack![Space::new().width(Length::Fill).height(64.0)];
-    if v.shapes.is_empty() && v.broken.is_empty() {
-        letters = letters.push(pin(words(v.placeholder.to_string(), type_::DOTS, type_::QUIET, faded(p.ink_2, field_alpha))).x(18.0).y(12.0));
-    }
-    letters = letters.push(pin(shapes(&v.shapes, place::shift(n, pl.fit), p, field_alpha)).x(6.0 - BESIDE).y(12.0));
-    if v.caret {
-        letters = letters.push(pin(slab(faded_rgba(p.accent, field_alpha), 3.0, 38.0)).x(6.0 + place::caret(n, pl.fit)).y(13.0));
-    }
-    // The last layer of a clipped part is never empty (iced 0.14 `Stack::merge`).
-    letters = letters.push(slab(Rgba { a: 0.0, ..p.plate }, 1.0, 1.0));
+    // Cut 6px into the field, so a row that was shifted ends there.
+    let field_w = 666.0 - pl.shrink;
+    let placeholder = Some(v.placeholder).filter(|_| v.shapes.is_empty() && v.broken.is_empty());
+    let letters = shapes::field(&v.shapes, pl.fit, placeholder, v.caret, field_w, p, field_alpha);
     let unlock = word("unlock", type_::MENU, 12.0, 30, Message::Stroke(Stroke::Enter), p, (field_alpha, field_drop));
     let password = stack![
         plate(20, (password_w, PASSWORD.1), p),
-        // Cut 6px into the field, so a row that was shifted ends there.
-        pin(container(letters).width(666.0 - pl.shrink).height(64.0).clip(true)).x(38.0).y(16.0 - 14.0 * field_drop),
+        pin(letters).x(38.0).y(16.0 - 14.0 * field_drop),
         pin(container(unlock).width(password_w - 20.0).align_x(Horizontal::Right)).y(26.0 - RAISE),
     ];
     let (mode_alpha, mode_drop) = content(4);
@@ -423,13 +363,7 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
     hang = hang.push(slab(Rgba { a: 0.0, ..p.plate }, 1.0, 1.0));
 
     // Shapes that break up do so where they stood: nothing here moves.
-    let broken: Element<'a, Message> = match v.broken.is_empty() || !s.field {
-        true => Space::new().into(),
-        false => {
-            let row = shapes(&v.broken, place::shift(v.broken.len(), pl.fit), p, 1.0);
-            container(pin(row).x(6.0 - BESIDE).y(12.0)).width(666.0 - pl.shrink).height(64.0).clip(true).into()
-        }
-    };
+    let broken: Element<'a, Message> = if s.field { shapes::broken(&v.broken, pl.fit, field_w, p) } else { Space::new().into() };
 
     let mut all = stack![
         still,

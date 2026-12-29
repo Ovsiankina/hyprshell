@@ -2377,6 +2377,68 @@ ask say of its look and of `/save`.
   arrows, enter and, for the models, 1 to 4; `find a chat` takes the keyboard.
 - **Closed again:** 54 threads against 53 (iced's pool), no child, the CPU as before.
 
+## The permission card: facts verified (2026-12-29)
+
+The card of `docs/design/specs/permission.md`, and with it the shell is the
+session's polkit agent. Seen on the bench's H1 beside `permission-day.png` and
+`permission-night.png`, at scale 1.25 and six times slower, typed at with `wtype`,
+clicked with `wlpointer`. **Only ever against stand-ins: a made-up authority on a
+private bus, a made-up helper whose password is `right`. The real polkit, its
+helper and PAM were never asked.** What "The polkit agent, without its card"
+says about the switch, tries without a limit and `State::polkit.typed()` is
+history: `answers_polkit` is gone, the subscription always runs.
+
+- **Files:** `hyprshell-core/src/polkit/card.rs` has the card's state, motion and
+  `AuthView`; `hyprshell/src/permission.rs` draws it (`Role::Auth`, `overlay`, the
+  whole output, exclusive keyboard). `hyprshell-core/src/shapes.rs` (`Row`) and
+  `hyprshell/src/shapes.rs` (`field`, `broken`, `fit`) are the shapes of a
+  password, for the card and the lock. `quads::flare` draws the hollow corners
+  beside what hangs from an edge, for the card and run.
+- **Against the reference:** name, `from`, wish, action, letter and the three plates
+  lie on it to the pixel; the last row of shapes ends 1px beyond. The lock, in the
+  preview of a build before and one after its shapes moved, looks the same.
+- **What is typed** goes from the key event into a `Secret`, then into a
+  `Password` that is overwritten when it goes. No text field of iced is used:
+  those copy the string with every key. `Message::Key` holds a `Pressed`, which
+  prints as `Pressed`. The view has a length. Five tests hold that, and each
+  failed when the printing was broken on purpose. Nothing typed on the bench was
+  in the shell's debug log.
+- **Three tries for one request,** over all its identities, and fewer when
+  faillock's record says so (`faillock::left`, read only). After the last one the
+  card goes and polkit gets `Failed`. A cancel gets `Cancelled`.
+- **The name is the parent of the process that asks, `from` is that process,** out
+  of `/proc`. A name that cannot be read is left out, and so is pid 1.
+- **Tab, or a click on the line with the action, takes the next identity.** The
+  design has no control for it, so nothing more is drawn: the line lights up under
+  the pointer when there is more than one.
+- **Letters typed before the helper asks are kept,** and enter waits for the
+  question. While it checks nothing is taken. An empty field sends nothing.
+- **The keyboard is the card's alone.** It closes run, ask, quit, game and snip as
+  they close each other; the control menu stays and only listens. None of them
+  opens while the card is there. After it, letters went back to the window.
+- **It shows over a hidden shell,** and moves to another monitor when its own goes,
+  with what was typed.
+- **A request that comes while the screen is locked** maps the card under the lock.
+  The lock got its password, and after it opened the card had the keyboard.
+- **A plate goes where the one above it goes.** With the prototype's numbers alone
+  the plates hang in the air for the first 90 ms, and on the way out the
+  password's plate stays at y 74 after the frame has left and then vanishes.
+  Durations and delays are the design's.
+- **The shapes that break up stay where they were** while their plate leaves:
+  `specs/shapes.md` asks for a layer that no panel moves.
+- **Rectangles side by side show seams at 1.25.** The bars of `flare` therefore all
+  reach in to the side. Run had the same seams.
+- **No helper is left:** after allow, cancel, a withdrawn request, three misses and
+  `kill -9` on the shell with one waiting. The two threads of the agent stay for
+  as long as the shell runs, and block.
+- **At rest the card asks for no frame:** 160 lines of `hyprshell::gpu` in 5 s with
+  it open, 164 without, all of them the bars' heartbeats (`still`).
+- **For the bench:** `examples/polkit_bench.rs` also takes `as UID...`, `pid PID` and
+  `action ID`. It keeps the first agent: say `free` before a second shell starts.
+- **For the on-screen keyboard:** the card dims whatever was mapped before it. Map
+  the keyboard after the card (`Role::Auth` comes and goes with `vm.auth`), and
+  let its keys arrive as ordinary key events.
+
 ## What did not work, and the workarounds (POC build, 2026-09-25)
 
 - `iced_layershell` no longer exists at a current version; the crate is

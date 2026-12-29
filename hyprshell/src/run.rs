@@ -8,7 +8,7 @@
 use crate::hit::Hit;
 use crate::options::NOTCH;
 use crate::plate::Plate;
-use crate::quads::{Quads, Shape};
+use crate::quads::{Quads, Shape, flare};
 use crate::swirl::Swirl;
 use hyprshell_core::Rgba;
 use hyprshell_core::apps::Row;
@@ -202,15 +202,8 @@ fn previews<'a, Message: Clone + 'a>(v: &RunView, r: &PreviewsView, pictures: &P
     let big = [size::CORNER_X, size::CORNER_Y];
     // The bar flares out into the plate: a strip as wide as the bar, and a
     // hollow corner on each side of it, one column of pixels at a time.
-    let (rx, ry) = (size::CORNER_X, size::CORNER_Y);
     let mut join: Vec<Shape> = vec![(Rectangle { x: BAR_X, y: 0.0, width: BAR_W, height: JOIN + 1.0 }, 0.0, ink(p.plate, 1.0))];
-    for step in 0..rx as usize {
-        let x = step as f32 + 0.5;
-        let hollow = ry * (1.0 - (x / rx).powi(2)).sqrt();
-        for left in [BAR_X - rx + step as f32, BAR_X + BAR_W + rx - 1.0 - step as f32] {
-            join.push((Rectangle { x: left, y: hollow, width: 1.0, height: JOIN + 1.0 - hollow }, 0.0, ink(p.plate, 1.0)));
-        }
-    }
+    join.extend(flare(BAR_X, BAR_X + BAR_W, JOIN + 1.0, ink(p.plate, 1.0)));
     let mut layers = stack![
         Space::new().width(W).height(JOIN + ROW_H),
         pin(shader(plate(1, p.plate, [big; 4])).width(W).height(ROW_H)).y(JOIN),

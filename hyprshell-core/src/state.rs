@@ -18,7 +18,7 @@ use crate::game::{Around, Game, Kept, Tool};
 use crate::hypr;
 use crate::media::Playing;
 use crate::osk::Osk;
-use crate::polkit::Polkit;
+use crate::polkit::{self, Polkit};
 use crate::tray::{Pop, Tray};
 use crate::notify::{Limits, Note, Notes, Signal};
 use crate::motion::{LINEAR, Pace, SLOW, Tween};
@@ -169,9 +169,11 @@ pub struct State {
     pub tray_pop: Option<Pop>,
     /// The monitor and the program a hand asked for its menu.
     pub(crate) tray_asked: Option<(String, String)>,
-    /// The requests polkit waits for an answer to. Empty while the shell is
-    /// no agent: see [`crate::polkit`].
-    pub polkit: Polkit,
+    /// The requests polkit waits for an answer to: see [`crate::polkit`].
+    /// Only [`State::polkit_take`] and [`State::polkit_hand`] change it.
+    pub(crate) polkit: Polkit,
+    /// The card that asks for the password, while it is open or leaving.
+    pub(crate) auth: Option<polkit::Card>,
     /// The on-screen keyboard, while it is open: see [`crate::osk`].
     pub osk: Option<Osk>,
     /// The readout above a vital, while one is open.
@@ -244,6 +246,8 @@ pub enum Keys {
     Control,
     /// The tray's list, or the menu of one of its programs.
     Tray,
+    /// The permission card. Nothing takes the keyboard from it.
+    Auth,
 }
 
 /// A mark comes once its panel stands.
@@ -331,6 +335,7 @@ impl State {
             tray_pop: None,
             tray_asked: None,
             polkit: Polkit::default(),
+            auth: None,
             osk: None,
             readout: None,
             weather: None,
@@ -358,6 +363,16 @@ impl State {
             snip.settle(now, pace);
         }
         self.snip.take_if(|s| s.gone(now));
+        self.auth.take_if(|c| c.gone(now));
+        if let Some(card) = &mut self.auth {
+            card.advance(now);
+        }
+    }
+
+    /// Whether something that takes the keyboard may open on this monitor.
+    /// Not over a card that asks for a password.
+    fn may_open(&self, output: &str) -> bool {
+        self.visible && self.monitors.contains_key(output) && !self.auth_open()
     }
 
     /// The one rule for the keyboard: whoever takes it closes the others that
@@ -396,7 +411,7 @@ impl State {
     /// The screens were captured: show them, and pick from them. Not over
     /// one that is there already.
     pub fn open_snip(&mut self, kind: Kind, screens: Vec<Screen>, pointer: (i32, i32)) {
-        if screens.is_empty() || self.snip.is_some() {
+        if screens.is_empty() || self.snip.is_some() || self.auth_open() {
             return;
         }
         let tip = Duration::from_millis(self.config.snip.tip_ms.into());
@@ -467,6 +482,8 @@ impl State {
     /// Also called when a known monitor changes its mode or scale.
     pub fn monitor_added(&mut self, name: &str, size: (u32, u32)) {
         self.monitors.entry(name.to_string()).or_default().size = size;
+        // A request may have come while there was no monitor.
+        self.show_auth(None);
         self.with_game(|_, _| ());
     }
 
@@ -483,6 +500,10 @@ impl State {
         // The frames no longer fit the outputs. A recorder ends by itself.
         self.snip.take_if(|s| !s.is_recording() && s.holds(name));
         self.game.take_if(|g| g.output == name);
+        // The program still waits: the card moves to another monitor.
+        if self.auth.take_if(|c| c.output == name).is_some() {
+            self.show_auth(None);
+        }
         self.hush_notes();
     }
 
@@ -509,7 +530,7 @@ impl State {
     /// Open the game menu on a monitor. What is pinned on another one comes
     /// along. An unknown monitor gets none.
     pub fn open_game(&mut self, output: &str) {
-        let Some(monitor) = self.monitors.get(output).copied().filter(|_| self.visible) else { return };
+        let Some(monitor) = self.monitors.get(output).copied().filter(|_| self.may_open(output)) else { return };
         self.take_keyboard(Keys::Game);
         self.game = Some(match self.game.take() {
             Some(game) if game.output == output => game,
@@ -535,7 +556,7 @@ impl State {
     /// Open the quit menu on a monitor, or turn a leaving one around. An
     /// unknown monitor gets none.
     pub fn open_quit(&mut self, output: &str) {
-        if !self.visible || !self.monitors.contains_key(output) {
+        if !self.may_open(output) {
             return;
         }
         self.take_keyboard(Keys::Quit);
@@ -592,7 +613,7 @@ impl State {
     /// Open a side panel on a monitor, or turn a leaving one around. An
     /// unknown monitor gets none.
     pub fn open_side(&mut self, side: Side, output: &str) {
-        if !self.visible || !self.monitors.contains_key(output) {
+        if !self.may_open(output) {
             return;
         }
         self.close_pops(|_| true);
@@ -748,7 +769,7 @@ impl State {
     /// Open run on the focused monitor, or turn a leaving one around. The
     /// previews show the windows `j/clients` just reported.
     pub fn open_run(&mut self, monitors: &[hypr::Monitor], clients: &[hypr::Client]) {
-        let Some(focused) = monitors.iter().find(|m| m.focused).filter(|m| self.visible && self.monitors.contains_key(&m.name)) else {
+        let Some(focused) = monitors.iter().find(|m| m.focused).filter(|m| self.may_open(&m.name)) else {
             return;
         };
         self.take_keyboard(Keys::Run);

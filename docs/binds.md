@@ -5,8 +5,9 @@ were that day. Nothing there was changed, and none of the lines below has run
 on the real session: the commands and the layer rule were tried in the nested
 test compositor, the edits to Quickshell were not tried at all.
 
-**Do not remove Quickshell yet.** It still asks for the password of programs
-that want root, and it draws the lock screen until section 5 is done and tried. The last
+**Do not remove Quickshell yet.** It draws the lock screen until section 5 is
+done and tried, and it asks for the password of programs that want root until
+you have tried hyprshell's card (step 5 of section 3). The last
 table lists everything that would be gone.
 
 ## 1. Install and start
@@ -195,7 +196,14 @@ Quickshell reads its files again when they are saved.
    nothing is lost: Quickshell shows them.
 4. **The menus**: comment out `RegionSelector {}` and `TranslationResult {}`, and `SidebarRight {}`, `SidebarLeft {}`,
    `Overlay {}` and `SessionScreen {}`, once their binds point to hyprshell.
-5. **Keep**: `Lock {}`, `Polkit {}`,
+5. **The permission card**: comment out `PanelLoader { component: Polkit {} }`
+   in the same file and let Quickshell read it again, then `hyprshellctl reload`:
+   a session has room for one agent. The log says
+   `polkit: this shell is the agent of session N`. While Quickshell still is the
+   agent it says `no polkit agent: ... An authentication agent already exists
+   for the given subject`, and nothing is lost: Quickshell asks. Then follow
+   "The permission card" in `review.md`: the first try has a safe order.
+6. **Keep**: `Lock {}`,
    `OnScreenDisplay {}`, `MediaControls {}`, `OnScreenKeyboard {}`,
    `Cheatsheet {}`, `WallpaperSelector {}`. `ScreenCorners {}` can go: without
    the side panels of step 4 its corners do nothing, and `[corners] enabled`
@@ -209,16 +217,8 @@ Quickshell reads its files again when they are saved.
   Quickshell's lock. Without Quickshell **the lid does not lock the screen and
   nothing says so**. Do section 5 first, and try `loginctl lock-session` after it.
 - **The polkit agent.** Without one, programs that ask for root fail without a
-  word. Quickshell is the agent today (`Polkit {}`) and stays it until
-  hyprshell's card is designed and built: the shell has everything of an agent
-  but the card, and does not register (`hyprshell-core/src/polkit`). A session
-  has room for one agent, so once the card exists: comment out
-  `PanelLoader { component: Polkit {} }` in the same file, let Quickshell read
-  it again, then `hyprshellctl reload`. The log then says
-  `polkit: this shell is the agent of session N`. While Quickshell still is the
-  agent it says `no polkit agent: ... An authentication agent already exists
-  for the given subject`, and nothing is lost: Quickshell asks. Try it with
-  `pkexec true`, and turn the line back on if no card comes.
+  word. Hyprshell is one now (step 5 above), and **its card has only ever asked
+  a stand-in**. If no card comes, turn Quickshell's line back on.
 - **The clipboard watchers** in `hyprland/execs.lua` call `qs ... ipc` after
   `cliphist store`. Leave out that second half.
 
@@ -233,7 +233,7 @@ when Quickshell goes.
 | Function | State |
 |---|---|
 | lock screen | `hyprshell lock`, section 5. It locks and unlocks with the finished look and motion, and **its password check has never run**: `docs/review.md` says how to try it. `hyprlock` is installed as the way back |
-| polkit agent | **Built, waiting for its design.** The shell can be the session's agent: it takes polkit's requests, asks PAM through polkit's own helper and answers (`hyprshell-core/src/polkit`), all of it tried against stand-ins only. It draws no card for the password, so it does not register and Quickshell's `Polkit {}` stays the agent |
+| polkit agent | works against stand-ins: the permission card asks for the password. **No real password ever went through it**: `docs/review.md` says how to try it. Quickshell's `Polkit {}` stays the agent until you take it out |
 | clipboard history, emoji | works: `;` and `:` in run. Built, waiting for its design: the preview of an image. `/superpaste 3` (or `3i` for images) and `/wipeclipboard` work in run |
 | OCR, OCR and translate, image search | work: `hyprshellctl ocr`, `ocr translate`, `snip search` (off until `[snip] search_host` names a host). Quickshell reads German with RapidOCR, which its script calls much better on game text; tesseract does it here unless `[ocr] reader` names a command, such as a copy of that script with `--ocr-only`. Built, waiting for its design: a card with the whole translation and the original |
 | volume and brightness popup | **Built, waiting for its design.** The keys and the wheel work (section 2); what a popup would say is known (`hyprshell-core/src/osd.rs`), and nothing shows it. While nothing does, keep Quickshell's `OnScreenDisplay {}`: it shows changes of the volume, not those `hyprshellctl light` makes |
