@@ -1095,6 +1095,12 @@ mod tests {
         assert!(!r.previews(ms(0)));
         assert_eq!((r.body.value(ms(0)), r.body.value(ms(110))), (OUT_TOP, 0.0));
         assert_eq!(r.act(Do::Enter, &apps(), ms(0)), Some(Action::Copy("😀".into())));
+        // Another colon is the glyphs of a Nerd Font, a page of them.
+        r.input("::md home", &apps(), ms(100));
+        assert_eq!((r.looks_in(EMOJI), r.page().len()), (true, PAGE));
+        assert_eq!(r.act(Do::Enter, &apps(), ms(100)), Some(Action::Copy("\u{f02dc}".into())));
+        r.look_in(CLIPS, &apps(), ms(100));
+        assert_eq!(r.text, ";md home");
         // What is typed stays when the place changes.
         r.input(":fire", &apps(), ms(200));
         r.look_in(CLIPS, &apps(), ms(200));

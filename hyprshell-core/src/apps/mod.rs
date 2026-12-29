@@ -9,6 +9,7 @@ pub mod emoji;
 pub mod entry;
 pub mod exec;
 pub mod icon;
+pub mod nerd;
 pub mod rank;
 pub mod slash;
 pub mod sum;
@@ -112,7 +113,8 @@ pub enum Row {
     /// The typed text and the address that searches the web for it.
     Search { text: String, url: String },
     /// Choosing it copies it. `note` says what else it is known as.
-    Emoji { emoji: Emoji, note: &'static str },
+    /// `nerd`: a glyph only a Nerd Font has.
+    Emoji { emoji: Emoji, note: &'static str, nerd: bool },
     /// Choosing it copies all of it.
     Clip(Clip),
     /// Nothing to choose: the place that was looked in, and why there is
@@ -123,6 +125,7 @@ pub enum Row {
 /// The first character of what is typed can say to look in one place only.
 /// These are Quickshell's: `>` apps, `=` a sum, `$` a command, `?` the web.
 pub const CLIPS: char = ';';
+/// Twice for the glyphs of a Nerd Font.
 pub const EMOJI: char = ':';
 
 /// The clipboard history as `clip::list` told it.
@@ -141,10 +144,14 @@ pub fn only(query: &str, apps: &[App], clips: Option<&Clips>, search: &str) -> O
         '=' => ("sum", sum(text).map(|value| Row::Sum(value.to_string())).into_iter().collect()),
         '$' => ("command", asked.then(|| Row::Command(text.to_string())).into_iter().collect()),
         '?' => ("web", asked.then(|| web(text, search)).into_iter().collect()),
+        EMOJI if text.starts_with(EMOJI) => {
+            let row = |emoji: Emoji| Row::Emoji { emoji, note: emoji.words, nerd: true };
+            ("nerd font", nerd::find(&text[1..]).into_iter().map(row).collect())
+        }
         EMOJI => {
             let row = |(emoji, by): (Emoji, Option<&'static str>)| {
                 let whole = Some(emoji.text).filter(|_| emoji.tile != emoji.text);
-                Row::Emoji { emoji, note: whole.or(by).unwrap_or(emoji.words) }
+                Row::Emoji { emoji, note: whole.or(by).unwrap_or(emoji.words), nerd: false }
             };
             ("emoji", emoji::find(text).into_iter().map(row).collect())
         }
@@ -326,13 +333,24 @@ mod tests {
     fn emoji_have_a_note_and_a_long_one_is_written_out() {
         let rows = |query: &str| only(query, &[], None, SEARCH).unwrap();
         let note = |query: &str, text: &str| rows(query).iter().find_map(|r| match r {
-            Row::Emoji { emoji, note } if emoji.text == text => Some(*note),
+            Row::Emoji { emoji, note, .. } if emoji.text == text => Some(*note),
             _ => None,
         });
         assert_eq!(note(":lol", "😂"), Some("lol"), "the keyword that found it");
         assert!(note(":fire", "🔥").is_some_and(|words| words.contains("hot")), "else all of them");
         assert_eq!(note(":shy", "👉👈"), Some("👉👈"));
         assert!(rows(":").len() > 1900);
+    }
+
+    #[test]
+    fn a_second_colon_looks_among_the_nerd_font_glyphs() {
+        let rows = |query: &str| only(query, &[], None, SEARCH).unwrap();
+        let Row::Emoji { emoji, note, nerd: true } = &rows("::md home")[0] else { panic!("no glyph") };
+        assert_eq!((emoji.text, emoji.name, *note), ("\u{f02dc}", "home", "md-home"));
+        assert!(rows("::").len() > 10_000);
+        assert!(rows("::").iter().all(|r| matches!(r, Row::Emoji { nerd: true, .. })));
+        assert!(rows(":home").iter().all(|r| matches!(r, Row::Emoji { nerd: false, .. })));
+        assert_eq!(rows("::no such glyph"), [Row::Nothing { place: "nerd font", why: "nothing found".into() }]);
     }
 
     #[test]

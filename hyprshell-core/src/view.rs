@@ -1625,6 +1625,8 @@ mod tests {
         let run = s.view_model().run.unwrap();
         assert_eq!((run.text.as_str(), run.previews), (":", None));
         assert_eq!(run.matches.unwrap().rows.len(), crate::run::PAGE, "not all of them");
+        s.run_input("::home");
+        assert_eq!(s.view_model().run.unwrap().matches.unwrap().rows.len(), crate::run::PAGE, "nor of the glyphs");
         s.run_input(":fire");
         s.turn_run(CLIPS);
         assert!(s.run_open() && s.run.as_mut().unwrap().wants_clips());
