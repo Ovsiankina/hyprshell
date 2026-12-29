@@ -405,9 +405,10 @@ mod tests {
         // A bar that hides by itself keeps the programs' icons.
         let mut s = state();
         s.config.bar.autohide = true;
-        s.settle_bars();
-        s.now += std::time::Duration::from_secs(1);
-        s.settle_bars();
+        for _ in 0..3 {
+            s.settle_bars();
+            s.now += std::time::Duration::from_secs(1);
+        }
         let vm = s.view_model();
         assert!(vm.bars.is_empty() && vm.tray);
     }

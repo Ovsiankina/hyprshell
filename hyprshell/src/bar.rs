@@ -74,9 +74,6 @@ pub fn view<'a, Message: Clone + 'a>(
     on_upgrade: impl Fn(bool) -> Message,
     // In notches upwards.
     on_wheel: impl Fn(Part, f32) -> Message + Clone + 'a,
-    // The left button where the bar has nothing else to press, the right one
-    // over the workspaces and the weather.
-    on_press: impl Fn(Part) -> Message,
     on_weather: Message,
     on_tray: impl Fn(Hand) -> Message + 'a,
     // Whether the pointer is on the bar, for one that hides by itself.
@@ -165,22 +162,22 @@ pub fn view<'a, Message: Clone + 'a>(
     });
     let weather = v.weather.clone().map(|degrees| {
         let shown = row![icon(CLOUD, p.ink), line(degrees, plain, type_::BAR, p.ink)].spacing(GAP).align_y(Vertical::Center);
-        mouse_area(lifts(p, shown, on_press(Part::Right))).on_right_press(on_weather)
+        mouse_area(lifts(p, shown, on_status.clone())).on_right_press(on_weather)
     });
     // What is off or not connected is as faint as the rule between two counts.
     let off = Rgba { a: 0.5, ..p.ink_2 };
     let link = |bytes, on| crate::lettering::icon(bytes, ICON, ink(if on { p.ink } else { off }));
     // A click opens the control menu, which has the list.
     let bell = row![icon(if v.quiet { BELL_QUIET } else { BELL }, p.ink), count, link(WIRED, v.internet), v.bluetooth.map(|on| link(BLUETOOTH, on))].spacing(GAP).align_y(Vertical::Center);
-    let status = stack![lifts(p, bell, on_status), Hit];
+    let status = stack![lifts(p, bell, on_status.clone()), Hit];
     let tray = v.tray.as_ref().map(|t| tray(p, t, on_tray));
 
     // The cells are there from the first frame and gone at once; only the
     // sheet and the windows move.
     let cells = v.cells;
     let left = row![
-        cells.then(|| mouse_area(title).on_press(on_press(Part::Left))),
-        mouse_area(window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right))).on_press(on_press(Part::Left)),
+        cells.then_some(title),
+        window(v, 0, [0.2, 0.4], 18.0, (Kind::Rake, End::Right)),
         media.filter(|_| cells),
         (cells && !v.vitals.is_empty()).then(|| vitals(p, &v.vitals, on_vital)),
     ]
@@ -188,9 +185,9 @@ pub fn view<'a, Message: Clone + 'a>(
     .padding(Padding::ZERO.left(EDGE));
     let right = row![
         recording.filter(|_| cells),
-        cells.then(|| mouse_area(clock).on_press(on_press(Part::Right))),
+        cells.then(|| mouse_area(clock).on_press(on_status.clone())),
         weather.filter(|_| cells),
-        mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_press(Part::Right)),
+        mouse_area(window(v, 1, [0.72, 0.6], 39.0, (Kind::Slash, End::Left))).on_press(on_status.clone()),
         updates.filter(|_| cells),
         tray.filter(|_| cells),
         cells.then_some(status),
@@ -202,7 +199,6 @@ pub fn view<'a, Message: Clone + 'a>(
             let on_wheel = on_wheel.clone();
             mouse_area(workspaces(p, &v.workspaces, on_workspace))
                 .on_scroll(move |delta| on_wheel(Part::Centre, notches(delta)))
-                .on_right_press(on_press(Part::Centre))
                 .into()
         }
         false => Space::new().width(centre_width(v)).into(),

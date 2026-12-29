@@ -56,8 +56,10 @@ fn shape(pixels: &Pixels) -> Option<Mask> {
     // The box around what is left, and how much of it is covered.
     let seen = || ink.iter().enumerate().filter(|(_, v)| **v > 0.1).map(|(i, _)| (i % SIDE, i / SIDE));
     let span = |at: fn((usize, usize)) -> usize| Some(seen().map(at).max()? + 1 - seen().map(at).min()?);
-    let room = (span(|p| p.0)? * span(|p| p.1)?) as f32;
-    (ink.iter().sum::<f32>() / room <= BLOB).then(|| Mask(ink.iter().map(|v| (v * 255.0).round() as u8).collect()))
+    let (w, h) = (span(|p| p.0)?, span(|p| p.1)?);
+    // A slim one is a mark, however full: an exclamation mark, a bar.
+    let slim = w.min(h) * 2 < w.max(h);
+    (slim || ink.iter().sum::<f32>() / (w * h) as f32 <= BLOB).then(|| Mask(ink.iter().map(|v| (v * 255.0).round() as u8).collect()))
 }
 
 /// Alpha and lightness of the picture, as large as it fits into the square.
@@ -130,6 +132,7 @@ mod tests {
         assert_eq!(shape(&picture(22, |_, _| BLUE)), None, "a square");
         assert_eq!(shape(&picture(64, |x, y| if x.hypot(y) < 30.0 { BLUE } else { NONE })), None, "a disc");
         assert_eq!(shape(&picture(22, |_, _| NONE)), None, "nothing");
+        assert!(shape(&picture(64, |x, y| if x.abs() < 4.0 && y.abs() < 26.0 && (y < 10.0 || y > 16.0) { WHITE } else { NONE })).is_some(), "an exclamation mark");
     }
 
     #[test]

@@ -90,10 +90,21 @@ fn inked(mask: &Mask, color: Rgba) -> image::Handle {
 }
 
 /// The surface: its size, and how far it is from the left edge of the output.
+/// With the pointer on it, it keeps its size and place from one level of a menu
+/// to the next: a pointer at rest is not told that a surface moved under it.
 pub fn place(v: &TrayPopView, bar: &BarView) -> ((u32, u32), i32) {
-    let (width, height) = (plate(v) + 2.0 * RIM, tall(v) + 2.0 * RIM);
-    let left = (bar::tray_middle(bar, v.cell) - width / 2.0).clamp(0.0, (v.size.0 as f32 - width).max(0.0));
-    ((width as u32, height as u32), left.round() as i32)
+    let (width, height) = if v.pinned() { (WIDE, highest(v)) } else { (plate(v), tall(v)) };
+    ((width as u32 + 2 * RIM as u32, height as u32 + 2 * RIM as u32), beside(v, bar, width))
+}
+
+/// Where something so wide starts, in the middle over its cell.
+fn beside(v: &TrayPopView, bar: &BarView, plate: f32) -> i32 {
+    let width = plate + 2.0 * RIM;
+    (bar::tray_middle(bar, v.cell) - width / 2.0).clamp(0.0, (v.size.0 as f32 - width).max(0.0)).round() as i32
+}
+
+fn highest(v: &TrayPopView) -> f32 {
+    v.size.1 as f32 - size::BAR_HEIGHT - 2.0 * RIM - FREE
 }
 
 fn plate(v: &TrayPopView) -> f32 {
@@ -134,13 +145,13 @@ fn tall(v: &TrayPopView) -> f32 {
         TraySheet::All(rows) => BELOW + PROGRAM * rows.len() as f32 + BOTTOM,
         TraySheet::Menu { says, back, rows, .. } => BELOW + head(says, plate(v)) + ROWS_TOP + length(rows, back.is_some()) + ROWS_BOTTOM,
     };
-    needs.min(v.size.1 as f32 - size::BAR_HEIGHT - 2.0 * RIM - FREE)
+    needs.min(highest(v))
 }
 
-/// `left` is where the surface is on its output.
-pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, left: i32, on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, bar: &BarView, on: impl Fn(Hand) -> Message + Copy + 'a) -> Element<'a, Message> {
     let p = &v.palette;
     let (width, height) = (plate(v), tall(v));
+    let left = beside(v, bar, width);
     let head = |name: &str, says: &str| {
         // Lettering has ASCII only.
         let face = if name.is_ascii() { type_::LETTERING } else { type_::TEXT };
@@ -178,7 +189,12 @@ pub fn view<'a, Message: Clone + 'a>(v: &TrayPopView, left: i32, on: impl Fn(Han
     let sheet = container(sheet).width(Length::Fill).height(Length::Fill).padding(RIM).style(filled(ink(p.ground), size::CELL + RIM));
     let all = stack![sheet, strip(v, width, height, left)];
     // A name takes no pointer: it is gone when the pointer comes to it.
-    if v.pinned() { all.push(Hit).into() } else { all.into() }
+    if !v.pinned() {
+        return all.into();
+    }
+    let all = container(all.push(Hit)).width(width + 2.0 * RIM).height(height + 2.0 * RIM);
+    let inset = (left - place(v, bar).1) as f32;
+    container(all).height(Length::Fill).align_y(Vertical::Bottom).padding(Padding::ZERO.left(inset)).into()
 }
 
 const PREV: &[u8] = include_bytes!("../assets/icons/prev.svg");

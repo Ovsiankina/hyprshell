@@ -2566,19 +2566,12 @@ impl App {
                         side => Message::Wheel(name.clone(), side == Part::Left, up),
                     }
                 };
-                let on_press = |part| {
-                    Message::Ctl(match part {
-                        Part::Left => Command::Ask,
-                        Part::Centre => Command::Run,
-                        Part::Right => Command::Control,
-                    })
-                };
                 let on_tray = {
                     let name = name.clone();
                     move |hand| Message::TrayHand(name.clone(), hand)
                 };
                 let on_pointer = self.vm.over.then_some(|inside| Message::BarPointer(name.clone(), edges::Place::Bar, inside));
-                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, on_press, Message::WeatherAgain, on_tray, on_pointer)
+                bar::view(bar, Message::Workspace, on_vital, on_media, Message::SnipStop, Message::Ctl(Command::Control), Message::Upgrade, on_wheel, Message::WeatherAgain, on_tray, on_pointer)
             }),
             Role::Edge => {
                 let at = |inside| Message::BarPointer(name.clone(), edges::Place::Edge, inside);
@@ -2594,7 +2587,7 @@ impl App {
             Role::Away => Some(edge::away(Message::TrayHand(name.clone(), TrayHand::Close))),
             Role::Tray(_) => self.vm.tray_pop.as_ref().zip(self.vm.bars.get(name)).map(|(t, bar)| {
                 let output = name.as_str();
-                tray::view(t, tray::place(t, bar).1, move |hand| Message::TrayHand(output.to_string(), hand))
+                tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
             }),
             Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
