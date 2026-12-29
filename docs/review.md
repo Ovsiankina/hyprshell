@@ -731,7 +731,9 @@ times slower. Pictures: `slider-*-compare.png` in the scratchpad's `final4`.
   without `max-gamma`). The reference has volume first: the control menu's
   layout is separate work.
 
-**Not seen.** David's monitors. The game menu's sliders at scale 1.25 (covered
+**Not seen.** David's monitors. The lock's position slider, which draws the
+dots now through the old name `options::dash` (the lock's own files were left
+alone). The game menu's sliders at scale 1.25 (covered
 by the system card on the small output). A touchpad's scroll. The bare grain in
 a surface of the shell: no surface hangs one yet, it was looked at in a build
 that was not committed.

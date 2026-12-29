@@ -1980,8 +1980,11 @@ light and gamma. Not run on David's own monitors.
 - **Every slider is the new one:** the control menu's three, the warmth in the
   night light's little menu, the lightness in the color menu, the size of the
   crosshair and the apps of the mixer. The dashed line and its knob are gone
-  from the code. The lock has none of its own yet (`hyprshell/src/lock/` was
-  left alone).
+  from the code. The lock's one slider (the player's position) calls
+  `options::dash`, which is kept under that name for it and draws the dots
+  now; nothing in `hyprshell/src/lock/` was changed, and **the lock's slider
+  was not seen on a screen**. While music plays its value moves once a
+  second, which is one or two frames of the dots each time.
 - **The same pixels as the prototype.** At 60% and 70% the ragged edge is dot
   for dot the reference's (the key is computed in `f64`, as JavaScript does). Of
   the 3800 pixels of the 60% slider, 5 differ by more than 6% of the range.
