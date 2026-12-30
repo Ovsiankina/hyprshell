@@ -1,7 +1,7 @@
 //! The player in the wallpaper: while there is a track, the largest paint
 //! parts, and in the gap a case holds the cover, cut round, that turns while
 //! the music plays (`docs/design/specs/cd.md`). An arm lies on it, and leaves
-//! in a pause. It takes no input. The lock has the same one in its column.
+//! in a pause. It takes no clicks. The lock has the same one in its column.
 
 use crate::config::{Motion, SwirlMode};
 use crate::media::Playback;
@@ -132,6 +132,8 @@ pub struct CdView {
     pub arm: f32,
     /// The arm has the disc with it.
     pub carried: bool,
+    /// How far the pointer over it has made the arm clear, from 0 to 1.
+    pub peek: f32,
     /// Of a turn, from 0 to 1.
     pub turn: f32,
     /// The cover on it. `None`: a bare disc.
@@ -147,6 +149,7 @@ pub struct Cd {
     asked: Option<Disc>,
     here: Option<Disc>,
     change: Option<Change>,
+    peek: Tween,
     pace: Pace,
 }
 
@@ -172,18 +175,23 @@ fn same(a: &Disc, b: &Disc) -> bool {
 
 impl Default for Cd {
     fn default() -> Self {
-        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None, change: None, pace: Pace::DESIGN }
+        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None, change: None, peek: Tween::still(0.0), pace: Pace::DESIGN }
     }
 }
 
 impl Cd {
     pub fn running(&self, now: Duration) -> bool {
-        self.open.running(now) || self.arm.running(now) || self.change.as_ref().is_some_and(|c| c.back.running(now))
+        self.open.running(now) || self.arm.running(now) || self.peek.running(now) || self.change.as_ref().is_some_and(|c| c.back.running(now))
     }
 
     /// How far the arm is away.
     fn away(&self, now: Duration) -> f32 {
         self.change.as_ref().map_or(0.0, |c| c.away(now)).max(self.arm.value(now))
+    }
+
+    /// The pointer came over the case, or left it: the arm lets the cover be seen.
+    pub fn peek(&mut self, on: bool, now: Duration) {
+        self.peek.retarget(if on { 1.0 } else { 0.0 }, now, 0, self.pace.control(120), EASE);
     }
 
     /// A change that is over leaves its disc here.
@@ -212,6 +220,12 @@ impl Cd {
     /// plays.
     pub fn settle(&mut self, status: Option<Playback>, mode: SwirlMode, motion: &Motion, now: Duration) {
         self.finish(now);
+        // Not as soon as there is no track: some players have none for a moment
+        // between two, and the disc stays for that. Nobody says that the pointer
+        // left a case that is gone.
+        if self.open.target() == 0.0 && !self.open.running(now) {
+            (self.here, self.change, self.peek) = (None, None, Tween::still(0.0));
+        }
         let status = status.filter(|status| *status != Playback::Stopped);
         self.pace = match mode {
             // A window that changes its size keeps a texture for each in
@@ -237,7 +251,7 @@ impl Cd {
             Some(c) => (0.0, Some(c.disc.clone())),
             None => (self.turn as f32, self.here.clone()),
         };
-        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), turn, disc })
+        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), peek: self.peek.value(now), turn, disc })
     }
 
     /// The disc it should have, `None` without a track: given back when it has
@@ -247,9 +261,6 @@ impl Cd {
             return None;
         }
         self.asked = disc.clone();
-        if disc.is_none() {
-            (self.here, self.change) = (None, None);
-        }
         let disc = disc?;
         let wait = if self.here.as_ref().is_some_and(|here| !same(here, &disc)) { SETTLED } else { Duration::ZERO };
         Some((disc, wait))
@@ -322,6 +333,12 @@ impl State {
             .collect();
         let want = of.zip(sizes.last().copied()).map(|((file, title), size)| Disc { file, title, size });
         self.cd.want(want)
+    }
+
+    /// Only the case under the pointer shows its cover.
+    pub fn peek_cd(&mut self, output: String, on: bool) {
+        self.cd.peek(on, self.now);
+        self.peeked = Some(output);
     }
 
     pub fn disc_came(&mut self, disc: Disc, good: bool) -> bool {
@@ -507,7 +524,11 @@ mod tests {
         s.set_media(playing(vec![other]));
         assert_eq!(s.next_disc().unwrap().0.title.as_deref(), Some("two"), "the same file, another picture");
         s.set_media(playing(vec![]));
-        assert_eq!((s.next_disc(), &s.cd.here), (None, &None));
+        assert_eq!(s.next_disc(), None);
+        assert!(s.cd.here.is_some(), "until the paint has closed");
+        s.now += Duration::from_secs(20);
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        assert_eq!((s.next_disc().unwrap().1, &s.cd.here), (Duration::ZERO, &None));
     }
 
     #[test]
@@ -539,7 +560,10 @@ mod tests {
         s.now += Duration::from_secs(20);
         s.step_cd(TURN / 4.0);
 
-        // Skipped: only the last one is fetched, and the old disc turns on.
+        // Skipped, with nothing between two: only the last one is fetched, and
+        // the old disc turns on.
+        s.set_media(playing(vec![]));
+        assert_eq!(s.next_disc(), None);
         let (two, wait) = next(&mut s, "two");
         assert_eq!(wait, SETTLED);
         let (three, _) = next(&mut s, "three");
@@ -588,6 +612,21 @@ mod tests {
         let (three, _) = s.next_disc().unwrap();
         s.disc_came(three, true);
         assert_eq!((title(&s).as_deref(), s.cd_view().unwrap().carried), (Some("three"), false));
+    }
+
+    #[test]
+    fn the_arm_is_clear_under_the_pointer_on_that_monitor_alone() {
+        let mut s = state();
+        s.monitor_added("DP-3", (3440, 1440));
+        next(&mut s, "one");
+        s.now += Duration::from_secs(20);
+        s.peek_cd("DP-3".into(), true);
+        s.now += Duration::from_secs(1);
+        let peek = |s: &State, name: &str| s.view_model().walls[name].cd.as_ref().unwrap().peek;
+        assert_eq!((peek(&s, "DP-3"), peek(&s, "DP-2")), (1.0, 0.0));
+        s.peek_cd("DP-3".into(), false);
+        s.now += Duration::from_secs(1);
+        assert_eq!(peek(&s, "DP-3"), 0.0);
     }
 
     #[test]

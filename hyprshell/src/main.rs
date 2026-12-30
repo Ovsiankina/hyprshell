@@ -229,6 +229,8 @@ pub enum Message {
     Art(media::ArtOf, Result<iced::widget::image::Handle, String>),
     /// A cover was cut round for the player in the wallpaper, or why not.
     Disc(Disc, cd::Made),
+    /// The pointer is over the player on this output, or no more.
+    Peek(String, bool),
     /// From the tray's host; `None` when it has ended.
     Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
@@ -1363,6 +1365,10 @@ impl App {
                 if self.state.art_came(of, made.is_some()) {
                     self.art = made;
                 }
+                self.reconcile()
+            }
+            Message::Peek(output, on) => {
+                self.state.peek_cd(output, on);
                 self.reconcile()
             }
             Message::Disc(disc, made) => {
@@ -3546,7 +3552,7 @@ impl App {
                 let output = name.as_str();
                 tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
             }),
-            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures, &self.discs)),
+            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures, &self.discs, |on| Message::Peek(name.clone(), on))),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Star => self.vm.star.as_ref().map(star::view),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),

@@ -9,13 +9,16 @@ use hyprshell_core::theme::Palette;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
 use iced::advanced::{Renderer as _, renderer};
-use iced::widget::{Space, container, image, pin, stack, svg};
+use iced::widget::{Space, container, image, mouse_area, pin, stack, svg};
 use iced::{Color, ContentFit, Element, Length, Radians, Rectangle, Renderer, Size, Task, Theme, Vector, mouse};
 use std::f32::consts::TAU;
 use std::time::Duration;
 
 /// A cover that is ready to be shown.
 pub type Cut = (Disc, image::Handle);
+
+/// How clear the arm is under the pointer (David).
+const PEEK: f32 = 0.7;
 
 /// What became of a disc: `None` for one without a cover.
 pub type Made = Result<Option<image::Handle>, String>;
@@ -57,11 +60,11 @@ fn round(picture: &mut ::image::RgbaImage) {
 
 /// `open` is how far the paint has made room: the case is there from the half
 /// of it on.
-pub fn view<'a, Message: 'a>(v: &CdView, place: Place, open: f32, cuts: &[Cut], p: &Palette, (w, h): (f32, f32)) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &CdView, place: Place, open: f32, cuts: &[Cut], p: &Palette, (w, h): (f32, f32), on_peek: impl Fn(bool) -> Message) -> Element<'a, Message> {
     let alpha = (open * 2.0 - 1.0).clamp(0.0, 1.0);
     let (side, unit) = (place.side, place.side / 100.0);
     let [x, y] = place.at;
-    let still = |layers: Vec<draw::Layer>, w: f32, h: f32| {
+    let still = |layers: Vec<draw::Layer>, w: f32, h: f32, alpha: f32| {
         let layer = |(color, picture): draw::Layer| {
             let color = Color::from_rgb(color.r, color.g, color.b);
             svg(svg::Handle::from_memory(picture.into_bytes())).width(w).height(h).opacity(alpha).style(move |_: &iced::Theme, _| svg::Style { color: Some(color) }).into()
@@ -77,14 +80,14 @@ pub fn view<'a, Message: 'a>(v: &CdView, place: Place, open: f32, cuts: &[Cut], 
         Exit::Right => (w - x, side * 1.03),
         Exit::Floor => (side * 1.03, h - y),
     };
-    let arm = (v.arm < 1.0).then(|| pin(still(draw::arm(p, unit, place.exit, (wide / unit, tall / unit), v.arm).into(), wide, tall)).x(x).y(y));
+    let arm = (v.arm < 1.0).then(|| pin(still(draw::arm(p, unit, place.exit, (wide / unit, tall / unit), v.arm).into(), wide, tall, alpha * (1.0 - PEEK * v.peek))).x(x).y(y));
     let disc = stack![
-        still(draw::disc(p, unit).into(), side, side),
+        still(draw::disc(p, unit).into(), side, side, alpha),
         cover,
         // iced joins layers of pictures and then draws every SVG under the
         // cover. A layer that begins with a quad is not joined to the last one.
         wall::slab(Rgba { a: 0.0, ..p.plate }, 1.0, 1.0),
-        still(draw::hub(p, unit).into(), side, side),
+        still(draw::hub(p, unit).into(), side, side, alpha),
     ];
     let by = match place.exit {
         _ if !v.carried => Vector::ZERO,
@@ -93,9 +96,10 @@ pub fn view<'a, Message: 'a>(v: &CdView, place: Place, open: f32, cuts: &[Cut], 
     };
     let all = stack![
         Space::new().width(Length::Fill).height(Length::Fill),
-        pin(still(draw::case(p, unit).into(), side, side)).x(x).y(y),
+        pin(still(draw::case(p, unit).into(), side, side, alpha)).x(x).y(y),
         pin(Carried { what: disc.into(), by }).x(x).y(y),
         arm,
+        pin(mouse_area(Space::new().width(side).height(side)).on_enter(on_peek(true)).on_exit(on_peek(false))).x(x).y(y),
     ];
     container(all).width(w).height(h).clip(true).into()
 }

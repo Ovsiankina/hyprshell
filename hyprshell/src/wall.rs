@@ -3,6 +3,7 @@
 //! places ([`scene`]), or the swirl over the whole screen. Or a picture, over all of it or in the column where the paint was;
 //! it comes in slats over what was there. It takes no input.
 
+use crate::hit::Hit;
 use crate::cd;
 use crate::feed;
 use crate::living;
@@ -43,7 +44,7 @@ const SEED: f32 = 31.0;
 pub type Cuts = BTreeMap<(u32, u32), Arc<Picture>>;
 pub type Pictures = BTreeMap<Pic, Cuts>;
 
-pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, discs: &[cd::Cut]) -> Element<'a, Message> {
+pub fn view<'a, Message: Clone + 'a>(v: &WallView, pictures: &Pictures, discs: &[cd::Cut], on_peek: impl Fn(bool) -> Message) -> Element<'a, Message> {
     let p = &v.palette;
     let (w, h) = (v.output.0 as f32, v.output.1 as f32);
     let a = v.arrival;
@@ -67,7 +68,10 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, discs: &[cd::Cut
     let ground = slab(p.ground, w, h);
     // The gap grows no faster than the paint around it arrives.
     let player = v.cd.as_ref().and_then(|c| Some((cd_core::place(&v.base, (w, h))?, c.open * (1.0 - a.bottom))));
-    let the_cd = || v.cd.as_ref().zip(player).map(|(c, (place, open))| cd::view(c, place, open, discs, p, (w, h)));
+    let the_cd = || v.cd.as_ref().zip(player).map(|(c, (place, open))| {
+        let hit = pin(container(Hit).width(place.side).height(place.side)).x(place.at[0]).y(place.at[1]);
+        stack![cd::view(c, place, open, discs, p, (w, h), &on_peek), hit]
+    });
 
     // The two windows of the column share one pattern, a sixth above the
     // date and the rest below it.

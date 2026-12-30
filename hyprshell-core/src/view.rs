@@ -1018,7 +1018,7 @@ impl ViewModel {
                     arrival: scene.arrival(now),
                     dots: state.dots(name, &base),
                     // Nor does the disc turn where nobody sees it.
-                    cd: cd.clone().map(|cd| CdView { turn: if monitor.fullscreen { 0.0 } else { cd.turn }, ..cd }).filter(|_| base.paints() && base.has_date()),
+                    cd: cd.clone().map(|cd| CdView { turn: if monitor.fullscreen { 0.0 } else { cd.turn }, peek: if state.peeked.as_ref() == Some(name) { cd.peek } else { 0.0 }, ..cd }).filter(|_| base.paints() && base.has_date()),
                     feed: feed.map_or_else(Vec::new, |(_, rows)| state.feed.last(rows)),
                     base,
                     coming,

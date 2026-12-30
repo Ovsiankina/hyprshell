@@ -177,6 +177,8 @@ pub struct State {
     pub(crate) fields: BTreeMap<(String, Option<Sheets>), Field>,
     /// The player in the wallpaper.
     pub cd: Cd,
+    /// The monitor on which the pointer was over the player last.
+    pub(crate) peeked: Option<String>,
     /// The last lines of the wallpaper's feed.
     pub feed: Feed,
     /// The pictures the shell has decoded, and those it could not.
@@ -398,6 +400,7 @@ impl State {
             scenes: BTreeMap::new(),
             fields: BTreeMap::new(),
             cd: Cd::default(),
+            peeked: None,
             feed: Feed::default(),
             ready: BTreeMap::new(),
             unread: BTreeSet::new(),

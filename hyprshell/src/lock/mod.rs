@@ -295,6 +295,8 @@ pub enum Message {
     Cover(Cover, Option<iced::widget::image::Handle>),
     /// The cover cut round, or why it cannot be.
     Disc(Disc, cd::Made),
+    /// The pointer is over the player, or no more.
+    Peek(bool),
     /// One of the player's three controls.
     Player(Do),
     /// The knob of the player's line: to this part of the track, or by so
@@ -542,6 +544,10 @@ impl App {
                 {
                     *shown = picture;
                 }
+                Task::none()
+            }
+            Message::Peek(on) => {
+                self.cd.peek(on, self.epoch.elapsed());
                 Task::none()
             }
             Message::Disc(disc, made) => {
