@@ -43,6 +43,14 @@ seen. The config is
 `~/.config/hyprshell/hyprshell.toml`; [`hyprshell.toml`](hyprshell.toml) shows
 every key with its default, and saving the file applies it.
 
+What nobody else should see, such as where you live, goes into
+`hyprshell.local.toml` beside it: the same keys, and they win over the config.
+Keep it out of git with `*.local.toml` in `.gitignore`. The shell writes there too:
+the colors in use, the wallpaper and what the menus switch are of one machine.
+Only the presets you save go into the config. `[colors]` and `[wallpaper.on]`
+in the local file are taken whole, not key by key. The assistant reads `private`
+in the place of what you wrote there yourself.
+
 ## Features
 
 - Menubar at the bottom

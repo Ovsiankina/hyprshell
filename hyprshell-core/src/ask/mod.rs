@@ -1624,7 +1624,8 @@ mod tests {
             assert_eq!(ask.apply(reply, &config), None);
         }
         assert_eq!(config.ask.backend, Who::Claude);
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[ask]\nbackend = \"claude\" # who\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[ask]\nbackend = \"ollama\" # who\n", "the choice is of this machine");
+        std::fs::remove_file(config::local_path(&path)).unwrap();
         assert!(ask.thread()[0].answer.contains("goes to anthropic"));
 
         std::fs::write(&path, "[ask\n").unwrap();

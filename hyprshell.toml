@@ -1,5 +1,7 @@
 # Hyprshell configuration. Every value here is optional; a missing value uses
-# the default shown. The file is re-read on save.
+# the default shown. The file is re-read on save. What is of one machine or not to
+# be shared goes into hyprshell.local.toml beside it: the same keys, and they win over these. What you
+# click is written there, and only color presets are written here.
 
 [colors]
 mode = "day"           # day | night

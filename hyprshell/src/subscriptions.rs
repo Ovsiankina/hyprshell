@@ -73,6 +73,8 @@ pub fn config_file(path: PathBuf) -> Subscription<Message> {
                 Ok(w) => w,
                 Err(e) => return tracing::error!("cannot watch {}: {e}; live reload is off", path.display()),
             };
+            let local = hyprshell_core::config::local_path(&path);
+            let _local = watch_file(&local, None, tx.clone()).map_err(|e| tracing::warn!("cannot watch {}: {e}", local.display()));
             tracing::info!("watching {} for changes", path.display());
 
             while rx.next().await.is_some() {

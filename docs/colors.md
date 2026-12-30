@@ -31,7 +31,8 @@ for `kdeglobals`. The switch `qt` is for both.
 ## A command of your own
 
 `[colors] apply` in `hyprshell.toml` is a command that hyprshell runs after it
-has written a new accent, a new mode or a new picture into that file: from the
+has written a new accent, a new mode or a new picture into `hyprshell.local.toml`
+beside it (a script that reads the colors looks there first): from the
 color menu, the buttons of the control menu, `/dark`, `/light`, `/accentcolor`,
 `hyprshellctl wallpaper`. It is empty by default, and then nothing runs. One
 runs at a time, for a minute at most; of several changes meanwhile the last one

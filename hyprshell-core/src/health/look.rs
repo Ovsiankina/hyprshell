@@ -127,7 +127,7 @@ fn shell(facts: &Facts, lines: &mut Lines) {
     match &facts.problem {
         Some(problem) => lines.fail("config", format!("the shell keeps the last good one: {problem}")),
         None if !running.config_used => lines.fail("config", "the file is good, but the shell could not use it: hyprshellctl reload"),
-        None => lines.ok("config", "valid, and used"),
+        None => lines.ok("config", if facts.config.local.is_empty() { "valid, and used" } else { "valid, and used, with the local file over it" }),
     }
     folder(lines, "notes and lists", state_dir());
     folder(lines, "cache", cache_dir());

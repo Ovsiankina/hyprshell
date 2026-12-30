@@ -19,7 +19,7 @@ The color menu changes four things: the four swirl inks, the text, the accent, a
 ## In the shell
 
 - **Surface:** the same slot as control; the two swap without the frame moving.
-- Writes `[colors]` in the config with `toml_edit`, so comments survive. Write on release, preview while dragging. Reverting removes the keys from the file instead of writing the default values. A preset is written on the press.
+- Writes `[colors]` in `hyprshell.local.toml`, and presets in the config (David, 2026-12-30: the colors in use are of one machine), with `toml_edit`, so comments survive. Write on release, preview while dragging. Reverting removes the keys from the file instead of writing the default values. A preset is written on the press.
 - Text and accent are corrected in lightness, never in hue, until they pass 7:1 and 4.6:1 on ground, plate and plate-hi. The function is `readable` in `reference/src/1-theme-swirl-motion.js`.
 - **Take the picture's** uses the four inks of `specs/wallpaper-menu.md` and sets `from_picture`, so that the next picture brings its own. Moving a dot on the wheel by hand takes it back.
 - **Other programs** are written once, when the drag ends, see `specs/app-colors.md`.

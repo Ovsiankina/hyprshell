@@ -353,7 +353,7 @@ fn given(call: &Value) -> Value {
 }
 
 fn settings(config: &Config) -> (String, Did) {
-    (toml::to_string(config).unwrap_or_default(), Did::new(Icon::Tool, "read the shell's settings", ""))
+    (config.shown(), Did::new(Icon::Tool, "read the shell's settings", ""))
 }
 
 /// What a call asks for, or what the model is told instead.
@@ -889,7 +889,9 @@ mod tests {
         let (said, did) = what.carry_out(&Config::default(), &path, &Stop::default());
         assert_eq!((said.tool_name.as_deref(), said.content.as_str()), (Some(SET), "bar.workspaces is 5 now."));
         assert_eq!((did.what.as_str(), did.came.as_str()), ("set bar.workspaces", "5"));
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[bar]\nworkspaces = 5 # mine\n");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "[bar]\nworkspaces = 8 # mine\n");
+        assert_eq!(Config::load(&path).unwrap().bar.workspaces, 5);
+        std::fs::remove_file(config::local_path(&path)).unwrap();
         std::fs::remove_file(&path).unwrap();
     }
 

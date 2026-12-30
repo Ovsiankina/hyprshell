@@ -52,6 +52,10 @@ pub struct Config {
     pub flash: Flash,
     /// Other programs with the shell's colors.
     pub apps: Apps,
+    /// What the local file says, see [`local_path`]. Part of the values
+    /// above; here so that nobody is told them who should not be.
+    #[serde(skip)]
+    pub local: toml::Table,
 }
 
 /// The wallpaper. The shell writes all of it but the folder.
@@ -567,7 +571,7 @@ impl Default for Snip {
 pub struct Colors {
     pub mode: Mode,
     /// The user's own colors; `None` is the design's. Resolved by
-    /// `theme::Palette::of`, written by [`write_colors`].
+    /// `theme::Palette::of`, written by [`write_look`].
     pub swirl: Option<[Rgba; 4]>,
     pub text: Option<Rgba>,
     pub accent: Option<Rgba>,
@@ -864,7 +868,55 @@ impl Config {
             path: path.to_path_buf(),
             source,
         })?;
-        Self::parse(&text).map_err(|e| e.of(path))
+        let main = Self::parse(&text).map_err(|e| e.of(path))?;
+        match read(&local_path(path))? {
+            Some(local) => Self::over(&text, &local).map_err(|e| e.of(&local_path(path))),
+            None => Ok(main),
+        }
+    }
+
+    /// The config of `main` with the text of the local file over it.
+    fn over(main: &str, local: &str) -> Result<Self, ParseError> {
+        // By itself first: its problems have the lines of its own file.
+        Self::parse(local)?;
+        let local: toml::Table = toml::from_str(local).map_err(ParseError::Toml)?;
+        let mut all: toml::Table = toml::from_str(main).map_err(ParseError::Toml)?;
+        // A color or an output that is left out means the design's or none, so
+        // these are taken whole.
+        if let (true, Some(toml::Value::Table(colors))) = (local.contains_key("colors"), all.get_mut("colors")) {
+            colors.retain(|key, _| key == "preset" || key == "apply");
+        }
+        if let (Some(_), Some(toml::Value::Table(wall))) = (local.get("wallpaper").and_then(|w| w.get("on")), all.get_mut("wallpaper")) {
+            wall.remove("on");
+        }
+        lay_over(&mut all, &local);
+        let all = Config { local, ..all.try_into().map_err(ParseError::Toml)? };
+        let problems = all.validate();
+        if problems.is_empty() { Ok(all) } else { Err(ParseError::Invalid(problems)) }
+    }
+
+    /// As TOML, for a reader outside this machine: `private` in the place of
+    /// what the user wrote in the local file.
+    pub fn shown(&self) -> String {
+        /// What the shell writes there is no secret, see [`Look`].
+        const CLICKS: [&str; 13] = [
+            "colors", "wallpaper.show", "wallpaper.fit", "wallpaper.change", "wallpaper.on", "bar.tray", "bar.autohide", "battery.saver_below", "game.mode", "flash",
+            "motion.adhd_focus", "timer.rhythm", "swirl.mode",
+        ];
+        fn hide(all: &mut toml::Table, local: &toml::Table, section: &str) {
+            for (key, value) in local {
+                let path = format!("{section}{key}");
+                match (all.get_mut(key), value) {
+                    _ if CLICKS.contains(&path.as_str()) => {}
+                    (Some(toml::Value::Table(all)), toml::Value::Table(local)) => hide(all, local, &format!("{path}.")),
+                    (Some(said), _) => *said = "private".into(),
+                    (None, _) => {}
+                }
+            }
+        }
+        let mut all = toml::Table::try_from(self).unwrap_or_default();
+        hide(&mut all, &self.local, "");
+        toml::to_string(&all).unwrap_or_default()
     }
 
     /// The file once more, for a shell that runs. One that has vanished is no
@@ -1063,6 +1115,31 @@ impl Config {
     }
 }
 
+/// The file beside the config for what is of this machine and not to be
+/// shared, as `.env` is beside a program: `hyprshell.local.toml`. Same keys,
+/// and it wins. The shell writes here and leaves the config alone, but for
+/// the presets of the colors.
+pub fn local_path(config: &Path) -> PathBuf {
+    config.with_extension("local.toml")
+}
+
+/// `None` when there is none.
+fn read(path: &Path) -> Result<Option<String>, ConfigError> {
+    match std::fs::read_to_string(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+        other => other.map(Some).map_err(|source| ConfigError::Io { path: path.to_path_buf(), source }),
+    }
+}
+
+fn lay_over(all: &mut toml::Table, local: &toml::Table) {
+    for (key, value) in local {
+        match (all.get_mut(key), value) {
+            (Some(toml::Value::Table(all)), toml::Value::Table(local)) => lay_over(all, local),
+            _ => drop(all.insert(key.clone(), value.clone())),
+        }
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum ParseError {
     #[error(transparent)]
@@ -1080,17 +1157,13 @@ impl ParseError {
     }
 }
 
-/// Makes `[colors]` in the file say `colors` and leaves every other byte alone:
-/// comments, order, spacing. A color that is `None` loses its key, not its
-/// comment. A missing file is created, one the shell rejects is left as it
-/// is. A preset whose name the file does not have is added; none is ever
-/// changed or taken out here. Blocking; one call waits for another.
-pub fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
+#[cfg(test)]
+fn write_colors(path: &Path, colors: &Colors) -> Result<(), ConfigError> {
     edit(path, |text| edit_colors(text, colors))
 }
 
-/// What the shell itself changes in the file: the colors, the wallpaper,
-/// the pins of the tray and what the control menu switches. Same rules as [`write_colors`].
+/// What the shell itself changes: the colors, the wallpaper, the pins of the
+/// tray and what the control menu switches.
 #[derive(Clone, PartialEq, Debug)]
 pub struct Look {
     pub colors: Colors,
@@ -1138,14 +1211,37 @@ impl Look {
     }
 }
 
+/// Makes the local file say `look`, and leaves every byte alone that need not
+/// change: comments, order, spacing. A preset whose name the config does not
+/// have is added there; none is ever changed or taken out here. Blocking; one
+/// call waits for another.
 pub fn write_look(path: &Path, look: &Look) -> Result<(), ConfigError> {
-    edit(path, |text| edit_switches(&edit_wall(&edit_colors(text, &look.colors)?, &look.wallpaper)?, look))
+    edit(path, |text| {
+        let now = Config::parse(text).map_err(|e| e.to_string())?.colors;
+        edit_colors(text, &Colors { preset: look.colors.preset.clone(), ..now })
+    })?;
+    edit_local(path, |text, now| edit_look(text, now, look))
+}
+
+/// `now` is what holds with this text over the config.
+fn edit_look(text: &str, now: &Config, look: &Look) -> Result<String, String> {
+    let mut text = text.to_string();
+    let bare = |colors: &Colors| Colors { preset: Vec::new(), apply: String::new(), ..colors.clone() };
+    if bare(&now.colors) != bare(&look.colors) {
+        let old = toml_edit::Document::parse(text.as_str()).map_err(|e| e.to_string())?;
+        // The section is taken whole, so it is there even for the design's own.
+        if old.get("colors").is_none() {
+            text = put(&text, "colors", "mode", if look.colors.mode == Mode::Night { "night" } else { "day" }.into())?;
+        }
+        text = edit_colors(&text, &bare(&look.colors))?;
+    }
+    text = edit_wall(&text, &now.wallpaper, &look.wallpaper)?;
+    edit_switches(&text, &Look::of(now), look)
 }
 
 /// What the pins of the tray, and the buttons and little menus of the control
 /// and the color menu change.
-fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
-    let now = Look::of(&Config::parse(text).map_err(|e| e.to_string())?);
+fn edit_switches(text: &str, now: &Look, look: &Look) -> Result<String, String> {
     // Two digits, not the tail of an `f32`.
     let strength = (f64::from(look.flash.strength) * 100.0).round() / 100.0;
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
@@ -1169,13 +1265,13 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     all.into_iter().filter(|(new, ..)| *new).try_fold(text.to_string(), |text, (_, section, key, value)| put(&text, section, key, value))
 }
 
+static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Changes the config itself. A missing one is created, one the shell rejects
+/// is left as it is.
 fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<(), ConfigError> {
-    static ONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
-    let text = match std::fs::read_to_string(path) {
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
-        other => other.map_err(|source| ConfigError::Io { path: path.to_path_buf(), source })?,
-    };
+    let text = read(path)?.unwrap_or_default();
     // The shell does not run on a file it rejects, so its colors are not the
     // file's: writing them would throw the user's own away.
     Config::parse(&text).map_err(|e| e.of(path))?;
@@ -1188,6 +1284,36 @@ fn edit(path: &Path, with: impl Fn(&str) -> Result<String, String>) -> Result<()
     write_atomic(path, &new).map_err(|source| ConfigError::Write { path: path.to_path_buf(), source })
 }
 
+/// Changes the local file, by the same rules. `with` gets its text and what
+/// holds now.
+fn edit_local(path: &Path, with: impl Fn(&str, &Config) -> Result<String, String>) -> Result<(), ConfigError> {
+    const HEAD: &str = "# This machine's own, over hyprshell.toml: what you click, and what is not to be shared.\n# Not for git.\n";
+    let _one = ONE.lock().unwrap_or_else(|e| e.into_inner());
+    let file = local_path(path);
+    let (main, local) = (read(path)?, read(&file)?);
+    let shared = main.as_deref().unwrap_or_default();
+    Config::parse(shared).map_err(|e| e.of(path))?;
+    let text = local.unwrap_or_default();
+    let now = Config::over(shared, &text).map_err(|e| e.of(&file))?;
+    let invalid = |problem| ConfigError::Invalid { path: file.clone(), problems: vec![problem] };
+    let mut new = with(&text, &now).map_err(invalid)?;
+    if new == text {
+        return Ok(());
+    }
+    Config::over(shared, &new).map_err(|e| e.of(&file))?;
+    if text.is_empty() {
+        new.insert_str(0, HEAD);
+    }
+    let write = |path: &Path, text: &str| write_atomic(path, text).map_err(|source| ConfigError::Write { path: path.to_path_buf(), source });
+    // The local file counts only beside a config.
+    if main.is_none() {
+        write(path, "")?;
+    }
+    write(&file, &new)
+}
+
+/// Makes `[colors]` in the text say `colors`. A color that is `None` loses its
+/// key, not its comment. A preset the text does not have is added.
 fn edit_colors(text: &str, colors: &Colors) -> Result<String, String> {
     let old = toml_edit::Document::parse(text).map_err(|e| e.to_string())?;
     let mode = match colors.mode {
@@ -1319,12 +1445,12 @@ impl PresetEdit {
 }
 
 /// Takes the preset of this name out of the file. Same rules as
-/// [`write_colors`]; the others and what was edited meanwhile stay.
+/// [`edit`]; the others and what was edited meanwhile stay.
 pub fn delete_preset(path: &Path, name: &str) -> Result<(), ConfigError> {
     edit(path, |text| preset_gone(text, name))
 }
 
-/// Gives the preset of this name another one. Same rules as [`write_colors`]:
+/// Gives the preset of this name another one. Same rules as [`edit`]:
 /// a name the file may not have is an error, and nothing is written.
 pub fn rename_preset(path: &Path, name: &str, to: &str) -> Result<(), ConfigError> {
     edit(path, |text| preset_named(text, name, to))
@@ -1423,24 +1549,31 @@ fn set(table: &mut dyn toml_edit::TableLike, key: &str, mut value: toml_edit::Va
     }
 }
 
-fn edit_wall(text: &str, wall: &Wall) -> Result<String, String> {
+/// `holds` is what the shell shows with this text.
+fn edit_wall(text: &str, holds: &Wall, wall: &Wall) -> Result<String, String> {
     let now = Config::parse(text).map_err(|e| e.to_string())?.wallpaper;
     let mut text = text.to_string();
-    if now.on.keys().any(|output| !wall.on.contains_key(output)) {
+    let own = holds.on != wall.on;
+    if own && now.on.keys().any(|output| !wall.on.contains_key(output)) {
         let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
         let section = doc.get_mut("wallpaper").and_then(toml_edit::Item::as_table_like_mut).ok_or("wallpaper is not a table")?;
-        if wall.on.is_empty() {
-            section.remove("on");
-        } else if let Some(on) = section.get_mut("on").and_then(toml_edit::Item::as_table_like_mut) {
+        if let Some(on) = section.get_mut("on").and_then(toml_edit::Item::as_table_like_mut) {
             now.on.keys().filter(|output| !wall.on.contains_key(*output)).for_each(|output| drop(on.remove(output)));
         }
         text = doc.to_string();
     }
-    let own = wall.on.iter().map(|(output, show)| (now.on.get(output) != Some(show), "wallpaper.on", output.as_str(), show.to_string()));
+    if own && wall.on.is_empty() {
+        // Said even so: the config may have some.
+        let mut doc: toml_edit::DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| e.to_string())?;
+        let section = doc.entry("wallpaper").or_insert(toml_edit::table()).as_table_like_mut().ok_or("wallpaper is not a table")?;
+        section.entry("on").or_insert(toml_edit::table());
+        text = doc.to_string();
+    }
+    let own = wall.on.iter().filter(|_| own).map(|(output, show)| (now.on.get(output) != Some(show), "wallpaper.on", output.as_str(), show.to_string()));
     let all = [
-        (now.show != wall.show, "wallpaper", "show", wall.show.to_string()),
-        (now.fit != wall.fit, "wallpaper", "fit", wall.fit.key().into()),
-        (now.change != wall.change, "wallpaper", "change", wall.change.key().into()),
+        (holds.show != wall.show, "wallpaper", "show", wall.show.to_string()),
+        (holds.fit != wall.fit, "wallpaper", "fit", wall.fit.key().into()),
+        (holds.change != wall.change, "wallpaper", "change", wall.change.key().into()),
     ];
     all.into_iter().chain(own).filter(|(new, ..)| *new).try_fold(text, |text, (_, section, key, value)| put(&text, section, key, value.into()))
 }
@@ -1479,9 +1612,9 @@ pub fn changed(text: &str, key: &str, value: &str) -> Result<String, String> {
     Err(problem)
 }
 
-/// Puts [`changed`] in the file. Same rules as [`write_colors`].
+/// Puts [`changed`] in the local file. Same rules as [`edit`].
 pub fn write_key(path: &Path, key: &str, value: &str) -> Result<(), ConfigError> {
-    edit(path, |text| changed(text, key, value))
+    edit_local(path, |text, _| changed(text, key, value))
 }
 
 /// Where the shell keeps what is neither a choice nor a cache. A dry run has
@@ -1805,21 +1938,21 @@ mod tests {
 
         let file = "[wallpaper]\nshow = \"slate\"   # mine\nfolder = \"/w\"\n";
         let mut wall = Config::parse(file).unwrap().wallpaper;
-        assert_eq!(edit_wall(file, &wall).unwrap(), file);
+        assert_eq!(wall_in(file, &wall).unwrap(), file);
         wall.show = Show::File("/w/ü \"1\".png".into());
         (wall.fit, wall.change) = (Fit::Column, Change::Hour);
         wall.on = [("DP-3".to_string(), Show::Swirl), ("DP-2".to_string(), Show::File("~/b.png".into()))].into();
-        let new = edit_wall(file, &wall).unwrap();
+        let new = wall_in(file, &wall).unwrap();
         assert!(new.contains("   # mine\nfolder = \"/w\"\nfit = \"column\"\nchange = \"hour\"\n"), "{new}");
         assert_eq!(Config::parse(&new).unwrap().wallpaper, wall);
         // One output less, then none.
         wall.on.remove("DP-3");
-        let less = edit_wall(&new, &wall).unwrap();
+        let less = wall_in(&new, &wall).unwrap();
         assert_eq!(Config::parse(&less).unwrap().wallpaper, wall);
         wall.on.clear();
-        let none = edit_wall(&less, &wall).unwrap();
-        assert!(!none.contains("on]") && Config::parse(&none).unwrap().wallpaper == wall, "{none}");
-        assert_eq!(edit_wall("", &wall).and_then(|t| Config::parse(&t).map_err(|e| e.to_string())).unwrap().wallpaper.show, wall.show);
+        let none = wall_in(&less, &wall).unwrap();
+        assert!(Config::parse(&none).unwrap().wallpaper == wall, "{none}");
+        assert_eq!(wall_in("", &wall).and_then(|t| Config::parse(&t).map_err(|e| e.to_string())).unwrap().wallpaper.show, wall.show);
     }
 
     #[test]
@@ -1827,10 +1960,10 @@ mod tests {
         use crate::programs::Program;
         let file = "[swirl]\nmode = \"panel\" # mine\nfps = 12\n\n[apps]\nfollow = [\"gtk\"]\n";
         let mut config = Config::parse(file).unwrap();
-        assert_eq!(edit_switches(file, &Look::of(&config)).unwrap(), file);
+        assert_eq!(switches_in(file, &Look::of(&config)).unwrap(), file);
         config.swirl.mode = SwirlMode::Still;
         config.apps = Apps { follow: vec![Program::Kitty, Program::Vscode], editors_dark: false };
-        let new = edit_switches(file, &Look::of(&config)).unwrap();
+        let new = switches_in(file, &Look::of(&config)).unwrap();
         assert_eq!(new, "[swirl]\nmode = \"still\" # mine\nfps = 12\n\n[apps]\nfollow = [\"kitty\", \"vscode\"]\neditors_dark = false\n");
         assert_eq!(Config::parse(&new).unwrap(), config);
         assert!(Config::parse("[apps]\nfollow = [\"qt\", \"qt\"]\n").unwrap_err().to_string().contains("qt twice"));
@@ -1936,13 +2069,13 @@ mod tests {
     fn the_switches_of_the_control_menu_change_their_keys_only() {
         let text = "# mine\n[bar]\nautohide = false # stays\n\n[game]\ntools = [\"system\"]\n\n[game.mode]\ndoes = [\"bar\"] # little\n\n[weather]\nplace = \"\"\n";
         let mut c = Config::parse(text).unwrap();
-        assert_eq!(edit_switches(text, &Look::of(&c)).unwrap(), text);
+        assert_eq!(switches_in(text, &Look::of(&c)).unwrap(), text);
         c.bar.autohide = true;
         c.game.mode = GameMode { starts: Starts::ByHand, does: vec![Does::Paint, Does::Bar] };
         c.flash = Flash { strength: 0.35, always: true, ..c.flash };
         c.battery.saver_below = 0;
         c.timer.rhythm = Rhythm::Long;
-        let new = edit_switches(text, &Look::of(&c)).unwrap();
+        let new = switches_in(text, &Look::of(&c)).unwrap();
         assert_eq!(Config::parse(&new).unwrap(), c);
         for line in ["# mine", "autohide = true # stays", "does = [\"paint\", \"bar\"] # little", "starts = \"by hand\"", "strength = 0.35", "saver_below = 0", "rhythm = \"50 / 10\""] {
             assert!(new.lines().any(|l| l == line), "{line}\n{new}");
@@ -1952,7 +2085,7 @@ mod tests {
             let c = Config { game: Config::parse(text).unwrap().game, ..c.clone() };
             let mut wanted = Look::of(&c);
             wanted.game_mode.starts = Starts::ByHand;
-            assert_eq!(Look::of(&Config::parse(&edit_switches(text, &wanted).unwrap()).unwrap()), wanted, "{text}");
+            assert_eq!(Look::of(&Config::parse(&switches_in(text, &wanted).unwrap()).unwrap()), wanted, "{text}");
         }
     }
 
@@ -1992,35 +2125,35 @@ mod tests {
     }
 
     #[test]
-    fn a_pin_changes_its_line_and_nothing_else() {
-        let path = std::env::temp_dir().join(format!("hyprshell-pins-{}.toml", std::process::id()));
+    fn a_pin_changes_its_line_in_the_local_file_and_nothing_else() {
         let write = |file: &str, tray: &[&str]| {
-            std::fs::write(&path, file).unwrap();
-            let mut look = Look::of(&Config::parse(file).unwrap());
-            look.tray = tray.iter().map(|s| s.to_string()).collect();
-            write_look(&path, &look).unwrap();
-            std::fs::read_to_string(&path).unwrap()
+            let two = Two::new("pins", "[bar]\nworkspaces = 5\n", file);
+            let look = Look { tray: tray.iter().map(|s| s.to_string()).collect(), ..Look::of(&two.load()) };
+            write_look(&two.0, &look).unwrap();
+            assert_eq!(Look::of(&two.load()), look);
+            two.texts().1
         };
-        let file = "# mine\n[bar]\ntray = [\"chat\"]  # the bar\nworkspaces = 5\n";
+        let file = "# mine\n[bar]\ntray = [\"chat\"]  # the bar\nstep = 5\n";
         assert_eq!(write(file, &["chat", "mail"]), file.replace("[\"chat\"]", "[\"chat\", \"mail\"]"));
         assert_eq!(write(file, &[]), file.replace("[\"chat\"]", "[]"));
         assert_eq!(write(file, &["chat"]), file);
-        assert_eq!(write("[bar]\nworkspaces = 5\n", &["mail"]), "[bar]\nworkspaces = 5\ntray = [\"mail\"]\n");
+        let new = write("", &["mail"]);
+        assert!(new.starts_with("# This machine's own") && new.ends_with("\n[bar]\ntray = [\"mail\"]\n"), "{new}");
         assert_eq!(write("", &[]), "");
-        std::fs::remove_file(&path).unwrap();
         assert!(Config::parse("[bar]\ntray = [\"a\", \" \"]\n").is_err());
     }
 
     #[test]
     fn the_shell_writes_nothing_it_would_reject() {
-        let path = std::env::temp_dir().join(format!("hyprshell-unwritten-{}.toml", std::process::id()));
-        std::fs::write(&path, "[bar]\nworkspaces = 5\n").unwrap();
-        let look = Look { tray: vec![String::new()], ..Look::of(&Config::load(&path).unwrap()) };
-        let problem = write_look(&path, &look).map_err(|e| e.to_string());
-        let kept = std::fs::read_to_string(&path).unwrap();
-        std::fs::remove_file(&path).unwrap();
+        let two = Two::new("unwritten", "[bar]\nworkspaces = 5\n", "");
+        let look = Look { tray: vec![String::new()], ..Look::of(&two.load()) };
+        let problem = write_look(&two.0, &look).map_err(|e| e.to_string());
         assert!(problem.is_err_and(|e| e.contains("bar.tray")));
-        assert_eq!(kept, "[bar]\nworkspaces = 5\n");
+        assert_eq!(two.texts(), ("[bar]\nworkspaces = 5\n".into(), String::new()));
+        // Without a config the local file would not count: an empty one is made.
+        std::fs::remove_file(&two.0).unwrap();
+        write_key(&two.0, "bar.step", "3").unwrap();
+        assert_eq!((two.texts().0.as_str(), two.load().bar.step), ("", 3));
     }
 
     #[test]
@@ -2033,6 +2166,100 @@ mod tests {
         assert!(Config::again(&path, &running).is_err(), "in the defaults every program follows");
         // There never was one: the defaults are what runs.
         assert_eq!(Config::again(&path, &Config::default()).unwrap(), Config::default());
+    }
+
+    /// With no other file below this one.
+    fn wall_in(text: &str, wall: &Wall) -> Result<String, String> {
+        edit_wall(text, &Config::parse(text).unwrap().wallpaper, wall)
+    }
+
+    fn switches_in(text: &str, look: &Look) -> Result<String, String> {
+        edit_switches(text, &Look::of(&Config::parse(text).unwrap()), look)
+    }
+
+    /// A config and its local file in a folder of their own.
+    struct Two(PathBuf);
+
+    impl Two {
+        fn new(name: &str, main: &str, local: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("hyprshell-two-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            let two = Self(dir.join("hyprshell.toml"));
+            std::fs::write(&two.0, main).unwrap();
+            if !local.is_empty() {
+                two.local(local);
+            }
+            two
+        }
+
+        fn local(&self, text: &str) {
+            std::fs::write(local_path(&self.0), text).unwrap();
+        }
+
+        fn texts(&self) -> (String, String) {
+            (std::fs::read_to_string(&self.0).unwrap(), std::fs::read_to_string(local_path(&self.0)).unwrap_or_default())
+        }
+
+        fn load(&self) -> Config {
+            Config::load(&self.0).unwrap()
+        }
+    }
+
+    impl Drop for Two {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn the_local_file_wins_and_what_the_user_wrote_there_never_gets_out() {
+        let main = "[weather]\nplace = \"home\"\n[bar]\nworkspaces = 5\n";
+        let two = Two::new("wins", main, "[weather]\nplace = \"atlantis\"\nat = [12.5, 7.25]\n[flash]\non = true\n");
+        let c = two.load();
+        assert_eq!((c.weather.place.as_str(), c.weather.at, c.bar.workspaces), ("atlantis", [12.5, 7.25], 5));
+        let shown = c.shown();
+        assert!(!shown.contains("atlantis") && !shown.contains("12.5") && shown.contains("at = \"private\"") && shown.contains("workspaces = 5") && shown.contains("on = true"), "{shown}");
+
+        write_look(&two.0, &Look { bar_hides: !c.bar.autohide, ..Look::of(&c) }).unwrap();
+        write_key(&two.0, "bar.step", "3").unwrap();
+        assert_eq!(two.texts().0, main, "a click leaves the shared file alone");
+        assert_eq!((two.load().bar.autohide, two.load().bar.step), (!c.bar.autohide, 3));
+
+        for (bad, why) in [("[weather]\nplce = \"a\"\n", "plce"), ("[bar]\nworkspaces = 0\n", "bar.workspaces")] {
+            two.local(bad);
+            let said = Config::load(&two.0).unwrap_err().to_string();
+            assert!(said.contains(why) && said.starts_with(local_path(&two.0).to_str().unwrap()), "{said}");
+        }
+    }
+
+    #[test]
+    fn colors_in_use_are_local_and_presets_are_shared() {
+        let main = "[colors] # shared\nmode = \"night\"\naccent = \"#222222\"\napply = \"true\"\n[wallpaper]\nshow = \"swirl\"\n[wallpaper.on]\nDP-2 = \"swirl\"\n";
+        let two = Two::new("colors", main, "");
+        let before = Look::of(&two.load());
+        write_look(&two.0, &before).unwrap();
+        assert_eq!(two.texts(), (main.into(), String::new()), "right already");
+
+        let mut look = before.clone();
+        look.colors.accent = Some(Rgba::parse_hex("#333333").unwrap());
+        write_look(&two.0, &look).unwrap();
+        assert_eq!((two.texts().0.as_str(), Look::of(&two.load())), (main, look.clone()));
+
+        // The design's own again, though the shared file has a color and an output.
+        for mode in [Mode::Night, Mode::Day] {
+            look.colors = Colors { mode, apply: "true".into(), ..Colors::default() };
+            look.wallpaper.on.clear();
+            write_look(&two.0, &look).unwrap();
+            assert_eq!((two.texts().0.as_str(), Look::of(&two.load())), (main, look.clone()));
+            let _ = std::fs::remove_file(local_path(&two.0));
+        }
+
+        look.colors.preset = vec![Preset { name: "sea".into(), swirl: None, text: None, accent: Some(Rgba::parse_hex("#123456").unwrap()), ground: None }];
+        write_look(&two.0, &look).unwrap();
+        let (shared, local) = two.texts();
+        assert!(shared.starts_with(main) && shared.contains("sea") && !local.contains("preset"), "{shared}\n{local}");
+        assert_eq!(Look::of(&two.load()), look);
     }
 
     #[test]

@@ -213,10 +213,12 @@ mod tests {
 
         let file = std::env::temp_dir().join(format!("hyprshell-adhd-focus-{}.toml", std::process::id()));
         std::fs::write(&file, "[motion]\ndecor_ms = 900 # mine\n").unwrap();
-        crate::config::write_look(&file, &Look { colors: Default::default(), ..Look::of(&s.config) }).unwrap();
-        let text = std::fs::read_to_string(&file).unwrap();
+        let look = Look { adhd_focus: s.config.motion.adhd_focus, ..Look::of(&crate::config::Config::load(&file).unwrap()) };
+        crate::config::write_look(&file, &look).unwrap();
+        let kept = crate::config::Config::load(&file).unwrap().motion;
+        std::fs::remove_file(crate::config::local_path(&file)).unwrap();
         std::fs::remove_file(&file).unwrap();
-        assert!(text.contains("decor_ms = 900 # mine\nadhd_focus = false"), "{text}");
+        assert_eq!((kept.decor_ms, kept.adhd_focus), (900, false));
 
         s.press_tile(Tile::AdhdFocus);
         assert!(s.star_focus(Some("0x4".into())));
