@@ -36,6 +36,7 @@ use crate::color::Rgba;
 use crate::snip::{Act, Halt, Hand as Drawn, Job, Kind, OWN, Pins, Rect, Screen, Selection, Snip, Video, inks};
 use crate::updates::Updates;
 use crate::vitals::fans::Speeds;
+use crate::vitals::breath::{Breath, Tone};
 use crate::vitals::trace::{self, Trace};
 use crate::vitals::{DEFAULT_SHOWN, Gauge, Reading, Vital};
 use crate::weather;
@@ -249,6 +250,8 @@ pub struct State {
     /// The heartbeat of each vital, in the same order: as its cell shows it,
     /// and as the readout and the system overlay do.
     pub traces: Vec<[Trace; 2]>,
+    /// Of the battery's cell.
+    pub breath: Breath,
 }
 
 /// The moving parts of the bar: the sheet and the two windows. The cells
@@ -436,6 +439,7 @@ impl State {
             updates: Updates::default(),
             vitals: Vec::new(),
             traces: Vec::new(),
+            breath: Breath::default(),
         }
     }
 
@@ -1135,6 +1139,13 @@ impl State {
 
     /// One column of every heartbeat that has a value.
     pub fn trace_step(&mut self) {
+        let low = self.config.battery.low as f32;
+        let wants = self.vitals.iter().find(|r| r.vital == Vital::Bat).and_then(|bat| match bat.value {
+            Some(_) if bat.charging => Some(Tone::Charges),
+            Some(percent) if low > 0.0 && percent <= low => Some(Tone::Low),
+            _ => None,
+        });
+        self.breath.step(wants);
         if let (Some(count), Some(battery)) = (&mut self.watch.count, &self.controls.battery) {
             count.trace.step(Gauge::Battery, battery.percent);
         }

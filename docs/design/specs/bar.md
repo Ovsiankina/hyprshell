@@ -16,7 +16,7 @@ The bottom bar is a 32px strip of the sheet with small square cells that never m
 - **Updates** are two counts, pac-man for pacman and the arch logo for aur, cut by a line. Never a sum. Sources: `checkupdates | wc -l` and `yay -Qua | wc -l`.
 - **Recording** adds a `swirl-3` cell with a camera and the time. A click stops it.
 - **A running timer** adds a cell as well. A click opens its clock and buttons over the bar, see Agenda. These two and the music are the only cells that come and go. The swirl gives them the room, so nothing else moves.
-- **The battery is only its number.** The dots of cpu and gpu say something every second, a battery does not. Its readout still has them.
+- **The battery is only its number.** The dots of cpu and gpu say something every second, a battery does not. Its readout still has them. While it charges a bolt stands where `bat` stands, in the same width.
 - **The keyboard layout has no cell.** A level says it when it changes, see Levels.
 - **Quiet** puts a stroke through the bell. The count stays.
 - **The count beside the bell** is the number of notifications: `swirl-2`, or `swirl-3` when one is urgent.

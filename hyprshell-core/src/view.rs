@@ -1,6 +1,7 @@
 //! The view-model: plain data derived from `State`, compared with `PartialEq`
 //! before anything touches the GPU.
 
+use crate::Rgba;
 use crate::cd::CdView;
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
@@ -171,6 +172,9 @@ pub struct VitalView {
     pub level: Level,
     /// So bad that its cell is red.
     pub alarms: bool,
+    pub charging: bool,
+    /// What fills its cell in the bar while it breathes. Only the battery does.
+    pub breath: Option<Rgba>,
     pub trace: Trace,
 }
 
@@ -183,6 +187,8 @@ impl VitalView {
             text: r.text(),
             level: r.level,
             alarms: r.alarms(),
+            charging: r.charging,
+            breath: None,
             trace: traces[usize::from(large)].clone(),
         };
         state.vitals.iter().zip(&state.traces).map(view).collect()
@@ -946,7 +952,10 @@ impl ViewModel {
             let surged = ((state.paint.as_secs_f64() * PAINT_SPEED + state.surge_phase) % PAINT_PERIOD) as f32;
             let mut dots = workspaces::dots(&state.workspaces, &state.hypr_monitors, state.config.bar.workspaces);
             // The system overlay may have some where the bar has none.
-            let vitals = if state.config.bar.vitals.is_empty() { Vec::new() } else { VitalView::all(state, false) };
+            let mut vitals = if state.config.bar.vitals.is_empty() { Vec::new() } else { VitalView::all(state, false) };
+            if let Some(battery) = vitals.iter_mut().find(|v| v.vital == Vital::Bat) {
+                battery.breath = state.breath.fill(&palette);
+            }
             let notes = Some((state.notes.history().len(), state.notes.any_urgent())).filter(|(n, _)| *n > 0);
             let updates = Some(state.updates).filter(|u| u.pacman.is_some() || u.aur.is_some());
             let bluetooth = state.controls.bluetooth.as_ref().and_then(|b| Some(b.adapter.as_ref()?.powered));
@@ -2302,6 +2311,23 @@ mod tests {
         assert!(!s.view_model().bars["DP-2"].quiet);
         s.notes.set_quiet(true);
         assert!(s.view_model().bars["DP-2"].quiet);
+    }
+
+    #[test]
+    fn only_the_battery_breathes_and_only_while_it_charges_or_is_low() {
+        use crate::vitals::{Reading, Vital};
+        let breathes = |percent, charging, low: u32| {
+            let mut s = state();
+            s.config.battery.low = low;
+            s.set_vitals(vec![Reading::new(Vital::Cpu, Some(97.0), false), Reading::new(Vital::Bat, Some(percent), charging)]);
+            (0..15).for_each(|_| s.trace_step());
+            let cells = s.view_model().bars["DP-2"].vitals.clone();
+            assert_eq!(cells[0].breath, None, "a busy cpu does not");
+            cells[1].breath.map(|c| if c.g > c.r { "green" } else { "red" })
+        };
+        assert_eq!([breathes(64.0, false, 20), breathes(21.0, false, 20), breathes(15.0, false, 0)], [None; 3]);
+        assert_eq!([breathes(64.0, true, 20), breathes(10.0, true, 20)], [Some("green"); 2]);
+        assert_eq!([breathes(20.0, false, 20), breathes(6.0, false, 20)], [Some("red"); 2]);
     }
 
     #[test]

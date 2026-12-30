@@ -5,6 +5,7 @@
 //! Numbers follow `docs/design/specs/vitals.md`; where the spec is silent,
 //! `docs/design/reference/src/2-dots-vitals.js` and `5-panels-run-bar.js`.
 
+pub mod breath;
 pub mod cpu;
 pub(crate) mod drm;
 pub mod fans;
@@ -139,9 +140,9 @@ impl Reading {
     }
 
     /// So bad that the cell is red and not only its heartbeat: 95 and
-    /// more, for a battery 5 and less.
+    /// more, for a battery 5 and less that does not charge.
     pub fn alarms(&self) -> bool {
-        self.value.is_some_and(|v| alarms(self.vital.gauge(), v))
+        !self.charging && self.value.is_some_and(|v| alarms(self.vital.gauge(), v))
     }
 
     /// The number in the cell: `34%`, `58°`. Empty without a value.
@@ -427,6 +428,7 @@ mod tests {
     #[test]
     fn only_the_last_five_percent_fill_the_cell() {
         let alarms = |vital, value| Reading::new(vital, value, false).alarms();
+        assert!(!Reading::new(Vital::Bat, Some(3.0), true).alarms(), "the charger is there");
         assert!(!alarms(Cpu, Some(94.4)) && alarms(Cpu, Some(94.5)) && alarms(Temp, Some(101.0)));
         assert!(!alarms(Bat, Some(6.0)) && alarms(Bat, Some(5.0)) && !alarms(Bat, None));
     }

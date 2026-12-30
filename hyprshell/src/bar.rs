@@ -460,7 +460,7 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
         // The level colors the heartbeat; only the worst fills the cell.
         let (fill, on, lit, unlit) = match vital.alarms {
             true => (p.red, p.on_red, p.on_red, Rgba { a: 0.28, ..p.on_red }),
-            false => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { p.ground }, p.ink, level_ink(p, vital.level), p.slit),
+            false => (if open == Some(Cell::Vital(vital.vital)) { p.plate_hi } else { vital.breath.unwrap_or(p.ground) }, p.ink, level_ink(p, vital.level), p.slit),
         };
         let radius = border::Radius::default()
             .left(if i == 0 { size::CELL } else { 0.0 })
@@ -469,7 +469,12 @@ fn vitals<'a, Message: Clone + 'a>(p: &Palette, cells: &[VitalView], open: Optio
         let number = line(vital.text.clone(), bold(), type_::BAR, on);
         let content: Element<'a, Message> = match vital.vital {
             // Its dots would say nothing: they are in the readout.
-            Vital::Bat => row![name, number].spacing(GAP).into(),
+            Vital::Bat => {
+                // As wide as the name it stands for, so that nothing moves at the plug.
+                let wide = known_width(vital.name, type_::TEXT, type_::BAR.0);
+                let name: Element<'a, Message> = if vital.charging { container(icon(icons::BOLT, on)).center_x(wide).into() } else { name.into() };
+                row![name, number].spacing(GAP).align_y(Vertical::Center).into()
+            }
             _ => row![
                 name,
                 // The number ends where the trace begins, whatever its width.
@@ -677,6 +682,53 @@ mod tests {
             let lefts: Vec<f32> = groups.children().iter().flat_map(|g| g.children().iter().map(|b| g.bounds().x + b.bounds().x)).collect();
             assert_eq!(lefts, (0..count as usize).map(dot_left).collect::<Vec<_>>());
         }
+    }
+
+    #[test]
+    fn a_battery_that_charges_says_so_and_nothing_moves() {
+        use hyprshell_core::vitals::Reading;
+        crate::lettering::load_fonts();
+        let mut s = State::new(Config::parse("[bar]\nautohide = false\n").unwrap(), ClockTime::hms(10, 9, 0), chrono::NaiveDate::from_ymd_opt(2026, 12, 29).unwrap());
+        s.monitor_added("DP-2", (1920, 1080));
+        let mut drawn = |charging| {
+            s.set_vitals(vec![Reading::new(Vital::Bat, Some(64.0), charging)]);
+            let v = s.view_model().bars["DP-2"].clone();
+            let mut renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))).unwrap();
+            let mut cells = vitals(&v.palette, &v.vitals, None, &|_, _| ());
+            let mut tree = Tree::new(&cells);
+            let size = Size::new(120.0, size::BAR_HEIGHT);
+            let node = cells.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, size));
+            assert_eq!(node.size().width, vital_width(&v.vitals[0]), "its readout stands over it");
+            let whole = Rectangle::with_size(size);
+            cells.as_widget().draw(&tree, &mut renderer, &Theme::Dark, &renderer::Style { text_color: Color::WHITE }, Layout::new(&node), mouse::Cursor::Unavailable, &whole);
+            (node.size(), renderer.screenshot(Size::new(120, size::BAR_HEIGHT as u32), 1.0, Color::BLACK))
+        };
+        let (rests, charges) = (drawn(false), drawn(true));
+        assert_eq!(rests.0, charges.0);
+        assert!(rests.1 != charges.1, "it looks the same");
+    }
+
+    #[test]
+    fn the_breath_fills_the_cell() {
+        crate::lettering::load_fonts();
+        let p = hyprshell_core::theme::DAY;
+        let green = Rgba::from_rgba8(70, 180, 90, 255);
+        let vital = VitalView { vital: Vital::Bat, name: "bat", text: "64%".into(), level: Level::Normal, alarms: false, charging: true, breath: Some(green), trace: Trace::new(CELL) };
+        let fill = |vital: VitalView, open| {
+            let mut renderer = iced::futures::executor::block_on(<Renderer as Headless>::new(Font::DEFAULT, 16.0.into(), Some("tiny-skia"))).unwrap();
+            let cells = [vital];
+            let mut row = vitals(&p, &cells, open, &|_, _| ());
+            let mut tree = Tree::new(&row);
+            let node = row.as_widget_mut().layout(&mut tree, &renderer, &layout::Limits::new(Size::ZERO, Size::new(120.0, size::BAR_HEIGHT)));
+            row.as_widget().draw(&tree, &mut renderer, &Theme::Dark, &renderer::Style { text_color: Color::WHITE }, Layout::new(&node), mouse::Cursor::Unavailable, &Rectangle::with_size(Size::new(120.0, size::BAR_HEIGHT)));
+            let shot = renderer.screenshot(Size::new(120, size::BAR_HEIGHT as u32), 1.0, Color::BLACK);
+            let at = (16 * 120 + 4) * 4;
+            Rgba::from_rgba8(shot[at], shot[at + 1], shot[at + 2], 255).hex()
+        };
+        assert_eq!(fill(vital.clone(), None), green.hex());
+        assert_eq!(fill(vital.clone(), Some(Cell::Vital(Vital::Bat))), p.plate_hi.hex(), "its readout is open");
+        assert_eq!(fill(VitalView { alarms: true, ..vital.clone() }, None), p.red.hex());
+        assert_eq!(fill(VitalView { breath: None, ..vital }, None), p.ground.hex());
     }
 
     #[test]
