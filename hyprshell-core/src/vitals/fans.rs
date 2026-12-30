@@ -19,22 +19,36 @@ pub struct Fans {
 impl Default for Fans {
     /// Looks once for them. Blocking, as `read` is.
     fn default() -> Fans {
-        Fans { found: sysfs::sensors(&Path::new("/").join(sysfs::HWMON), "fan"), gpu: Gpu::default() }
+        Fans { found: fans(&Path::new("/").join(sysfs::HWMON)), gpu: Gpu::default() }
     }
+}
+
+/// Without the headers of the board that nothing is plugged into: they have no
+/// name and read 0. A fan that stops later stays, with its 0.
+fn fans(dir: &Path) -> Vec<Sensor> {
+    let mut found = sysfs::sensors(dir, "fan");
+    found.retain(|fan| !fan.label.is_empty() || rpm(fan) != Some(0));
+    found
+}
+
+fn rpm(fan: &Sensor) -> Option<u32> {
+    fs::read_to_string(&fan.input).ok()?.trim().parse().ok()
 }
 
 impl Fans {
     /// One that stands still is there, one that cannot be read is not.
     pub fn read(&self) -> Speeds {
-        let speed = |fan: &Sensor| Some((name(fan), format!("{} rpm", fs::read_to_string(&fan.input).ok()?.trim().parse::<u32>().ok()?)));
+        let speed = |fan: &Sensor| Some((name(fan), format!("{} rpm", rpm(fan)?)));
         let gpu = self.gpu.fan().map(|percent| ("gpu fan".to_string(), format!("{percent}%")));
         self.found.iter().filter_map(speed).chain(gpu).collect()
     }
 }
 
 /// `kraken2023` and `Pump speed` are `kraken pump`: a bare `fan` could be any.
+/// The chip of a board (Nuvoton, ITE) is `board`.
 fn name(fan: &Sensor) -> String {
     let chip = fan.chip.trim_end_matches(|c: char| c.is_ascii_digit()).replace('_', " ");
+    let chip = if matches!(chip.as_str(), "nct" | "it") { "board".to_string() } else { chip };
     let label = fan.label.to_lowercase();
     match label.strip_suffix(" speed").unwrap_or(&label) {
         "" => {
@@ -59,7 +73,8 @@ mod tests {
             fs::write(path, content).unwrap();
         };
         write("hwmon0/name", "nct6799\n");
-        write("hwmon0/fan2_input", "0\n");
+        write("hwmon0/fan1_input", "0\n");
+        write("hwmon0/fan2_input", "721\n");
         // A driver whose device is gone answers with an error.
         fs::create_dir_all(dir.join("hwmon0/fan3_input")).unwrap();
         write("hwmon0/fan4_input", "n/a\n");
@@ -70,11 +85,12 @@ mod tests {
         write("hwmon7/fan2_input", "570\n");
         write("hwmon7/fan2_label", "Fan speed\n");
         write("hwmon7/temp1_input", "31000\n");
-        let mut fans = Fans { found: sysfs::sensors(&dir, "fan"), gpu: Gpu::Missing };
+        let mut fans = Fans { found: fans(&dir), gpu: Gpu::Missing };
         let read = |fans: &Fans| fans.read().into_iter().map(|(name, speed)| format!("{name} {speed}")).collect::<Vec<_>>();
-        assert_eq!(read(&fans), ["nct fan 2 0 rpm", "kraken pump 1545 rpm", "kraken fan 570 rpm"]);
+        assert_eq!(read(&fans), ["board fan 2 721 rpm", "kraken pump 1545 rpm", "kraken fan 570 rpm"]);
+        write("hwmon0/fan2_input", "0\n");
         write("hwmon7/fan1_input", "1600\n");
-        assert_eq!(read(&fans)[1], "kraken pump 1600 rpm", "read anew each time");
+        assert_eq!(read(&fans)[..2], ["board fan 2 0 rpm", "kraken pump 1600 rpm"], "read anew each time, and one that stops stays");
         fans.found.clear();
         assert!(read(&fans).is_empty());
         fs::remove_dir_all(&dir).unwrap();

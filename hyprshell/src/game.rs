@@ -239,7 +239,7 @@ pub fn height(card: &CardView) -> f32 {
             Body::System(..) => system::HEIGHT,
             Body::Keys(all) => LINE * all.len().max(1) as f32,
             Body::Log(_) => feed::LINE * LINES as f32,
-            Body::Vitals(all, fans) => BEAT * all.len().max(1) as f32 - if fans.is_empty() { size::SPACE_3 } else { 0.0 } + LINE * fans.len() as f32,
+            Body::Vitals(all, fans) => BEAT * all.len().max(1) as f32 - if fans.is_empty() { size::SPACE_3 } else { 0.0 } + LINE * fans.len().div_ceil(2) as f32,
         }
 }
 
@@ -507,9 +507,11 @@ fn vitals(pen: &Pen, part: impl Fn(usize, f32) -> Option<Page>, sheets: &mut Vec
     }
     let y = BEAT * all.len().max(1) as f32;
     for (i, (name, speed)) in fans.iter().enumerate() {
-        sheets.extend(part(all.len() + i, y + LINE * i as f32).map(|mut page| {
-            let from = 344.0 - width(speed, SMALL);
-            page.left(PAD, 2.0, fit(name, SMALL, from - 2.0 * PAD), SMALL, p.ink_2);
+        // Two in a line.
+        sheets.extend(part(all.len() + i, y + LINE * (i / 2) as f32).map(|mut page| {
+            let (left, right) = if i % 2 == 0 { (PAD, 170.0) } else { (186.0, 344.0) };
+            let from = right - width(speed, SMALL);
+            page.left(left, 2.0, fit(name, SMALL, from - left - 6.0), SMALL, p.ink_2);
             page.left(from, 2.0, speed.as_str(), SMALL, p.ink);
             page
         }));
