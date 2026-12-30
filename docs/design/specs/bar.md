@@ -27,7 +27,7 @@ The bottom bar is a 32px strip of the sheet with small square cells that never m
 
 - **Surface:** `top`, anchored bottom, left and right, 32px high, exclusive zone 32, no keyboard. Input region: the whole strip, because scrolling works anywhere on it.
 - **Window name:** `activewindow` and `activewindowv2` on socket2. **Workspaces:** `j/workspaces` once, then `workspacev2`, `createworkspacev2`, `destroyworkspacev2`; per monitor. A click sends `dispatch workspace N`.
-- **Vitals:** `/proc/stat` for cpu, NVML for gpu, UPower for the battery. Sample cpu and gpu once per second and only while the bar is mapped. The readout above a cell is a popup, never a taller bar.
+- **Vitals:** `/proc/stat` for cpu, NVML for an NVIDIA gpu and the kernel for an AMD or Intel one, UPower for the battery. Sample cpu and gpu once per second and only while the bar is mapped. The readout above a cell is a popup, never a taller bar.
 - **Music, weather and tray** each have their source in `specs/bar-popups.md`. **Updates:** `checkupdates` and `yay -Qua` on a long timer, never at start. **Clock:** the minute tick the shell already has.
 - **Icons of the updates:** `assets/icons/pacman.svg` and `arch.svg`. They are filled, not drawn with a line like the others.
 - **The timer's cell** is mapped only while a round or the stopwatch runs. The swirl windows take what is left, so its width comes from them.
