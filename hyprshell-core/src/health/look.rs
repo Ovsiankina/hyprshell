@@ -376,7 +376,9 @@ fn agenda(facts: &Facts, lines: &mut Lines) {
 fn control(facts: &Facts, lines: &mut Lines) {
     match Power::read() {
         Some(p) => lines.ok("power profile", format!("{}, of {}", Power::word(&p.profile), count(p.profiles().len(), "profile"))),
-        None => lines.warn("power profile", "power-profiles-daemon does not run: profile and the game mode change none"),
+        // Its own program: there when the package is.
+        None if facts.has("powerprofilesctl") => lines.warn("power profile", "power-profiles-daemon does not run, so profile and the game mode change none: sudo systemctl enable --now power-profiles-daemon"),
+        None => lines.warn("power profile", "power-profiles-daemon is not installed, so profile and the game mode change none: sudo pacman -S power-profiles-daemon, then sudo systemctl enable --now power-profiles-daemon"),
     }
     let mut panels: Vec<Program> = Tile::ROWS.iter().flat_map(|row| *row).filter_map(|tile| Some((*tile.details()?.first()?, "window with all settings"))).collect();
     panels.dedup();

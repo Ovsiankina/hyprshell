@@ -288,7 +288,7 @@ when Quickshell goes.
 | music recognition | works: `hyprshellctl song`, the answer is a card. Built, waiting for its design: a button for it in run |
 | a web search without some sites | works: `[run] excluded_sites` |
 | low battery warning, suspend at 5%, plug sounds | work: a card at 20%, a countdown of 60 s at 5% and of 20 s at 2%, then it locks and **hibernates** instead of suspending; without hibernate it sleeps. `[battery]`. This machine has no battery, so it was only tried with written files. Needs UPower |
-| power profile, game mode, anti-flashbang | work: buttons of the control menu with a little menu each, and by command. The profile needs `power-profiles-daemon`, a start with a game needs `gamemode`; neither is installed |
+| power profile, game mode, anti-flashbang | work: buttons of the control menu with a little menu each, and by command. The profile needs `power-profiles-daemon`, a start with a game needs `gamemode`: `hyprshellctl healthcheck` says when the first is not installed or does not run |
 | keep awake, on by default | works: `[control] awake` |
 | pomodoro, stopwatch with laps | work: the `timer` tab of the control menu, a cell in the bar while one runs, and by command. A round that is over waits for you |
 | notes | **Built, waiting for its design**: a text file, `notes.txt` beside the config, and nothing shows it yet |
