@@ -16,6 +16,9 @@ use std::time::Duration;
 
 /// Seconds for one turn. A real one takes a fifth of a second.
 const TURN: f64 = 9.0;
+/// How long a track has to be the one before its disc is fetched: who skips
+/// through several gets one change, at the end.
+const SETTLED: Duration = Duration::from_millis(1200);
 /// The cover's diameter, in parts of the case.
 pub const COVER: f32 = 0.868;
 /// Plate between the case and the paint.
@@ -114,7 +117,8 @@ pub fn part(window: Box4, round: [bool; 4], inset: [f32; 4], place: Option<(Plac
 /// A cover cut round for the largest case, as it is asked for and kept.
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct Disc {
-    pub file: PathBuf,
+    /// `None`: the track has no cover, or not yet.
+    pub file: Option<PathBuf>,
     /// Of the track: some players write every cover into one file.
     pub title: Option<String>,
     /// Its diameter in pixels.
@@ -126,6 +130,8 @@ pub struct CdView {
     /// How far the paint has parted, and how far the arm is away.
     pub open: f32,
     pub arm: f32,
+    /// The arm has the disc with it.
+    pub carried: bool,
     /// Of a turn, from 0 to 1.
     pub turn: f32,
     /// The cover on it. `None`: a bare disc.
@@ -140,17 +146,51 @@ pub struct Cd {
     /// The one that was asked for last, and the one that is there.
     asked: Option<Disc>,
     here: Option<Disc>,
+    change: Option<Change>,
+    pace: Pace,
+}
+
+/// The arm takes the disc out and comes back with this one: how far away it
+/// is on the way out, and on the way back.
+#[derive(Clone, PartialEq, Debug)]
+struct Change {
+    disc: Disc,
+    out: Tween,
+    back: Tween,
+}
+
+impl Change {
+    fn away(&self, now: Duration) -> f32 {
+        self.out.value(now).min(self.back.value(now))
+    }
+}
+
+/// Of one track: its cover came later, or another size is needed.
+fn same(a: &Disc, b: &Disc) -> bool {
+    a.title == b.title && (a.file == b.file || a.file.is_none() || b.file.is_none())
 }
 
 impl Default for Cd {
     fn default() -> Self {
-        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None }
+        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None, change: None, pace: Pace::DESIGN }
     }
 }
 
 impl Cd {
     pub fn running(&self, now: Duration) -> bool {
-        self.open.running(now) || self.arm.running(now)
+        self.open.running(now) || self.arm.running(now) || self.change.as_ref().is_some_and(|c| c.back.running(now))
+    }
+
+    /// How far the arm is away.
+    fn away(&self, now: Duration) -> f32 {
+        self.change.as_ref().map_or(0.0, |c| c.away(now)).max(self.arm.value(now))
+    }
+
+    /// A change that is over leaves its disc here.
+    fn finish(&mut self, now: Duration) {
+        if let Some(change) = self.change.take_if(|c| !c.back.running(now)) {
+            (self.here, self.turn) = (Some(change.disc), 0.0);
+        }
     }
 
     /// The arm comes when the paint has made room, and leaves before it closes.
@@ -161,56 +201,90 @@ impl Cd {
         }
         let arm = if there && plays { 0.0 } else { 1.0 };
         if self.arm.target() != arm {
-            let wait = if plays && self.open.value(now) < 0.5 { 380 } else { 0 };
-            self.arm.retarget(arm, now, pace.decor(wait), pace.decor(480), EASE);
+            let wait = if plays && self.open.value(now) < 0.5 { pace.decor(380) } else { 0 };
+            // In a pause it first brings the disc that it went for.
+            let brings = self.change.as_ref().filter(|_| there && !plays).map_or(0, |c| c.back.left(now).as_millis() as u64);
+            self.arm.retarget(arm, now, wait + brings, pace.decor(480), EASE);
         }
     }
 
     /// After every change of the players: whether there is a track, whether it
     /// plays.
     pub fn settle(&mut self, status: Option<Playback>, mode: SwirlMode, motion: &Motion, now: Duration) {
+        self.finish(now);
         let status = status.filter(|status| *status != Playback::Stopped);
-        let pace = match mode {
+        self.pace = match mode {
             // A window that changes its size keeps a texture for each in
             // `screen`, and `still` moves nothing.
             SwirlMode::Screen | SwirlMode::Still => Pace { decor: 0.0, ..motion.pace() },
             SwirlMode::Panel => motion.pace(),
         };
-        self.head(status.is_some(), status == Some(Playback::Playing), now, pace);
+        self.head(status.is_some(), status == Some(Playback::Playing), now, self.pace);
     }
 
     /// While the music plays. Nothing turns before the arm lies on it.
     pub fn step(&mut self, seconds: f64, now: Duration) {
-        if self.arm.value(now) <= 0.0 {
+        self.finish(now);
+        if self.away(now) <= 0.0 {
             self.turn = (self.turn + seconds / TURN).fract();
         }
     }
 
     pub fn view(&self, now: Duration) -> Option<CdView> {
         let open = self.open.value(now);
-        (open > 0.0).then(|| CdView { open, arm: self.arm.value(now), turn: self.turn as f32, disc: self.here.clone() })
+        let change = self.change.as_ref();
+        let (turn, disc) = match change.filter(|c| c.out.value(now) >= 1.0) {
+            Some(c) => (0.0, Some(c.disc.clone())),
+            None => (self.turn as f32, self.here.clone()),
+        };
+        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), turn, disc })
     }
 
-    /// The cover it should have: given back when it has to be cut now, once
-    /// for each.
-    pub fn want(&mut self, disc: Option<Disc>) -> Option<Disc> {
+    /// The disc it should have, `None` without a track: given back when it has
+    /// to be made, once for each, and how long to wait before that.
+    pub fn want(&mut self, disc: Option<Disc>) -> Option<(Disc, Duration)> {
         if disc == self.asked {
             return None;
         }
         self.asked = disc.clone();
         if disc.is_none() {
-            self.here = None;
+            (self.here, self.change) = (None, None);
         }
-        disc
+        let disc = disc?;
+        let wait = if self.here.as_ref().is_some_and(|here| !same(here, &disc)) { SETTLED } else { Duration::ZERO };
+        Some((disc, wait))
     }
 
-    /// It was cut, or could not be. One that nobody waits for is dropped.
-    pub fn came(&mut self, disc: Disc, good: bool) -> bool {
-        let wanted = self.asked.as_ref() == Some(&disc);
-        if wanted {
-            self.here = good.then_some(disc);
+    /// It was made, or has no cover. One that nobody waits for is dropped.
+    /// The arm goes for the disc of another track; in a pause, when it is not
+    /// there, the disc is just another one.
+    pub fn came(&mut self, disc: Disc, good: bool, now: Duration) -> bool {
+        if self.asked.as_ref() != Some(&disc) {
+            return false;
         }
-        wanted && good
+        self.finish(now);
+        let disc = if good { disc } else { Disc { file: None, ..disc } };
+        let other = self.here.as_ref().is_some_and(|here| !same(here, &disc));
+        if let Some(change) = &mut self.change {
+            change.disc = disc;
+        } else if other && self.arm.target() == 0.0 && self.open.value(now) > 0.0 {
+            let (wait, way) = (self.arm.left(now).as_millis() as u64, self.pace.decor(480));
+            let (mut out, mut back) = (Tween::still(0.0), Tween::still(1.0));
+            out.retarget(1.0, now, wait, way, EASE);
+            back.retarget(0.0, now, wait + way, way, EASE);
+            self.change = Some(Change { disc, out, back });
+        } else {
+            if other {
+                self.turn = 0.0;
+            }
+            self.here = Some(disc);
+        }
+        good
+    }
+
+    /// Whether this one is on it, or on its way.
+    pub fn holds(&self, disc: &Disc) -> bool {
+        self.here.as_ref() == Some(disc) || self.change.as_ref().is_some_and(|c| c.disc == *disc)
     }
 }
 
@@ -233,8 +307,8 @@ impl State {
 
     /// The cover that has to be cut now, once for each. One on the web is
     /// fetched for the lock; until it is there the disc is bare.
-    pub fn next_disc(&mut self) -> Option<Disc> {
-        let of = self.playing().and_then(|m| Some((self.cover_file(m)?, m.title.clone())));
+    pub fn next_disc(&mut self) -> Option<(Disc, Duration)> {
+        let of = self.playing().map(|m| (self.cover_file(m), m.title.clone()));
         let pace = self.config.motion.pace();
         let sizes: BTreeSet<u32> = self
             .scenes
@@ -251,7 +325,7 @@ impl State {
     }
 
     pub fn disc_came(&mut self, disc: Disc, good: bool) -> bool {
-        self.cd.came(disc, good)
+        self.cd.came(disc, good, self.now)
     }
 }
 
@@ -269,12 +343,20 @@ pub mod draw {
         format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{}" height="{}" viewBox="0 0 {wide} {high}" fill="none">{body}</svg>"#, wide * unit, high * unit)
     }
 
-    /// The case and the bare disc. `unit` is a hundredth of its side.
-    pub fn case(p: &Palette, unit: f32) -> [Layer; 4] {
+    /// The case. While the disc is out, its place and the pin are seen. `unit`
+    /// is a hundredth of its side.
+    pub fn case(p: &Palette, unit: f32) -> [Layer; 2] {
         let draw = |color, body: &str| (color, svg(100.0, 100.0, unit, body));
         [
             draw(p.plate, r#"<rect width="100" height="100" rx="8" fill="red"/>"#),
-            draw(p.ink, r#"<rect x=".6" y=".6" width="98.8" height="98.8" rx="7.4" stroke="red" stroke-width="1.2"/>"#),
+            draw(p.ink, r#"<rect x=".6" y=".6" width="98.8" height="98.8" rx="7.4" stroke="red" stroke-width="1.2"/><circle cx="50" cy="50" r="46.4" stroke="red" stroke-width=".8"/><circle cx="50" cy="50" r="7" stroke="red" stroke-width="1.2"/>"#),
+        ]
+    }
+
+    /// The bare disc.
+    pub fn disc(p: &Palette, unit: f32) -> [Layer; 2] {
+        let draw = |color, body: &str| (color, svg(100.0, 100.0, unit, body));
+        [
             draw(p.well, r#"<circle cx="50" cy="50" r="47.5" fill="red"/>"#),
             draw(p.on_well, r#"<circle cx="50" cy="50" r="44.5" stroke="red" stroke-width="2.6"/>"#),
         ]
@@ -417,13 +499,13 @@ mod tests {
     fn a_cover_is_cut_once_for_a_track_and_as_large_as_it_is_shown() {
         let mut s = state();
         s.set_media(playing(vec![track(Playback::Playing)]));
-        let disc = s.next_disc().unwrap();
-        assert_eq!((disc.size, s.next_disc()), (257, None));
+        let (disc, wait) = s.next_disc().unwrap();
+        assert_eq!((disc.size, wait, s.next_disc()), (257, Duration::ZERO, None));
         assert!(s.disc_came(disc, true));
         let mut other = track(Playback::Playing);
         other.title = Some("two".into());
         s.set_media(playing(vec![other]));
-        assert_eq!(s.next_disc().unwrap().title.as_deref(), Some("two"), "the same file, another picture");
+        assert_eq!(s.next_disc().unwrap().0.title.as_deref(), Some("two"), "the same file, another picture");
         s.set_media(playing(vec![]));
         assert_eq!((s.next_disc(), &s.cd.here), (None, &None));
     }
@@ -431,10 +513,96 @@ mod tests {
     #[test]
     fn only_the_cover_of_the_track_that_is_on_lies_on_it() {
         let mut s = state();
-        let disc = Disc { file: "/a.png".into(), title: None, size: 300 };
+        let disc = Disc { file: Some("/a.png".into()), title: None, size: 300 };
         (s.cd.asked, s.cd.here) = (Some(disc.clone()), None);
         assert!(s.disc_came(disc.clone(), true) && s.cd.here == Some(disc.clone()));
         assert!(!s.disc_came(Disc { size: 200, ..disc.clone() }, true), "of another screen");
-        assert!(!s.disc_came(disc, false) && s.cd.here.is_none(), "no picture: a bare disc");
+        assert!(!s.disc_came(disc, false) && s.cd.here.as_ref().is_some_and(|d| d.file.is_none()), "no picture: a bare disc");
+    }
+
+    fn next(s: &mut State, title: &str) -> (Disc, Duration) {
+        let mut track = track(Playback::Playing);
+        (track.title, track.cover) = (Some(title.into()), Some(Cover::File(format!("/{title}.png").into())));
+        s.set_media(playing(vec![track]));
+        s.next_disc().unwrap()
+    }
+
+    fn title(s: &State) -> Option<String> {
+        s.cd_view().unwrap().disc.unwrap().title
+    }
+
+    #[test]
+    fn the_arm_takes_the_disc_out_and_comes_back_with_that_of_the_next_track() {
+        let mut s = state();
+        let (one, _) = next(&mut s, "one");
+        assert!(s.disc_came(one, true));
+        s.now += Duration::from_secs(20);
+        s.step_cd(TURN / 4.0);
+
+        // Skipped: only the last one is fetched, and the old disc turns on.
+        let (two, wait) = next(&mut s, "two");
+        assert_eq!(wait, SETTLED);
+        let (three, _) = next(&mut s, "three");
+        assert!(!s.disc_came(two, true));
+        s.step_cd(TURN / 4.0);
+        assert_eq!((title(&s).as_deref(), s.cd_view().unwrap().turn), (Some("one"), 0.5));
+
+        assert!(s.disc_came(three.clone(), true) && s.cd.holds(&three));
+        s.now += Duration::from_millis(200);
+        s.step_cd(TURN / 4.0);
+        let out = s.cd_view().unwrap();
+        assert!(out.carried && out.arm > 0.0 && out.arm < 1.0 && out.turn == 0.5, "{out:?}");
+        assert_eq!(title(&s).as_deref(), Some("one"));
+        s.now += Duration::from_millis(400);
+        let back = s.cd_view().unwrap();
+        assert!(back.carried && back.arm > 0.0 && back.arm < 1.0 && s.cd.running(s.now), "{back:?}");
+        assert_eq!(title(&s).as_deref(), Some("three"));
+        s.now += Duration::from_millis(400);
+        let there = s.cd_view().unwrap();
+        assert_eq!((there.carried, there.arm, there.turn, s.cd.running(s.now)), (false, 0.0, 0.0, false));
+        s.step_cd(TURN / 4.0);
+        assert_eq!((title(&s).as_deref(), s.cd_view().unwrap().turn), (Some("three"), 0.25));
+    }
+
+    #[test]
+    fn a_pause_in_a_change_waits_until_the_disc_is_there() {
+        let mut s = state();
+        let (one, _) = next(&mut s, "one");
+        s.disc_came(one, true);
+        s.now += Duration::from_secs(20);
+        let (two, _) = next(&mut s, "two");
+        s.disc_came(two.clone(), true);
+        s.now += Duration::from_millis(300);
+        let mut paused = track(Playback::Paused);
+        (paused.title, paused.cover) = (two.title.clone(), two.file.clone().map(Cover::File));
+        s.set_media(playing(vec![paused.clone()]));
+        assert!(s.cd_view().unwrap().carried);
+        s.now += Duration::from_millis(800);
+        let view = s.cd_view().unwrap();
+        assert!(!view.carried && view.arm > 0.0 && view.arm < 1.0, "it leaves without the disc: {view:?}");
+        s.now += Duration::from_secs(1);
+        assert_eq!((title(&s).as_deref(), s.cd_view().unwrap().arm), (Some("two"), 1.0));
+        // The arm is not there: the disc is another one without it.
+        paused.title = Some("three".into());
+        s.set_media(playing(vec![paused]));
+        let (three, _) = s.next_disc().unwrap();
+        s.disc_came(three, true);
+        assert_eq!((title(&s).as_deref(), s.cd_view().unwrap().carried), (Some("three"), false));
+    }
+
+    #[test]
+    fn a_cover_that_comes_late_is_no_other_disc() {
+        let mut s = state();
+        let mut bare = track(Playback::Playing);
+        bare.cover = None;
+        s.set_media(playing(vec![bare]));
+        let (disc, _) = s.next_disc().unwrap();
+        assert!(disc.file.is_none() && !s.disc_came(disc, false));
+        s.now += Duration::from_secs(20);
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        let (disc, wait) = s.next_disc().unwrap();
+        assert_eq!(wait, Duration::ZERO);
+        s.disc_came(disc.clone(), true);
+        assert!(s.cd.change.is_none() && s.cd.here == Some(disc));
     }
 }

@@ -92,6 +92,11 @@ impl Tween {
     pub fn running(&self, now: Duration) -> bool {
         self.from != self.to && now < self.start + self.duration
     }
+
+    /// How long until it is there.
+    pub fn left(&self, now: Duration) -> Duration {
+        if self.running(now) { self.start + self.duration - now } else { Duration::ZERO }
+    }
 }
 
 /// Delay of control `i` of `n` in a cascade, top to bottom.

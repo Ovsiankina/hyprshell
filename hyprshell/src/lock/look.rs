@@ -72,7 +72,7 @@ pub struct Scene<'a> {
     pub player: Option<&'a Player>,
     /// The player in the paint, and the cover cut round for it.
     pub cd: Option<&'a CdView>,
-    pub disc: Option<&'a cd::Cut>,
+    pub discs: &'a [cd::Cut],
     /// How long until the machine hibernates.
     pub battery: Option<&'a str>,
     /// The dots behind the plates, once it is known which output this is.
@@ -314,7 +314,7 @@ pub fn view<'a>(s: Scene<'a>, screen: Size) -> Element<'a, Message> {
         pin(shader(window(0, [none, none, big, big], [0.0, 0.0, a.swirl_top * top, 0.0]).cut(Kind::Slash, End::Down)).width(lw).height(top)).x(RAIL),
         pin(title).x(RAIL).y(top),
         stack(lower),
-        cd.map(|(c, place, open)| cd::view(c, place, open, s.disc, p, (wide, h))),
+        cd.map(|(c, place, open)| cd::view(c, place, open, s.discs, p, (wide, h))),
     ]
     .width(wide)
     .height(h);

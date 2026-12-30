@@ -228,7 +228,7 @@ pub enum Message {
     /// The small cover in the bar.
     Art(media::ArtOf, Result<iced::widget::image::Handle, String>),
     /// A cover was cut round for the player in the wallpaper, or why not.
-    Disc(Disc, Result<iced::widget::image::Handle, String>),
+    Disc(Disc, cd::Made),
     /// From the tray's host; `None` when it has ended.
     Tray(Option<tray_core::Update>),
     /// A hand on the tray of this monitor, or on what hangs over it.
@@ -798,7 +798,7 @@ struct App {
     /// The wallpaper's, for as long as the state holds them.
     wall_pictures: wall::Pictures,
     /// The cover in the wallpaper's player.
-    disc: Option<cd::Cut>,
+    discs: Vec<cd::Cut>,
     /// The small ones of the wallpaper menu.
     small: wall_menu::Small,
     /// The small cover in the bar.
@@ -911,7 +911,7 @@ impl App {
             pinned: BTreeMap::new(),
             pictures: run::Pictures::new(),
             wall_pictures: wall::Pictures::new(),
-            disc: None,
+            discs: Vec::new(),
             small: wall_menu::Small::new(),
             art: None,
             change_kept: mark,
@@ -1367,10 +1367,10 @@ impl App {
             }
             Message::Disc(disc, made) => {
                 if let Err(e) = &made {
-                    tracing::warn!("no disc: {}: {e}", disc.file.display());
+                    tracing::warn!("no disc: {:?}: {e}", disc.file);
                 }
-                if self.state.disc_came(disc.clone(), made.is_ok()) {
-                    self.disc = made.ok().map(|picture| (disc, picture));
+                if self.state.disc_came(disc.clone(), matches!(made, Ok(Some(_)))) {
+                    cd::keep(&mut self.discs, disc, made, &self.state.cd);
                 }
                 self.reconcile()
             }
@@ -3333,8 +3333,8 @@ impl App {
         while let Some(path) = self.state.next_small() {
             tasks.push(blocking(move || (small_picture(&path), path)).map(|(made, path)| Message::WallSmall(path, made)));
         }
-        if let Some(disc) = self.state.next_disc() {
-            tasks.push(blocking(move || (cd::cut(&disc), disc)).map(|(made, disc)| Message::Disc(disc, made)));
+        if let Some((disc, wait)) = self.state.next_disc() {
+            tasks.push(cd::make(disc, wait).map(|(disc, made)| Message::Disc(disc, made)));
         }
         if let Some(space) = self.state.next_look() {
             // Windows that make room say nothing when they are there.
@@ -3546,7 +3546,7 @@ impl App {
                 let output = name.as_str();
                 tray::view(t, bar, move |hand| Message::TrayHand(output.to_string(), hand))
             }),
-            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures, self.disc.as_ref())),
+            Role::Wall => self.vm.walls.get(name).map(|w| wall::view(w, &self.wall_pictures, &self.discs)),
             Role::Quit => self.vm.quit.as_ref().map(|q| quit::view(q, Message::QuitPointer, Message::QuitPick)),
             Role::Star => self.vm.star.as_ref().map(star::view),
             Role::Auth => self.vm.auth.as_ref().map(|a| permission::view(a, Message::PolkitHand)),

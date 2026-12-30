@@ -176,7 +176,7 @@ pub struct State {
     /// the one beside the column.
     pub(crate) fields: BTreeMap<(String, Option<Sheets>), Field>,
     /// The player in the wallpaper.
-    pub(crate) cd: Cd,
+    pub cd: Cd,
     /// The last lines of the wallpaper's feed.
     pub feed: Feed,
     /// The pictures the shell has decoded, and those it could not.

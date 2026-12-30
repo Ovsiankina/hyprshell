@@ -43,7 +43,7 @@ const SEED: f32 = 31.0;
 pub type Cuts = BTreeMap<(u32, u32), Arc<Picture>>;
 pub type Pictures = BTreeMap<Pic, Cuts>;
 
-pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, disc: Option<&cd::Cut>) -> Element<'a, Message> {
+pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, discs: &[cd::Cut]) -> Element<'a, Message> {
     let p = &v.palette;
     let (w, h) = (v.output.0 as f32, v.output.1 as f32);
     let a = v.arrival;
@@ -67,7 +67,7 @@ pub fn view<'a, Message: 'a>(v: &WallView, pictures: &Pictures, disc: Option<&cd
     let ground = slab(p.ground, w, h);
     // The gap grows no faster than the paint around it arrives.
     let player = v.cd.as_ref().and_then(|c| Some((cd_core::place(&v.base, (w, h))?, c.open * (1.0 - a.bottom))));
-    let the_cd = || v.cd.as_ref().zip(player).map(|(c, (place, open))| cd::view(c, place, open, disc, p, (w, h)));
+    let the_cd = || v.cd.as_ref().zip(player).map(|(c, (place, open))| cd::view(c, place, open, discs, p, (w, h)));
 
     // The two windows of the column share one pattern, a sixth above the
     // date and the rest below it.

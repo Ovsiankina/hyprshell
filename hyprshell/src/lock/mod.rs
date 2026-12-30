@@ -294,7 +294,7 @@ pub enum Message {
     /// The picture of this cover, or none that can be shown.
     Cover(Cover, Option<iced::widget::image::Handle>),
     /// The cover cut round, or why it cannot be.
-    Disc(Disc, Result<iced::widget::image::Handle, String>),
+    Disc(Disc, cd::Made),
     /// One of the player's three controls.
     Player(Do),
     /// The knob of the player's line: to this part of the track, or by so
@@ -412,7 +412,7 @@ struct App {
     media: Option<(Media, Option<iced::widget::image::Handle>)>,
     /// The player in the column's paint, and the cover on it.
     cd: Cd,
-    disc: Option<cd::Cut>,
+    discs: Vec<cd::Cut>,
     seeking: Seeking,
     /// The first frame was built: the arrival's time runs.
     begun: bool,
@@ -469,7 +469,7 @@ impl App {
             widths: Mutex::default(),
             media: None,
             cd: Cd::default(),
-            disc: None,
+            discs: Vec::new(),
             seeking: Seeking::default(),
             begun: false,
             asleep: false,
@@ -548,8 +548,8 @@ impl App {
                 if let Err(e) = &made {
                     tracing::warn!("lock: a cover cannot be cut: {e}");
                 }
-                if self.cd.came(disc.clone(), made.is_ok()) {
-                    self.disc = made.ok().map(|picture| (disc, picture));
+                if self.cd.came(disc.clone(), matches!(made, Ok(Some(_))), self.epoch.elapsed()) {
+                    cd::keep(&mut self.discs, disc, made, &self.cd);
                 }
                 Task::none()
             }
@@ -716,11 +716,10 @@ impl App {
     /// as large as it is shown at a scale of 1: one for every monitor.
     fn wanted_disc(&self) -> Option<Disc> {
         let (m, picture) = self.media.as_ref()?;
-        picture.as_ref()?;
-        let file = match m.cover.as_ref()? {
-            Cover::File(path) => path.clone(),
-            Cover::Remote(url) => media::cover::kept(url, &media::cover::folder()?),
-        };
+        let file = picture.as_ref().and(m.cover.as_ref()).and_then(|cover| match cover {
+            Cover::File(path) => Some(path.clone()),
+            Cover::Remote(url) => Some(media::cover::kept(url, &media::cover::folder()?)),
+        });
         Some(Disc { file, title: m.title.clone(), size: (2.0 * CASE * COVER) as u32 })
     }
 
@@ -810,8 +809,8 @@ impl App {
         }
         let status = self.media.as_ref().map(|(m, _)| m.status);
         self.cd.settle(status, self.config.swirl.mode, &self.config.motion, now);
-        if let Some(disc) = self.cd.want(self.wanted_disc()) {
-            tasks.push(blocking(move || (cd::cut(&disc), disc)).map(|(made, disc)| Message::Disc(disc, made)));
+        if let Some((disc, wait)) = self.cd.want(self.wanted_disc()) {
+            tasks.push(cd::make(disc, wait).map(|(disc, made)| Message::Disc(disc, made)));
         }
         self.moving = self.lock.running(now) || self.cd.running(now) || self.exit != Exit::No;
         let second = self.media.as_ref().filter(|_| !self.asleep).and_then(|(m, _)| m.next_second(Instant::now())).map(|left| now + left);
@@ -896,7 +895,7 @@ impl App {
                     vitals: &shown.vitals,
                     player: shown.player.as_ref(),
                     cd: shown.cd.as_ref(),
-                    disc: self.disc.as_ref(),
+                    discs: &self.discs,
                     battery: shown.battery.as_deref(),
                     jokes: &shown.jokes,
                     living: here.and_then(|name| shown.dots.get(name)),
