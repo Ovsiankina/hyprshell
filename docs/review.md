@@ -1896,6 +1896,13 @@ Two icons beside the cross. Nothing that was in the panel moved.
   start `hyprshell` from a terminal
 - **Nobody saw** it reload the real Hyprland: on the bench that part is only in the log
 
+### Healthcheck in the control menu
+
+A pulse, left of reload. It closes the panel and opens `hyprshellctl healthcheck` in kitty,
+which stays open on a shell.
+
+- **Ruling:** a terminal, because the report is text and there is no design for a card of it
+
 ### kill hyprland in the quit menu
 
 The last entry. It is what your old Super+M did, at once.

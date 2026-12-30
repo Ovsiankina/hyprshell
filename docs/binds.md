@@ -79,7 +79,7 @@ nothing. Two binds on one key both run, so comment the old line out in
 | hold Super | `workspaceNumber`: numbers on the workspaces, and the hidden bar | `hyprshellctl peek on` when it goes down, `peek off` when it goes up: after 240 ms every hidden bar is there. Needed while the bar hides by itself (`[bar] autohide`); hyprshell's workspaces always have their numbers |
 | Super+K | `oskToggle` | `hyprshellctl keyboard`: opens and closes the on-screen keyboard on the monitor in use. The control menu has a button for it, and a finger on a text field opens it by itself. Drag it by what is no key; dropped near the bar it sticks there |
 | none | | `hyprshellctl tray`: prints the icons of the tray and their menus as text. For a look, not for a key |
-| none | | `hyprshellctl healthcheck`: says what works and what is missing, a bind here that calls no real command too. `healthcheck full` tries every command where nobody sees it. In a terminal, not for a key |
+| none | the button with the pulse in the control menu, left of reload: opens it in a terminal | `hyprshellctl healthcheck`: says what works and what is missing, a bind here that calls no real command too. `healthcheck full` tries every command where nobody sees it. In a terminal, not for a key |
 
 ```lua
 -- inside hl.define_submap("global", function() ... end) of custom/keybinds.lua

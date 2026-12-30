@@ -41,13 +41,14 @@ const COLUMN: f32 = size::COLUMN_WIDTH;
 /// The body's padding above and below.
 const BODY_PAD: f32 = 14.0;
 const CROSS: f32 = 30.0;
-/// Power and reload, beside the cross.
+/// Power, healthcheck and reload, beside the cross.
 const HEAD_ICON: f32 = 16.0;
 /// The notch is plate number ten, after every plate of the body.
 const NOTCH_SLOT: u32 = 10;
 const CROSS_SLOT: u32 = 11;
 const SYNC_SLOT: u32 = 14;
 const POWER_SLOT: u32 = 15;
+const VITALS_SLOT: u32 = 16;
 /// The plate under the other page's paint, strip and column.
 const OVER_SLOT: u32 = 12;
 /// Field units across the output's diagonal.
@@ -184,6 +185,7 @@ fn panel<'a, Message: Clone + 'a>(
         true => row![
             cross,
             button(POWER_SLOT, icons::POWER, HEAD_ICON, on_head(Command::Quit)),
+            button(VITALS_SLOT, icons::VITALS, HEAD_ICON, on_head(Command::Healthcheck(false))),
             button(SYNC_SLOT, icons::SYNC, HEAD_ICON, on_head(Command::Restart)),
             grow(),
             title,

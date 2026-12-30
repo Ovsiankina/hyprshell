@@ -21,7 +21,7 @@ pub use clip::Clip;
 pub use emoji::Emoji;
 pub use entry::App;
 pub use icon::icons;
-pub use exec::{ExecError, LaunchError, command_line, launch, run_command, spawn};
+pub use exec::{ExecError, LaunchError, command_line, launch, run_command, run_in_terminal, spawn};
 pub use rank::{MAX_APPS, Match, rank};
 pub use slash::Slash;
 pub use sum::sum;

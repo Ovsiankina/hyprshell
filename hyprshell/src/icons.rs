@@ -39,3 +39,4 @@ pub const SUN: &[u8] = include_bytes!("../assets/icons/sun.svg");
 pub const SYNC: &[u8] = include_bytes!("../assets/icons/sync.svg");
 pub const TOOL: &[u8] = include_bytes!("../assets/icons/tool.svg");
 pub const UP: &[u8] = include_bytes!("../assets/icons/up.svg");
+pub const VITALS: &[u8] = include_bytes!("../assets/icons/vitals.svg");

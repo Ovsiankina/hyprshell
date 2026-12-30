@@ -89,14 +89,22 @@ pub fn launch(app: &App, terminal: &str) -> Result<(), LaunchError> {
 /// The argv that runs what was typed with `sh -c`. `sudo` asks for a password,
 /// so it gets `terminal`, which stays open on its output.
 fn shell_line(text: &str, terminal: &str) -> Result<Vec<String>, ExecError> {
-    let typed = ["sh".into(), "-c".into()];
     if text.split_whitespace().next() != Some("sudo") {
-        return Ok(typed.into_iter().chain([text.into()]).collect());
+        return Ok(vec!["sh".into(), "-c".into(), text.into()]);
     }
+    terminal_line(text, terminal)
+}
+
+/// The argv that runs `text` in `terminal`, which stays open on its output.
+fn terminal_line(text: &str, terminal: &str) -> Result<Vec<String>, ExecError> {
     let mut line = argv(terminal)?;
-    line.extend(typed);
-    line.push(format!("{text}\nexec \"${{SHELL:-sh}}\""));
+    line.extend(["sh".into(), "-c".into(), format!("{text}\nexec \"${{SHELL:-sh}}\"")]);
     Ok(line)
+}
+
+/// Run `text` in a terminal that stays open on its output.
+pub fn run_in_terminal(text: &str, terminal: &str) -> Result<(), LaunchError> {
+    spawn(&terminal_line(text, terminal)?)
 }
 
 /// Run what was typed so that it outlives the shell.
@@ -160,6 +168,7 @@ mod tests {
     fn a_typed_command_runs_in_sh_and_sudo_in_a_terminal() {
         assert_eq!(shell_line("sudoku --easy | wc", "kitty --").unwrap(), ["sh", "-c", "sudoku --easy | wc"]);
         assert_eq!(shell_line("sudo pacman -Syu", "kitty --").unwrap(), ["kitty", "--", "sh", "-c", "sudo pacman -Syu\nexec \"${SHELL:-sh}\""]);
+        assert_eq!(terminal_line("hyprshellctl healthcheck", "kitty --").unwrap(), ["kitty", "--", "sh", "-c", "hyprshellctl healthcheck\nexec \"${SHELL:-sh}\""]);
     }
 
     // Nothing is started here: both calls fail before a program runs.

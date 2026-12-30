@@ -1764,8 +1764,20 @@ impl App {
                 }
                 self.reconcile()
             }
-            // `hyprshellctl` answers this one by itself.
-            Message::Ctl(Command::Keys | Command::Tray | Command::Healthcheck(_)) => Task::none(),
+            // The button of the control menu: what `hyprshellctl` says is read in
+            // a terminal, and the panel would lie over it.
+            Message::Ctl(command @ Command::Healthcheck(_)) => {
+                self.state.close_side(Side::Right);
+                let start = move || {
+                    let e = apps::run_in_terminal(&format!("hyprshellctl {}", command.as_str()), TERMINAL).err()?;
+                    tracing::warn!("healthcheck: {e}");
+                    let note = Note { id: u32::MAX - 8, ..own_note("hyprshell", "no healthcheck".into(), &e.to_string(), None) };
+                    Some(Message::Tell(note, hypr::ask_focused_monitor()?, None))
+                };
+                Task::batch([self.reconcile(), worker(start)])
+            }
+            // `hyprshellctl` answers these by itself.
+            Message::Ctl(Command::Keys | Command::Tray) => Task::none(),
             Message::Health(answer) => {
                 let _ = answer.send(self.health());
                 Task::none()
