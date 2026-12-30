@@ -1308,7 +1308,7 @@ impl App {
                 self.reconcile()
             }
             Message::Fans(speeds) => {
-                self.state.fans = Arc::new(speeds);
+                self.state.fans = Arc::new(hyprshell_core::vitals::fans::named(speeds, &self.state.config.fans));
                 self.reconcile()
             }
             Message::Cell(output, cell, touch) => {

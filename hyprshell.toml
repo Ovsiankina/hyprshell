@@ -80,6 +80,11 @@ binds = "~/.config/hypr/hyprland/keybinds.lua"  # keys shows its lines that end 
 starts = "with a game"  # with a game | by hand; needs GameMode (gamemoderun) to know when one runs
 does = ["paint", "effects", "quiet", "performance"]  # also "bar": the paint stands still, Hyprland without its effects, only urgent notifications, the performance profile, the bar hides
 
+# Your names for the fans of the overlay and the lock: on the left the name they have there without
+# one. A board knows only the number of the header, so these are of this machine alone.
+[fans]
+# "board fan 1" = "front 140"
+
 # The shade over bright windows.
 [flash]
 on = true

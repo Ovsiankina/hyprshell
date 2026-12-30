@@ -516,7 +516,7 @@ impl App {
             }
             Message::Vitals(now, fans) => {
                 self.vitals.set(now);
-                self.vitals.fans = fans;
+                self.vitals.fans = hyprshell_core::vitals::fans::named(fans, &self.config.fans);
                 Task::none()
             }
             Message::Beat => {

@@ -3,6 +3,7 @@
 
 use super::gpu::Gpu;
 use super::sysfs::{self, Sensor};
+use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -44,6 +45,16 @@ impl Fans {
     }
 }
 
+/// With the names the config gives them; the others keep their own.
+pub fn named(mut speeds: Speeds, names: &BTreeMap<String, String>) -> Speeds {
+    for (name, _) in &mut speeds {
+        if let Some(given) = names.get(name) {
+            name.clone_from(given);
+        }
+    }
+    speeds
+}
+
 /// `kraken2023` and `Pump speed` are `kraken pump`: a bare `fan` could be any.
 /// The chip of a board (Nuvoton, ITE) is `board`.
 fn name(fan: &Sensor) -> String {
@@ -62,6 +73,14 @@ fn name(fan: &Sensor) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fan_the_config_names_has_that_name() {
+        let config = crate::config::Config::parse("[fans]\n\"board fan 1\" = \"f140 1\"\n\"board fan 9\" = \"none\"").unwrap();
+        let speeds = ["board fan 1", "board fan 3"].map(|name| (name.to_string(), "600 rpm".to_string())).to_vec();
+        let names: Vec<_> = named(speeds, &config.fans).into_iter().map(|(name, _)| name).collect();
+        assert_eq!(names, ["f140 1", "board fan 3"]);
+    }
 
     #[test]
     fn a_fan_has_a_name_and_its_speed_and_one_that_cannot_be_read_is_left_out() {

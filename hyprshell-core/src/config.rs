@@ -34,6 +34,8 @@ pub struct Config {
     pub corners: Corners,
     pub battery: crate::battery::Warn,
     pub game: Game,
+    /// Names for the fans: a chip knows its headers, not what is plugged in.
+    pub fans: BTreeMap<String, String>,
     pub notifications: Notifications,
     /// Who answers in the ask panel.
     pub ask: crate::ask::Settings,
