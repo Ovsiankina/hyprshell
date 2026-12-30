@@ -66,6 +66,10 @@ in the place of what you wrote there yourself.
 ### Later
 
 - Hyprland itself in slate: its borders, rounding, gaps and colors follow hyprshell's design system
+- Color presets of one machine, in `hyprshell.local.toml`, instead of or beside the shared ones:
+    saving, renaming or deleting one in the color menu changes the config, so it shows up in the
+    git of your dotfiles. Open: a list of presets in the local file takes the place of the
+    config's today, so the shared ones would be hidden
 
 ## Architecture
 
