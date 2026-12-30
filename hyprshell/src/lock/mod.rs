@@ -845,7 +845,7 @@ impl App {
             field.step(if go { gap } else { 0.0 });
         }
         if go && status == Some(Playback::Playing) {
-            self.cd.step(gap, now);
+            self.cd.step(gap, hyprshell_core::sound::levels(), now);
         }
         let local = chrono::Local::now();
         let shown = Shown {
@@ -946,6 +946,10 @@ impl App {
                     let fps = if self.config.swirl.mode == SwirlMode::Screen { (self.config.swirl.fps / 2).max(1) } else { self.config.swirl.fps };
                     iced::time::every(Duration::from_secs_f64(1.0 / f64::from(fps))).map(|_| Message::Frame)
                 }
+                false => Subscription::none(),
+            },
+            match painted && self.exit == Exit::No && !self.gaming && self.media.as_ref().is_some_and(|(m, _)| m.status == Playback::Playing) {
+                true => cd::sound(self.config.swirl.fps),
                 false => Subscription::none(),
             },
             match self.wake {

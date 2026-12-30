@@ -5,6 +5,7 @@ use crate::cd::CdView;
 use crate::apps::Row;
 use crate::ask::{self, Did, MenuView};
 use crate::feed;
+use crate::sound::SILENT;
 use crate::living::Drawn;
 use crate::mark::{Mark, MarkView};
 use crate::media::{self, MusicView};
@@ -50,6 +51,9 @@ pub struct ViewModel {
     pub sides: BTreeMap<(String, Side), SideView>,
     /// Frames per second of the paint timer. `None` means no timer at all.
     pub paint: Option<u32>,
+    /// The screen on the player's arm can be seen and the music plays: listen to
+    /// the output, so many times a second.
+    pub sound: Option<u32>,
     /// Run, on one monitor, until it has left.
     pub run: Option<RunView>,
     /// The bar, by monitor name. Empty while hidden.
@@ -989,7 +993,7 @@ impl ViewModel {
         let time = format!("{:02}:{:02}", state.time.hour, state.time.minute);
         let mut walls = BTreeMap::new();
         let cd = state.cd_view();
-        let (mut wall_paints, mut wall_ticks, mut feeds) = (false, false, false);
+        let (mut wall_paints, mut wall_ticks, mut feeds, mut sounds) = (false, false, false, false);
         for (name, scene) in state.scenes.iter().filter(|_| state.visible) {
             let Some(monitor) = state.monitors.get(name) else { continue };
             let (base, coming) = scene.at(now, state.config.motion.pace());
@@ -1002,6 +1006,17 @@ impl ViewModel {
             let feed = feed::area(&base, monitor.size).filter(|_| !monitor.fullscreen);
             // In game mode it stands still, as the dots do.
             feeds |= feed.is_some() && !state.game_mode.on;
+            let peek = if state.peeked.as_ref() == Some(name) { cd.as_ref().map_or(0.0, |cd| cd.peek) } else { 0.0 };
+            // Neither the disc nor the screen moves where nobody sees it.
+            let still = monitor.fullscreen || !state.dots_move();
+            let cd = cd.clone().filter(|_| base.paints() && base.has_date()).map(|cd| CdView {
+                turn: if monitor.fullscreen { 0.0 } else { cd.turn },
+                levels: if still { SILENT } else { cd.levels },
+                glitch: cd.glitch.filter(|_| !still),
+                peek,
+                ..cd
+            });
+            sounds |= cd.is_some() && !still && state.cd_plays();
             walls.insert(
                 name.clone(),
                 WallView {
@@ -1017,8 +1032,7 @@ impl ViewModel {
                     workspace: word(state.hypr_monitors.iter().find(|m| m.name == *name && m.active_workspace.id > 0).map_or_else(String::new, |m| m.active_workspace.id.to_string())),
                     arrival: scene.arrival(now),
                     dots: state.dots(name, &base),
-                    // Nor does the disc turn where nobody sees it.
-                    cd: cd.clone().map(|cd| CdView { turn: if monitor.fullscreen { 0.0 } else { cd.turn }, peek: if state.peeked.as_ref() == Some(name) { cd.peek } else { 0.0 }, ..cd }).filter(|_| base.paints() && base.has_date()),
+                    cd,
                     feed: feed.map_or_else(Vec::new, |(_, rows)| state.feed.last(rows)),
                     base,
                     coming,
@@ -1222,6 +1236,7 @@ impl ViewModel {
             SwirlMode::Still => None,
         };
 
+        let sound = paint.filter(|_| sounds);
         let tick = !bars.is_empty() || wall_ticks;
         let motion = state.monitors.keys().any(|name| state.bar_on(name).is_some_and(|(_, bar)| bar.running(now)))
             || state.sides.values().any(|p| p.running(now))
@@ -1273,7 +1288,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, fans: state.game_shows(Tool::Vitals), trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, sound, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, fans: state.game_shows(Tool::Vitals), trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 

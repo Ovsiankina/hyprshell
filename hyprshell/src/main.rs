@@ -3623,6 +3623,7 @@ impl App {
                 true => subscriptions::feed(self.vm.feed),
                 false => Subscription::none(),
             },
+            self.vm.sound.map_or_else(Subscription::none, cd::sound),
             match self.vm.log {
                 true => subscriptions::log(),
                 false => Subscription::none(),

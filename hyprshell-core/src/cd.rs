@@ -7,6 +7,7 @@ use crate::config::{Motion, SwirlMode};
 use crate::media::Playback;
 use crate::motion::{EASE, Pace, SLOW, Tween};
 use crate::sheets::{Box4, Sheets};
+use crate::sound::{self, Glitch, Levels, SILENT};
 use crate::state::State;
 use crate::theme::size::BAR_HEIGHT;
 use crate::wall::Base;
@@ -138,6 +139,9 @@ pub struct CdView {
     pub turn: f32,
     /// The cover on it. `None`: a bare disc.
     pub disc: Option<Disc>,
+    /// What the screen on the arm shows.
+    pub levels: Levels,
+    pub glitch: Option<Glitch>,
 }
 
 #[derive(Clone, PartialEq, Debug)]
@@ -145,6 +149,9 @@ pub struct Cd {
     open: Tween,
     arm: Tween,
     turn: f64,
+    /// What was heard last, and the time of the screen in seconds.
+    levels: Levels,
+    clock: f64,
     /// The one that was asked for last, and the one that is there.
     asked: Option<Disc>,
     here: Option<Disc>,
@@ -175,7 +182,7 @@ fn same(a: &Disc, b: &Disc) -> bool {
 
 impl Default for Cd {
     fn default() -> Self {
-        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, asked: None, here: None, change: None, peek: Tween::still(0.0), pace: Pace::DESIGN }
+        Self { open: Tween::still(0.0), arm: Tween::still(1.0), turn: 0.0, levels: SILENT, clock: 0.0, asked: None, here: None, change: None, peek: Tween::still(0.0), pace: Pace::DESIGN }
     }
 }
 
@@ -227,6 +234,9 @@ impl Cd {
             (self.here, self.change, self.peek) = (None, None, Tween::still(0.0));
         }
         let status = status.filter(|status| *status != Playback::Stopped);
+        if status != Some(Playback::Playing) {
+            self.levels = SILENT;
+        }
         self.pace = match mode {
             // A window that changes its size keeps a texture for each in
             // `screen`, and `still` moves nothing.
@@ -237,8 +247,10 @@ impl Cd {
     }
 
     /// While the music plays. Nothing turns before the arm lies on it.
-    pub fn step(&mut self, seconds: f64, now: Duration) {
+    pub fn step(&mut self, seconds: f64, levels: Levels, now: Duration) {
         self.finish(now);
+        self.levels = levels;
+        self.clock += seconds;
         if self.away(now) <= 0.0 {
             self.turn = (self.turn + seconds / TURN).fract();
         }
@@ -251,7 +263,7 @@ impl Cd {
             Some(c) => (0.0, Some(c.disc.clone())),
             None => (self.turn as f32, self.here.clone()),
         };
-        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), peek: self.peek.value(now), turn, disc })
+        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), peek: self.peek.value(now), turn, disc, levels: self.levels, glitch: sound::glitch(self.clock) })
     }
 
     /// The disc it should have, `None` without a track: given back when it has
@@ -305,10 +317,14 @@ impl State {
         self.cd.settle(status, self.swirl_mode(), &self.config.motion, self.now);
     }
 
+    pub(crate) fn cd_plays(&self) -> bool {
+        self.dots_move() && self.playing().is_some_and(|m| m.status == Playback::Playing)
+    }
+
     /// The disc turns with the paint, for as long.
     pub(crate) fn step_cd(&mut self, seconds: f64) {
-        if self.visible && self.dots_move() && self.playing().is_some_and(|m| m.status == Playback::Playing) {
-            self.cd.step(seconds, self.now);
+        if self.visible && self.cd_plays() {
+            self.cd.step(seconds, sound::levels(), self.now);
         }
     }
 
@@ -381,7 +397,7 @@ pub mod draw {
 
     const RINGS: &str = r#"<circle cx="50" cy="50" r="13.3" stroke="red" stroke-width="1.2"/><circle cx="50" cy="50" r="9.8" stroke="red" stroke-width="2"/>"#;
 
-    /// The hole of the disc, and shade that stands still on it.
+    /// Shade that stands still on the disc, and its hole.
     pub fn hub(p: &Palette, unit: f32) -> [Layer; 3] {
         let draw = |color, body: &str| (color, svg(100.0, 100.0, unit, body));
         [
@@ -392,6 +408,22 @@ pub mod draw {
             draw(p.well, r#"<circle cx="50" cy="50" r="13.3" fill="red"/>"#),
             draw(p.on_well, RINGS),
         ]
+    }
+
+    /// The screen on the straight part of the arm, in the same parts: x, y,
+    /// width and height. It is as long as the arm lets it be (David), and not
+    /// there on one that is too short.
+    pub fn screen(exit: Exit, (wide, high): (f32, f32)) -> Option<[f32; 4]> {
+        // To the right it begins where the paint does.
+        let (from, long) = match exit {
+            Exit::Right => (102.5, wide),
+            Exit::Floor => (95.0, high),
+        };
+        let along = long - 6.0 - from;
+        (along >= 12.0).then_some(match exit {
+            Exit::Right => [from, 87.2, along, 10.5],
+            Exit::Floor => [87.2, from, 10.5, along],
+        })
     }
 
     /// The arm, as long as it has to be from the case's corner to where it
@@ -467,6 +499,35 @@ mod tests {
         assert_eq!(two[1], ([10.0, 412.0, 80.0, 588.0], [1.0, 1.0, 0.0, 0.0], [0.0; 4]));
         let lying = part([0.0, 0.0, 900.0, 80.0], [false; 4], [0.0; 4], Some((Place { at: [400.0, 0.0], ..place }, 1.0)));
         assert_eq!((lying[0].0, lying[1].0), ([0.0, 0.0, 388.0, 80.0], [512.0, 0.0, 388.0, 80.0]));
+    }
+
+    #[test]
+    fn the_screen_is_on_the_arm_and_as_long_as_it() {
+        assert_eq!(draw::screen(Exit::Right, (300.0, 103.0)), Some([102.5, 87.2, 191.5, 10.5]));
+        assert_eq!(draw::screen(Exit::Floor, (103.0, 143.0)), Some([87.2, 95.0, 10.5, 42.0]));
+        assert_eq!(draw::screen(Exit::Floor, (103.0, 110.0)), None);
+    }
+
+    #[test]
+    fn the_sound_is_heard_while_the_music_plays_where_somebody_sees_it() {
+        let mut s = state();
+        assert_eq!(s.view_model().sound, None);
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        s.now += Duration::from_secs(20);
+        let vm = s.view_model();
+        assert!(vm.sound.is_some() && vm.sound == vm.paint);
+        s.cd.step(0.1, [9; sound::BANDS], s.now);
+        assert_eq!(s.view_model().walls["DP-2"].cd.as_ref().unwrap().levels[0], 9);
+        s.set_fullscreen_monitors(&["DP-2".to_string()]);
+        let vm = s.view_model();
+        assert_eq!((vm.sound, vm.walls["DP-2"].cd.as_ref().unwrap().levels), (None, SILENT));
+        s.set_fullscreen_monitors(&[]);
+        s.game_mode.on = true;
+        assert_eq!(s.view_model().sound, None);
+        s.game_mode.on = false;
+        s.set_media(playing(vec![track(Playback::Paused)]));
+        let vm = s.view_model();
+        assert_eq!((vm.sound, vm.walls["DP-2"].cd.as_ref().unwrap().levels), (None, SILENT));
     }
 
     fn state() -> State {

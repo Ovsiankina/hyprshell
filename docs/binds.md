@@ -273,7 +273,7 @@ when Quickshell goes.
 | weather in the bar | `[weather] at` in the config, a latitude and a longitude; off while both are 0 |
 | weather on the desktop, and its popup | the popup is the readout above the bar's weather cell. On the desktop: **NO REPLACEMENT** |
 | clicks on the media cell | work: middle plays or pauses, right is the next track, left keeps the readout open. Quickshell's back button for the previous one cannot be told from a left click (`iced_exwlshell` hands both over as left): `hyprshellctl media previous` instead |
-| media popup | works: the readout above the bar's media cell, with cover, times, seek and the next player. No key opens it. Not built: the sound waves behind it (`cava`) |
+| media popup | works: the readout above the bar's media cell, with cover, times, seek and the next player. No key opens it. Not built: the sound waves behind it; they are on the arm of the player in the wallpaper |
 | pictures as wallpaper, random wallpaper | work: `hyprshellctl wallpaper FILE`, `wallpaper random`; kept in the config. No parallax, no blur on public networks, no videos (`mpvpaper` is not installed) |
 | wallpaper picker | works: `hyprshellctl wallpaper`. One folder, no paths typed, no history |
 | colors for GTK, Qt, kitty, VS Code | works, **on by default** for all four (`[apps] follow`), and it adds a line to your `gtk.css` and `kitty.conf` at the first start: `docs/colors.md`. Never run for real. `[colors] apply` can run Quickshell's script besides. The shell's own colors out of a picture: `its colors` in the wallpaper menu |

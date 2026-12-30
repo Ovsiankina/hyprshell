@@ -56,6 +56,7 @@ pub mod sheets;
 pub mod side;
 pub mod snip;
 pub mod song;
+pub mod sound;
 pub mod star;
 pub mod state;
 pub mod stopwatch;
