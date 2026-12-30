@@ -268,7 +268,9 @@ fn event(line: &str) -> Option<String> {
         | "activespecial" | "screencast" => return None,
         "activewindow" => 1,
         "openwindow" => 3,
-        // The third is the title of a window that is shared.
+        // Each preview of a window in run is one.
+        "screencastv2" if data.split(',').nth(1) == Some("window") => return None,
+        // The third is the name of what is shared.
         "screencastv2" => 2,
         _ => usize::MAX,
     };
@@ -394,7 +396,8 @@ mod tests {
         assert_eq!(event("activewindow>>firefox,my bank").unwrap(), "activewindow firefox");
         assert_eq!(event("windowtitlev2>>55e1c0,my bank"), None);
         assert_eq!(event("workspacev2>>4,4").unwrap(), "workspacev2 4,4");
-        assert_eq!(event("screencastv2>>1,window,my bank, page 2").unwrap(), "screencastv2 1,window");
+        assert_eq!(event("screencastv2>>1,window,my bank, page 2"), None);
+        assert_eq!(event("screencastv2>>1,monitor,DP-2").unwrap(), "screencastv2 1,monitor");
         assert_eq!((event("workspace>>4"), event("no event")), (None, None));
     }
 

@@ -15,7 +15,7 @@ What happens on the desktop, as raw lines at the bottom left. Decoration: it tak
 
 ## What it says
 
-- **`hyprland`**: every event of its socket, but for titles. Events that come twice are said once, as `v2`.
+- **`hyprland`**: every event of its socket, but for titles. Events that come twice are said once, as `v2`. A `screencastv2` of a window is left out: every preview in run is one (David, 2026-12-30).
 - **`hyprshellctl`**: each command that reaches the shell, without the path of a picture.
 - **`hyprshell`**: the surfaces it opens, and what it logs from `info` up: a path keeps its last part, and of a warning or an error only its subject is said.
 - **the journal**: systemd, logind, bluetoothd, wireplumber, pipewire, dbus, rtkit and Hyprland's desktop portal. The list is in `feed.rs`. A line that comes again within ten minutes is left out.
