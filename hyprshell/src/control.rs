@@ -62,7 +62,7 @@ const INNER: f32 = 320.0;
 const TEXT: f32 = 12.0;
 const GAP: f32 = size::SPACE_3;
 const SLIDERS: f32 = 112.0;
-const BUTTONS: f32 = 322.0;
+const BUTTONS: f32 = 2.0 * PAD + Tile::ROWS.len() as f32 * (buttons::HEIGHT + buttons::GAP) - buttons::GAP;
 /// The line above the list, and what the quiet words make of it.
 const HEAD: f32 = 52.0;
 const HEAD_QUIET: f32 = 60.0;
@@ -191,6 +191,7 @@ fn button<Message>(p: &Palette, v: &TileView, drop: f32, on_touch: fn(Touch) -> 
         Tile::PowerProfile => Some(icons::BOLT),
         Tile::GameMode => Some(icons::PAD),
         Tile::Flashbang => Some(icons::GLARE),
+        Tile::AdhdFocus => Some(icons::STAR),
         Tile::Bar => Some(icons::DOCK),
         Tile::Keyboard => Some(icons::KEYS),
         Tile::Colors | Tile::Presets | Tile::Wallpaper => None,

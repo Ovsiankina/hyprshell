@@ -82,7 +82,7 @@ impl State {
     }
 
     fn stars(&self) -> bool {
-        self.visible && !self.game_mode.on && self.config.motion.decor_ms > 0
+        self.visible && !self.game_mode.on && self.config.motion.adhd_focus && self.config.motion.decor_ms > 0
     }
 
     pub(crate) fn star_view(&self, fill: Rgba) -> Option<StarView> {
@@ -104,7 +104,8 @@ impl State {
 mod tests {
     use super::*;
     use crate::clock::ClockTime;
-    use crate::config::Config;
+    use crate::config::{Config, Look};
+    use crate::controls::{Order, Tile};
     use crate::state::MonitorState;
 
     fn state() -> State {
@@ -199,6 +200,26 @@ mod tests {
         s.game_mode.on = false;
         s.config.motion.decor_ms = 0;
         assert_eq!(view(&s), None);
+    }
+
+    #[test]
+    fn the_button_turns_it_off_and_on_and_the_file_remembers() {
+        let mut s = state();
+        assert!(s.tile(Tile::AdhdFocus).on);
+        put(&mut s, 0);
+        assert_eq!(s.press_tile(Tile::AdhdFocus), Order::Save);
+        assert_eq!((view(&s), s.tile(Tile::AdhdFocus).on), (None, false));
+        assert!(!s.star_focus(Some("0x3".into())), "nobody is asked where the window is");
+
+        let file = std::env::temp_dir().join(format!("hyprshell-adhd-focus-{}.toml", std::process::id()));
+        std::fs::write(&file, "[motion]\ndecor_ms = 900 # mine\n").unwrap();
+        crate::config::write_look(&file, &Look { colors: Default::default(), ..Look::of(&s.config) }).unwrap();
+        let text = std::fs::read_to_string(&file).unwrap();
+        std::fs::remove_file(&file).unwrap();
+        assert!(text.contains("decor_ms = 900 # mine\nadhd_focus = false"), "{text}");
+
+        s.press_tile(Tile::AdhdFocus);
+        assert!(s.star_focus(Some("0x4".into())));
     }
 
     #[test]

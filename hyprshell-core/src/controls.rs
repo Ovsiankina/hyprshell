@@ -97,15 +97,18 @@ pub enum Tile {
     PowerProfile,
     GameMode,
     Flashbang,
+    /// The star on the window that gets the focus, see [`crate::star`].
+    AdhdFocus,
 }
 
 impl Tile {
-    pub const ROWS: [&[Tile]; 6] = [
+    pub const ROWS: [&[Tile]; 7] = [
         &[Tile::Internet, Tile::Bluetooth],
         &[Tile::Audio, Tile::NightLight],
         &[Tile::PowerProfile, Tile::NightMode],
         &[Tile::GameMode, Tile::Flashbang],
-        &[Tile::Quiet, Tile::Awake, Tile::Mic, Tile::Bar],
+        &[Tile::AdhdFocus, Tile::Quiet],
+        &[Tile::Awake, Tile::Mic, Tile::Bar],
         &[Tile::Keyboard, Tile::Colors, Tile::Wallpaper],
     ];
 
@@ -127,6 +130,7 @@ impl Tile {
             Tile::PowerProfile => "power",
             Tile::GameMode => "game mode",
             Tile::Flashbang => "anti-flash",
+            Tile::AdhdFocus => "adhd focus",
         }
     }
 
@@ -487,6 +491,10 @@ impl State {
                 self.config.flash.on = !self.config.flash.on;
                 Order::Save
             }
+            Tile::AdhdFocus => {
+                self.config.motion.adhd_focus = !self.config.motion.adhd_focus;
+                Order::Save
+            }
             Tile::Bar => {
                 self.config.bar.autohide = !self.bar_hides();
                 self.game_mode.let_go(Does::Bar);
@@ -553,6 +561,7 @@ impl State {
             },
             Tile::GameMode => (self.game_mode.on, None),
             Tile::Flashbang => (self.config.flash.on, None),
+            Tile::AdhdFocus => (self.config.motion.adhd_focus, None),
             Tile::Bar => (false, Some(if self.bar_hides() { "hides" } else { "stays" }.into())),
             Tile::Keyboard => (false, None),
             Tile::Quiet => (self.notes.quiet(), None),

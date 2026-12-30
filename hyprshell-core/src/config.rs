@@ -345,11 +345,13 @@ pub struct Motion {
     pub controls_ms: u32,
     /// The longest decoration: swirl, frame, title.
     pub decor_ms: u32,
+    /// A star flashes in the middle of the window that gets the focus.
+    pub adhd_focus: bool,
 }
 
 impl Default for Motion {
     fn default() -> Self {
-        Self { controls_ms: 90, decor_ms: 950 }
+        Self { controls_ms: 90, decor_ms: 950, adhd_focus: true }
     }
 }
 
@@ -1096,6 +1098,7 @@ pub struct Look {
     pub saver_below: u32,
     pub game_mode: GameMode,
     pub flash: Flash,
+    pub adhd_focus: bool,
     pub rhythm: Rhythm,
     pub swirl_mode: SwirlMode,
     pub apps: Apps,
@@ -1111,6 +1114,7 @@ impl Look {
             saver_below: config.battery.saver_below,
             game_mode: config.game.mode.clone(),
             flash: config.flash,
+            adhd_focus: config.motion.adhd_focus,
             rhythm: config.timer.rhythm,
             swirl_mode: config.swirl.mode,
             apps: config.apps.clone(),
@@ -1125,6 +1129,7 @@ impl Look {
         config.battery.saver_below = self.saver_below;
         config.game.mode = self.game_mode;
         config.flash = self.flash;
+        config.motion.adhd_focus = self.adhd_focus;
         config.timer.rhythm = self.rhythm;
         config.swirl.mode = self.swirl_mode;
         config.apps = self.apps;
@@ -1144,7 +1149,7 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
     let does = look.game_mode.does.iter().map(|d| d.key()).collect::<toml_edit::Array>();
     let follow = look.apps.follow.iter().map(|p| p.key()).collect::<toml_edit::Array>();
     // A value that is already right keeps its spelling.
-    let all: [(bool, &str, &str, toml_edit::Value); 12] = [
+    let all: [(bool, &str, &str, toml_edit::Value); 13] = [
         (now.tray != look.tray, "bar", "tray", look.tray.iter().collect()),
         (now.bar_hides != look.bar_hides, "bar", "autohide", look.bar_hides.into()),
         (now.saver_below != look.saver_below, "battery", "saver_below", i64::from(look.saver_below).into()),
@@ -1153,6 +1158,7 @@ fn edit_switches(text: &str, look: &Look) -> Result<String, String> {
         (now.flash.on != look.flash.on, "flash", "on", look.flash.on.into()),
         (now.flash.strength != look.flash.strength, "flash", "strength", strength.into()),
         (now.flash.always != look.flash.always, "flash", "always", look.flash.always.into()),
+        (now.adhd_focus != look.adhd_focus, "motion", "adhd_focus", look.adhd_focus.into()),
         (now.rhythm != look.rhythm, "timer", "rhythm", look.rhythm.name().into()),
         (now.swirl_mode != look.swirl_mode, "swirl", "mode", look.swirl_mode.key().into()),
         (now.apps.follow != look.apps.follow, "apps", "follow", follow.into()),

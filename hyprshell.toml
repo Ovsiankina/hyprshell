@@ -39,6 +39,7 @@ change = "never"       # never | hour | day | login: when another picture comes 
 [motion]
 controls_ms = 90       # per control; larger is slower, 0 turns it off
 decor_ms = 950         # swirl, frame, title; 5700 is the prototype's slow motion (key s), 0 turns it off
+adhd_focus = true      # a star flashes in the middle of the window that gets the focus; the button of the control menu writes it
 
 [bar]
 vitals = ["cpu", "gpu", "bat"]  # cpu | gpu | temp | bat, in this order; without a battery bat shows temp
