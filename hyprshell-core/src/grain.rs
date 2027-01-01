@@ -14,6 +14,13 @@ pub const TAIL: f32 = 14.0;
 pub const RADIUS: f32 = 0.44;
 /// How many columns the edge is ragged over.
 const RAG: f64 = 5.0;
+/// How wide the marks are that say where the value is.
+pub const LINE: f32 = 2.0;
+
+/// How far past 1 a value is: a second bar runs over the full one then.
+pub fn lap(value: f32) -> Option<f32> {
+    (value > 1.001).then(|| (value - 1.0).min(1.0))
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Grid {
@@ -21,6 +28,8 @@ pub struct Grid {
     pub rows: usize,
     pub pitch: f32,
     pub tail: f32,
+    /// Another one is another ragged edge; 0 is the design's.
+    pub seed: u32,
 }
 
 /// One dot as it is drawn. The dots of a grid come column by column.
@@ -39,7 +48,7 @@ pub struct Dot {
 impl Grid {
     /// As many columns as fit into `width`.
     pub fn new(width: f32, rows: usize, pitch: f32, tail: f32) -> Self {
-        Self { columns: (width / pitch).floor() as usize, rows, pitch, tail }
+        Self { columns: (width / pitch).floor() as usize, rows, pitch, tail, seed: 0 }
     }
 
     /// Four rows, 5px apart: a slider of an options row.
@@ -53,9 +62,9 @@ impl Grid {
     }
 
     /// The bar reaches a dot when its key is under [`Grid::edge`]. Always the
-    /// same for the same place.
-    pub fn key(x: usize, y: usize) -> f64 {
-        let n = (x as f64 * 12.9 + y as f64 * 78.2).sin() * 43758.5;
+    /// same for the same place and seed.
+    pub fn key(&self, x: usize, y: usize) -> f64 {
+        let n = (x as f64 * 12.9 + y as f64 * 78.2 + f64::from(self.seed)).sin() * 43758.5;
         x as f64 + (n - n.floor()) * RAG
     }
 
@@ -64,11 +73,23 @@ impl Grid {
     }
 
     pub fn reached(&self, x: usize, y: usize, value: f32) -> bool {
-        x < self.columns && y < self.rows && Self::key(x, y) < self.edge(value) - 0.001
+        x < self.columns && y < self.rows && self.key(x, y) < self.edge(value) - 0.001
     }
 
-    /// Every dot for a value of 0 to 1.
+    /// Where the marks of a value begin: their middle is where a hand finds
+    /// the value, and all of them is over the dots.
+    pub fn line(&self, value: f32) -> f32 {
+        let width = self.size().0;
+        (lap(value).unwrap_or(value) * width - LINE / 2.0).clamp(0.0, width - LINE)
+    }
+
+    /// Every dot for a value of 0 to 1. Past that no dot of the full bar goes:
+    /// only the colors begin again, and their ground is the bar.
     pub fn dots(&self, value: f32, muted: bool) -> Vec<Dot> {
+        if let Some(over) = lap(value) {
+            let whole = self.dots(1.0, muted);
+            return self.dots(over, muted).into_iter().zip(whole).map(|(dot, whole)| Dot { step: dot.step, ..whole }).collect();
+        }
         let (edge, nothing) = (self.edge(value), value < 0.001);
         let is = |x: usize, y: usize| self.reached(x, y, value);
         let dot = |(x, y): (usize, usize)| {
@@ -77,7 +98,7 @@ impl Grid {
                 return Dot { scale: 1.0, step: 0.0, right, down };
             }
             // Loose: only these carry the gradient.
-            let t = ((Self::key(x, y) - edge + RAG) / (f64::from(self.tail) + RAG)).clamp(0.0, 1.0) as f32;
+            let t = ((self.key(x, y) - edge + RAG) / (f64::from(self.tail) + RAG)).clamp(0.0, 1.0) as f32;
             let scale = if is(x, y) { 1.0 } else if nothing { 0.5 } else { 0.84 - 0.34 * t };
             Dot { scale, step: if muted || nothing { 1.0 } else { t }, right, down }
         };
@@ -147,13 +168,14 @@ mod tests {
             let n = (x * 12.9 + y * 78.2).sin() * 43758.5;
             x + (n - n.floor()) * 5.0
         };
-        assert_eq!(Grid::key(0, 0), 0.0);
+        let grid = Grid::row(CONTROL);
+        assert_eq!(grid.key(0, 0), 0.0);
         for (x, y) in [(1, 0), (0, 3), (17, 2), (37, 3)] {
-            let key = Grid::key(x, y);
+            let key = grid.key(x, y);
             assert_eq!(key, js(x as f64, y as f64));
             assert!(key >= x as f64 && key < x as f64 + 5.0, "an offset of up to 5 columns");
         }
-        assert!((Grid::key(1, 0) - 4.9512).abs() < 1e-4 && (Grid::key(17, 2) - 20.8131).abs() < 1e-4);
+        assert!((grid.key(1, 0) - 4.9512).abs() < 1e-4 && (grid.key(17, 2) - 20.8131).abs() < 1e-4);
     }
 
     #[test]
@@ -167,7 +189,7 @@ mod tests {
                 let (was, is) = (grid.reached(x, y, low), grid.reached(x, y, high));
                 assert!(is || !was, "a higher value takes no dot away");
                 if is != was {
-                    let key = Grid::key(x, y);
+                    let key = grid.key(x, y);
                     assert!(key >= low as f64 * 43.0 - 0.001 && key < high as f64 * 43.0, "only between the two edges");
                 }
             }
@@ -219,7 +241,7 @@ mod tests {
         let edge = 0.5 * 43.0;
         for x in 27..grid.columns {
             let dot = at(&grid, &dots, x, 0);
-            let t = ((Grid::key(x, 0) - edge + 5.0) / 19.0).clamp(0.0, 1.0) as f32;
+            let t = ((grid.key(x, 0) - edge + 5.0) / 19.0).clamp(0.0, 1.0) as f32;
             assert!((dot.step - t).abs() < 1e-5 && (dot.scale - (0.84 - 0.34 * t)).abs() < 1e-5, "{x}: {dot:?}");
             assert!(!dot.right && !dot.down);
         }
@@ -281,8 +303,52 @@ mod tests {
         let dots = level.dots(0.5, false);
         let edge = 0.5 * 59.0;
         let dot = at(&level, &dots, 40, 1);
-        let t = ((Grid::key(40, 1) - edge + 5.0) / 21.0) as f32;
+        let t = ((level.key(40, 1) - edge + 5.0) / 21.0) as f32;
         assert!((dot.step - t).abs() < 1e-5, "{dot:?}");
+    }
+
+    #[test]
+    fn another_seed_is_another_edge_of_the_same_bar() {
+        let edge = |seed: u32| {
+            let grid = Grid { seed, ..Grid::new(324.0, 4, 6.0, 16.0) };
+            let is = |x: usize, y: usize| grid.reached(x, y, 0.9);
+            // 0.9 * 59 = 53.1: only the columns from 48 on are in question.
+            assert!((0..48).all(|x| (0..4).all(|y| is(x, y))), "seed {seed}: the bar before the edge is whole");
+            (48..54).flat_map(|x| (0..4).map(move |y| (x, y))).map(|(x, y)| is(x, y)).collect::<Vec<_>>()
+        };
+        let edges: std::collections::HashSet<_> = [0, 1, 2, 77, 40_000, u32::MAX].map(edge).into_iter().collect();
+        assert_eq!(edges.len(), 6);
+    }
+
+    #[test]
+    fn every_seed_is_empty_at_0_and_whole_at_1() {
+        for seed in (0..2000).map(|i: u32| i.wrapping_mul(2_654_435_769)) {
+            let grid = Grid { seed, ..Grid::row(CONTROL) };
+            let count = |v| (0..grid.columns).flat_map(|x| (0..grid.rows).map(move |y| (x, y))).filter(|(x, y)| grid.reached(*x, *y, v)).count();
+            assert_eq!((count(0.0), count(1.0)), (0, 38 * 4), "{seed}");
+        }
+    }
+
+    #[test]
+    fn the_line_stands_where_a_hand_finds_the_value() {
+        let level = Grid::new(324.0, 4, 6.0, 16.0);
+        assert!((level.line(0.95) + LINE / 2.0 - 0.95 * 324.0).abs() < 1e-3);
+        // At both ends it is still on the dots.
+        assert_eq!((level.line(0.0), level.line(1.0)), (0.0, 324.0 - LINE));
+        assert_eq!(level.line(1.25), level.line(0.25), "past full it begins again");
+    }
+
+    #[test]
+    fn past_full_the_same_edge_runs_over_a_whole_bar() {
+        let level = Grid { seed: 7, ..Grid::new(324.0, 4, 6.0, 16.0) };
+        for muted in [false, true] {
+            let (over, whole, first) = (level.dots(1.25, muted), level.dots(1.0, muted), level.dots(0.25, muted));
+            for ((over, whole), first) in over.iter().zip(&whole).zip(&first) {
+                assert_eq!((over.scale, over.right, over.down), (whole.scale, whole.right, whole.down), "no dot of the full bar goes");
+                assert_eq!(over.step, first.step, "the colors are those of the first time around");
+            }
+        }
+        assert_eq!((lap(1.0), lap(0.4), lap(7.0)), (None, None, Some(1.0)));
     }
 
     const FRAME: Duration = Duration::from_micros(16_667);

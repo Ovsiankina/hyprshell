@@ -1341,7 +1341,7 @@ fn note_groups(state: &State) -> Vec<GroupView> {
 fn control(state: &State, output: &str) -> ControlView {
     let c = &state.controls;
     ControlView {
-        sliders: Slider::ALL.map(|s| (s, c.line(s, output))).to_vec(),
+        sliders: Slider::ALL.map(|s| (s, state.slider_line(s, output))).to_vec(),
         focus: c.focus,
         tiles: Tile::ROWS.iter().map(|row| row.iter().filter(|t| state.has_tile(**t)).map(|t| state.tile(*t)).collect()).collect(),
         count: state.notes.history().len(),

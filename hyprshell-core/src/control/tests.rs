@@ -40,6 +40,10 @@ fn ddc(output: &str, bus: u32, now: u32, max: u32) -> Light {
     Light { output: output.into(), via: Via::Ddc { bus }, now, max }
 }
 
+fn to(light: &Light, value: f32) -> Write {
+    Write::Light(vec![(light.via.clone(), light.raw(value))])
+}
+
 // --- the queue ---
 
 /// Drag for `drag` ms with a new value every 7 ms, while each write takes
@@ -69,11 +73,11 @@ fn drag(drag: u64, takes: u64, value: impl Fn(u64) -> Write) -> Vec<(u64, Write)
 #[test]
 fn a_slow_monitor_gets_one_write_at_a_time_and_the_last_value() {
     let light = ddc("DP-2", 9, 0, 1000);
-    let done = drag(1000, 280, |ms| light.write(ms as f32 / 1000.));
+    let done = drag(1000, 280, |ms| to(&light, ms as f32 / 1000.));
     // 143 values asked for; the monitor saw as many as it has time for.
     assert_eq!(done.len(), 5, "{done:?}");
     assert!(done.windows(2).all(|w| w[1].0 - w[0].0 >= 280));
-    assert_eq!(done.last().unwrap().1, light.write(0.994));
+    assert_eq!(done.last().unwrap().1, to(&light, 0.994));
 }
 
 #[test]
@@ -104,7 +108,7 @@ fn the_writer_writes_what_is_left_when_it_is_dropped() {
     let fake = Fake::new(&[]);
     let writer = Writer::new(Arc::new(fake.clone()));
     for v in 1..=100 {
-        writer.set(ddc("DP-2", 9, 0, 100).write(v as f32 / 100.));
+        writer.set(to(&ddc("DP-2", 9, 0, 100), v as f32 / 100.));
         writer.set(Write::Gamma(0.5 + v as f32 / 200.));
     }
     drop(writer);
@@ -159,7 +163,7 @@ fn a_built_in_panel_uses_its_backlight() {
     assert_eq!(lights, [Light { output: "eDP-1".into(), via: Via::Backlight { device }, now: 19200, max: 96000 }]);
     // No external monitor, so no second spent on the i2c buses.
     assert_eq!(fake.calls().len(), 1);
-    lights[0].write(0.5).apply(&fake).unwrap_err();
+    to(&lights[0], 0.5).apply(&fake).unwrap_err();
     assert_eq!(fake.calls(), ["brightnessctl --quiet --class=backlight --device=intel_backlight set 48000"]);
 }
 
@@ -175,11 +179,27 @@ fn no_program_and_nonsense_are_no_light() {
 #[test]
 fn the_light_never_goes_out() {
     let light = ddc("DP-2", 9, 59, 100);
-    let raw = |v| match light.write(v) {
-        Write::Light { raw, .. } => raw,
-        other => panic!("{other:?}"),
-    };
+    let raw = |v| light.raw(v);
     assert_eq!((raw(-1.), raw(0.), raw(0.59), raw(1.), raw(7.), raw(f32::NAN)), (1, 1, 59, 100, 100, 1));
+}
+
+#[test]
+fn screens_are_written_together_and_one_that_fails_stops_no_other() {
+    let (a, b) = (ddc("DP-2", 9, 59, 100), ddc("DP-3", 10, 20, 100));
+    let both = |v: f32| Write::Light([&a, &b].map(|l| (l.via.clone(), l.raw(v))).into());
+    let fake = Fake::new(&[("ddcutil setvcp 10 50 --bus 10 --noverify", "")]);
+    assert!(both(0.5).apply(&fake).is_err());
+    let mut calls = fake.calls();
+    calls.sort();
+    assert_eq!(calls, ["ddcutil setvcp 10 50 --bus 10 --noverify", "ddcutil setvcp 10 50 --bus 9 --noverify"]);
+    // A value for one of them does not make the others' pointless.
+    let (mut q, now) = (Queue::default(), Instant::now());
+    q.push(both(0.5));
+    q.push(to(&a, 0.6));
+    assert_eq!(q.next(now), Next::Write(both(0.5)));
+    q.push(both(0.7));
+    assert_eq!(q.next(now + GAP), Next::Write(both(0.7)));
+    assert_eq!(q.next(now + 2 * GAP), Next::Idle);
 }
 
 // --- audio ---
@@ -228,6 +248,15 @@ fn an_app_with_two_streams_is_one_slider() {
     assert_eq!(apps, [("Zen", 62080. / 65536., false), ("mpv", 0., false)]);
     assert_eq!(a.playing[0].node, Node::Playing(vec![272, 300]));
     assert_eq!(a.recording[0].node, Node::Recording(vec![310]));
+}
+
+#[test]
+fn an_output_goes_past_full_and_not_past_the_loudest() {
+    let fake = Fake::default();
+    for volume in [1.2, 7.] {
+        let _ = Node::Output("x".into()).set_volume(&fake, volume);
+    }
+    assert_eq!(fake.calls(), ["pactl set-sink-volume x 78643", "pactl set-sink-volume x 98304"]);
 }
 
 #[test]

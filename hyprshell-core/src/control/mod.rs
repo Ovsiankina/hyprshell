@@ -123,8 +123,8 @@ impl Runner for System {
 /// One value of one slider.
 #[derive(Clone, PartialEq, Debug)]
 pub enum Write {
-    /// Made by [`Light::write`].
-    Light { via: light::Via, raw: u32 },
+    /// Each of these screens, in its own steps: see [`Light::raw`].
+    Light(Vec<(light::Via, u32)>),
     /// 0 to 1.
     Volume(Node, f32),
     /// 1 is neutral.
@@ -139,7 +139,7 @@ impl Write {
     /// Blocking.
     pub fn apply(&self, runner: &dyn Runner) -> Result<(), RunError> {
         match self {
-            Write::Light { via, raw } => light::write(runner, via, *raw),
+            Write::Light(to) => light::write_all(runner, to),
             Write::Volume(node, volume) => node.set_volume(runner, *volume),
             Write::Gamma(gamma) => night::set_gamma(runner, *gamma),
             Write::Warmth(kelvin) => night::set_warmth(runner, *kelvin),
@@ -150,7 +150,7 @@ impl Write {
     /// Whether this value makes a waiting `other` pointless.
     fn replaces(&self, other: &Write) -> bool {
         match (self, other) {
-            (Write::Light { via: a, .. }, Write::Light { via: b, .. }) => a == b,
+            (Write::Light(a), Write::Light(b)) => b.iter().all(|(old, _)| a.iter().any(|(new, _)| new == old)),
             (Write::Volume(a, _), Write::Volume(b, _)) => a == b,
             (Write::Gamma(_), Write::Gamma(_)) => true,
             (Write::Warmth(_) | Write::NightOff, Write::Warmth(_) | Write::NightOff) => true,
@@ -226,7 +226,7 @@ impl Writer {
     /// Returns at once. A write that fails is logged.
     pub fn set(&self, write: Write) {
         if let Some([light, rest]) = &self.lanes {
-            let lane = if matches!(write, Write::Light { .. }) { light } else { rest };
+            let lane = if matches!(write, Write::Light(_)) { light } else { rest };
             let _ = lane.send(write);
         }
     }

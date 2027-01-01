@@ -237,7 +237,7 @@ fn light(facts: &Facts, lines: &mut Lines) {
     for output in &outputs {
         match found.iter().any(|l| l.output == *output) {
             true => lines.ok(output.clone(), "its brightness can be read"),
-            false => lines.warn(output.clone(), "its brightness cannot be read: the keys dim it with gamma"),
+            false => lines.warn(output.clone(), "its brightness cannot be read: turn on DDC/CI in the menu of the monitor itself"),
         }
     }
     match Night::read(&*runner()) {

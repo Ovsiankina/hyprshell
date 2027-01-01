@@ -62,7 +62,7 @@ use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList, PICTURE_SIDE, Picture};
 use hyprshell_core::apply::Told;
-use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
+use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look, Screens};
 use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::{self, Turn};
 use hyprshell_core::battery::{self, Handover};
@@ -2692,13 +2692,14 @@ impl App {
 
     /// What nothing reports by itself, read when the control menu opens.
     fn read_machine(&self, output: &str) -> Task<Message> {
-        let light = self.state.controls.lights.iter().flatten().find(|l| l.output == output).cloned();
-        let light = light.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead));
+        let all = self.state.config.light.screens == Screens::All;
+        let lights = self.state.controls.lights.iter().flatten().filter(|l| all || l.output == output).cloned();
+        let lights: Vec<_> = lights.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead)).collect();
         // It also starts hyprsunset when nobody has.
         let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
         // Only for what has a place to show it.
         let notes = Tab::ALL.contains(&Tab::Notes).then(|| blocking(|| jotter::load(&jotter::path())).map(Message::Jotter));
-        Task::batch(light.into_iter().chain([night]).chain(notes))
+        Task::batch(lights.into_iter().chain([night]).chain(notes))
     }
 
     /// How the shell is, as one line. It changes nothing.

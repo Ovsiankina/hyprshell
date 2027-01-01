@@ -56,6 +56,9 @@ step = 5               # how many points a volume or light key and a notch of th
 [levels]
 life_ms = 1200         # how long the bar says what a key or a program just changed, 200 to 60000
 
+[light]
+screens = "all"        # what a light key, the wheel and the slider move; all: every screen that takes commands, to the same value | one: only the screen you are on
+
 [corners]
 top_left = "ask"       # ask | control: what the pointer opens while it is held in this corner of the desktop; "" turns it off
 top_right = "control"
