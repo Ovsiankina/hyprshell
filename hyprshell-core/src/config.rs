@@ -31,6 +31,7 @@ pub struct Config {
     pub motion: Motion,
     pub bar: Bar,
     pub levels: Levels,
+    pub light: Light,
     pub corners: Corners,
     pub battery: crate::battery::Warn,
     pub loudness: crate::loudness::Loudness,
@@ -426,6 +427,24 @@ impl Default for Levels {
     fn default() -> Self {
         Self { life_ms: 1200 }
     }
+}
+
+/// The brightness of the screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Light {
+    /// Which of them a key, the wheel and the slider move.
+    pub screens: Screens,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Screens {
+    /// All that take commands, to the same value.
+    #[default]
+    All,
+    /// The one with the focus, or with the menu.
+    One,
 }
 
 /// What a corner of the screen opens.
@@ -1921,6 +1940,7 @@ mod tests {
     fn the_levels_and_the_corners_are_bounded_and_a_corner_can_be_off() {
         let c = Config::parse("[bar]\nstep = 2\n[levels]\nlife_ms = 3000\n[corners]\ntop_left = \"\"\ntop_right = \"ask\"\nbottom_left = \"control\"\nhold_ms = 400\nscroll = false").unwrap();
         assert_eq!((c.bar.step, c.levels.life_ms), (2, 3000));
+        assert_eq!((c.light.screens, Config::parse("[light]\nscreens = \"one\"").unwrap().light.screens), (Screens::All, Screens::One));
         assert_eq!(c.corners, Corners { top_left: Opens::Nothing, top_right: Opens::Ask, bottom_left: Opens::Control, bottom_right: Opens::Control, hold_ms: 400, scroll: false });
         let e = Config::parse("[bar]\nstep = 0\n[levels]\nlife_ms = 0\n[corners]\nhold_ms = 0").unwrap_err().to_string();
         assert!(["bar.step", "levels.life_ms", "corners.hold_ms"].iter().all(|key| e.contains(key)), "{e}");

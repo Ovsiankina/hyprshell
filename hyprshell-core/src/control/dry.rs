@@ -118,7 +118,7 @@ mod tests {
         // None of these programs exists under these names: running one fails.
         let dry = Dry { fakes: None };
         assert_eq!(dry.run(&["no-such-program", "x"]).as_deref(), Ok("ok"));
-        assert!(Write::Light { via: Via::Ddc { bus: 99 }, raw: 1 }.apply(&dry).is_ok());
+        assert!(Write::Light(vec![(Via::Ddc { bus: 99 }, 1)]).apply(&dry).is_ok());
         assert!(Node::Output("nothing".into()).mute(&dry, true).is_ok());
     }
 

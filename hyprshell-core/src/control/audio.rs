@@ -90,6 +90,9 @@ struct Info {
     default_source_name: String,
 }
 
+/// As far past full as the keys and the wheel take an output.
+pub const LOUDEST: f32 = 1.5;
+
 /// PulseAudio's volume at 100%.
 const FULL: f32 = 65536.;
 
@@ -219,7 +222,8 @@ impl Node {
     /// shortcut: every channel gets the same volume, so a balance is lost;
     /// scale each channel when somebody misses it.
     pub(super) fn set_volume(&self, runner: &dyn Runner, volume: f32) -> Result<(), RunError> {
-        self.set(runner, "volume", &((volume.clamp(0., 1.) * FULL).round() as u32).to_string())
+        let most = if matches!(self, Node::Output(_)) { LOUDEST } else { 1. };
+        self.set(runner, "volume", &((volume.clamp(0., most) * FULL).round() as u32).to_string())
     }
 
     /// Blocking.
