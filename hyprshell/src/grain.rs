@@ -6,17 +6,16 @@
 //! `Sheet::grain`. Whichever draws it keeps the value on screen
 //! ([`Seen`]) and asks for frames only while that moves.
 
-use crate::lettering::ink;
 use crate::options::NOTCH;
 use crate::swirl::{pipeline, slot};
 use hyprshell_core::Rgba;
-use hyprshell_core::grain::{Grid, LINE, Seen, lap};
+use hyprshell_core::grain::{Grid, Seen, lap};
 use hyprshell_core::living::seed;
 use hyprshell_core::theme::Palette;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
 use iced::advanced::widget::{Tree, Widget, tree};
-use iced::advanced::{Clipboard, Renderer as _, Shell};
+use iced::advanced::{Clipboard, Shell};
 use iced::widget::shader::{self, Viewport};
 use iced::{Element, Event, Length, Rectangle, Renderer, Size, Theme, mouse, wgpu, window};
 use iced_wgpu::primitive::Renderer as _;
@@ -29,8 +28,8 @@ use std::time::{Duration, Instant};
 const ROOM: usize = 1024;
 /// The value on screen moves at 60 frames a second.
 const FRAME: Duration = Duration::from_micros(16_667);
-/// How tall the marks of a level are, and how far from its dots.
-const MARK: (f32, f32) = (3.0, 1.0);
+/// The mark of a level is drawn as a grain of its own: its slot is the level's with this bit.
+const MARK: u32 = 1 << 31;
 
 /// `[motion] controls_ms` as a part of the design's, for every grain of the
 /// process: 1 until somebody says otherwise.
@@ -79,8 +78,8 @@ impl Grain {
         Self { slot, grid, value: value.clamp(0.0, 1.0), muted, level: false, inks: [bar, p.swirl[1], p.slit, over] }
     }
 
-    /// What a key moves too: the edge is another one with each value, small
-    /// marks above and below the dots say where it is, and past 1 it begins
+    /// What a key moves too: the edge is another one with each value, two
+    /// joined dots above the others say where it is, and past 1 it begins
     /// again in another ink.
     pub fn level(p: &Palette, slot: u32, grid: Grid, value: f32, muted: bool) -> Self {
         Self { level: true, value: value.clamp(0.0, 2.0), ..Self::new(p, slot, grid, value, muted) }
@@ -307,7 +306,7 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         _style: &renderer::Style,
         layout: Layout<'_>,
         _cursor: mouse::Cursor,
-        viewport: &Rectangle,
+        _viewport: &Rectangle,
     ) {
         let (b, size) = (layout.bounds(), self.grain.size());
         let dots = Rectangle::new(iced::Point::new(b.x, b.y + (b.height - size.height) / 2.0), size);
@@ -315,17 +314,12 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         let (seen, mut grain) = (hand.seen.value(), self.grain.clone());
         grain.grid.seed = hand.edge.1;
         renderer.draw_primitive(dots, grain.seen(seen));
-        let (tall, gap) = MARK;
-        let marks = Rectangle { x: dots.x + grain.grid.line(seen), y: dots.y - gap - tall, width: LINE, height: dots.height + 2.0 * (gap + tall) };
-        // In a layer of its own: in the same one the plate covers them. A layer
-        // does not know what it is in, so it is cut here.
-        if let Some(clip) = marks.intersection(viewport).filter(|_| grain.level) {
-            renderer.with_layer(clip, |r| {
-                for y in [marks.y, marks.y + marks.height - tall] {
-                    let bounds = Rectangle { y, height: tall, ..marks };
-                    r.fill_quad(renderer::Quad { bounds, snap: false, ..renderer::Quad::default() }, ink(grain.inks(seen)[0]));
-                }
-            });
+        if grain.level {
+            // Two dots that have grown together, in the next row of the same grid.
+            let (Grid { pitch, .. }, column) = (grain.grid, grain.grid.mark(seen));
+            let mark = Grain { slot: grain.slot | MARK, grid: Grid { columns: 2, rows: 1, ..grain.grid }, inks: [grain.inks(seen)[0]; 4], ..grain };
+            let at = iced::Point::new(dots.x + column as f32 * pitch, dots.y - pitch);
+            renderer.draw_primitive(Rectangle::new(at, mark.size()), mark.seen(1.0));
         }
     }
 }
