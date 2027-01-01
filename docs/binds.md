@@ -12,9 +12,18 @@ table lists everything that would be gone.
 
 ## 1. Install and start
 
+It is the pacman package `ov-hyprshell`, which `~/dotfiles` builds from its submodule
+`dots/.config/hyprshell/source`. To get what is new on `main` of this repo:
+
 ```sh
-cargo install --path hyprshell
-cargo install --path hyprshellctl     # both go to ~/.cargo/bin, which Hyprland has in its PATH
+ov update hyprshell
+```
+
+It builds, installs and restarts the shell, and asks whether your other machines should have it
+too; they get it with `ov update`. It refuses while the submodule has uncommitted changes, because
+they would be installed. No `cargo install`: a copy in `~/.cargo/bin` can hide the one of the package.
+
+```sh
 mkdir -p ~/.config/hyprshell && cp hyprshell.toml ~/.config/hyprshell/   # optional: every value has a default
 ```
 
@@ -352,7 +361,6 @@ general {
   locked.
 - There is no `unlock_cmd`, and `loginctl unlock-session` does nothing to this
   lock. Nothing but the password opens it.
-- `~/.cargo/bin` must be in hypridle's PATH. It is when Hyprland starts it.
 
 Then, in this order:
 

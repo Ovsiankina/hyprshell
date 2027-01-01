@@ -35,7 +35,7 @@ The Hyprcustom widget and shell system
 | `reload` | reads the config and Hyprland's options again |
 | `restart` | Hyprland reads its config again, and hyprshell starts anew |
 
-[`docs/binds.md`](docs/binds.md) has the binds to paste, how to move over from
+[`docs/binds.md`](docs/binds.md) has how to install and update it, the binds to paste, how to move over from
 Quickshell part by part, and what has no replacement yet.
 [`docs/to-design.md`](docs/to-design.md) lists what is built and not drawn:
 what still needs a design. [`docs/review.md`](docs/review.md) says what to try first, what was decided and what nobody has

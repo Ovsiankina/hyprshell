@@ -27,8 +27,8 @@ with sound. Claude, Ollama, Shazam, the image search and the weather are never a
    Set `[wallpaper] folder` to a folder you have, and `[weather] at`. Put
    `follow = []` under `[apps]` if hyprshell must not touch `gtk.css` and
    `kitty.conf` yet: with the default it adds one line to each at its first start.
-2. `cargo install --path hyprshell && cargo install --path hyprshellctl`, the layer
-   rule and the binds of `docs/binds.md`, then start `hyprshell` beside Quickshell.
+2. Install it (`docs/binds.md`, section 1), add the layer rule and the binds of
+   that file, then start `hyprshell` beside Quickshell.
 3. What changes nothing on the machine: `run`, `ask`, `control`, `game`, `wallpaper`,
    `keyboard` in front of an empty editor, the pointer over the bar's cells.
 4. What changes something you can take back: `volume up`, `light down`, the buttons
@@ -193,7 +193,7 @@ after the design's own steps is in "The second wave".
 
 ## Try it
 
-1. `cargo install --path hyprshell && cargo install --path hyprshellctl`
+1. Install it: `docs/binds.md`, section 1.
 2. Add the layer rule and the binds from `docs/binds.md`, sections 1 and 2.
 3. Start `hyprshell`. Two bars lie at the bottom until Quickshell's bar is
    turned off (`docs/binds.md`, section 3, in that order).
@@ -236,7 +236,7 @@ its process dies, the session stays locked. Pick one:
 
 Then:
 
-1. `cargo install --path hyprshell && cargo install --path hyprshellctl`.
+1. Install it: `docs/binds.md`, section 1.
    `ls /etc/pam.d/hyprlock` must show a file; `faillock --user $USER` must
    show no failures.
 2. Start the timer of the way back in one terminal, and in another:
