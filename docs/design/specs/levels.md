@@ -7,7 +7,7 @@ What a key just changed: volume, light, the microphone, the layout. The bar bulg
 - **One line:** icon, name, dots, value. `muted` replaces the number, and the dots go grey but keep their place, so that you see what comes back.
 - **The dots** are the slider of Options, a size larger: four rows, 6px apart, 324px wide.
 - **The edge** is ragged another way with each new value, here and in the sliders of the control menu: a random seed is added inside the `sin` of the key. It stays as it is while the value does, and when it is muted.
-- **The mark:** two dots grown together, in the next row of the grid above the others, in the bar's color. The value is between the two, to half a column. The ragged edge says about how much, the mark says where: near 100% nearly every dot is reached.
+- **The mark:** one dot of half the size, in the next row of the grid above the others, in the bar's color. It is over the column the value is in. The ragged edge says about how much, the mark says where: near 100% nearly every dot is reached.
 - **Past 100%** the full bar stays and a second one runs over it from the left, with the same edge and gradient, which ends in the bar's color. Its ink is the one of the swirl's four that is furthest from both the bar and the plate; `ink` when muted.
 - **Kinds:** `volume`, `light`, `mic`, `gamma`, `layout`, `caps lock`, `charging`, `power`, `game mode`. Two dots for what is on or off, only words for the rest.
 - **It says one thing at a time.** A second key replaces the first in place, with no animation. The number changes with the key press, never after it.

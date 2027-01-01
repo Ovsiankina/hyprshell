@@ -78,8 +78,8 @@ impl Grain {
         Self { slot, grid, value: value.clamp(0.0, 1.0), muted, level: false, inks: [bar, p.swirl[1], p.slit, over] }
     }
 
-    /// What a key moves too: the edge is another one with each value, two
-    /// joined dots above the others say where it is, and past 1 it begins
+    /// What a key moves too: the edge is another one with each value, a
+    /// small dot above the others says where it is, and past 1 it begins
     /// again in another ink.
     pub fn level(p: &Palette, slot: u32, grid: Grid, value: f32, muted: bool) -> Self {
         Self { level: true, value: value.clamp(0.0, 2.0), ..Self::new(p, slot, grid, value, muted) }
@@ -315,11 +315,11 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
         grain.grid.seed = hand.edge.1;
         renderer.draw_primitive(dots, grain.seen(seen));
         if grain.level {
-            // Two dots that have grown together, in the next row of the same grid.
+            // One dot in the next row of the same grid, small as at a value of 0.
             let (Grid { pitch, .. }, column) = (grain.grid, grain.grid.mark(seen));
-            let mark = Grain { slot: grain.slot | MARK, grid: Grid { columns: 2, rows: 1, ..grain.grid }, inks: [grain.inks(seen)[0]; 4], ..grain };
+            let mark = Grain { slot: grain.slot | MARK, grid: Grid { columns: 1, rows: 1, ..grain.grid }, inks: [grain.inks(seen)[0]; 4], ..grain };
             let at = iced::Point::new(dots.x + column as f32 * pitch, dots.y - pitch);
-            renderer.draw_primitive(Rectangle::new(at, mark.size()), mark.seen(1.0));
+            renderer.draw_primitive(Rectangle::new(at, mark.size()), mark.seen(0.0));
         }
     }
 }

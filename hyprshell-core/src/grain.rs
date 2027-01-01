@@ -74,11 +74,10 @@ impl Grid {
         x < self.columns && y < self.rows && self.key(x, y) < self.edge(value) - 0.001
     }
 
-    /// The first of the two columns a value is between: where a hand finds it,
-    /// to half a column.
+    /// The column a value is in: where a hand finds it, to half a column.
     pub fn mark(&self, value: f32) -> usize {
         let columns = lap(value).unwrap_or(value) * self.columns as f32;
-        (columns.round() as usize).clamp(1, self.columns - 1) - 1
+        (columns as usize).min(self.columns - 1)
     }
 
     /// Every dot for a value of 0 to 1. Past that no dot of the full bar goes:
@@ -328,14 +327,14 @@ mod tests {
     }
 
     #[test]
-    fn the_value_is_between_the_two_dots_of_its_mark() {
+    fn the_mark_is_over_the_column_of_its_value() {
         let level = Grid::new(324.0, 4, 6.0, 16.0);
-        for percent in 2..=98 {
+        for percent in 0..=100 {
             let value = percent as f32 / 100.0;
-            let between = (level.mark(value) + 1) as f32 * level.pitch;
-            assert!((between - value * 324.0).abs() <= level.pitch / 2.0 + 1e-3, "{percent}%: {between}");
+            let middle = (level.mark(value) as f32 + 0.5) * level.pitch;
+            assert!((middle - value * 324.0).abs() <= level.pitch / 2.0 + 1e-3, "{percent}%: {middle}");
         }
-        assert_eq!((level.mark(0.0), level.mark(1.0)), (0, 52), "at both ends it is over the dots");
+        assert_eq!((level.mark(0.0), level.mark(1.0)), (0, 53), "at both ends it is over the dots");
         assert_eq!(level.mark(1.25), level.mark(0.25), "past full it begins again");
     }
 
