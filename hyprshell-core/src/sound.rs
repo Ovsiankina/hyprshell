@@ -15,11 +15,35 @@ pub const BANDS: usize = 96;
 pub type Levels = [u8; BANDS];
 pub const SILENT: Levels = [0; BANDS];
 
-/// Cells of a bar, from its foot: how many are green, and with the yellow ones.
-/// The rest is red.
+/// Cells of a bar.
 pub const CELLS: usize = 6;
-pub const GREEN: usize = 3;
-pub const YELLOW: usize = 5;
+
+/// How many cells of a bar are green, from its foot, and how many with the
+/// yellow ones. The rest is red: the louder the output is turned, the more.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Zones {
+    green: usize,
+    yellow: usize,
+}
+
+impl Zones {
+    pub fn at(volume: f32) -> Self {
+        let gone = (volume.clamp(0.0, 1.0) * (CELLS - 1) as f32).round() as usize;
+        Self { green: CELLS - gone, yellow: (CELLS + 2 - gone).min(CELLS) }
+    }
+
+    /// 0 is green, 1 yellow, 2 red.
+    pub fn of(self, cell: usize) -> usize {
+        usize::from(cell >= self.green) + usize::from(cell >= self.yellow)
+    }
+}
+
+/// Where nobody knows the volume, as on the lock.
+impl Default for Zones {
+    fn default() -> Self {
+        Self::at(0.6)
+    }
+}
 
 /// Read at every frame of the paint: a message for each would be a second timer.
 static LEVELS: Mutex<Levels> = Mutex::new(SILENT);
@@ -152,6 +176,17 @@ mod tests {
         let wide = cells(&levels, 200);
         assert_eq!((wide.len(), wide[0], wide[199]), (200, 3, CELLS), "more bars than bands");
         assert!(cells(&SILENT, 17).iter().all(|lit| *lit == 0));
+    }
+
+    #[test]
+    fn red_begins_lower_the_louder_it_is() {
+        let counts = |volume| {
+            let zones = Zones::at(volume);
+            let of = |zone| (0..CELLS).filter(|cell| zones.of(*cell) == zone).count();
+            [of(0), of(1), of(2)]
+        };
+        assert_eq!([0.0, 0.2, 0.4, 0.6, 0.8, 1.0, 1.5].map(counts), [[6, 0, 0], [5, 1, 0], [4, 2, 0], [3, 2, 1], [2, 2, 2], [1, 2, 3], [1, 2, 3]]);
+        assert_eq!(Zones::default(), Zones::at(0.6), "where nobody knows the volume");
     }
 
     #[test]

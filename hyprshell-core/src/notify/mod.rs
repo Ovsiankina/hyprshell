@@ -72,13 +72,13 @@ pub struct Note {
     /// All that is kept of a note's pictures. Nothing was opened or checked:
     /// a view that draws a path must take regular files only.
     pub icon: Option<Icon>,
-    /// A warning of the battery: nothing holds it back.
+    /// A warning of the battery or of the loudness: nothing holds it back.
     pub alarm: Option<Alarm>,
     /// What of the texts fits on a card.
     pub card: CardText,
 }
 
-/// The battery's cards. They come through quiet, game mode and the control
+/// The cards of the battery, and [`Alarm::Low`] of the loudness. They come through quiet, game mode and the control
 /// menu, and wait behind nobody.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Alarm {

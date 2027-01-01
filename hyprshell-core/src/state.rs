@@ -151,6 +151,7 @@ pub struct State {
     pub(crate) corners_free: BTreeMap<(String, crate::edges::CornerAt), Duration>,
     /// What the battery said last, and the countdown when it is empty.
     pub(crate) watch: crate::battery::Watch,
+    pub(crate) ears: crate::loudness::Ears,
     /// The profile the shell turned to by itself: that is not said.
     pub(crate) profile_hushed: Option<String>,
     /// Super is down: when that shows the bars.
@@ -390,6 +391,7 @@ impl State {
             profile_hushed: None,
             corners_free: BTreeMap::new(),
             watch: Default::default(),
+            ears: Default::default(),
             wheeled: (Part::Centre, 0.0),
             peek_at: None,
             answered: false,

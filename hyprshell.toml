@@ -72,6 +72,14 @@ full = 85              # a card when it is charged to this
 sound = true           # with each of them and at the plug (needs ffplay)
 saver_below = 20       # the saver profile takes over while it runs down below this many percent; 0 leaves the profile alone
 
+# How loud it is at the ear, in dB(A). Only for an output you measured: play a steady sound, hold a
+# sound level meter where your ear is, and run `hyprshellctl loudness 74` with what it shows. That
+# writes [loudness.full] into the local file. Nothing here changes the volume.
+[loudness]
+loud = 90              # a card at this level, 0 or 60 to 120; 0 is never, here and below
+long = 80              # a card after `minutes` above this one; the WHO allows it for 40 hours a week, and half of that for every 3 dB more
+minutes = 30           # 1 to 600; five minutes below the limit begin it anew
+
 [game]
 tools = ["crosshair", "recorder", "mixer", "system", "keys", "log", "vitals"]  # which tabs the system overlay has, in this order
 binds = "~/.config/hypr/hyprland/keybinds.lua"  # keys shows its lines that end in: -- [hyprshell]

@@ -559,6 +559,12 @@ impl Bench {
                 self.shows("toasts(false)", true)?;
                 Ok("stand-ins listened and knew the song; a card said it".into())
             }
+            // It has no stand-in for what it listens with.
+            Command::Loudness(_) => {
+                self.send(command)?;
+                self.shows("toasts(false)", true)?;
+                Ok("a card said that nothing could be measured".into())
+            }
             Command::Lock => {
                 let out = std::process::Command::new(beside("hyprshell")).arg("lock").stdin(Stdio::null()).output().map_err(|e| e.to_string())?;
                 let locked = hypr::request("locked").is_ok_and(|reply| reply.trim() == "true");
@@ -668,6 +674,7 @@ fn effect(command: &Command) -> Effect {
         Command::Press(Press::Mute) => Effect::Sets("pactl set-sink-mute"),
         Command::Press(Press::MicMute) => Effect::Sets("pactl set-source-mute"),
         Command::Press(Press::Light(Turn::Up | Turn::Down)) => Effect::Sets("ddcutil setvcp"),
+        Command::Loudness(_) => Effect::Own,
         Command::Caps => Effect::Says,
         Command::Keyboard => Effect::Opens("osk"),
         Command::Keys | Command::Tray => Effect::Own,

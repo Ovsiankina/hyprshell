@@ -92,6 +92,8 @@ pub struct ViewModel {
     pub audio: bool,
     /// A volume that anyone changes is said: listen to the sound server.
     pub hears: bool,
+    /// How loud the output is has to be watched.
+    pub listens: bool,
     /// The notifications on screen, on one monitor, until the last has left.
     pub toasts: Option<ToastsView>,
     /// Snip and record, by monitor name.
@@ -1297,7 +1299,7 @@ impl ViewModel {
             .chain(writes).min();
         let edges = state.edges().cloned().collect();
         let corners = state.corners().map(|(name, at)| (name.clone(), at)).collect();
-        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, sound, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, fans: state.game_shows(Tool::Vitals), trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
+        Self { shades, feed: feeds, log: state.game_shows(Tool::Log), hears: state.visible, listens: state.listens(), osd, star, edges, corners, corner, over: state.bar_hides(), tick, sides, paint, sound, run, bars, walls, pictures: state.pictures_wanted(), wall_change: state.change_at(), wall_folder: state.wall_menu_open().then(|| state.config.wallpaper.folder()), wall_menu, quit, game, readout, clock_pop, machine, audio, toasts, snips, pins, wake, control, links, power, games, colors, scanning, beat: state.beat(), motion, sample, fans: state.game_shows(Tool::Vitals), trace, tray, tray_pop, away, cover, auth, osk, answered: state.answered }
     }
 }
 

@@ -6,7 +6,7 @@ use crate::quads::{Quads, Shape};
 use crate::wall;
 use hyprshell_core::Rgba;
 use hyprshell_core::cd::{COVER, Cd, CdView, Disc, Exit, Place, draw};
-use hyprshell_core::sound::{self, Block, CELLS, GREEN, Ink, SILENT, YELLOW};
+use hyprshell_core::sound::{self, Block, CELLS, Ink, SILENT};
 use hyprshell_core::theme::{NIGHT, Palette};
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::widget::{Tree, Widget};
@@ -95,7 +95,7 @@ fn screen(v: &CdView, p: &Palette, exit: Exit, unit: f32, size: Size, by: Vector
     };
     // The well is dark by day too, so its colors are those of the night.
     let zones = NIGHT.vitals;
-    let zone = |cell: usize| zones[usize::from(cell >= GREEN) + usize::from(cell >= YELLOW)];
+    let zone = |cell: usize| zones[v.zones.of(cell)];
     let mut shapes: Vec<Shape> = vec![
         (part(0.0, 0.0, long, high), 3.0, ink(p.on_well, 0.45)),
         (part(1.0, 1.0, long - 2.0, high - 2.0), 2.0, ink(p.well, 1.0)),

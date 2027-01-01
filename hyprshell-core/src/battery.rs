@@ -282,7 +282,7 @@ impl Handover {
 }
 
 /// As Quickshell plays it.
-fn play(name: &str) -> Vec<String> {
+pub fn play(name: &str) -> Vec<String> {
     ["ffplay", "-nodisp", "-autoexit"].map(String::from).into_iter().chain([format!("/usr/share/sounds/freedesktop/stereo/{name}.oga")]).collect()
 }
 

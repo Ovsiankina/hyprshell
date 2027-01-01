@@ -2,6 +2,7 @@
 //! socket next to Hyprland's own sockets.
 
 use crate::clocks::{Clock, Do as Timed};
+use crate::loudness::MEASURED;
 use crate::media::Do;
 use crate::osd::{Press, Turn};
 use crate::session::Action;
@@ -89,6 +90,8 @@ pub enum Command {
     Media(Do),
     /// The volume and light keys, for the focused monitor.
     Press(Press),
+    /// So many dB(A) were measured at the ear just now, for the output in use.
+    Loudness(u8),
     /// Caps lock was pressed: say whether it is on.
     Caps,
     /// Open the on-screen keyboard on the focused monitor, or close it.
@@ -168,6 +171,7 @@ impl Command {
         Command::Press(Press::MicMute),
         Command::Press(Press::Light(Turn::Up)),
         Command::Press(Press::Light(Turn::Down)),
+        Command::Loudness(74),
         Command::Caps,
         Command::Keyboard,
         Command::Keys,
@@ -240,6 +244,7 @@ impl Command {
             Command::Press(Press::MicMute) => "mic mute",
             Command::Press(Press::Light(Turn::Up)) => "light up",
             Command::Press(Press::Light(Turn::Down)) => "light down",
+            Command::Loudness(_) => "loudness <dB>",
             Command::Caps => "caps",
             Command::Keyboard => "keyboard",
             Command::Keys => "keys",
@@ -252,6 +257,9 @@ impl Command {
     /// What goes over the socket. An error for a path that does not fit on one
     /// line of text.
     pub fn line(&self) -> Result<String, String> {
+        if let Command::Loudness(db) = self {
+            return Ok(format!("loudness {db}"));
+        }
         let Command::WallpaperPicture(path) = self else { return Ok(self.as_str().into()) };
         let text = path.to_str().filter(|p| !p.contains(['\n', '\r']));
         text.map(|p| format!("wallpaper {p}")).filter(|_| !path.as_os_str().is_empty()).ok_or_else(|| format!("{path:?} is not a name the shell can keep"))
@@ -271,8 +279,10 @@ impl FromStr for Command {
         let known = Command::ALL.iter().find(|c| c.line().is_ok_and(|line| line == word)).cloned();
         // A path keeps its blanks.
         let file = || s.trim_start().strip_prefix("wallpaper ").map(|p| Command::WallpaperPicture(p.trim_end_matches('\n').into()));
+        let loudness = || word.strip_prefix("loudness ")?.parse().ok().filter(|db| MEASURED.contains(db)).map(Command::Loudness);
         known
             .or_else(file)
+            .or_else(loudness)
             .ok_or_else(|| format!("unknown command {word:?}; expected one of: {}", Command::words()))
     }
 }
@@ -339,6 +349,8 @@ mod tests {
         assert_eq!("timer".parse::<Command>().unwrap(), Command::Timer(None, Timed::Toggle));
         assert_eq!("session hibernate".parse::<Command>().unwrap(), Command::Session(Action::Hibernate));
         assert!("session".parse::<Command>().is_err());
+        assert_eq!("loudness  74\n".parse::<Command>().unwrap(), Command::Loudness(74));
+        assert!(["loudness", "loudness 39", "loudness 121", "loudness x"].iter().all(|no| no.parse::<Command>().is_err()));
         assert!("pomodoro".parse::<Command>().is_err() && "profile turbo".parse::<Command>().is_err());
     }
 }
