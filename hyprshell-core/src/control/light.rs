@@ -1,7 +1,7 @@
 //! The brightness of each output: DDC through `ddcutil` for a monitor,
 //! `brightnessctl` for a built-in panel.
 
-use super::{RunError, Runner, Write};
+use super::{RunError, Runner};
 
 /// How an output is dimmed.
 #[derive(Clone, PartialEq, Eq, Debug)]
@@ -95,10 +95,9 @@ impl Light {
         self.now as f32 / self.max as f32
     }
 
-    /// The write for a slider at `value`. Never 0: some panels go black.
-    pub fn write(&self, value: f32) -> Write {
-        let raw = (value.clamp(0., 1.) * self.max as f32).round() as u32;
-        Write::Light { via: self.via.clone(), raw: raw.max(1) }
+    /// What to write for a slider at `value`. Never 0: some panels go black.
+    pub fn raw(&self, value: f32) -> u32 {
+        ((value.clamp(0., 1.) * self.max as f32).round() as u32).max(1)
     }
 
     /// The same output read again, `None` when it does not answer. Blocking;
@@ -112,7 +111,18 @@ impl Light {
     }
 }
 
-pub(super) fn write(runner: &dyn Runner, via: &Via, raw: u32) -> Result<(), RunError> {
+/// All of them at the same time: each has a bus of its own, and takes a
+/// quarter of a second.
+pub(super) fn write_all(runner: &dyn Runner, to: &[(Via, u32)]) -> Result<(), RunError> {
+    std::thread::scope(|scope| {
+        let writes: Vec<_> = to.iter().map(|(via, raw)| scope.spawn(move || write(runner, via, *raw))).collect();
+        // Every one is waited for, also after one that failed.
+        let done: Vec<_> = writes.into_iter().map(|w| w.join().expect("a write does not panic")).collect();
+        done.into_iter().collect()
+    })
+}
+
+fn write(runner: &dyn Runner, via: &Via, raw: u32) -> Result<(), RunError> {
     let raw = raw.to_string();
     match via {
         // `--noverify`: reading it back would double the time.

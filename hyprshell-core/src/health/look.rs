@@ -228,7 +228,7 @@ fn sound(facts: &Facts, lines: &mut Lines) {
         Err(e) => lines.fail("sound", e.to_string()),
     }
     let recognize = first(&facts.config.song.recognize);
-    facts.programs(lines, &[("pactl", "volume"), ("setpriv", "news of the volume, and no recording"), ("parec", "song"), (&recognize, "song")], &[]);
+    facts.programs(lines, &[("pactl", "volume"), ("setpriv", "news of the volume, and no recording"), ("parec", "song"), (&recognize, "song")], &[("pw-record", "how loud it is at the ear")]);
 }
 
 fn light(facts: &Facts, lines: &mut Lines) {
@@ -237,7 +237,7 @@ fn light(facts: &Facts, lines: &mut Lines) {
     for output in &outputs {
         match found.iter().any(|l| l.output == *output) {
             true => lines.ok(output.clone(), "its brightness can be read"),
-            false => lines.warn(output.clone(), "its brightness cannot be read: the keys dim it with gamma"),
+            false => lines.warn(output.clone(), "its brightness cannot be read: turn on DDC/CI in the menu of the monitor itself"),
         }
     }
     match Night::read(&*runner()) {
@@ -366,7 +366,7 @@ fn wallpaper(facts: &Facts, lines: &mut Lines) {
 fn agenda(facts: &Facts, lines: &mut Lines) {
     // A tick list that cannot be saved is lost with the shell.
     folder(lines, "agenda", crate::agenda::path().parent().map(Path::to_path_buf));
-    facts.programs(lines, &[], &[("ffplay", "sound of the timer and the battery")]);
+    facts.programs(lines, &[], &[("ffplay", "sound of the timer and of warnings")]);
     match crate::battery::find() {
         Some(file) => lines.is("battery", crate::vitals::sysfs::read_battery(&file).map(|b| format!("{:.0} %{}", b.percent, if b.charging { ", charging" } else { "" })).ok_or("it cannot be read")),
         None => lines.ok("battery", "this machine has none"),

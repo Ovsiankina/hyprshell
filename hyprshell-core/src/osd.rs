@@ -7,6 +7,7 @@
 //! count on from what was asked for last.
 
 use crate::config::Wheel;
+use crate::control::audio::LOUDEST;
 use crate::control::{Audio, Light, Night, Write, light::Via};
 use crate::controls::{Line, Order, Slider};
 use crate::motion::{FAST, LINEAR, Tween};
@@ -136,14 +137,19 @@ pub const HEIGHT: f32 = 46.0;
 
 const WRITES: Duration = Duration::from_millis(2000);
 
+/// Where the wheel over its dots ends.
+fn most(what: What) -> f32 {
+    if what == What::Volume { LOUDEST } else { 1.0 }
+}
+
 /// One step of a key or a notch, in points.
 fn volume_step(volume: f32, turn: Turn, points: u32) -> f32 {
     let step = points as f32 / 100.0;
     match turn {
-        // Another program can have set more than full: leave that.
-        Turn::Up if volume >= 1.0 => volume,
-        Turn::Up => ((volume + step) * 100.0).round().min(100.0) / 100.0,
-        Turn::Down => ((volume - step) * 100.0).round().clamp(0.0, 100.0) / 100.0,
+        // Another program can have set more than that: leave it.
+        Turn::Up if volume >= LOUDEST => volume,
+        Turn::Up => ((volume + step) * 100.0).round().min(LOUDEST * 100.0) / 100.0,
+        Turn::Down => ((volume - step) * 100.0).round().clamp(0.0, LOUDEST * 100.0) / 100.0,
     }
 }
 
@@ -171,7 +177,8 @@ impl State {
             // shortcut: a monitor is not asked, which takes it a quarter of a
             // second: its own buttons are noticed when the control menu opens.
             (false, true) => {
-                let panel = c.lights.iter().flatten().find(|l| l.output == output);
+                let lit = self.lit_by(output);
+                let panel = self.controls.lights.iter().flatten().find(|l| l.output == lit);
                 Step::Read(Need::Light(panel.filter(|l| matches!(l.via, Via::Backlight { .. })).cloned()))
             }
         }
@@ -270,7 +277,8 @@ impl State {
     }
 
     fn light_pressed(&mut self, turn: Turn, output: &str) -> Vec<Order> {
-        let Some(light) = self.controls.lights.iter().flatten().find(|l| l.output == output) else {
+        let lit = self.lit_by(output).to_string();
+        let Some(light) = self.controls.lights.iter().flatten().find(|l| l.output == lit) else {
             tracing::info!("light: {output} takes no commands");
             return Vec::new();
         };
@@ -286,13 +294,13 @@ impl State {
         // The arrow keys of the control menu stay on their own slider.
         let focus = self.controls.focus;
         let by = if turn == Turn::Up { 1.0 } else { -1.0 };
-        let write = match self.controls.line(slider, output) {
+        let write = match self.controls.line(slider, &lit) {
             // The wheel and the keys go in points, the slider in steps of five.
             // shortcut: other points are rounded to the slider's steps, let it
             // take a step of its own when somebody sets one that is no multiple of five.
             Line::At { at, steps, .. } => {
                 let by = by * (self.config.bar.step as f32 / 5.0).round().max(1.0);
-                self.controls.slide(slider, at + by / steps as f32, output, self.now)
+                self.controls.slide(slider, at + by / steps as f32, &lit, self.config.light.screens, self.now)
             }
             _ => None,
         };
@@ -305,7 +313,7 @@ impl State {
     fn say_light(&mut self, slider: Slider, output: &str) {
         let said = match slider {
             Slider::Gamma => self.controls.night.here().map(|n| (What::Gamma, n.gamma)),
-            _ => self.controls.lights.iter().flatten().find(|l| l.output == output).map(|l| (What::Light, l.value())),
+            _ => self.controls.lights.iter().flatten().find(|l| l.output == self.lit_by(output)).map(|l| (What::Light, l.value())),
         };
         if let Some((what, at)) = said {
             self.say(what, Value::Part { at, muted: false }, output);
@@ -380,7 +388,7 @@ impl State {
         self.press_until = self.now + WRITES;
         if matches!(what, What::Volume | What::Mic) {
             let step = self.config.bar.step as f32;
-            return self.channel_to(what, ((to * 100.0 / step).round() * step / 100.0).clamp(0.0, 1.0), &output);
+            return self.channel_to(what, ((to * 100.0 / step).round() * step / 100.0).clamp(0.0, most(what)), &output);
         }
         let Some(slider) = what.slider() else { return Vec::new() };
         // The dots are the whole way from dark to full; the slider of gamma
@@ -390,7 +398,8 @@ impl State {
             _ => to,
         };
         let focus = self.controls.focus;
-        let write = self.controls.slide(slider, to, &output, self.now);
+        let lit = self.lit_by(&output).to_string();
+        let write = self.controls.slide(slider, to, &lit, self.config.light.screens, self.now);
         self.controls.focus = focus;
         self.say_light(slider, &output);
         write.map(Order::Write).into_iter().collect()
@@ -398,9 +407,9 @@ impl State {
 
     /// The wheel over its dots, in notches upwards.
     pub fn level_step(&mut self, by: f32) -> Vec<Order> {
-        match self.osd.as_ref().map(|o| &o.value) {
-            // Another program can have set more than full.
-            Some(Value::Part { at, .. }) if by < 0.0 || *at < 1.0 => self.level_slide(at.min(1.0) + by * self.config.bar.step as f32 / 100.0),
+        match self.osd.as_ref().map(|o| (&o.value, most(o.what))) {
+            // Another program can have set more than that.
+            Some((Value::Part { at, .. }, most)) if by < 0.0 || *at < most => self.level_slide(at.min(most) + by * self.config.bar.step as f32 / 100.0),
             _ => Vec::new(),
         }
     }
@@ -457,7 +466,7 @@ fn no(what: &str) -> Vec<Order> {
 mod tests {
     use super::*;
     use crate::clock::ClockTime;
-    use crate::config::Config;
+    use crate::config::{Config, Screens};
     use crate::control::{Channel, Node};
     use crate::controls::Known;
     use crate::side::Side;
@@ -491,7 +500,7 @@ mod tests {
     /// The raw light, or the gamma in percent as a negative number.
     fn lit(orders: &[Order]) -> Option<i32> {
         match orders {
-            [Order::Write(Write::Light { raw, .. })] => Some(*raw as i32),
+            [Order::Write(Write::Light(to))] if to.len() == 1 => Some(to[0].1 as i32),
             [Order::Write(Write::Gamma(g))] => Some(-(g * 100.0).round() as i32),
             [] => None,
             other => panic!("{other:?}"),
@@ -514,8 +523,8 @@ mod tests {
     }
 
     #[test]
-    fn a_step_is_five_points_and_ends_at_full() {
-        for (from, turn, to) in [(0.5, Up, 0.55), (0.5, Down, 0.45), (0.98, Up, 1.0), (0.02, Down, 0.0), (1.3, Up, 1.3), (1.3, Down, 1.0)] {
+    fn a_step_is_five_points_and_ends_at_the_loudest() {
+        for (from, turn, to) in [(0.5, Up, 0.55), (0.5, Down, 0.45), (0.98, Up, 1.03), (0.02, Down, 0.0), (1.0, Up, 1.05), (1.3, Down, 1.25), (1.48, Up, 1.5), (1.5, Up, 1.5), (1.8, Up, 1.8), (1.8, Down, 1.5)] {
             assert!((volume_step(from, turn, 5) - to).abs() < 1e-6, "{from} {turn:?}");
         }
     }
@@ -587,6 +596,33 @@ mod tests {
     }
 
     #[test]
+    fn a_light_key_moves_every_screen_from_any_of_them() {
+        let (two, four) = (Via::Ddc { bus: 6 }, Via::Ddc { bus: 8 });
+        let lights = |a, b| vec![Light { output: "DP-2".into(), via: two.clone(), now: a, max: 100 }, Light { output: "DP-4".into(), via: four.clone(), now: b, max: 200 }];
+        let mut s = state();
+        for name in ["DP-3", "DP-4"] {
+            s.monitor_added(name, (1920, 1080));
+        }
+        s.controls.set_lights(lights(50, 20), ms(0));
+        // DP-3 takes no commands: the key is for the others then.
+        s.press(Press::Light(Up), "DP-3");
+        assert_eq!(s.light_read(None, night(1.0)), [Order::Write(Write::Light(vec![(two.clone(), 55), (four.clone(), 110)]))]);
+        assert_eq!((said(&s), s.osd.as_ref().unwrap().output.as_str()), (Some((What::Light, part(0.55, false))), "DP-3"));
+        // One that is at its end still takes the others along.
+        s.now += ms(5000);
+        s.controls.set_lights(lights(100, 20), s.now);
+        s.press(Press::Light(Up), "DP-2");
+        assert_eq!(s.light_read(None, night(1.0)), [Order::Write(Write::Light(vec![(four.clone(), 200)]))]);
+        // Each for itself, when the config says so.
+        s.config.light.screens = Screens::One;
+        s.now += ms(5000);
+        s.press(Press::Light(Down), "DP-4");
+        assert_eq!(s.light_read(None, night(1.0)), [Order::Write(Write::Light(vec![(four, 190)]))]);
+        s.press(Press::Light(Down), "DP-3");
+        assert_eq!(s.light_read(None, night(1.0)), []);
+    }
+
+    #[test]
     fn a_built_in_panel_is_read_and_without_hyprsunset_it_stops_at_the_darkest() {
         let mut s = state();
         let panel = Light { output: "DP-2".into(), via: Via::Backlight { device: "x".into() }, now: 500, max: 1000 };
@@ -598,6 +634,7 @@ mod tests {
     #[test]
     fn a_monitor_that_takes_no_commands_is_left_alone() {
         let mut s = state();
+        s.config.light.screens = Screens::One;
         s.press(Press::Light(Up), "DP-3");
         assert_eq!(s.light_read(None, night(1.0)), []);
         assert_eq!(s.osd, None);
@@ -737,6 +774,8 @@ mod tests {
         assert_eq!(said(&s), Some((What::Volume, part(0.3, false))));
         assert!(s.writes());
         assert_eq!(s.level_step(-1.0), [Order::Write(Write::Volume(a(), 0.25))]);
+        s.say(What::Volume, part(1.0, false), "DP-2");
+        assert_eq!(s.level_step(1.0), [Order::Write(Write::Volume(a(), 1.05))], "the wheel goes past full, the hand ends there");
         s.say(What::Mic, part(1.0, false), "DP-2");
         assert_eq!(s.level_step(1.0), []);
         assert_eq!(s.level_slide(0.4), [Order::Write(Write::Volume(Node::Input("b".into()), 0.4))]);

@@ -9,6 +9,7 @@ use crate::slats::Picture;
 use hyprshell_core::apps;
 use hyprshell_core::clock::ClockTime;
 use hyprshell_core::battery::BatteryReader;
+use hyprshell_core::loudness::Listener;
 use hyprshell_core::bluetooth::BluetoothReader;
 use hyprshell_core::config::Config;
 use hyprshell_core::control::{self, AudioReader, PowerReader, light};
@@ -678,6 +679,11 @@ pub fn audio(apps: bool) -> Subscription<Message> {
         };
         reader("audio", connect, Message::Audio)
     })
+}
+
+/// How loud the output in use is, each second while something plays.
+pub fn loudness() -> Subscription<Message> {
+    Subscription::run(|| reader("loudness", Listener::connect, Message::Heard))
 }
 
 /// The fields that a finger gave the focus, for the on-screen keyboard.

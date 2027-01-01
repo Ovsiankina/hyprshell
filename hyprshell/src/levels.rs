@@ -100,7 +100,7 @@ pub fn view<'a, Message: Clone + 'a>(v: &LevelView, on_touch: fn(Touch) -> Messa
     let name_width = known_width(name(v.what), type_::LETTERING, TITLE.0).max(name_min);
     let bold = crate::bar::bold();
     let value_width = width_in(&value, bold, VALUE.0).max(value_min);
-    let grain = Grain::new(p, v.what as u32, Grid::new(324.0, 4, 6.0, 16.0), dots.unwrap_or_default(), muted);
+    let grain = Grain::level(p, v.what as u32, Grid::new(324.0, 4, 6.0, 16.0), dots.unwrap_or_default(), muted);
     let middle: Option<(f32, Element<Message>)> = match v.value {
         Value::Part { .. } => {
             let width = grain.size().width;

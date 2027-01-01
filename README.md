@@ -26,6 +26,7 @@ The Hyprcustom widget and shell system
 | `session lock\|sleep\|hibernate\|logout\|restart\|firmware\|shutdown\|kill` | at once, without a question |
 | `lock` | starts `hyprshell lock`, the lock screen. Read `docs/review.md` before the first time |
 | `keyboard` | opens or closes the on-screen keyboard |
+| `loudness DB` | what a sound level meter shows at your ear while a steady sound plays: from then on a card says when that output is too loud, or loud for too long. Once per output, `[loudness]` |
 | `caps` | the bar says whether caps lock is on; for a bind on the key |
 | `keys [words]`, `tray` | print the keybinds Hyprland has, and the icons of the tray with their menus |
 | `healthcheck` | is everything there that the shell needs, and does it answer? One line each with `ok`, `warn` or `FAIL` and what to do; it only reads. Ends with 1 when something failed |

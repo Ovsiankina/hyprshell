@@ -5,8 +5,9 @@
 
 
 use crate::bluetooth::Bluetooth;
-use crate::config::{Does, Flash, Mode, PresetEdit};
+use crate::config::{Does, Flash, Mode, PresetEdit, Screens};
 use crate::osd::{Value, What};
+use crate::control::audio::LOUDEST;
 use crate::control::power::PERFORMANCE;
 use crate::control::{Audio, Drain, Light, Night, Node, Power, Write, night::KELVIN};
 use crate::ctl::Command;
@@ -218,8 +219,8 @@ pub enum Line {
     Loading,
     /// There is nothing to move, and why.
     Words(&'static str),
-    /// How far the bar reaches, 0 to 1, in how many steps it moves, the
-    /// value, and whether what it sets is muted.
+    /// How far the bar reaches, 0 to 1 or past it for a volume, in how many
+    /// steps the way to 1 is, the value, and whether what it sets is muted.
     At { at: f32, steps: u32, text: String, muted: bool },
 }
 
@@ -325,8 +326,9 @@ impl Controls {
         self.lights.iter().flatten().find(|l| l.output == output)
     }
 
-    /// What the row of a slider shows, on the menu of this output.
-    pub fn line(&self, slider: Slider, output: &str) -> Line {
+    /// The same, when the light is that of this very output: see
+    /// [`State::slider_line`].
+    pub(crate) fn line(&self, slider: Slider, output: &str) -> Line {
         let percent = |v: f32| format!("{:.0}%", v * 100.0);
         let twenty = (1.0 / STEP).round() as u32;
         match slider {
@@ -338,7 +340,7 @@ impl Controls {
             Slider::Volume => match (&self.audio, self.audio.here().and_then(Audio::output)) {
                 (Known::Waiting, _) => Line::Loading,
                 (_, None) => Line::Words("no output"),
-                (_, Some(output)) => Line::At { at: output.volume.min(1.0), steps: twenty, text: percent(output.volume), muted: output.muted },
+                (_, Some(output)) => Line::At { at: output.volume, steps: twenty, text: percent(output.volume), muted: output.muted },
             },
             Slider::Gamma => match &self.night {
                 Known::Waiting => Line::Loading,
@@ -365,23 +367,28 @@ impl Controls {
     }
 
     /// Move a slider to a place on its line, on the menu of this output. It
-    /// stops on its steps. `None` when that changes nothing.
-    pub(crate) fn slide(&mut self, slider: Slider, to: f32, output: &str, now: Duration) -> Option<Write> {
+    /// stops on its steps. `None` when that changes nothing. `screens` are
+    /// those whose light it moves.
+    pub(crate) fn slide(&mut self, slider: Slider, to: f32, output: &str, screens: Screens, now: Duration) -> Option<Write> {
         let Line::At { at: was, steps, .. } = self.line(slider, output) else { return None };
         self.focus = Some(slider);
         self.touched = Some((slider, now));
-        let to = (to.clamp(0.0, 1.0) * steps as f32).round() / steps as f32;
-        if (to - was).abs() < 1e-4 {
+        let most = if slider == Slider::Volume { LOUDEST } else { 1.0 };
+        let to = (to.clamp(0.0, most) * steps as f32).round() / steps as f32;
+        // The other screens can be elsewhere when this one is there.
+        if slider != Slider::Light && (to - was).abs() < 1e-4 {
             return None;
         }
         match slider {
             Slider::Light => {
-                let light = self.lights.iter_mut().flatten().find(|l| l.output == output)?;
-                let write = light.write(to);
-                if let Write::Light { raw, .. } = write {
-                    light.now = raw;
+                let mut moved = Vec::new();
+                for light in self.lights.iter_mut().flatten().filter(|l| screens == Screens::All || l.output == output) {
+                    let raw = light.raw(to);
+                    if std::mem::replace(&mut light.now, raw) != raw {
+                        moved.push((light.via.clone(), raw));
+                    }
                 }
-                Some(write)
+                (!moved.is_empty()).then_some(Write::Light(moved))
             }
             Slider::Volume => {
                 let Known::Here(audio) = &mut self.audio else { return None };
@@ -418,6 +425,21 @@ impl State {
         self.sides.get(&Side::Right).filter(|p| p.open && !p.color_shown()).map(|p| p.output.clone())
     }
 
+    /// The output whose light stands for this one's: another one that moves
+    /// with it, when it takes no commands itself.
+    pub(crate) fn lit_by<'a>(&'a self, output: &'a str) -> &'a str {
+        let lights = || self.controls.lights.iter().flatten().map(|l| l.output.as_str());
+        match self.config.light.screens {
+            Screens::All if !lights().any(|l| l == output) => lights().next().unwrap_or(output),
+            _ => output,
+        }
+    }
+
+    /// What the row of a slider shows, on the menu of this output.
+    pub fn slider_line(&self, slider: Slider, output: &str) -> Line {
+        self.controls.line(slider, self.lit_by(output))
+    }
+
     /// The hand moved a slider to this place on its line.
     pub fn slide(&mut self, slider: Slider, to: f32) -> Order {
         let Some(output) = self.control_output() else { return Order::Nothing };
@@ -431,13 +453,14 @@ impl State {
                 false => Order::Save,
             };
         }
-        self.controls.slide(slider, to, &output, self.now).map_or(Order::Nothing, Order::Write)
+        let output = self.lit_by(&output).to_string();
+        self.controls.slide(slider, to, &output, self.config.light.screens, self.now).map_or(Order::Nothing, Order::Write)
     }
 
     /// One step up or down, from the wheel or an arrow key.
     pub fn step_slider(&mut self, slider: Slider, by: f32) -> Order {
         let Some(output) = self.control_output() else { return Order::Nothing };
-        let line = if slider == Slider::Strength { strength(&self.config.flash) } else { self.controls.line(slider, &output) };
+        let line = if slider == Slider::Strength { strength(&self.config.flash) } else { self.slider_line(slider, &output) };
         match line {
             Line::At { at, steps, .. } => self.slide(slider, at + by / steps as f32),
             _ => Order::Nothing,
@@ -576,7 +599,7 @@ impl State {
 mod tests {
     use super::*;
     use crate::clock::ClockTime;
-    use crate::config::Config;
+    use crate::config::{Config, Screens};
     use crate::control::light::Via;
 
     fn ms(n: u64) -> Duration {
@@ -618,6 +641,7 @@ mod tests {
             assert_eq!(at(&s, slider), "loading");
             assert_eq!(s.slide(slider, 0.5), Order::Nothing);
         }
+        s.config.light.screens = Screens::One;
         s.controls.set_lights(vec![Light { output: "DP-3".into(), ..light(50) }], ms(0));
         s.controls.set_audio(None, ms(0));
         s.controls.set_night(None, ms(0));
@@ -636,7 +660,7 @@ mod tests {
         s.controls.set_lights(vec![light(59)], ms(0));
         assert_eq!(at(&s, Slider::Light), "59%", "what was read is shown as it is");
         let raw = |order| match order {
-            Order::Write(Write::Light { raw, .. }) => Some(raw),
+            Order::Write(Write::Light(to)) => Some(to[0].1),
             Order::Nothing => None,
             other => panic!("{other:?}"),
         };
@@ -645,6 +669,18 @@ mod tests {
         // Never black.
         assert_eq!(raw(s.slide(Slider::Light, 0.0)), Some(1));
         assert_eq!(at(&s, Slider::Light), "1%");
+    }
+
+    #[test]
+    fn the_light_of_the_menu_is_that_of_every_screen() {
+        let mut s = state();
+        let far = Light { output: "DP-4".into(), via: Via::Ddc { bus: 3 }, ..light(30) };
+        s.controls.set_lights(vec![far.clone()], ms(0));
+        assert_eq!(s.slider_line(Slider::Light, "DP-2"), Line::At { at: 0.3, steps: 20, text: "30%".into(), muted: false }, "its own takes no commands");
+        s.controls.set_lights(vec![far, light(50)], ms(9000));
+        let both = |raw| Order::Write(Write::Light(vec![(Via::Ddc { bus: 3 }, raw), (Via::Ddc { bus: 9 }, raw)]));
+        assert_eq!(s.slide(Slider::Light, 0.8), both(80));
+        assert_eq!(s.slide(Slider::Light, 0.8), Order::Nothing);
     }
 
     #[test]
@@ -672,7 +708,7 @@ mod tests {
     fn the_volume_follows_the_hand_and_then_the_machine() {
         let mut s = state();
         s.controls.set_audio(sound(1.2, false), ms(0));
-        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 1.0, steps: 20, text: "120%".into(), muted: false });
+        assert_eq!(s.controls.line(Slider::Volume, "DP-2"), Line::At { at: 1.2, steps: 20, text: "120%".into(), muted: false });
         s.now = ms(5000);
         assert_eq!(s.slide(Slider::Volume, 0.4), Order::Write(Write::Volume(Node::Output("a".into()), 0.4)));
         // The report of the value before the last, and a mute from elsewhere.

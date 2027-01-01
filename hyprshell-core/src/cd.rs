@@ -7,7 +7,7 @@ use crate::config::{Motion, SwirlMode};
 use crate::media::Playback;
 use crate::motion::{EASE, Pace, SLOW, Tween};
 use crate::sheets::{Box4, Sheets};
-use crate::sound::{self, Glitch, Levels, SILENT};
+use crate::sound::{self, Glitch, Levels, SILENT, Zones};
 use crate::state::State;
 use crate::theme::size::BAR_HEIGHT;
 use crate::wall::Base;
@@ -141,6 +141,7 @@ pub struct CdView {
     pub disc: Option<Disc>,
     /// What the screen on the arm shows.
     pub levels: Levels,
+    pub zones: Zones,
     pub glitch: Option<Glitch>,
 }
 
@@ -263,7 +264,7 @@ impl Cd {
             Some(c) => (0.0, Some(c.disc.clone())),
             None => (self.turn as f32, self.here.clone()),
         };
-        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), peek: self.peek.value(now), turn, disc, levels: self.levels, glitch: sound::glitch(self.clock) })
+        (open > 0.0).then(|| CdView { open, arm: self.away(now), carried: change.is_some_and(|c| c.away(now) > 0.0), peek: self.peek.value(now), turn, disc, levels: self.levels, zones: Zones::default(), glitch: sound::glitch(self.clock) })
     }
 
     /// The disc it should have, `None` without a track: given back when it has
@@ -329,7 +330,9 @@ impl State {
     }
 
     pub(crate) fn cd_view(&self) -> Option<CdView> {
-        self.cd.view(self.now)
+        let output = self.controls.audio.here().and_then(|audio| audio.output());
+        let zones = output.map_or_else(Zones::default, |o| Zones::at(if o.muted { 0.0 } else { o.volume }));
+        self.cd.view(self.now).map(|cd| CdView { zones, ..cd })
     }
 
     /// The cover that has to be cut now, once for each. One on the web is
@@ -528,6 +531,23 @@ mod tests {
         s.set_media(playing(vec![track(Playback::Paused)]));
         let vm = s.view_model();
         assert_eq!((vm.sound, vm.walls["DP-2"].cd.as_ref().unwrap().levels), (None, SILENT));
+    }
+
+    #[test]
+    fn the_screen_is_redder_at_a_higher_volume_and_green_when_muted() {
+        use crate::control::{Audio, Channel, Node};
+        use crate::controls::Known;
+        let mut s = state();
+        s.set_media(playing(vec![track(Playback::Playing)]));
+        s.now += Duration::from_secs(20);
+        let mut zones = |volume, muted| {
+            let channel = |node| Channel { node, label: "x".into(), volume, muted };
+            s.controls.audio = Known::Here(Audio::of(channel(Node::Output("a".into())), channel(Node::Input("b".into()))));
+            s.view_model().walls["DP-2"].cd.as_ref().unwrap().zones
+        };
+        assert_eq!((zones(1.0, false), zones(1.0, true)), (Zones::at(1.0), Zones::at(0.0)));
+        s.controls.audio = Known::Waiting;
+        assert_eq!(s.view_model().walls["DP-2"].cd.as_ref().unwrap().zones, Zones::default());
     }
 
     fn state() -> State {

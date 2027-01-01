@@ -34,6 +34,7 @@ pub mod layout;
 pub mod little;
 pub mod living;
 pub mod lock;
+pub mod loudness;
 pub mod logind;
 pub mod mark;
 pub mod media;

@@ -9,7 +9,8 @@
 use crate::options::NOTCH;
 use crate::swirl::{pipeline, slot};
 use hyprshell_core::Rgba;
-use hyprshell_core::grain::{Grid, Seen};
+use hyprshell_core::grain::{Grid, Seen, lap};
+use hyprshell_core::living::seed;
 use hyprshell_core::theme::Palette;
 use iced::advanced::layout::{self, Layout};
 use iced::advanced::renderer;
@@ -27,6 +28,8 @@ use std::time::{Duration, Instant};
 const ROOM: usize = 1024;
 /// The value on screen moves at 60 frames a second.
 const FRAME: Duration = Duration::from_micros(16_667);
+/// The mark of a level is drawn as a grain of its own: its slot is the level's with this bit.
+const MARK: u32 = 1 << 31;
 
 /// `[motion] controls_ms` as a part of the design's, for every grain of the
 /// process: 1 until somebody says otherwise.
@@ -54,24 +57,49 @@ pub struct Grain {
     /// Unique among the grains of one surface, stable from frame to frame.
     pub slot: u32,
     pub grid: Grid,
-    /// 0 to 1.
+    /// 0 to 1, and up to 2 for a level.
     pub value: f32,
     pub muted: bool,
-    /// The bar, the middle of the gradient, the ground.
-    inks: [Rgba; 3],
+    /// See [`Grain::level`].
+    level: bool,
+    /// The bar, the middle of the gradient, the ground, and the bar that runs
+    /// over a full one.
+    inks: [Rgba; 4],
 }
 
 impl Grain {
     /// For an options row use `Grid::row(width)`.
     pub fn new(p: &Palette, slot: u32, grid: Grid, value: f32, muted: bool) -> Self {
         let bar = if muted { p.ink_2 } else { p.accent_fill };
-        Self { slot, grid, value: value.clamp(0.0, 1.0), muted, inks: [bar, p.swirl[1], p.slit] }
+        // The ink of the paint that is furthest from both the bar and the plate.
+        let apart = |c: &Rgba| c.worst_on(&[bar, p.plate]);
+        let inks = p.swirl.into_iter().max_by(|a, b| apart(a).total_cmp(&apart(b)));
+        let over = inks.filter(|_| !muted).unwrap_or(p.ink);
+        Self { slot, grid, value: value.clamp(0.0, 1.0), muted, level: false, inks: [bar, p.swirl[1], p.slit, over] }
+    }
+
+    /// What a key moves too: the edge is another one with each value, two
+    /// joined dots above the others say where it is, and past 1 it begins
+    /// again in another ink.
+    pub fn level(p: &Palette, slot: u32, grid: Grid, value: f32, muted: bool) -> Self {
+        Self { level: true, value: value.clamp(0.0, 2.0), ..Self::new(p, slot, grid, value, muted) }
+    }
+
+    /// The bar, the middle of the gradient and the ground at this value.
+    fn inks(&self, seen: f32) -> [Rgba; 3] {
+        let [bar, middle, ground, over] = self.inks;
+        if lap(seen).is_some() { [over, middle, bar] } else { [bar, middle, ground] }
     }
 
     /// What its dots take up.
     pub fn size(&self) -> Size {
         let (width, height) = self.grid.size();
         Size::new(width, height)
+    }
+
+    /// The value, and the seed of the edge it gets.
+    fn edge(&self) -> (f32, u32) {
+        (self.value, if self.level { seed() } else { self.grid.seed })
     }
 
     /// As it is drawn with this value on screen.
@@ -124,7 +152,7 @@ impl shader::Primitive for Paint {
         let uniforms = Uniforms {
             rect: [b.x * s, b.y * s, b.width * s, b.height * s],
             grid: [g.grid.pitch, g.grid.rows as f32, g.grid.columns as f32, s],
-            inks: g.inks.map(Rgba::premultiplied),
+            inks: g.inks(self.seen).map(Rgba::premultiplied),
             dots,
         };
         let layout = &p.layout;
@@ -178,6 +206,8 @@ struct Hand {
     /// Scrolled so far towards the next step.
     scrolled: f32,
     seen: Seen,
+    /// The value and the seed of the edge it has.
+    edge: (f32, u32),
 }
 
 impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
@@ -187,12 +217,15 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
 
     /// One that appears is where it is: only a change moves.
     fn state(&self) -> tree::State {
-        tree::State::new(Hand { slot: self.grain.slot, down: false, scrolled: 0.0, seen: Seen::at(self.grain.value) })
+        tree::State::new(Hand { slot: self.grain.slot, down: false, scrolled: 0.0, seen: Seen::at(self.grain.value), edge: self.grain.edge() })
     }
 
     fn diff(&self, tree: &mut Tree) {
-        if tree.state.downcast_ref::<Hand>().slot != self.grain.slot {
+        let hand = tree.state.downcast_mut::<Hand>();
+        if hand.slot != self.grain.slot {
             tree.state = Widget::<Message, Theme, Renderer>::state(self);
+        } else if hand.edge.0 != self.grain.value {
+            hand.edge = self.grain.edge();
         }
     }
 
@@ -277,6 +310,53 @@ impl<Message> Widget<Message, Theme, Renderer> for Slider<'_, Message> {
     ) {
         let (b, size) = (layout.bounds(), self.grain.size());
         let dots = Rectangle::new(iced::Point::new(b.x, b.y + (b.height - size.height) / 2.0), size);
-        renderer.draw_primitive(dots, self.grain.seen(tree.state.downcast_ref::<Hand>().seen.value()));
+        let hand = tree.state.downcast_ref::<Hand>();
+        let (seen, mut grain) = (hand.seen.value(), self.grain.clone());
+        grain.grid.seed = hand.edge.1;
+        renderer.draw_primitive(dots, grain.seen(seen));
+        if grain.level {
+            // Two dots that have grown together, in the next row of the same grid.
+            let (Grid { pitch, .. }, column) = (grain.grid, grain.grid.mark(seen));
+            let mark = Grain { slot: grain.slot | MARK, grid: Grid { columns: 2, rows: 1, ..grain.grid }, inks: [grain.inks(seen)[0]; 4], ..grain };
+            let at = iced::Point::new(dots.x + column as f32 * pitch, dots.y - pitch);
+            renderer.draw_primitive(Rectangle::new(at, mark.size()), mark.seen(1.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn level(value: f32, muted: bool, line: bool) -> Element<'static, ()> {
+        let p = Palette::of(&Default::default());
+        let make = if line { Grain::level } else { Grain::new };
+        slider(make(&p, 0, Grid::new(324.0, 4, 6.0, 16.0), value, muted), 30.0, |_| (), |_| ())
+    }
+
+    fn seed(tree: &Tree) -> u32 {
+        tree.state.downcast_ref::<Hand>().edge.1
+    }
+
+    #[test]
+    fn a_level_has_another_edge_with_each_value_and_keeps_it_meanwhile() {
+        let mut tree = Tree::new(level(0.9, false, true));
+        let first = seed(&tree);
+        assert_ne!(first, seed(&Tree::new(level(0.9, false, true))), "the next time it comes up");
+        // Drawn again, or muted: what comes back is what was there.
+        tree.diff(level(0.9, false, true));
+        tree.diff(level(0.9, true, true));
+        assert_eq!(seed(&tree), first);
+        tree.diff(level(0.95, false, true));
+        let second = seed(&tree);
+        tree.diff(level(0.9, false, true));
+        assert!(first != second && second != seed(&tree) && seed(&tree) != first);
+    }
+
+    #[test]
+    fn every_other_slider_keeps_the_designs_edge() {
+        let mut tree = Tree::new(level(0.9, false, false));
+        tree.diff(level(0.95, false, false));
+        assert_eq!(seed(&tree), 0);
     }
 }

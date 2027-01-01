@@ -178,6 +178,9 @@ editors_dark = true     # kitty and vs code keep the ground of the night by day
 [levels]
 life_ms = 1200
 
+[light]
+screens = "all"         # all | one: the screen you are on
+
 [corners]
 top_left = "ask"        # "" turns it off
 top_right = "control"

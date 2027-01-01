@@ -31,8 +31,10 @@ pub struct Config {
     pub motion: Motion,
     pub bar: Bar,
     pub levels: Levels,
+    pub light: Light,
     pub corners: Corners,
     pub battery: crate::battery::Warn,
+    pub loudness: crate::loudness::Loudness,
     pub game: Game,
     /// Names for the fans: a chip knows its headers, not what is plugged in.
     pub fans: BTreeMap<String, String>,
@@ -425,6 +427,24 @@ impl Default for Levels {
     fn default() -> Self {
         Self { life_ms: 1200 }
     }
+}
+
+/// The brightness of the screens.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Light {
+    /// Which of them a key, the wheel and the slider move.
+    pub screens: Screens,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Screens {
+    /// All that take commands, to the same value.
+    #[default]
+    All,
+    /// The one with the focus, or with the menu.
+    One,
 }
 
 /// What a corner of the screen opens.
@@ -1020,6 +1040,18 @@ impl Config {
         if !(10..=600).contains(&w.wait_s) {
             p.push(format!("battery.wait_s must be between 10 and 600, got {}", w.wait_s));
         }
+        let l = &self.loudness;
+        for (name, limit) in [("loud", l.loud), ("long", l.long)] {
+            if limit != 0 && !(60..=120).contains(&limit) {
+                p.push(format!("loudness.{name} must be 0 or between 60 and 120, got {limit}"));
+            }
+        }
+        if !(1..=600).contains(&l.minutes) {
+            p.push(format!("loudness.minutes must be between 1 and 600, got {}", l.minutes));
+        }
+        for (output, full) in l.full.iter().filter(|(_, full)| !(40.0..=200.0).contains(*full)) {
+            p.push(format!("loudness.full {output:?} must be between 40 and 200, got {full}"));
+        }
         let n = &self.notifications;
         if !(500..=600_000).contains(&n.life_ms) {
             p.push(format!("notifications.life_ms must be between 500 and 600000, got {}", n.life_ms));
@@ -1612,6 +1644,14 @@ pub fn changed(text: &str, key: &str, value: &str) -> Result<String, String> {
     Err(problem)
 }
 
+/// Keeps what an output makes of the loudest signal, see [`crate::loudness`]. Same
+/// rules as [`edit`].
+pub fn write_measured(path: &Path, output: &str, full: f32) -> Result<(), ConfigError> {
+    // One digit, not the tail of an `f32`.
+    let full = (f64::from(full) * 10.0).round() / 10.0;
+    edit_local(path, |text, _| put(text, "loudness.full", output, full.into()))
+}
+
 /// Puts [`changed`] in the local file. Same rules as [`edit`].
 pub fn write_key(path: &Path, key: &str, value: &str) -> Result<(), ConfigError> {
     edit_local(path, |text, _| changed(text, key, value))
@@ -1865,6 +1905,24 @@ mod tests {
     }
 
     #[test]
+    fn the_loudness_has_limits_and_keeps_what_was_measured_on_this_machine() {
+        assert!(Config::parse("[loudness]\nloud = 0\nlong = 0").is_ok());
+        let e = Config::parse("[loudness]\nloud = 200\nlong = 30\nminutes = 0\n[loudness.full]\na = 900").unwrap_err().to_string();
+        assert!(["loudness.loud", "loudness.long", "loudness.minutes", "loudness.full"].iter().all(|key| e.contains(key)), "{e}");
+
+        let dir = std::env::temp_dir().join(format!("hyprshell-loudness-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join(CONFIG_FILE);
+        std::fs::write(&path, "# mine\n[loudness]\nloud = 95\n").unwrap();
+        write_measured(&path, "Foo 2.0 \"x\"", 107.3).unwrap();
+        write_measured(&path, "Foo 2.0 \"x\"", 101.5).unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!((config.loudness.loud, config.loudness.full["Foo 2.0 \"x\""]), (95, 101.5));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "# mine\n[loudness]\nloud = 95\n");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn the_battery_is_in_percent_and_0_is_never() {
         assert!(Config::parse("[battery]\nlow = 0\nfull = 100").is_ok());
         let e = Config::parse("[battery]\nlow = 101\nfull = 200\nwait_s = 5").unwrap_err().to_string();
@@ -1882,6 +1940,7 @@ mod tests {
     fn the_levels_and_the_corners_are_bounded_and_a_corner_can_be_off() {
         let c = Config::parse("[bar]\nstep = 2\n[levels]\nlife_ms = 3000\n[corners]\ntop_left = \"\"\ntop_right = \"ask\"\nbottom_left = \"control\"\nhold_ms = 400\nscroll = false").unwrap();
         assert_eq!((c.bar.step, c.levels.life_ms), (2, 3000));
+        assert_eq!((c.light.screens, Config::parse("[light]\nscreens = \"one\"").unwrap().light.screens), (Screens::All, Screens::One));
         assert_eq!(c.corners, Corners { top_left: Opens::Nothing, top_right: Opens::Ask, bottom_left: Opens::Control, bottom_right: Opens::Control, hold_ms: 400, scroll: false });
         let e = Config::parse("[bar]\nstep = 0\n[levels]\nlife_ms = 0\n[corners]\nhold_ms = 0").unwrap_err().to_string();
         assert!(["bar.step", "levels.life_ms", "corners.hold_ms"].iter().all(|key| e.contains(key)), "{e}");

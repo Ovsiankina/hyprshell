@@ -13,7 +13,7 @@ The options menu's rows: label left, value right, 32px high.
 ## In the shell
 
 - **The grid:** `N = floor(width / 5)` columns, 4 rows, 5px apart, dots with a radius of 2.2px. The level over the bar uses 6px and 324px. Draw it as instanced quads with the distance to a circle, or as one quad with the grid in the fragment shader.
-- **Which dots are reached:** `key = x + rag * fract(sin(x * 12.9 + y * 78.2) * 43758.5)` with `rag = 5`. A dot is reached when `key < v * (N + rag)`. The key never changes, so moving the value only adds or takes dots at the edge.
+- **Which dots are reached:** `key = x + rag * fract(sin(x * 12.9 + y * 78.2) * 43758.5)` with `rag = 5`. A dot is reached when `key < v * (N + rag)`. A slider of the control menu adds a random seed inside the `sin` with each new value, see Levels; elsewhere the key never changes, so moving the value only adds or takes dots at the edge.
 - **Growing together:** two reached neighbours, left and right or above and below, are joined by a neck: as wide as the dots at both ends, and 0.4 of that in the middle, along a quadratic curve. The small holes between four dots stay open, that is the texture.
 - **The loose dots:** `t = clamp((key - v * (N + rag) + rag) / (14 + rag), 0, 1)`. Color from `accent-fill` to `swirl-2` for t up to 0.4, then to `slit`. Radius `2.2 * (0.84 - 0.34 * t)`, and full size for a reached dot that touches no other. One color per dot.
 - **At 0** every dot is `slit` with half the radius. **Muted** the bar is `ink-2` and the loose dots are `slit`.

@@ -62,10 +62,11 @@ use hyprshell_core::color_menu::Hand;
 use hyprshell_core::wheel::Arrow;
 use hyprshell_core::ask::{Chat, Hand as AskHand, List as AskList, PICTURE_SIDE, Picture};
 use hyprshell_core::apply::Told;
-use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look};
+use hyprshell_core::config::{self, Boxes, Colors, Config, Does, Look, Screens};
 use hyprshell_core::programs::{self, Apps};
 use hyprshell_core::game_mode::{self, Turn};
 use hyprshell_core::battery::{self, Handover};
+use hyprshell_core::loudness;
 use hyprshell_core::edges::{self, CornerAt};
 use hyprshell_core::flash;
 use hyprshell_core::osd::{Need, Part, Press, Step, Value, What};
@@ -414,6 +415,12 @@ pub enum Message {
     /// The file of the machine's battery, if it has one.
     BatteryFound(Option<PathBuf>, Drain),
     Battery(Option<hyprshell_core::vitals::sysfs::Battery>),
+    /// The level of a second of what plays.
+    Heard(Option<f32>),
+    /// So many dB(A) at the ear, and the levels of the output meanwhile.
+    Measured(u8, Result<Vec<f32>, String>),
+    /// What came of it, as a title and a text.
+    Measure(String, String),
     Layout(Option<hyprshell_core::layout::Layout>),
     /// The keys of the on-screen keyboard and the way to the window, for the
     /// monitor that has the focus.
@@ -1244,6 +1251,31 @@ impl App {
             }
             Message::Battery(None) => Task::none(),
             Message::Battery(Some(battery)) => self.battery_read(&battery),
+            Message::Heard(level) => match level.and_then(|level| self.state.ears_heard(level)) {
+                Some(mut note) => {
+                    tracing::info!("loudness: {}, {}", note.title, note.body);
+                    if let Err(e) = apps::spawn(&battery::play("dialog-warning")) {
+                        tracing::warn!("loudness: {e}");
+                    }
+                    toasts::cut(&mut note);
+                    say(note)
+                }
+                None => Task::none(),
+            },
+            Message::Ctl(Command::Loudness(db)) => blocking(loudness::measure).map(move |heard| Message::Measured(db, heard)),
+            Message::Measured(db, heard) => {
+                let found = heard.and_then(|heard| self.state.measured(db, &heard).map_err(String::from));
+                let path = self.config_path.clone();
+                worker(move || {
+                    let kept = found.and_then(|(output, full)| config::write_measured(&path, &output, full).map(|()| output).map_err(|e| e.to_string()));
+                    let (title, body) = match kept {
+                        Ok(output) => (format!("{db} dB it is"), format!("{output} is watched from now on")),
+                        Err(e) => ("not measured".into(), e),
+                    };
+                    Some(Message::Measure(title, body))
+                })
+            }
+            Message::Measure(title, body) => say(Note { id: loudness::NOTE, transient: true, ..own_note("loudness", title, &body, None) }),
             Message::EffectsSet => {
                 self.effects_telling = false;
                 // It may have been changed again meanwhile.
@@ -2692,13 +2724,14 @@ impl App {
 
     /// What nothing reports by itself, read when the control menu opens.
     fn read_machine(&self, output: &str) -> Task<Message> {
-        let light = self.state.controls.lights.iter().flatten().find(|l| l.output == output).cloned();
-        let light = light.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead));
+        let all = self.state.config.light.screens == Screens::All;
+        let lights = self.state.controls.lights.iter().flatten().filter(|l| all || l.output == output).cloned();
+        let lights: Vec<_> = lights.map(|light| blocking(move || light.read(&*runner())).map(Message::LightRead)).collect();
         // It also starts hyprsunset when nobody has.
         let night = blocking(|| night::start(&*runner())).map(Message::NightRead);
         // Only for what has a place to show it.
         let notes = Tab::ALL.contains(&Tab::Notes).then(|| blocking(|| jotter::load(&jotter::path())).map(Message::Jotter));
-        Task::batch(light.into_iter().chain([night]).chain(notes))
+        Task::batch(lights.into_iter().chain([night]).chain(notes))
     }
 
     /// How the shell is, as one line. It changes nothing.
@@ -3646,6 +3679,10 @@ impl App {
             },
             match self.vm.hears {
                 true => subscriptions::audio(self.vm.audio || self.vm.control),
+                false => Subscription::none(),
+            },
+            match self.vm.listens {
+                true => subscriptions::loudness(),
                 false => Subscription::none(),
             },
             subscriptions::pictures(self.vm.run.as_ref().map(run::wants).unwrap_or_default()),

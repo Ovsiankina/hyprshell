@@ -33,7 +33,7 @@ pub fn slider<'a, Message: Clone + 'a>(
     let small = |text: String| words(text, type_::TEXT, type_::SMALL, ink(p.ink_2));
     let end: Element<'a, Message> = match line {
         Line::At { at, text, muted, .. } => row![
-            self::dots(p, slot, dots, *at, *muted, on_slide, on_step),
+            grain::slider(Grain::level(p, slot, Grid::row(dots), *at, *muted), ROW - 2.0, on_slide, on_step),
             container(small(text.clone())).width(Length::Fill).align_x(Horizontal::Right),
         ]
         .align_y(Vertical::Center)
