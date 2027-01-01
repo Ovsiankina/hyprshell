@@ -113,9 +113,6 @@ impl<'a> Code<'a> {
         let (bg, fg, fg_2) = if dark { (p.well, p.on_well, p.on_well_2) } else { (p.ground, p.ink, p.ink_2) };
         let bg_2 = bg.mix(fg, 0.07);
         let reads = |c: Rgba, ratio: f64| c.readable(&[bg, bg_2], ratio);
-        let (accent, cyan) = (p.accent_fill.hsl(), p.swirl[1].hsl());
-        // Blue has no ink of its own: halfway from the accent to the second one.
-        let gap = (cyan.h - accent.h + 540.0) % 360.0 - 180.0;
         let l = if dark { 0.62 } else { 0.4 };
         let hue = |h: f64, s: f64, l: f64| reads(Hsl { h, s, l }.rgba(), 4.5);
         let calm = [
@@ -123,7 +120,7 @@ impl<'a> Code<'a> {
             hue(352.0, 0.82, l),
             hue(145.0, 0.6, l),
             reads(p.swirl[2], 4.5),
-            hue(accent.h + gap / 2.0, 0.8, 0.6),
+            reads(p.accent_fill, 4.5), // blue has no ink of its own, and a mix of two is in neither's style
             reads(p.accent_fill, 4.5),
             reads(p.swirl[1], 4.5),
             fg_2,
@@ -681,9 +678,26 @@ mod tests {
             assert!(gtk_3(&p).starts_with(&format!("@define-color window_bg_color {};\n", p.ground.hex())));
             // The prototype has them on the plate by day and on a well of its own, David wants the ground.
             let p = Palette { ground: p.plate, well: hex("#1B1026"), ..p };
-            assert_eq!(Code::of(&p, dark).kitty(), says("kitty"), "{name}");
-            assert_eq!(Edit::Json(Code::of(&p, dark).vscode()).put("").unwrap(), says("vscode"), "{name}");
+            // Its blue is a mix of two inks, David wants the accent there, as in magenta.
+            let said = |k: &str| {
+                let color = |i: usize| says("kitty").lines().find_map(|l| l.strip_prefix(&format!("color{i} "))).unwrap();
+                [(4, 5), (12, 13)].iter().fold(says(k).to_string(), |all, (blue, magenta)| {
+                    let (from, to) = (color(*blue), color(*magenta));
+                    all.replace(from, to).replace(&from.to_uppercase(), &to.to_uppercase())
+                })
+            };
+            assert_eq!(Code::of(&p, dark).kitty(), said("kitty"), "{name}");
+            assert_eq!(Edit::Json(Code::of(&p, dark).vscode()).put("").unwrap(), said("vscode"), "{name}");
         }
+    }
+
+    /// `ls` prints folders in blue. Between a blue accent and a red ink that was magenta, in neither.
+    #[test]
+    fn blue_in_a_terminal_is_the_accent() {
+        let swirl = Some(["#0A0100", "#610900", "#C71B00", "#1100B3"].map(hex));
+        let own = Colors { mode: Mode::Night, swirl, accent: Some(hex("#0002F5")), ground: Some(Ground::One(hex("#000000"))), ..Colors::default() };
+        let kitty = Code::of(&Palette::of(&own), true).kitty();
+        assert!(kitty.contains("\ncolor4 #6b6dff\n") && kitty.contains("\ncolor12 #9292ef\n"), "{kitty}");
     }
 
     #[test]

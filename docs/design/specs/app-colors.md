@@ -8,7 +8,7 @@ The colors of the shell for the programs beside it: GTK, Qt, kitty and VS Code. 
 - **Each can be turned off,** in the color menu under `other programs`. Off means its file is no longer written, and what was in it before comes back.
 - **Editors stay dark:** kitty and VS Code stand on `well`, the dark ground of code, by day too. With a background of the user's, `well` is exactly their background at night. Turn it off and they follow the mode, on `ground` by day.
 - **Shape is theirs.** Only colors go over. No fonts, no corners, no lettering in other people's windows.
-- **The 16 terminal colors** come from the inks where the hue fits, and are tuned to the same lightness where it does not: red, green, yellow, blue, magenta and cyan stay what they are called. Red in a terminal is an error, so it is not the shell's `red`.
+- **The 16 terminal colors** come from the inks where the hue fits, and are tuned to the same lightness where it does not: red and green stay what they are called, yellow and cyan are the third and the second ink, and blue and magenta are the accent. The prototype mixes blue from two inks; the shell does not, because the mix can be a color of neither. Red in a terminal is an error, so it is not the shell's `red`.
 
 ## In the shell
 
