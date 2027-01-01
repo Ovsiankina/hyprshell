@@ -14,8 +14,6 @@ pub const TAIL: f32 = 14.0;
 pub const RADIUS: f32 = 0.44;
 /// How many columns the edge is ragged over.
 const RAG: f64 = 5.0;
-/// How wide the marks are that say where the value is.
-pub const LINE: f32 = 2.0;
 
 /// How far past 1 a value is: a second bar runs over the full one then.
 pub fn lap(value: f32) -> Option<f32> {
@@ -76,11 +74,11 @@ impl Grid {
         x < self.columns && y < self.rows && self.key(x, y) < self.edge(value) - 0.001
     }
 
-    /// Where the marks of a value begin: their middle is where a hand finds
-    /// the value, and all of them is over the dots.
-    pub fn line(&self, value: f32) -> f32 {
-        let width = self.size().0;
-        (lap(value).unwrap_or(value) * width - LINE / 2.0).clamp(0.0, width - LINE)
+    /// The first of the two columns a value is between: where a hand finds it,
+    /// to half a column.
+    pub fn mark(&self, value: f32) -> usize {
+        let columns = lap(value).unwrap_or(value) * self.columns as f32;
+        (columns.round() as usize).clamp(1, self.columns - 1) - 1
     }
 
     /// Every dot for a value of 0 to 1. Past that no dot of the full bar goes:
@@ -330,12 +328,15 @@ mod tests {
     }
 
     #[test]
-    fn the_line_stands_where_a_hand_finds_the_value() {
+    fn the_value_is_between_the_two_dots_of_its_mark() {
         let level = Grid::new(324.0, 4, 6.0, 16.0);
-        assert!((level.line(0.95) + LINE / 2.0 - 0.95 * 324.0).abs() < 1e-3);
-        // At both ends it is still on the dots.
-        assert_eq!((level.line(0.0), level.line(1.0)), (0.0, 324.0 - LINE));
-        assert_eq!(level.line(1.25), level.line(0.25), "past full it begins again");
+        for percent in 2..=98 {
+            let value = percent as f32 / 100.0;
+            let between = (level.mark(value) + 1) as f32 * level.pitch;
+            assert!((between - value * 324.0).abs() <= level.pitch / 2.0 + 1e-3, "{percent}%: {between}");
+        }
+        assert_eq!((level.mark(0.0), level.mark(1.0)), (0, 52), "at both ends it is over the dots");
+        assert_eq!(level.mark(1.25), level.mark(0.25), "past full it begins again");
     }
 
     #[test]
